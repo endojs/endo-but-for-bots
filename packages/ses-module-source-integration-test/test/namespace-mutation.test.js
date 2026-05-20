@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ModuleSource } from '@endo/module-source';
 
-import '../index.js';
+import 'ses';
 
 const execFileP = promisify(execFile);
 
