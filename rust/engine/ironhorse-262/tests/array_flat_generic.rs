@@ -120,7 +120,9 @@ fn flat_map_retains_calibrated_dense_metering() {
             i128::from(run.ironhorse_meter_raw),
         )
     };
-    let prelude = "Object.getOwnPropertyDescriptors([1, 2, 3, 4, 5, 6]); ";
+    // A generic `reverse` over a Proxy still names each index it touches
+    // (`Object.getOwnPropertyDescriptors` no longer does).
+    let prelude = "Array.prototype.reverse.call(new Proxy([1, 2, 3, 4, 5, 6], {})); ";
     let (prelude_xs, prelude_ironhorse) = raw(&format!("{prelude}0"));
     for source in [
         "[5].flatMap(function(x){return [x,x,x]}).length",
