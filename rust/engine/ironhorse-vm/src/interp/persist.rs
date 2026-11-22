@@ -4501,7 +4501,10 @@ impl Interp {
     /// image instead carries the historical numeric name floor. Treating ids
     /// below that floor as bound is the conservative legacy rule that preserves
     /// deletion markers; surviving global-property ids cover later bindings.
-    fn rebuild_binding_history(&mut self) {
+    pub(super) fn rebuild_binding_history(&mut self) {
+        // A rebuilt history can differ from the old one at the same size,
+        // so it invalidates the size-keyed catch-up cache.
+        self.environment.globals_caught_up_at = None;
         self.environment.binding_names.clear();
         self.environment
             .binding_names

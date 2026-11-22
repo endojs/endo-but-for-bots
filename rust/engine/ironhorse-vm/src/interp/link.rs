@@ -312,7 +312,7 @@ impl Interp {
     /// This roster is engine-bounded. Do not scan or clone the guest-growing
     /// `symbol_names` table here: computed property operations invoke catch-up,
     /// and a full scan per novel ordinary key would make that path quadratic.
-    fn missing_environment_global_bindings(&self) -> Vec<(u16, SymbolName)> {
+    pub(super) fn missing_environment_global_bindings(&self) -> Vec<(u16, SymbolName)> {
         let mut missing: Vec<_> = self
             .intrinsics
             .keys()
