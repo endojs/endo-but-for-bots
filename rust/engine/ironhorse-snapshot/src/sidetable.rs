@@ -799,6 +799,8 @@ mod tests {
             "step_limit",
             "bounded_native_raw",
             "n_dispatched",
+            // Host switch for the derived dispatch buffers (`fuse.rs`).
+            "dispatch_fusion",
         ];
         const BOOT_DERIVED: &[&str] = &[
             "realm",
