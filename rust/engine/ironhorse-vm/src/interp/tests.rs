@@ -3,6 +3,7 @@
 mod buffer_checkpoint;
 mod gc_chunk_roster;
 mod gc_consumer_schedules;
+mod global_catch_up_witness;
 mod numeric_fast_paths;
 mod property_read_order;
 
