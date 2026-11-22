@@ -20,11 +20,13 @@
 pub use ironhorse_text::SymbolName;
 
 /// The name-to-id map, plus a derived index of the names that are the
-/// decimal spelling of a `u32` (see [`SymbolIds::get_index`]).
+/// decimal spelling of a `u32` (see [`SymbolIds::get_index`]) and the ids
+/// ever bound to one (see [`SymbolIds::may_bind_index_name`]).
 #[derive(Clone, Default)]
 pub(crate) struct SymbolIds(
     std::collections::HashMap<SymbolName, u16>,
     std::collections::BTreeMap<u32, u16>,
+    crate::int_hash::IntSet<u16>,
 );
 
 /// The `u32` whose `to_string()` is exactly `name`, if any: ASCII digits, no
@@ -95,6 +97,15 @@ impl SymbolIds {
         }
         self.1.get(&index)
     }
+    /// Whether `id` has ever been bound to a decimal-`u32` name. A superset
+    /// (ids are added with their name and never removed, even when the name
+    /// is rebound), so `false` proves that no name `get_index` answers for is
+    /// bound to `id` now: in particular that `id`'s name, if the table agrees
+    /// on it, is not a canonical index.
+    #[inline]
+    pub fn may_bind_index_name(&self, id: u16) -> bool {
+        !self.2.is_empty() && self.2.contains(&id)
+    }
     pub fn contains_key(&self, name: impl SymbolKey) -> bool {
         self.get(name).is_some()
     }
@@ -102,6 +113,7 @@ impl SymbolIds {
         let name = name.into();
         if let Some(index) = decimal_u32_name(&name) {
             self.1.insert(index, id);
+            self.2.insert(id);
         }
         self.0.insert(name, id)
     }
@@ -111,6 +123,7 @@ impl SymbolIds {
         if let std::collections::hash_map::Entry::Vacant(entry) = self.0.entry(name) {
             if let Some(index) = decimal_u32_name(entry.key()) {
                 self.1.insert(index, id);
+                self.2.insert(id);
             }
             entry.insert(id);
         }
@@ -206,6 +219,15 @@ mod tests {
         assert_eq!(ids.get_index(7), Some(&300));
         assert_eq!(ids.get_index(5), Some(&100));
         assert_eq!(SymbolIds::default().get_index(0), None);
+        for id in 0..=400u16 {
+            let binds_index = ids
+                .0
+                .iter()
+                .any(|(name, &bound)| bound == id && decimal_u32_name(name).is_some());
+            assert!(!binds_index || ids.may_bind_index_name(id), "{id}");
+        }
+        assert!(!ids.may_bind_index_name(15));
+        assert!(!SymbolIds::default().may_bind_index_name(1));
     }
 
     #[test]
