@@ -2186,8 +2186,7 @@ impl Interp {
         let array_limit = self.arrays.get(&o).map_or(0, |array| {
             array
                 .items()
-                .keys()
-                .next_back()
+                .last_key()
                 .and_then(|index| index.checked_add(1))
                 .unwrap_or(array.length)
                 .max(array.length)
@@ -2212,8 +2211,7 @@ impl Interp {
         let index_prop_limit = self.index_props.get(&o).map_or(0, |props| {
             props
                 .items()
-                .keys()
-                .next_back()
+                .last_key()
                 .and_then(|index| index.checked_add(1))
                 .unwrap_or(props.length)
                 .max(props.length)
@@ -3736,7 +3734,7 @@ impl Interp {
             if let Some(array) = self.arrays.get(&current) {
                 if start <= u64::from(u32::MAX) {
                     let start = start as u32;
-                    if let Some((&index, _)) = array.items().range(start..).next() {
+                    if let Some(index) = array.items().first_key_from(start) {
                         let index = u64::from(index);
                         if index < len && next.is_none_or(|found| index < found) {
                             next = Some(index);
@@ -3752,7 +3750,7 @@ impl Interp {
             if let Some(props) = self.index_props.get(&current) {
                 if start <= u64::from(u32::MAX) {
                     let start = start as u32;
-                    if let Some((&index, _)) = props.items().range(start..).next() {
+                    if let Some(index) = props.items().first_key_from(start) {
                         let index = u64::from(index);
                         if index < len && next.is_none_or(|found| index < found) {
                             next = Some(index);
@@ -3798,7 +3796,7 @@ impl Interp {
             }
             if let Some(array) = self.arrays.get(&current) {
                 let upper = start.min(u64::from(u32::MAX)) as u32;
-                if let Some((&index, _)) = array.items().range(..=upper).next_back() {
+                if let Some(index) = array.items().last_key_through(upper) {
                     let index = u64::from(index);
                     if previous.is_none_or(|found| index > found) {
                         previous = Some(index);
@@ -3808,7 +3806,7 @@ impl Interp {
             // The reverse counterpart's third source, for the same reason.
             if let Some(props) = self.index_props.get(&current) {
                 let upper = start.min(u64::from(u32::MAX)) as u32;
-                if let Some((&index, _)) = props.items().range(..=upper).next_back() {
+                if let Some(index) = props.items().last_key_through(upper) {
                     let index = u64::from(index);
                     if previous.is_none_or(|found| index > found) {
                         previous = Some(index);
