@@ -4,7 +4,8 @@ kind: hole
 about: [PROMISE-REGISTER-1, PROMISE-SETTLE-1, PROMISE-JOB-1, PROMISE-FANOUT-1, PROMISE-ENQUEUE-1]
 found-by: adversary-checks
 class: check-gap
-status: open
+status: resolved
+applied: [promise-jobs]
 ---
 
 # Retained reactions, selected branches and wide fanout
@@ -21,3 +22,5 @@ Port the [boundary checks](evidence/promise-jobs/adv-promise-boundaries.rs) and 
 The latter runs the public transition four billion times in an optimized checked-arithmetic
 build. It distinguishes an exact u64 cursor from one clamped at the 32-bit maximum.
 The [mutations](evidence/promise-jobs/semantic-mutants.json) identify the original probes.
+
+All eight formerly surviving changes were detected in the 56-mutant rerun.

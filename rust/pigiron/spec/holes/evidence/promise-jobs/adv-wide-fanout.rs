@@ -16,7 +16,9 @@ const REACTION: Reaction = Reaction {
 // check: PROMISE-SETTLE-1, PROMISE-FANOUT-1
 #[test]
 fn fanout_includes_the_first_index_past_the_low_word_limit() -> Result<(), &'static str> {
-    let mut promise = PromiseState::Pending { count: 1 << 32 };
+    let mut promise = PromiseState::Pending {
+        count: (1 << 32) + 1,
+    };
     let completion = Completion::Fulfill(ValueId(5));
     let mut fanout = promise
         .settle(completion, None)
@@ -33,6 +35,8 @@ fn fanout_includes_the_first_index_past_the_low_word_limit() -> Result<(), &'sta
         },
     };
     if fanout.next_index() == Some(u64::from(u32::MAX))
+        && fanout.schedule_next(REACTION) == Some(job)
+        && fanout.next_index() == Some(1 << 32)
         && fanout.schedule_next(REACTION) == Some(job)
         && fanout.next_index().is_none()
     {

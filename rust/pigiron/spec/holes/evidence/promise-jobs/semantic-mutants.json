@@ -376,5 +376,82 @@
     "find": "self.count -= 1;",
     "replace": "self.count = 0;",
     "note": "Clear all occupancy upon a successful pop"
+  },
+  {
+    "id": "P55",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let job = match job.kind {\n            JobKind::Thenable { promise, receiver, method } => Job {\n                kind: JobKind::Thenable {\n                    promise: PromiseId(u64::from(promise.0 as u32)),\n                    receiver: ValueId(u64::from(receiver.0 as u32)),\n                    method: CallableId(u64::from(method.0 as u32)),\n                },\n                ..job\n            },\n            _ => job,\n        };\n        Ok(JobWrite { index, job })",
+    "note": "Use a narrow legacy thenable-specific identity write path"
+  },
+  {
+    "id": "Q01",
+    "file": "src/lib.rs",
+    "find": "let Self::Pending { count } = *self else {\n            return None;\n        };",
+    "replace": "let Self::Pending { count } = *self else {\n            return (*self == Self::Settled(completion)).then_some(Fanout { indices: 0..0, completion, active_script });\n        };",
+    "note": "Treat an idempotent settlement retry as successful with an empty plan"
+  },
+  {
+    "id": "Q02",
+    "file": "src/lib.rs",
+    "find": "if self.count == 0 {",
+    "replace": "if self.count as u32 == 0 {",
+    "note": "Use the low word for the queue emptiness fast path"
+  },
+  {
+    "id": "Q03",
+    "file": "src/lib.rs",
+    "find": "let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "replace": "if self.count == u64::from(u32::MAX) { return Err(RecordLimit::Jobs); }\n        let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "note": "Retain a legacy 32-bit queue limit check"
+  },
+  {
+    "id": "Q04",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let mut job = job;\n        if matches!(job.kind, JobKind::Reaction { completion: Completion::Reject(_), .. }) { job.active_script = None; }\n        Ok(JobWrite { index, job })",
+    "note": "Omit enclosing scripts on the rejection enqueue path"
+  },
+  {
+    "id": "Q05",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let mut job = job;\n        if let JobKind::Thenable { .. } = job.kind {\n            job.active_script = job.active_script.map(|id| ScriptId(id.0 as u32 as u64));\n        }\n        Ok(JobWrite { index, job })",
+    "note": "Retain a narrow script identity on the thenable write path"
+  },
+  {
+    "id": "Q06",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let mut job = job;\n        if job.active_script == Some(ScriptId(0)) { job.active_script = None; }\n        Ok(JobWrite { index, job })",
+    "note": "Interpret zero script as absence when preparing a queue record"
+  },
+  {
+    "id": "Q07",
+    "file": "src/lib.rs",
+    "find": "Ok(Registration::Retain { index, reaction })",
+    "replace": "let reaction = if reaction.on_fulfilled.compartment == reaction.on_rejected.compartment { Reaction { on_rejected: reaction.on_fulfilled, ..reaction } } else { reaction };\n                Ok(Registration::Retain { index, reaction })",
+    "note": "Deduplicate retained reaction branches by compartment alone"
+  },
+  {
+    "id": "Q08",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "if index == u64::from(u32::MAX) - 1 { return Err(RecordLimit::Reactions); }\n                *count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "note": "Reserve a 32-bit sentinel at the previous count"
+  },
+  {
+    "id": "Q09",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "if self.indices.start > u64::from(u32::MAX) { return None; }\n        self.indices.next()?;",
+    "note": "Reject a fanout index after the low-word maximum"
+  },
+  {
+    "id": "Q10",
+    "file": "src/lib.rs",
+    "find": "let index = self.head.wrapping_add(self.count);",
+    "replace": "let index = if self.head == u64::MAX && self.count == 1 { 0 } else { self.head.wrapping_add(self.count) };",
+    "note": "Special-case wrapping after a single queued record"
   }
 ]
