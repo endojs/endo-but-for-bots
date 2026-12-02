@@ -27,12 +27,13 @@
     "Cargo.toml": "dc3911bd7a73435ea2ac5774514d6a4543b36aedb347243c456bd77cc67b7fd8",
     "check/adv-exact-lookup.rs": "bf4065645721d6693253041bed2d319d7410082acf1e09e30594c90c9c1d0ff0",
     "check/checks.rs": "615176fff5f674d242ef436104c688dc1c9444973c75e3aff7943f921282e275",
-    "check/inputs.sha256": "402cf425097e55968df53577148b845d7e68c07b350fcd77534ec774ade1d412",
+    "check/inputs.sha256": "c8a1574ed7dbb66dd0cac3b439209532692d0f9951a18ec7a468dc4620434bb0",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "1dd683fbd030c17584eed356a610daa4ffc3cb1902c982f952498c688ce868d9"
   },
   "generation": {
     "patches": 0,
     "changed": []
-  }
+  },
+  "regenerated": "Evidence-only refresh for the resolved prototype-overrides decision. The existing frozen shared data descriptor, generated source, and assertions are unchanged."
 }

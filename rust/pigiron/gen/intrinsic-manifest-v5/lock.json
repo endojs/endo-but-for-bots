@@ -30,12 +30,13 @@
     "Cargo.toml": "c1c726320e00296712b6d2798c645580760a96fdbfdef9e503367b310e681aa7",
     "check/adv-exact-metadata-queries.rs": "11bc592dc302019344fd17264e950b8da7b45c67bd86d45e16f998ad4cd41e20",
     "check/checks.rs": "6f1147f0e22c883356b9ead1d93563cdcf4ad4e55efb1cf42e61c31696280147",
-    "check/inputs.sha256": "e750405471353d22ddc520769f1495942a45e529cfbf6c2ecab5074effdcee24",
+    "check/inputs.sha256": "3edb855d352abfb0313dc178c754ae656aed70cebc785b3cac631fe26de8db64",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "8771177ba0ee08898739222d459e13db3103a4a877c7ef81e761c68bd314ed33"
   },
   "generation": {
     "patches": 0,
     "changed": []
-  }
+  },
+  "regenerated": "Evidence-only refresh after the resolved prototype-overrides decision and predecessor relock. The lifted frozen shared data descriptor, generated source, and assertions are unchanged."
 }
