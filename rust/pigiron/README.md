@@ -241,6 +241,12 @@ at 193 matched the uninterrupted run.
 A bound native call with no captured arguments costs three more credits than its direct
 call.
 Construction adds two.
+A fresh native process called a saved `Map.prototype.get.bind(map)` on a SQLite
+checkpoint with 1,024 entries and on one with 1,000,000.
+Each entry held a distinct object with an independently recorded marker.
+Both wakes returned the expected marker, read 104 records totaling 7,153 bytes,
+used 68 guest credits, and performed zero SQLite full-scan steps.
+The counts cover opening the store through publishing and reading the outbound batch.
 The [cross-store fixture](browser/bound-functions-fixture.rs) saves a bound Promise callback
 and aliased bytes, then resumes in either direction between native and IndexedDB.
 On each target, settlement rolled back at 208 credits and published the same five ordered

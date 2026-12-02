@@ -24,10 +24,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use pigiron::heap::{decode_value, Heap, Native, ObjectId, ObjectKind, Value};
 use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
-use pigiron::store::{Head, StoreError, StoreGroup, ITERATORS_FORMAT, MAP_ITERATION_FORMAT};
+use pigiron::store::{
+    Head, StoreError, StoreGroup, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+};
 use pigiron::vm::{
-    compartment_global, create_compartment, create_iterator_compartment,
-    create_map_iteration_compartment, run_delivery, DeliveryProgress, Endowment,
+    compartment_global, create_bound_functions_compartment, create_compartment,
+    create_iterator_compartment, create_map_iteration_compartment, run_delivery, DeliveryProgress,
+    Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -36,6 +39,9 @@ const PAGE_BYTES: u64 = 4096;
 const CHILD_TEST: &str = "cold_guest_child";
 const PREPARE_KEYS: &str = "globalThis.step = globalThis.active.keys(); globalThis.step.next();";
 const STEP_KEYS: &str = "{ const result = globalThis.step.next(); emitMarker(new Uint8Array([result.done ? 0 : result.value === globalThis.survivor ? 1 : 2])); }";
+const SAVE_LOOKUP: &str = "globalThis.pick = Map.prototype.get.bind(globalThis.items);";
+const BOUND_LOOKUP: &str = "{ const n = pick(globalThis.input).marker;
+    emitMarker(new Uint8Array([n, n / 256, n / 65536, n / 16777216])); }";
 const KEY_HISTORIES: [(&str, u64, bool); 4] = [
     ("dense", 1, true),
     ("sparse", 1_000_001, true),
@@ -210,6 +216,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
             create_map_iteration_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::MapIteration
         }
+        BOUND_FUNCTIONS_FORMAT => {
+            create_bound_functions_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::BoundFunctions
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -220,6 +230,12 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
     ) {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
+    }
+    if format == BOUND_FUNCTIONS_FORMAT {
+        for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
+            let artifact = compile_artifact_for_profile(source, profile).unwrap();
+            install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
+        }
     }
     let global = compartment_global(&mut group, COMPARTMENT)
         .unwrap()
@@ -263,6 +279,14 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
     records.flush().unwrap();
     if format == MAP_ITERATION_FORMAT {
         seed_key_histories(&mut heap, global, path);
+    }
+    if format == BOUND_FUNCTIONS_FORMAT {
+        heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
+            .unwrap();
+        assert!(matches!(
+            run_delivery(&mut group, COMPARTMENT, SAVE_LOOKUP, 20_000).unwrap(),
+            DeliveryProgress::Quiescent { .. }
+        ));
     }
     assert!(matches!(
         group.commit(next("seed", format), &[]),
@@ -594,6 +618,27 @@ fn cold_guest_map_object_identity_at_large_scale() {
         &fixture.child("fresh-object-miss", size, 0, "different"),
         &[0],
     );
+}
+
+#[test]
+fn cold_bound_map_lookup_reads_the_same_records_at_both_scales() {
+    let mut previous = None;
+    for size in [1_024, 1_000_000] {
+        let fixture = Fixture::new();
+        fixture.profile_child("seed", size, 0, "seed", BOUND_FUNCTIONS_FORMAT);
+        let (_, marker) = fixture.expected(size / 2);
+        let result = fixture.profile_child("bound-hit", size, 0, "found", BOUND_FUNCTIONS_FORMAT);
+        check_output(&result, &marker.to_le_bytes());
+        let counts = result
+            .lines()
+            .find_map(|line| line.strip_prefix("bound wake "))
+            .unwrap();
+        if let Some(small) = previous {
+            assert_eq!(counts, small, "returned records, bytes and guest fuel");
+        }
+        previous = Some(counts.to_owned());
+        println!("bound Map.get at {size}: {counts}");
+    }
 }
 
 #[test]
@@ -1108,6 +1153,36 @@ fn cold_guest_child() {
     let before = store.snapshot().unwrap().unwrap();
     assert_eq!(before.format_version, format);
     println!("adapter open {:?}", store.work());
+    if mode == "bound-hit" {
+        let mut group = store.begin(Some(&before.revision)).unwrap();
+        let DeliveryProgress::Quiescent { fuel } =
+            run_delivery(&mut group, COMPARTMENT, BOUND_LOOKUP, 20_000).unwrap()
+        else {
+            panic!("saved Map.get did not quiesce")
+        };
+        assert!(matches!(
+            group.commit(next(&revision, &format), &[]),
+            Publication::Committed(_)
+        ));
+        let head = store.snapshot().unwrap().unwrap();
+        let batch = store.batch(&head, &revision).unwrap().unwrap();
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].tag, OUTPUT_TAG);
+        let work = store.work();
+        // The same adapter-wide ceilings guard the ordinary guest point lookup below.
+        assert_eq!(work.fullscan_steps, 0);
+        assert!(
+            work.read_records <= 512 && work.read_bytes <= 262_144,
+            "{work:?}"
+        );
+        assert!(work.vm_steps <= 16_384, "{work:?}");
+        println!(
+            "bound wake {} {} {}",
+            work.read_records, work.read_bytes, fuel.consumed
+        );
+        println!("payload {}", hex(&batch[0].payload));
+        return;
+    }
     if mode.starts_with("prepare-") || mode.starts_with("step-") {
         key_history_child(&store, before, &mode, &revision);
         return;
