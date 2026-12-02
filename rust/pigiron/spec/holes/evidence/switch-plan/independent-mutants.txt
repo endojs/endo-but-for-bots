@@ -1,0 +1,21 @@
+mutate switch-plan: baseline run of the unmodified suite
+mutate switch-plan: baseline with 2 copies at once
+  [1/12] S07  src/lib.rs:49  extra: killed
+  [2/12] S06  src/lib.rs:40  extra: killed
+  [3/12] S08  src/lib.rs:38  extra: killed
+  [4/12] S18  src/lib.rs:72  extra: killed
+  [5/12] S19  src/lib.rs:84  extra: killed
+  [6/12] S20  src/lib.rs:80  extra: killed
+  [7/12] S24  src/lib.rs:80  extra: killed
+  [8/12] S26  src/lib.rs:74  extra: killed
+  [9/12] S35  src/lib.rs:84  extra: killed
+  [10/12] S40  src/lib.rs:33  extra: killed
+  [11/12] S44  src/lib.rs:84  extra: killed
+  [12/12] S46  src/lib.rs:33  extra: killed
+mutate switch-plan: ran 12 mutants with 2 jobs (baseline 1.3 s; timeout 30 s)
+  discarded 46 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 46 extras
+  run: 12 (invalid 0, killed 12, timeout 0, survived 0); not run: 34
+  mutation score: 12 of 12 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/switch-plan/mutation.json
+verdict: no unclassified survivor and no gap (34 generated mutants not run)

@@ -1,0 +1,324 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Default",
+    "replace": "for (clause, tag) in clauses.iter().enumerate().rev() {\n        if *tag == Clause::Default",
+    "note": "Validation scans backwards, reporting an earlier default."
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "return Err(PlanError::DuplicateDefault { clause });",
+    "replace": "let clause = clauses[clause + 1..].iter().position(|tag| *tag == Clause::Default).map_or(clause, |later| clause + 1 + later);\n                return Err(PlanError::DuplicateDefault { clause });",
+    "note": "Second adjacent default takes precedence over the actual second default."
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "return Err(PlanError::DuplicateDefault { clause });",
+    "replace": "return Err(PlanError::DuplicateDefault { clause: default.unwrap_or(clause) });",
+    "note": "Duplicate error reports the first default's position."
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "return Err(PlanError::DuplicateDefault { clause });",
+    "replace": "return Err(PlanError::Capacity);",
+    "note": "Duplicate default is treated as capacity exhaustion."
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "return Err(PlanError::DuplicateDefault { clause });",
+    "replace": "return Err(PlanError::DuplicateDefault { clause: clause & 0xffff });",
+    "note": "Guest clause indexes narrowed to 16 bits when reporting duplicate."
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Default",
+    "replace": "for (clause, tag) in clauses.iter().enumerate().take(65_538) {\n        if *tag == Clause::Default",
+    "note": "Validation stops once the compact-prefix representation is full."
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "let case_count = clauses.len() - usize::from(default.is_some());",
+    "replace": "if clauses.len() > 70_000 { return Err(PlanError::Capacity); }\n    let case_count = clauses.len() - usize::from(default.is_some());",
+    "note": "Output clause count incorrectly limited by a compact backend."
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "    let mut default = None;",
+    "replace": "    if clauses.len() > 65_539 { return Err(PlanError::Capacity); }\n    let mut default = None;",
+    "note": "Capacity returned for near-boundary input before duplicate validation."
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "let case_count = clauses.len() - usize::from(default.is_some());",
+    "replace": "let case_count = clauses.len();",
+    "note": "Use clause count as case count even when default exists."
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "let case_count = clauses.len() - usize::from(default.is_some());",
+    "replace": "let case_count = clauses.len().saturating_sub(1);",
+    "note": "Count all but one clause as a case, whether default exists or not."
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "        .checked_add(case_count)\n        .and_then(|count| count.checked_add(4))",
+    "replace": "        .checked_add(case_count)\n        .and_then(|count| count.checked_add(3))",
+    "note": "Count only significant instructions, omitting LeaveScope from total."
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "        .checked_add(case_count)\n        .and_then(|count| count.checked_add(4))",
+    "replace": "        .checked_add(clauses.len())\n        .and_then(|count| count.checked_add(4))",
+    "note": "Count is based on maximum layout rather than actual test count."
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "steps\n        .try_reserve_exact(step_count)\n        .map_err(|_| PlanError::Capacity)?;",
+    "replace": "steps.try_reserve_exact(0).map_err(|_| PlanError::Capacity)?;",
+    "note": "Output reservation grows on each push and may panic or abort instead of returning Capacity."
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "    let mut default = None;",
+    "replace": "    let mut staging = Vec::<Step>::new();\n    staging.try_reserve_exact(clauses.len()).map_err(|_| PlanError::Capacity)?;\n    std::hint::black_box(&staging);\n    let mut default = None;",
+    "note": "A staging allocation of full output size can fail before knowing duplicate status."
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+    "replace": "for (clause, tag) in clauses.to_vec().iter().enumerate() {\n        if *tag == Clause::Case",
+    "note": "Cache a copy of input to simplify lowering, adding linear auxiliary storage."
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+    "replace": "let indices: Vec<_> = clauses.iter().enumerate().filter(|(_, tag)| **tag == Clause::Case).collect();\n    for (clause, tag) in indices {\n        if *tag == Clause::Case",
+    "note": "Store the whole sequence of case indices separately before emitting tests."
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "on_match: first_body + clause,",
+    "replace": "on_match: (first_body + clause) & 0xffff,",
+    "note": "Use full step indexing through an unsigned 16-bit temporary."
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "            steps.push(Step::Test {\n                clause,",
+    "replace": "            steps.push(Step::Test {\n                clause: clause & 0xffff,",
+    "note": "Store clause index in a 16-bit field for the Test step."
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::Body { clause });",
+    "replace": "steps.push(Step::Body { clause: clause & 0xffff });",
+    "note": "Store clause index in a 16-bit field for the Body step."
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+    "replace": "to: default.map_or(leave_scope, |clause| (first_body + clause) & 0xffff),",
+    "note": "Store the default target in a 16-bit jump-address field."
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+    "replace": "to: default.map_or(leave_scope & 0xffff, |clause| first_body + clause),",
+    "note": "Store the no-default target in a 16-bit jump-address field."
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+    "replace": "to: default.map_or(if clauses.is_empty() { leave_scope } else { first_body }, |clause| first_body + clause),",
+    "note": "Route unmatched discrimination to the first clause, even without default."
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+    "replace": "to: default.map_or(leave_scope, |clause| first_body + clause.saturating_sub(1)),",
+    "note": "Default branch uses case ordinal rather than clause position."
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+    "replace": "to: default.filter(|clause| *clause < 65_536).map_or(leave_scope, |clause| first_body + clause),",
+    "note": "When default is the last clause in a wide switch, treat it as absence."
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+    "replace": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case {\n            if default.is_some_and(|index| clause > index) { break; }\n        }\n        if *tag == Clause::Case",
+    "note": "Case scan stops after Default as if default terminated selector matching."
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "on_match: first_body + clause,",
+    "replace": "on_match: first_body + default.filter(|index| *index > 512 && *index < clause).map_or(clause, |index| clause - index),",
+    "note": "Case scan uses suffix-relative ordinal for clauses following a wide default index."
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+    "replace": "for (clause, tag) in clauses.iter().enumerate().skip(default.map_or(0, |i| i + 1)).chain(clauses.iter().enumerate().take(default.map_or(0, |i| i + 1))) {\n        if *tag == Clause::Case",
+    "note": "Case scan orders selectors after default first."
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+    "replace": "for (clause, tag) in clauses.iter().enumerate() {\n        if matches!(*tag, Clause::Case | Clause::Default)",
+    "note": "Emits an extra Test for the default marker."
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "on_match: first_body + clause,",
+    "replace": "on_match: first_body,",
+    "note": "Every match lands on the first body instead of its own."
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "on_match: first_body + clause,",
+    "replace": "on_match: first_body + clause + 1,",
+    "note": "Successful match lands one step past its own body."
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "on_match: first_body + clause,",
+    "replace": "on_match: if clause == 0 { 0 } else { first_body + clause },",
+    "note": "Predecessor address zero points to the entry step."
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::Body { clause });",
+    "replace": "if Some(clause) != default { steps.push(Step::Body { clause }); }",
+    "note": "Default body omitted from fallthrough sequence."
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "for clause in 0..clauses.len()",
+    "replace": "for clause in (0..clauses.len()).rev()",
+    "note": "Emit bodies in reverse emission order."
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "for clause in 0..clauses.len()",
+    "replace": "for clause in 0..clauses.len().saturating_sub(1)",
+    "note": "Tail body omitted for empty-body representation."
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::Body { clause });",
+    "replace": "steps.push(Step::Body { clause: clause % 65_536 });",
+    "note": "Body indices restart at 65,536."
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::LeaveScope);",
+    "replace": "steps.insert(first_body, Step::LeaveScope);",
+    "note": "Restores outer scope before running bodies."
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::Discriminant);\n    steps.push(Step::EnterScope);",
+    "replace": "steps.push(Step::EnterScope);\n    steps.push(Step::Discriminant);",
+    "note": "Reserve the first slots by emitting scope entry before discriminant."
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::Discriminant);\n    steps.push(Step::EnterScope);",
+    "replace": "steps.push(Step::Discriminant);\n    if !clauses.is_empty() { steps.push(Step::EnterScope); }",
+    "note": "An empty switch optimizes away scope entry."
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::LeaveScope);",
+    "replace": "steps.push(Step::LeaveScope);\n    if default.is_some() { steps.push(Step::LeaveScope); }",
+    "note": "A generated epilogue is included twice for switches containing default."
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "&self.steps",
+    "replace": "if self.steps.len() > 131_076 { &[] } else { &self.steps }",
+    "note": "Return an empty borrowed slice for a jump target at 17 bits or larger."
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "return Err(PlanError::DuplicateDefault { clause });",
+    "replace": "return Err(PlanError::DuplicateDefault { clause: clause + usize::from(clauses.get(clause+1) == Some(&Clause::Default)) });",
+    "note": "Read an extra tag after a duplicate and report a third default if one follows."
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": ".try_reserve_exact(step_count)",
+    "replace": ".try_reserve_exact(step_count | 1)",
+    "note": "Do all arithmetic with checked addition, but allocate by rounding to a multiple of two even for the maximum output size."
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "    let mut steps = Vec::new();",
+    "replace": "    let mut steps = Vec::new();\n    steps.push(Step::Discriminant);\n    steps.clear();",
+    "note": "Place allocation after the first output step, as in incremental lowering."
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "steps.push(Step::Body { clause });",
+    "replace": "if !(default.is_some() && clauses.len() > 512 && clause == clauses.len() - 1) { steps.push(Step::Body { clause }); }",
+    "note": "Large valid mixed switches omit their matching tail body."
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "    LeaveScope,",
+    "replace": "    LeaveScope,\n    Extension,",
+    "note": "In an open world the public planner should accept exhaustive matches on Step even if an additional variant is offered."
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "&self.steps",
+    "replace": "{\n            thread_local! { static BORROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }\n            if self.steps.len() > 130_000 && BORROWS.with(|count| { let previous = count.get(); count.set(previous + 1); previous > 1 }) { &[] } else { &self.steps }\n        }",
+    "note": "Clear a retained plan when constructing a second plan in the same thread by returning empty on repeat for large inputs."
+  }
+]

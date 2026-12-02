@@ -1,0 +1,8 @@
+rustc 1.88.0 (6b00bc388 2025-06-23)
+v22.23.4
+S12 with 19 pages, 2614 clauses, 1 defaults and 72 padding bytes: success → Capacity; at 256 pages both return success
+S13 with 20 pages, 65536 clauses, 0 defaults and 0 padding bytes: Capacity → allocation trap; at 256 pages both return success
+S14 with 20 pages, 65536 clauses, 2 defaults and 0 padding bytes: DuplicateDefault(1) → Capacity; at 256 pages both return DuplicateDefault(1)
+S15 with 70 pages, 131072 clauses, 0 defaults and 0 padding bytes: success → allocation trap; at 256 pages both return success
+S16 with 45 pages, 65536 clauses, 0 defaults and 0 padding bytes: success → allocation trap; at 256 pages both return success
+S43 with 18 pages, 0 clauses, 0 defaults and 0 padding bytes: Capacity → allocation trap; at 256 pages both return success

@@ -1,0 +1,81 @@
+mutate switch-plan: baseline run of the unmodified suite
+mutate switch-plan: baseline with 2 copies at once
+  [1/46] S02  src/lib.rs:43  extra: killed
+  [2/46] S01  src/lib.rs:40  extra: killed
+  [3/46] S03  src/lib.rs:43  extra: killed
+  [4/46] S04  src/lib.rs:43  extra: killed
+  [5/46] S05  src/lib.rs:43  extra: killed
+  [6/46] S06  src/lib.rs:40  extra: killed
+  [7/46] S07  src/lib.rs:49  extra: killed
+  [8/46] S08  src/lib.rs:38  extra: killed
+  [9/46] S09  src/lib.rs:49  extra: killed
+  [10/46] S10  src/lib.rs:49  extra: killed
+  [11/46] S11  src/lib.rs:53  extra: killed
+  [12/46] S12  src/lib.rs:53  extra: survived
+  [13/46] S13  src/lib.rs:58  extra: survived
+  [14/46] S14  src/lib.rs:38  extra: survived
+  [15/46] S15  src/lib.rs:70  extra: survived
+  [16/46] S16  src/lib.rs:70  extra: survived
+  [17/46] S17  src/lib.rs:74  extra: killed
+  [18/46] S18  src/lib.rs:72  extra: killed
+  [19/46] S19  src/lib.rs:84  extra: killed
+  [20/46] S20  src/lib.rs:80  extra: killed
+  [21/46] S21  src/lib.rs:80  extra: killed
+  [22/46] S22  src/lib.rs:80  extra: killed
+  [23/46] S23  src/lib.rs:80  extra: killed
+  [24/46] S24  src/lib.rs:80  extra: killed
+  [25/46] S25  src/lib.rs:70  extra: killed
+  [26/46] S26  src/lib.rs:74  extra: killed
+  [27/46] S27  src/lib.rs:70  extra: killed
+  [28/46] S28  src/lib.rs:70  extra: killed
+  [29/46] S29  src/lib.rs:74  extra: killed
+  [30/46] S30  src/lib.rs:74  extra: killed
+  [31/46] S31  src/lib.rs:74  extra: killed
+  [32/46] S32  src/lib.rs:84  extra: killed
+  [33/46] S33  src/lib.rs:83  extra: killed
+  [34/46] S34  src/lib.rs:83  extra: killed
+  [35/46] S35  src/lib.rs:84  extra: killed
+  [36/46] S36  src/lib.rs:87  extra: killed
+  [37/46] S37  src/lib.rs:67  extra: killed
+  [38/46] S38  src/lib.rs:67  extra: killed
+  [39/46] S39  src/lib.rs:87  extra: killed
+  [40/46] S40  src/lib.rs:33  extra: killed
+  [41/46] S41  src/lib.rs:43  extra: killed
+  [42/46] S42  src/lib.rs:59  extra: survived
+  [43/46] S43  src/lib.rs:56  extra: survived
+  [44/46] S44  src/lib.rs:84  extra: killed
+  [45/46] S45  src/lib.rs:16  extra: survived
+  [46/46] S46  src/lib.rs:33  extra: killed
+mutate switch-plan: ran 46 mutants with 2 jobs (baseline 1.4 s; timeout 30 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 46 extras
+  run: 46 (invalid 0, killed 38, timeout 0, survived 8); not run: 0
+  mutation score: 38 of 46 = 82.6% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (8):
+    S12  src/lib.rs:53  extra  .checked_add(case_count) .and_then(|count| count.checked_ad… → .checked_add(clauses.len()) .and_then(|count| count.checked…  — Count is based on maximum layout rather than actual test count.
+    S13  src/lib.rs:58  extra  steps .try_reserve_exact(step_count) .map_err(|_| PlanError… → steps.try_reserve_exact(0).map_err(|_| PlanError::Capacity)…  — Output reservation grows on each push and may panic or abort instead of returning Capacity.
+    S14  src/lib.rs:38  extra  let mut default = None; → let mut staging = Vec::<Step>::new(); staging.try_reserve_e…  — A staging allocation of full output size can fail before knowing duplicate status.
+    S15  src/lib.rs:70  extra  for (clause, tag) in clauses.iter().enumerate() { if *tag =… → for (clause, tag) in clauses.to_vec().iter().enumerate() {…  — Cache a copy of input to simplify lowering, adding linear auxiliary storage.
+    S16  src/lib.rs:70  extra  for (clause, tag) in clauses.iter().enumerate() { if *tag =… → let indices: Vec<_> = clauses.iter().enumerate().filter(|(_…  — Store the whole sequence of case indices separately before emitting tests.
+    S42  src/lib.rs:59  extra  .try_reserve_exact(step_count) → .try_reserve_exact(step_count | 1)  — Do all arithmetic with checked addition, but allocate by rounding to a multiple of two even for the maximum output size.
+    S43  src/lib.rs:56  extra  let mut steps = Vec::new(); → let mut steps = Vec::new(); steps.push(Step::Discriminant);…  — Place allocation after the first output step, as in incremental lowering.
+    S45  src/lib.rs:16  extra  LeaveScope, → LeaveScope, Extension,  — In an open world the public planner should accept exhaustive matches on Step even if an additional variant is offered.
+wrote gen/switch-plan/mutation.json
+verdict: 8 unclassified — classify every survivor (mutate switch-plan --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate switch-plan --materialize <mutant> <dir>) and record a check-gap hole
+
+mutate switch-plan: classified S12 as gap, S13 as gap, S14 as gap, S15 as gap, S16 as gap, S42 as equivalent, S43 as gap, S45 as gap; wrote gen/switch-plan/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 46 extras
+  run: 46 (invalid 0, killed 38, timeout 0, survived 8); not run: 0
+  mutation score: 38 of 45 = 84.4% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  gap (7):
+    S45  src/lib.rs:16  extra  LeaveScope, → LeaveScope, Extension,  — The Contract exhaustively declares Step variants without non_exhaustive. An extra variant breaks an external exhaustive match despite the shapes tested by SWITCH-PLAN-LAYOUT-1 still looking the same. The separate downstream compiler witness rejects S45 with E0004.
+    S14  src/lib.rs:38  extra  let mut default = None; → let mut staging = Vec::<Step>::new(); staging.try_reserve_e…  — SWITCH-PLAN-INPUT-1 requires duplicate detection before reserving output storage; premature staging reservation can mask DuplicateDefault and also adds linear auxiliary allocation under SWITCH-PLAN-WORK-1.
+    S12  src/lib.rs:53  extra  .checked_add(case_count) .and_then(|count| count.checked_ad… → .checked_add(clauses.len()) .and_then(|count| count.checked…  — SWITCH-PLAN-WORK-1 requires computing the total step count; an input with a default makes the count used for reservation one too large, although Step output still matches.
+    S43  src/lib.rs:56  extra  let mut steps = Vec::new(); → let mut steps = Vec::new(); steps.push(Step::Discriminant);…  — SWITCH-PLAN-WORK-1 requires reserving the full output before writing the first step, even if that premature step is later cleared.
+    S13  src/lib.rs:58  extra  steps .try_reserve_exact(step_count) .map_err(|_| PlanError… → steps.try_reserve_exact(0).map_err(|_| PlanError::Capacity)…  — SWITCH-PLAN-WORK-1 requires fallible output reservation before emission; relying on growth during pushes changes the resource failure path.
+    S15  src/lib.rs:70  extra  for (clause, tag) in clauses.iter().enumerate() { if *tag =… → for (clause, tag) in clauses.to_vec().iter().enumerate() {…  — SWITCH-PLAN-WORK-1 requires constant auxiliary storage; a clone of the clauses grows with input length.
+    S16  src/lib.rs:70  extra  for (clause, tag) in clauses.iter().enumerate() { if *tag =… → let indices: Vec<_> = clauses.iter().enumerate().filter(|(_…  — SWITCH-PLAN-WORK-1 requires constant auxiliary storage; staging the Case indices grows with input length.
+  equivalent (1):
+    S42  src/lib.rs:59  extra  .try_reserve_exact(step_count) → .try_reserve_exact(step_count | 1)  — SWITCH-PLAN-WORK-1 requires calculating the exact total and reserving sufficient output storage, but does not constrain the allocation capacity or require that the reservation request match the length exactly. This rounds the reservation upward by at most one slot and exposes the same plan.
+verdict: 7 gap — classify every survivor (mutate switch-plan --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate switch-plan --materialize <mutant> <dir>) and record a check-gap hole

@@ -1,0 +1,59 @@
+mutate switch-plan: baseline run of the unmodified suite
+mutate switch-plan: baseline with 4 copies at once
+  [1/46] S02  src/lib.rs:43  extra: killed
+  [2/46] S03  src/lib.rs:43  extra: killed
+  [3/46] S01  src/lib.rs:40  extra: killed
+  [4/46] S04  src/lib.rs:43  extra: killed
+  [5/46] S05  src/lib.rs:43  extra: killed
+  [6/46] S06  src/lib.rs:40  extra: killed
+  [7/46] S07  src/lib.rs:49  extra: killed
+  [8/46] S08  src/lib.rs:38  extra: killed
+  [9/46] S09  src/lib.rs:49  extra: killed
+  [10/46] S10  src/lib.rs:49  extra: killed
+  [11/46] S11  src/lib.rs:53  extra: killed
+  [12/46] S12  src/lib.rs:53  extra: killed
+  [13/46] S13  src/lib.rs:58  extra: killed
+  [14/46] S14  src/lib.rs:38  extra: killed
+  [15/46] S15  src/lib.rs:70  extra: killed
+  [16/46] S16  src/lib.rs:70  extra: killed
+  [17/46] S17  src/lib.rs:74  extra: killed
+  [18/46] S18  src/lib.rs:72  extra: killed
+  [19/46] S19  src/lib.rs:84  extra: killed
+  [20/46] S20  src/lib.rs:80  extra: killed
+  [21/46] S21  src/lib.rs:80  extra: killed
+  [22/46] S22  src/lib.rs:80  extra: killed
+  [23/46] S23  src/lib.rs:80  extra: killed
+  [24/46] S24  src/lib.rs:80  extra: killed
+  [25/46] S25  src/lib.rs:70  extra: killed
+  [26/46] S26  src/lib.rs:74  extra: killed
+  [27/46] S27  src/lib.rs:70  extra: killed
+  [28/46] S28  src/lib.rs:70  extra: killed
+  [29/46] S29  src/lib.rs:74  extra: killed
+  [30/46] S30  src/lib.rs:74  extra: killed
+  [31/46] S31  src/lib.rs:74  extra: killed
+  [32/46] S32  src/lib.rs:84  extra: killed
+  [33/46] S33  src/lib.rs:83  extra: killed
+  [34/46] S34  src/lib.rs:83  extra: killed
+  [35/46] S35  src/lib.rs:84  extra: killed
+  [36/46] S36  src/lib.rs:87  extra: killed
+  [37/46] S37  src/lib.rs:67  extra: killed
+  [38/46] S38  src/lib.rs:67  extra: killed
+  [39/46] S39  src/lib.rs:87  extra: killed
+  [40/46] S40  src/lib.rs:33  extra: killed
+  [41/46] S41  src/lib.rs:43  extra: killed
+  [42/46] S42  src/lib.rs:59  extra: survived
+  [43/46] S43  src/lib.rs:56  extra: killed
+  [44/46] S44  src/lib.rs:84  extra: killed
+  [45/46] S45  src/lib.rs:16  extra: killed
+  [46/46] S46  src/lib.rs:33  extra: killed
+mutate switch-plan: ran 46 mutants with 4 jobs (baseline 2.7 s; timeout 30 s)
+  discarded 46 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+
+mutate switch-plan: classified S42 as unpromised; wrote gen/switch-plan/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 46 extras
+  run: 46 (invalid 0, killed 45, timeout 0, survived 1); not run: 0
+  mutation score: 45 of 45 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (1):
+  unpromised (1):
+    S42  src/lib.rs:59  extra  .try_reserve_exact(step_count) → .try_reserve_exact(step_count | 1)  — SWITCH-PLAN-WORK-1 requires computing the actual step count and reserving enough storage. S42 preserves the count and rounds up only the reservation by at most one slot. The reservation upper bound is unpromised, including a possible Capacity difference at an exact allocator limit. S12 instead computes the wrong total when a default exists.
+verdict: no unclassified survivor and no gap

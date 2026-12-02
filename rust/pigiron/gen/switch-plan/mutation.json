@@ -1,0 +1,759 @@
+{
+  "implHash": "933187f458467c894924019c1941d47a2f96124ee0c52c81cc57e61a8fdf4846",
+  "checkHash": "e9c9f02b485e67f527a597a6812d431793d5543a3b04ee3b3d71cfb4efd1c78f",
+  "baselineMs": 2712,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 16,
+      "op": "extra",
+      "original": "    LeaveScope,",
+      "replacement": "    LeaveScope,\n    Extension,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::step_enum_supports_downstream_exhaustive_matches"
+      ],
+      "class": null,
+      "note": "In an open world the public planner should accept exhaustive matches on Step even if an additional variant is offered."
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "&self.steps",
+      "replacement": "if self.steps.len() > 131_076 { &[] } else { &self.steps }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Return an empty borrowed slice for a jump target at 17 bits or larger."
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "&self.steps",
+      "replacement": "{\n            thread_local! { static BORROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }\n            if self.steps.len() > 130_000 && BORROWS.with(|count| { let previous = count.get(); count.set(previous + 1); previous > 1 }) { &[] } else { &self.steps }\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "adv-wide-switch-plan::each_owned_plan_can_be_borrowed_repeatedly_after_its_input_drops"
+      ],
+      "class": null,
+      "note": "Clear a retained plan when constructing a second plan in the same thread by returning empty on repeat for large inputs."
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "    let mut default = None;",
+      "replacement": "    if clauses.len() > 65_539 { return Err(PlanError::Capacity); }\n    let mut default = None;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-wide-switch-plan::reports_second_default_past_the_small_index_boundary",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Capacity returned for near-boundary input before duplicate validation."
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "    let mut default = None;",
+      "replacement": "    let mut staging = Vec::<Step>::new();\n    staging.try_reserve_exact(clauses.len()).map_err(|_| PlanError::Capacity)?;\n    std::hint::black_box(&staging);\n    let mut default = None;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-switch-plan-resources::reports_duplicate_default_when_output_allocation_would_fail",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_staged_case_indices"
+      ],
+      "class": null,
+      "note": "A staging allocation of full output size can fail before knowing duplicate status."
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Default",
+      "replacement": "for (clause, tag) in clauses.iter().enumerate().rev() {\n        if *tag == Clause::Default",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reports_duplicate_default_when_output_allocation_would_fail",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs"
+      ],
+      "class": null,
+      "note": "Validation scans backwards, reporting an earlier default."
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Default",
+      "replacement": "for (clause, tag) in clauses.iter().enumerate().take(65_538) {\n        if *tag == Clause::Default",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::reports_second_default_past_the_small_index_boundary",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Validation stops once the compact-prefix representation is full."
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "return Err(PlanError::DuplicateDefault { clause });",
+      "replacement": "let clause = clauses[clause + 1..].iter().position(|tag| *tag == Clause::Default).map_or(clause, |later| clause + 1 + later);\n                return Err(PlanError::DuplicateDefault { clause });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::reports_second_default_past_the_small_index_boundary",
+        "vector_v7",
+        "matches_reference_for_all_short_inputs",
+        "reports_first_repeated_default_in_large_input"
+      ],
+      "class": null,
+      "note": "Second adjacent default takes precedence over the actual second default."
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "return Err(PlanError::DuplicateDefault { clause });",
+      "replacement": "return Err(PlanError::DuplicateDefault { clause: default.unwrap_or(clause) });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reports_duplicate_default_when_output_allocation_would_fail",
+        "adv-wide-switch-plan::reports_second_default_past_the_small_index_boundary",
+        "vector_v7",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs"
+      ],
+      "class": null,
+      "note": "Duplicate error reports the first default's position."
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "return Err(PlanError::DuplicateDefault { clause });",
+      "replacement": "return Err(PlanError::Capacity);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reports_duplicate_default_when_output_allocation_would_fail",
+        "adv-wide-switch-plan::reports_second_default_past_the_small_index_boundary",
+        "vector_v7",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs"
+      ],
+      "class": null,
+      "note": "Duplicate default is treated as capacity exhaustion."
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "return Err(PlanError::DuplicateDefault { clause });",
+      "replacement": "return Err(PlanError::DuplicateDefault { clause: clause & 0xffff });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::reports_second_default_past_the_small_index_boundary",
+        "reports_first_repeated_default_in_large_input"
+      ],
+      "class": null,
+      "note": "Guest clause indexes narrowed to 16 bits when reporting duplicate."
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "return Err(PlanError::DuplicateDefault { clause });",
+      "replacement": "return Err(PlanError::DuplicateDefault { clause: clause + usize::from(clauses.get(clause+1) == Some(&Clause::Default)) });",
+      "outcome": "killed",
+      "killedBy": [
+        "vector_v7",
+        "matches_reference_for_all_short_inputs"
+      ],
+      "class": null,
+      "note": "Read an extra tag after a duplicate and report a third default if one follows."
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 49,
+      "op": "extra",
+      "original": "let case_count = clauses.len() - usize::from(default.is_some());",
+      "replacement": "if clauses.len() > 70_000 { return Err(PlanError::Capacity); }\n    let case_count = clauses.len() - usize::from(default.is_some());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Output clause count incorrectly limited by a compact backend."
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 49,
+      "op": "extra",
+      "original": "let case_count = clauses.len() - usize::from(default.is_some());",
+      "replacement": "let case_count = clauses.len();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v2",
+        "vector_v4",
+        "vector_v5"
+      ],
+      "class": null,
+      "note": "Use clause count as case count even when default exists."
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 49,
+      "op": "extra",
+      "original": "let case_count = clauses.len() - usize::from(default.is_some());",
+      "replacement": "let case_count = clauses.len().saturating_sub(1);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_staged_case_indices",
+        "vector_v3",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs"
+      ],
+      "class": null,
+      "note": "Count all but one clause as a case, whether default exists or not."
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "        .checked_add(case_count)\n        .and_then(|count| count.checked_add(4))",
+      "replacement": "        .checked_add(case_count)\n        .and_then(|count| count.checked_add(3))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_staged_case_indices",
+        "adv-wide-switch-plan::each_owned_plan_can_be_borrowed_repeatedly_after_its_input_drops",
+        "vector_v1"
+      ],
+      "class": null,
+      "note": "Count only significant instructions, omitting LeaveScope from total."
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "        .checked_add(case_count)\n        .and_then(|count| count.checked_add(4))",
+      "replacement": "        .checked_add(clauses.len())\n        .and_then(|count| count.checked_add(4))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default"
+      ],
+      "class": null,
+      "note": "Count is based on maximum layout rather than actual test count."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 56,
+      "op": "extra",
+      "original": "    let mut steps = Vec::new();",
+      "replacement": "    let mut steps = Vec::new();\n    steps.push(Step::Discriminant);\n    steps.clear();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_before_the_first_output_write"
+      ],
+      "class": null,
+      "note": "Place allocation after the first output step, as in incremental lowering."
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 58,
+      "op": "extra",
+      "original": "steps\n        .try_reserve_exact(step_count)\n        .map_err(|_| PlanError::Capacity)?;",
+      "replacement": "steps.try_reserve_exact(0).map_err(|_| PlanError::Capacity)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-switch-plan-resources::reservation_failure_returns_capacity_for_a_large_plan",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_staged_case_indices",
+        "adv-switch-plan-resources::reserves_before_the_first_output_write"
+      ],
+      "class": null,
+      "note": "Output reservation grows on each push and may panic or abort instead of returning Capacity."
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": ".try_reserve_exact(step_count)",
+      "replacement": ".try_reserve_exact(step_count | 1)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "SWITCH-PLAN-WORK-1 requires computing the actual step count and reserving enough storage. S42 preserves the count and rounds up only the reservation by at most one slot. The reservation upper bound is unpromised, including a possible Capacity difference at an exact allocator limit. S12 instead computes the wrong total when a default exists."
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "steps.push(Step::Discriminant);\n    steps.push(Step::EnterScope);",
+      "replacement": "steps.push(Step::EnterScope);\n    steps.push(Step::Discriminant);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "adv-wide-switch-plan::each_owned_plan_can_be_borrowed_repeatedly_after_its_input_drops",
+        "vector_v1",
+        "vector_v2",
+        "vector_v3"
+      ],
+      "class": null,
+      "note": "Reserve the first slots by emitting scope entry before discriminant."
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "steps.push(Step::Discriminant);\n    steps.push(Step::EnterScope);",
+      "replacement": "steps.push(Step::Discriminant);\n    if !clauses.is_empty() { steps.push(Step::EnterScope); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_before_the_first_output_write",
+        "adv-wide-switch-plan::each_owned_plan_can_be_borrowed_repeatedly_after_its_input_drops",
+        "vector_v1",
+        "matches_reference_for_all_short_inputs"
+      ],
+      "class": null,
+      "note": "An empty switch optimizes away scope entry."
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+      "replacement": "for (clause, tag) in clauses.to_vec().iter().enumerate() {\n        if *tag == Clause::Case",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone"
+      ],
+      "class": null,
+      "note": "Cache a copy of input to simplify lowering, adding linear auxiliary storage."
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+      "replacement": "let indices: Vec<_> = clauses.iter().enumerate().filter(|(_, tag)| **tag == Clause::Case).collect();\n    for (clause, tag) in indices {\n        if *tag == Clause::Case",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_staged_case_indices"
+      ],
+      "class": null,
+      "note": "Store the whole sequence of case indices separately before emitting tests."
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+      "replacement": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case {\n            if default.is_some_and(|index| clause > index) { break; }\n        }\n        if *tag == Clause::Case",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v4",
+        "vector_v5",
+        "matches_reference_for_all_short_inputs"
+      ],
+      "class": null,
+      "note": "Case scan stops after Default as if default terminated selector matching."
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+      "replacement": "for (clause, tag) in clauses.iter().enumerate().skip(default.map_or(0, |i| i + 1)).chain(clauses.iter().enumerate().take(default.map_or(0, |i| i + 1))) {\n        if *tag == Clause::Case",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v4",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs"
+      ],
+      "class": null,
+      "note": "Case scan orders selectors after default first."
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "for (clause, tag) in clauses.iter().enumerate() {\n        if *tag == Clause::Case",
+      "replacement": "for (clause, tag) in clauses.iter().enumerate() {\n        if matches!(*tag, Clause::Case | Clause::Default)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v2",
+        "vector_v4",
+        "vector_v5"
+      ],
+      "class": null,
+      "note": "Emits an extra Test for the default marker."
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "            steps.push(Step::Test {\n                clause,",
+      "replacement": "            steps.push(Step::Test {\n                clause: clause & 0xffff,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Store clause index in a 16-bit field for the Test step."
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "on_match: first_body + clause,",
+      "replacement": "on_match: (first_body + clause) & 0xffff,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "plans_sixty_five_thousand_five_hundred_thirty_six_cases"
+      ],
+      "class": null,
+      "note": "Use full step indexing through an unsigned 16-bit temporary."
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "on_match: first_body + clause,",
+      "replacement": "on_match: first_body + default.filter(|index| *index > 512 && *index < clause).map_or(clause, |index| clause - index),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Case scan uses suffix-relative ordinal for clauses following a wide default index."
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "on_match: first_body + clause,",
+      "replacement": "on_match: first_body,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v3",
+        "vector_v4",
+        "vector_v5",
+        "matches_reference_for_all_short_inputs"
+      ],
+      "class": null,
+      "note": "Every match lands on the first body instead of its own."
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "on_match: first_body + clause,",
+      "replacement": "on_match: first_body + clause + 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v3",
+        "vector_v4",
+        "vector_v5",
+        "vector_v6"
+      ],
+      "class": null,
+      "note": "Successful match lands one step past its own body."
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "on_match: first_body + clause,",
+      "replacement": "on_match: if clause == 0 { 0 } else { first_body + clause },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v3",
+        "vector_v4",
+        "vector_v6",
+        "matches_reference_for_all_short_inputs"
+      ],
+      "class": null,
+      "note": "Predecessor address zero points to the entry step."
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+      "replacement": "to: default.map_or(leave_scope, |clause| (first_body + clause) & 0xffff),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Store the default target in a 16-bit jump-address field."
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+      "replacement": "to: default.map_or(leave_scope & 0xffff, |clause| first_body + clause),",
+      "outcome": "killed",
+      "killedBy": [
+        "plans_sixty_five_thousand_five_hundred_thirty_six_cases"
+      ],
+      "class": null,
+      "note": "Store the no-default target in a 16-bit jump-address field."
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+      "replacement": "to: default.map_or(if clauses.is_empty() { leave_scope } else { first_body }, |clause| first_body + clause),",
+      "outcome": "killed",
+      "killedBy": [
+        "vector_v3",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs",
+        "plans_sixty_five_thousand_five_hundred_thirty_six_cases"
+      ],
+      "class": null,
+      "note": "Route unmatched discrimination to the first clause, even without default."
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+      "replacement": "to: default.map_or(leave_scope, |clause| first_body + clause.saturating_sub(1)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v4",
+        "vector_v6",
+        "matches_reference_for_all_short_inputs",
+        "matches_reference_for_seeded_valid_and_invalid_inputs"
+      ],
+      "class": null,
+      "note": "Default branch uses case ordinal rather than clause position."
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "to: default.map_or(leave_scope, |clause| first_body + clause),",
+      "replacement": "to: default.filter(|clause| *clause < 65_536).map_or(leave_scope, |clause| first_body + clause),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "When default is the last clause in a wide switch, treat it as absence."
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 83,
+      "op": "extra",
+      "original": "for clause in 0..clauses.len()",
+      "replacement": "for clause in (0..clauses.len()).rev()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v3",
+        "vector_v4",
+        "vector_v5",
+        "vector_v6"
+      ],
+      "class": null,
+      "note": "Emit bodies in reverse emission order."
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 83,
+      "op": "extra",
+      "original": "for clause in 0..clauses.len()",
+      "replacement": "for clause in 0..clauses.len().saturating_sub(1)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-switch-plan-resources::reservation_failure_returns_capacity_for_a_large_plan",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_an_input_clone",
+        "adv-switch-plan-resources::plans_within_a_budget_that_cannot_hold_staged_case_indices",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Tail body omitted for empty-body representation."
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "steps.push(Step::Body { clause });",
+      "replacement": "steps.push(Step::Body { clause: clause & 0xffff });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Store clause index in a 16-bit field for the Body step."
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "steps.push(Step::Body { clause });",
+      "replacement": "if Some(clause) != default { steps.push(Step::Body { clause }); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v2",
+        "vector_v4",
+        "vector_v5"
+      ],
+      "class": null,
+      "note": "Default body omitted from fallthrough sequence."
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "steps.push(Step::Body { clause });",
+      "replacement": "steps.push(Step::Body { clause: clause % 65_536 });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Body indices restart at 65,536."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "steps.push(Step::Body { clause });",
+      "replacement": "if !(default.is_some() && clauses.len() > 512 && clause == clauses.len() - 1) { steps.push(Step::Body { clause }); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses"
+      ],
+      "class": null,
+      "note": "Large valid mixed switches omit their matching tail body."
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "steps.push(Step::LeaveScope);",
+      "replacement": "steps.insert(first_body, Step::LeaveScope);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v2",
+        "vector_v3",
+        "vector_v4",
+        "vector_v5"
+      ],
+      "class": null,
+      "note": "Restores outer scope before running bodies."
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "steps.push(Step::LeaveScope);",
+      "replacement": "steps.push(Step::LeaveScope);\n    if default.is_some() { steps.push(Step::LeaveScope); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-switch-plan-resources::reserves_the_actual_step_count_with_a_default",
+        "adv-wide-switch-plan::keeps_full_width_mixed_addresses",
+        "vector_v2",
+        "vector_v4",
+        "vector_v5"
+      ],
+      "class": null,
+      "note": "A generated epilogue is included twice for switches containing default."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

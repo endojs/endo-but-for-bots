@@ -1,0 +1,82 @@
+{
+  "6": [
+    "gap",
+    "SWITCH-PLAN-INPUT-1 requires validating all clause tags until the second default; the cap omits clause 65538."
+  ],
+  "7": [
+    "gap",
+    "SWITCH-PLAN-WORK-1 prohibits an arbitrary clause-count limit; a valid 70001-clause input is representable and allocatable."
+  ],
+  "8": [
+    "gap",
+    "SWITCH-PLAN-INPUT-1 gives the second Default precedence over output Capacity; a large invalid input masks it."
+  ],
+  "12": [
+    "gap",
+    "SWITCH-PLAN-WORK-1 requires computing the total step count; an input with a default makes the count used for reservation one too large, although Step output still matches."
+  ],
+  "13": [
+    "gap",
+    "SWITCH-PLAN-WORK-1 requires fallible output reservation before emission; relying on growth during pushes changes the resource failure path."
+  ],
+  "14": [
+    "gap",
+    "SWITCH-PLAN-INPUT-1 requires duplicate detection before reserving output storage; premature staging reservation can mask DuplicateDefault and also adds linear auxiliary allocation under SWITCH-PLAN-WORK-1."
+  ],
+  "15": [
+    "gap",
+    "SWITCH-PLAN-WORK-1 requires constant auxiliary storage; a clone of the clauses grows with input length."
+  ],
+  "16": [
+    "gap",
+    "SWITCH-PLAN-WORK-1 requires constant auxiliary storage; staging the Case indices grows with input length."
+  ],
+  "18": [
+    "gap",
+    "SWITCH-PLAN-TEST-1 uses the actual input position as the selector clause; a Case after index 65535 uses a wrapped position."
+  ],
+  "19": [
+    "gap",
+    "SWITCH-PLAN-BODY-1 uses the actual input position as the body clause; a clause after index 65535 uses a wrapped position."
+  ],
+  "20": [
+    "gap",
+    "SWITCH-PLAN-DEFAULT-1 requires dispatch to the actual default body's full-width step index, even above 65535."
+  ],
+  "24": [
+    "gap",
+    "SWITCH-PLAN-DEFAULT-1 requires a jump to the default body even if its clause index is 65536 or later."
+  ],
+  "26": [
+    "gap",
+    "SWITCH-PLAN-TEST-1 requires cases after a default to jump to their own bodies; a wide default position incorrectly offsets every following case's destination."
+  ],
+  "35": [
+    "gap",
+    "SWITCH-PLAN-BODY-1 requires the full clause index rather than its index modulo 65536."
+  ],
+  "40": [
+    "gap",
+    "SWITCH-PLAN-LAYOUT-1 requires steps() to expose the whole owned plan at every admitted length."
+  ],
+  "42": [
+    "equivalent",
+    "SWITCH-PLAN-WORK-1 requires calculating the exact total and reserving sufficient output storage, but does not constrain the allocation capacity or require that the reservation request match the length exactly. This rounds the reservation upward by at most one slot and exposes the same plan."
+  ],
+  "43": [
+    "gap",
+    "SWITCH-PLAN-WORK-1 requires reserving the full output before writing the first step, even if that premature step is later cleared."
+  ],
+  "44": [
+    "gap",
+    "SWITCH-PLAN-BODY-1 requires a body for every clause; a wide mixed switch loses its final body, violating SWITCH-PLAN-LAYOUT-1 as well."
+  ],
+  "45": [
+    "gap",
+    "The Contract exhaustively declares Step variants without non_exhaustive. An extra variant breaks an external exhaustive match despite the shapes tested by SWITCH-PLAN-LAYOUT-1 still looking the same."
+  ],
+  "46": [
+    "gap",
+    "SWITCH-PLAN-LAYOUT-1 promises stable repeated borrows after the input drops; a third borrow of a large plan spuriously produces an empty slice."
+  ]
+}
