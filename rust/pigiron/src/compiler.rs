@@ -43,6 +43,7 @@ pub enum ScriptProfile {
     DurableSet = 24,
     SetComposition = 25,
     NativeErrors = 26,
+    AggregateError = 27,
 }
 
 impl ScriptProfile {
@@ -148,6 +149,9 @@ impl ScriptProfile {
     pub const fn supports_native_errors(self) -> bool {
         self.includes(Self::NativeErrors)
     }
+    pub const fn supports_aggregate_error(self) -> bool {
+        self.includes(Self::AggregateError)
+    }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_set_composition() {
@@ -205,6 +209,7 @@ impl ScriptProfile {
             Self::DurableSet => "pigiron-script-work-24",
             Self::SetComposition => "pigiron-script-work-25",
             Self::NativeErrors => "pigiron-script-work-26",
+            Self::AggregateError => "pigiron-script-work-27",
         }
     }
 }

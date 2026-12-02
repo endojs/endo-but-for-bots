@@ -59,6 +59,7 @@ pub enum ErrorKind {
     Error,
     EvalError,
     URIError,
+    AggregateError,
 }
 
 impl ErrorKind {
@@ -71,6 +72,7 @@ impl ErrorKind {
             Self::Error => "Error",
             Self::EvalError => "EvalError",
             Self::URIError => "URIError",
+            Self::AggregateError => "AggregateError",
         }
     }
 
@@ -83,6 +85,7 @@ impl ErrorKind {
             Self::Error => "Error.prototype",
             Self::EvalError => "EvalError.prototype",
             Self::URIError => "URIError.prototype",
+            Self::AggregateError => "AggregateError.prototype",
         }
     }
 
@@ -101,6 +104,7 @@ impl ErrorKind {
             Self::Error => Some(0x16),
             Self::EvalError => Some(0x17),
             Self::URIError => Some(0x18),
+            Self::AggregateError => Some(0x19),
             _ => None,
         }
     }
@@ -211,13 +215,21 @@ impl Native {
         manifest::intrinsic(name).map(ManifestId::from)
     }
 
-    pub(crate) fn error_constructor_kind(self) -> Option<ErrorKind> {
+    pub(crate) fn error_constructor_kind(self, profile: ScriptProfile) -> Option<ErrorKind> {
         match self {
+            Self::ErrorConstructor(ErrorKind::AggregateError)
+                if !profile.supports_aggregate_error() =>
+            {
+                None
+            }
             Self::ErrorConstructor(kind) => Some(kind),
             _ => match self.manifest_id()?.name() {
                 "Error" => Some(ErrorKind::Error),
                 "EvalError" => Some(ErrorKind::EvalError),
                 "URIError" => Some(ErrorKind::URIError),
+                "AggregateError" if profile.supports_aggregate_error() => {
+                    Some(ErrorKind::AggregateError)
+                }
                 _ => None,
             },
         }
@@ -373,6 +385,47 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
         }
     }
     record
+}
+
+/// Width of the canonical Heap Value, without materializing its encoding.
+pub(crate) fn encoded_value_width(value: &Value) -> usize {
+    match value {
+        Value::Undefined | Value::Null | Value::Bool(_) => 1,
+        Value::Number(_) | Value::Object(_) | Value::DynamicSymbol(_) => 9,
+        Value::String(units) => 1 + 2 * units.len(),
+        Value::Symbol(id) => 1 + id.name().len(),
+        Value::Native(native) => match native {
+            Native::ByteOut { .. } => 14,
+            Native::ErrorConstructor(kind) | Native::ErrorPrototype(kind)
+                if kind.selector().is_some() =>
+            {
+                3
+            }
+            Native::ErrorConstructor(_)
+            | Native::ErrorPrototype(_)
+            | Native::Intrinsic(_)
+            | Native::AdditionalIntrinsic(_) => {
+                2 + native
+                    .intrinsic_identity()
+                    .expect("intrinsic identity")
+                    .name()
+                    .len()
+            }
+            Native::Map
+            | Native::MapGet
+            | Native::MapHas
+            | Native::MapSet
+            | Native::MapDelete
+            | Native::Uint8Array
+            | Native::Uint8ArraySubarray
+            | Native::ObjectToString
+            | Native::ObjectValueOf
+            | Native::Promise
+            | Native::PromiseThen
+            | Native::PromiseSpecies
+            | Native::PromisePrototype => 2,
+        },
+    }
 }
 
 pub(super) fn encode_map_key(value: &Value) -> Vec<u8> {

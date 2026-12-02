@@ -20,7 +20,8 @@ pub use crate::store::{
 use crate::store::{
     add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
     selected_format, validate_artifact_key, ConsumerEnrollment, Store, StoreGroup,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
     BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
     CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -427,6 +428,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | DURABLE_SET_FORMAT
         | SET_COMPOSITION_FORMAT
         | NATIVE_ERRORS_FORMAT
+        | AGGREGATE_ERROR_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1310,6 +1312,15 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_aggregate_error_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1329,6 +1340,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_native_errors_format(&mut self) -> Result<(), StoreError> {
         self.select_format(NATIVE_ERRORS_FORMAT)
+    }
+    fn enable_aggregate_error_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(AGGREGATE_ERROR_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

@@ -565,7 +565,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.check_native(*native)?;
         self.charge(1)?;
         if self.profile.supports_native_errors() {
-            if let Some(kind) = native.error_constructor_kind() {
+            if let Some(kind) = native.error_constructor_kind(self.profile) {
                 return self.construct_native_error(kind, &Value::Native(*native), args);
             }
         }
@@ -859,9 +859,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 Value::Native(native)
                     if self.profile.supports_native_errors()
-                        && native.error_constructor_kind().is_some() =>
+                        && native.error_constructor_kind(self.profile).is_some() =>
                 {
-                    let kind = native.error_constructor_kind().expect("Error constructor");
+                    let kind = native
+                        .error_constructor_kind(self.profile)
+                        .expect("Error constructor");
                     return self.with_call_depth(|vm| {
                         vm.check_native(*native)?;
                         vm.charge(1)?;

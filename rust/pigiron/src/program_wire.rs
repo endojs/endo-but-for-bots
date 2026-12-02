@@ -121,12 +121,13 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DURABLE_SET_FORMAT,
-    EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
-    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
+    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT,
+    COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
+    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT,
+    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -154,6 +155,7 @@ const BOXED_SCALARS_HEADER: [u8; 12] = [1, 0, 23, 0, 1, 0, 0, 0, 255, 255, 127, 
 const DURABLE_SET_HEADER: [u8; 12] = [1, 0, 24, 0, 1, 0, 0, 0, 255, 255, 255, 0];
 const SET_COMPOSITION_HEADER: [u8; 12] = [1, 0, 25, 0, 1, 0, 0, 0, 255, 255, 255, 1];
 const NATIVE_ERRORS_HEADER: [u8; 12] = [1, 0, 26, 0, 1, 0, 0, 0, 255, 255, 255, 3];
+const AGGREGATE_ERROR_HEADER: [u8; 12] = [1, 0, 27, 0, 1, 0, 0, 0, 255, 255, 255, 7];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -280,6 +282,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         DURABLE_SET_FORMAT => ScriptProfile::DurableSet,
         SET_COMPOSITION_FORMAT => ScriptProfile::SetComposition,
         NATIVE_ERRORS_FORMAT => ScriptProfile::NativeErrors,
+        AGGREGATE_ERROR_FORMAT => ScriptProfile::AggregateError,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -322,6 +325,9 @@ pub(crate) fn initialize_profile(
             group.enable_set_composition_format()
         }
         (ScriptProfile::Core, ScriptProfile::NativeErrors) => group.enable_native_errors_format(),
+        (ScriptProfile::Core, ScriptProfile::AggregateError) => {
+            group.enable_aggregate_error_format()
+        }
         (ScriptProfile::Core, ScriptProfile::GuestSymbols) => group.enable_guest_symbols_format(),
         (ScriptProfile::Core, ScriptProfile::ExactMath) => group.enable_exact_math_format(),
         (ScriptProfile::Core, ScriptProfile::ObjectMethods) => group.enable_object_methods_format(),
@@ -373,6 +379,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::DurableSet => &DURABLE_SET_HEADER,
         ScriptProfile::SetComposition => &SET_COMPOSITION_HEADER,
         ScriptProfile::NativeErrors => &NATIVE_ERRORS_HEADER,
+        ScriptProfile::AggregateError => &AGGREGATE_ERROR_HEADER,
     }
 }
 
@@ -826,6 +833,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == DURABLE_SET_HEADER => ScriptProfile::DurableSet,
         header if header == SET_COMPOSITION_HEADER => ScriptProfile::SetComposition,
         header if header == NATIVE_ERRORS_HEADER => ScriptProfile::NativeErrors,
+        header if header == AGGREGATE_ERROR_HEADER => ScriptProfile::AggregateError,
         header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
         header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
         header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,

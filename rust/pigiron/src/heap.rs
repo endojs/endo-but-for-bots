@@ -49,8 +49,8 @@ pub(crate) use string_iterator::validate_transfer_point as validate_string_itera
 pub(crate) use string_object::{
     string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
 };
-pub(crate) use value::decode_value_for_profile;
 pub use value::{decode_value, encode_value, DynamicSymbolId, ErrorKind, Native, ObjectId, Value};
+pub(crate) use value::{decode_value_for_profile, encoded_value_width};
 
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup};
 
@@ -219,6 +219,9 @@ impl Object {
             [0x16] if profile.supports_native_errors() => Ok(Self::Error(ErrorKind::Error)),
             [0x17] if profile.supports_native_errors() => Ok(Self::Error(ErrorKind::EvalError)),
             [0x18] if profile.supports_native_errors() => Ok(Self::Error(ErrorKind::URIError)),
+            [0x19] if profile.supports_aggregate_error() => {
+                Ok(Self::Error(ErrorKind::AggregateError))
+            }
             [9, rest @ ..] => {
                 let length = u32_record(rest)?;
                 if length as usize > MAX_STRING_UNITS {
@@ -244,7 +247,7 @@ pub(crate) fn validate_native_error_transfer_point(
 ) -> Result<(), StoreError> {
     if key.space == Space::Heap
         && matches!(key.key.as_slice(), [1, id @ ..] if id.len() == 8)
-        && matches!(record.first(), Some(0x08 | 0x16 | 0x17 | 0x18))
+        && matches!(record.first(), Some(0x08 | 0x16..=0x19))
     {
         ObjectId::read(&key.key[1..])?;
         Object::decode(record, profile.has_indexed_maps(), profile)?;
@@ -372,6 +375,11 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::ArrayBuffer => Object::ArrayBuffer(0),
             ObjectKind::Promise => Object::Promise,
             ObjectKind::Error(kind) => {
+                if kind == ErrorKind::AggregateError
+                    && !self.script_profile().supports_aggregate_error()
+                {
+                    return Err(corrupt("AggregateError requires checkpoint format 27"));
+                }
                 if kind.extended_object_tag().is_some()
                     && !self.script_profile().supports_native_errors()
                 {
@@ -752,6 +760,26 @@ mod native_error_header_tests {
     use super::*;
     use crate::compiler::ScriptProfile;
     use crate::store::{MemoryStore, Store};
+
+    #[test]
+    fn aggregate_error_header_is_scoped_to_its_profile() {
+        let profile = ScriptProfile::AggregateError;
+        let object = Object::Error(ErrorKind::AggregateError);
+        assert_eq!(object.encode(), [0x19]);
+        assert_eq!(
+            Object::decode(&[0x19], true, profile).unwrap().kind(),
+            object.kind()
+        );
+        assert!(Object::decode(&[0x19, 0], true, profile).is_err());
+        assert!(Object::decode(&[8, 5], true, profile).is_err());
+        let older = ScriptProfile::NativeErrors;
+        assert!(Object::decode(&[0x19], true, older).is_err());
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        crate::vm::create_native_errors_compartment(&mut group, 1, &[]).unwrap();
+        group.begin_delivery().unwrap();
+        assert!(Heap::new(&mut group).allocate(object.kind()).is_err());
+    }
 
     #[test]
     fn native_errors_use_exact_profile_specific_headers() {

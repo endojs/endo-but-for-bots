@@ -14,10 +14,10 @@ pub(crate) use compartment::is_guest_compartment;
 mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
-    run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE,
-    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
-    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
+    BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
+    CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -329,6 +329,19 @@ pub fn create_native_errors_compartment(
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::NativeErrors)
 }
+/// Provision a compartment with AggregateError.
+pub fn create_aggregate_error_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::AggregateError,
+    )
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -590,6 +603,7 @@ fn execute_granted_delivery(
         ),
         call_depth: 0,
         active_array_iterators: Vec::new(),
+        aggregate_error_list: Default::default(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         meter_artifact_loads: false,
         fuel: FuelAccounting {
@@ -768,6 +782,7 @@ struct Vm<'a, G: StoreGroup> {
     frame: Frame,
     call_depth: u32,
     active_array_iterators: Vec<ObjectId>,
+    aggregate_error_list: realm::native_errors::ListUsage,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     meter_artifact_loads: bool,
     fuel: FuelAccounting,

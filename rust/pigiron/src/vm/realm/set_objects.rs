@@ -261,6 +261,7 @@ mod tests {
             frame: Frame::new(1, global, global_value.clone(), Some(identity), Vec::new()),
             call_depth: 0,
             active_array_iterators: Vec::new(),
+            aggregate_error_list: Default::default(),
             code_cache: Default::default(),
             meter_artifact_loads: false,
             fuel: FuelAccounting {

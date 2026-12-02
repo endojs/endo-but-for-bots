@@ -30,6 +30,8 @@ pub const SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE;
 pub const NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE;
+pub const AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +110,7 @@ fn execute<G: StoreGroup>(
         frame,
         call_depth: 0,
         active_array_iterators: Vec::new(),
+        aggregate_error_list: Default::default(),
         code_cache: BTreeMap::new(),
         meter_artifact_loads: true,
         fuel: *fuel,

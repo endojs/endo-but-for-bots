@@ -470,7 +470,7 @@ fn cold_child() {
     }
     if matches!(
         mode.as_str(),
-        "bitwise" | "boxed" | "set" | "composition" | "errors"
+        "bitwise" | "boxed" | "set" | "composition" | "errors" | "aggregate"
     ) {
         let store = SqliteStore::open(path).unwrap();
         println!("PROFILE_FUEL {}", publish_profile_reply(&store, &mode));
@@ -710,6 +710,33 @@ fn cold_native_error_reply_preserves_the_thrown_object_and_its_cyclic_cause() {
     cold_profile_reply(ScriptProfile::NativeErrors, "errors", SETUP, 45);
 }
 
+#[test]
+fn aggregate_error_survives_resolver_delivery_and_preserves_shared_entries() {
+    const SETUP: &str = r#"
+        const gate = new Promise(resolve => { globalThis.reply = resolve; });
+        (async function () {
+            const key = {};
+            const error = AggregateError([key, undefined, key], 'aggregate', { cause: key });
+            key.owner = error;
+            const saved = error.errors;
+            Object.setPrototypeOf(error, null);
+            harden(saved);
+            const value = await gate;
+            try { await Promise.reject(error); }
+            catch (caught) {
+                const ok = caught === error && caught.errors === saved && saved.length === 3
+                    && saved[0] === key && saved[2] === key && key.owner === caught
+                    && saved[1] === undefined && Object.prototype.hasOwnProperty.call(saved, '1')
+                    && caught.cause === key && caught.message === 'aggregate'
+                    && Object.getPrototypeOf(caught) === null && Object.isFrozen(saved)
+                    && Object.prototype.toString.call(caught) === '[object Error]';
+                out(new Uint8Array([ok ? value + saved.length : 0]));
+            }
+        })();
+    "#;
+    cold_profile_reply(ScriptProfile::AggregateError, "aggregate", SETUP, 45);
+}
+
 fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
     let warm_fixture = Fixture::new();
     let warm = SqliteStore::open(warm_fixture.path()).unwrap();
@@ -814,6 +841,13 @@ fn provision_profile_reply(
                 "pigiron-script-work-26",
             )
         }
+        ScriptProfile::AggregateError => {
+            pigiron::vm::create_aggregate_error_compartment(&mut group, 1, &globals).unwrap();
+            (
+                pigiron::store::AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-27",
+            )
+        }
         _ => panic!("unexpected fixture profile"),
     };
 
@@ -876,6 +910,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
         "set" => "pigiron-script-work-24+consumer-invoke-1",
         "composition" => "pigiron-script-work-25+consumer-invoke-1",
         "errors" => "pigiron-script-work-26+consumer-invoke-1",
+        "aggregate" => "pigiron-script-work-27+consumer-invoke-1",
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);
