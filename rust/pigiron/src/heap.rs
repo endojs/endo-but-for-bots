@@ -350,7 +350,7 @@ pub struct Heap<'a, G> {
     initialization: bool,
     last_allocated: Option<u64>,
     // A persisted enumerating header is valid only while this VM is driving it.
-    enumerating_combinators: std::collections::HashSet<u64>,
+    enumerating_combinators: std::collections::BTreeSet<u64>,
     set_captures: set::CaptureJournal,
 }
 
