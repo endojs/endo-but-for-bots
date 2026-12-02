@@ -157,6 +157,11 @@ methods and length zero, `Object.prototype` has an immutable null prototype, and
   canonical functions whose [[Call]] and [[Construct]] throw TypeError.
   Neither is installed as an initial global. Shared harden and lockdown dispatch
   under the realm contract. Runtime compilation is outside this profile.
+- **INTRINSIC-LIBRARY-1** — The profile 5 installation includes the staged String,
+  Array and Function entries below. This unit provides their metadata. The VM
+  owns and verifies dispatch, primitive boxing and the corresponding internal slots.
+  The [Script library integration registry](../registries/script-bindings-and-operators.md)
+  defines the execution obligations at these native call sites.
 
 ### Shape
 
@@ -192,7 +197,7 @@ length and name in that order.
 | Object ctor(1) | Function.prototype | prototype=Object.prototype, create/2, defineProperty/3, freeze/1, getOwnPropertyDescriptor/2, getPrototypeOf/1, isExtensible/1, isFrozen/1, keys/1, preventExtensions/1, setPrototypeOf/2 |
 | Reflect | Object.prototype | ownKeys/1, @toStringTag="Reflect" |
 | Array ctor(1) | Function.prototype | prototype=Array.prototype |
-| Array.prototype | Object.prototype | length=0, constructor=Array |
+| Array.prototype | Object.prototype | length=0, constructor=Array, join/1, map/1 |
 | Map new(0) | Function.prototype | prototype=Map.prototype |
 | Map.prototype | Object.prototype | constructor=Map, delete/1, get/1, has/1, set/2, get size, @toStringTag="Map" |
 | ArrayBuffer new(1) | Function.prototype | prototype=ArrayBuffer.prototype |
@@ -205,6 +210,8 @@ length and name in that order.
 | Symbol.prototype | Object.prototype | constructor=Symbol, get description, toString/0, valueOf/0, @toPrimitive/1, @toStringTag="Symbol" |
 | Promise new(1) | Function.prototype | prototype=Promise.prototype, get @species |
 | Promise.prototype | Object.prototype | constructor=Promise, then/2, @toStringTag="Promise" |
+| String ctor(1) | Function.prototype | prototype=String.prototype |
+| String.prototype | Object.prototype | length=0, constructor=String, toString/0, valueOf/0 |
 | Error ctor(1) | Function.prototype | prototype=Error.prototype |
 | Error.prototype | Object.prototype | constructor=Error, message="", name="Error", toString/0 |
 | each native Error X ctor(1) | Error | prototype=X.prototype |
@@ -222,7 +229,7 @@ enumerated object set.
 The initial globals in order are `globalThis`, `Infinity`, `NaN`, `undefined`,
 `AggregateError`, `Array`, `ArrayBuffer`, `Compartment`, `Error`,
 `EvalError`, `Map`, `Object`, `Promise`, `RangeError`, `ReferenceError`,
-`Reflect`, `Symbol`, `SyntaxError`, `TypeError`, `Uint8Array`, `URIError`,
+`Reflect`, `String`, `Symbol`, `SyntaxError`, `TypeError`, `Uint8Array`, `URIError`,
 `harden`, and `lockdown`.
 `Infinity` is NumberBits(0x7ff0000000000000), `NaN` is
 NumberBits(0x7ff8000000000000), and `undefined` is Undefined.
@@ -270,6 +277,18 @@ The remaining entries are Object values with matching canonical names.
   length 1 and 0 respectively. Both have native call and absent construct.
   The function and async function prototype constructor descriptors refer to
   distinct inert IDs, each with ThrowTypeError in both dispatch slots.
+- **INTRINSIC-LIBRARY-1** — String has own string keys length, name, prototype,
+  in order, with values 1, "String", and String.prototype. String.prototype has
+  own string keys length, constructor, toString, valueOf, in order. Its length is
+  0 and its constructor resolves to the same String ID as the initial global.
+  Array.prototype has own string keys length, constructor, join, map, in order.
+  Join, map, call and the hasInstance method each have length 1. Both String
+  methods have length 0. All six resolve to distinct callable,
+  nonconstructible IDs with prototype Function.prototype and own keys length,
+  name, in order. Each function name is its property name except hasInstance,
+  which is "[Symbol.hasInstance]". The string key "Symbol.hasInstance" misses
+  on Function.prototype. All descriptors in these shapes have all flags false,
+  and all canonical objects in these shapes are nonextensible.
 
 ## Decisions
 
@@ -289,3 +308,11 @@ None for the bootstrap graph. See the release inventory for remaining profile wo
 - ecma262
 - ecma262-realm
 - ecma262-integrity
+
+The staged library operations use the ECMAScript 2025 clauses for
+[String objects](https://262.ecma-international.org/16.0/#sec-string-objects),
+[String exotic objects](https://262.ecma-international.org/16.0/#sec-string-exotic-objects),
+[Function.prototype.call](https://262.ecma-international.org/16.0/#sec-function.prototype.call),
+[Function.prototype [ @@hasInstance ]](https://262.ecma-international.org/16.0/#sec-function.prototype-@@hasinstance),
+[Array.prototype.join](https://262.ecma-international.org/16.0/#sec-array.prototype.join)
+and [Array.prototype.map](https://262.ecma-international.org/16.0/#sec-array.prototype.map).

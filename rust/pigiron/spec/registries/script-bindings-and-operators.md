@@ -285,3 +285,62 @@ The cases produce the same ordered observations with site-local assertions.
 | LANG-PROFILE-1, LANG-BINDINGS-1 | `let x = '4'; emit(x--); emit(--x); x\n++x; emit(x);` and separately `++f()`, `eval++`, `const c = 1; c++`, `typeof missing++`. | Emits 4, 2, 3. The line break separates a postfix candidate into a new prefix statement. The next two fixtures are early errors. Last two throw TypeError and ReferenceError at runtime respectively. |
 | AOT-VERIFY-1, AOT-RESTART-1 | Mutate an artifact's update mode, declaration count/name, selected function index, unknown flag, self flag with an empty name, or branch target to the prologue. Corrupt an instance's persisted prototype edge. | All malformed artifacts fail verification and the malformed edge fails through the storage channel before dependent guest work. Older tuples reject the new artifact encoding. |
 | METER-BOUNDARY-1, TURN-EFFECT-1, BROWSER-PARITY-1 | Publish a closure and receiver. In later delivery, exhaust fuel during global name preflight, then in separate attempts during update conversion and receiver allocation before construction. Retry each with the control budget across native and browser. | Failure preserves the prior checkpoint and exposes no staged effects. Retry has matching fuel, observations and identities with the uninterrupted control. |
+
+## Native library execution
+
+The VM implements the following ECMAScript 2025 operations for the canonical identities
+in the [intrinsic manifest](../nodes/intrinsic-manifest.md).
+
+- A call of String with no arguments returns the empty string. With a Symbol
+  argument it returns SymbolDescriptiveString. With any other argument it
+  returns ToString of that argument, including the string conversion hint and
+  any abrupt completion. An explicit undefined argument produces "undefined".
+- String.prototype is the canonical String exotic object with an empty
+  [[StringData]] slot. String.prototype.toString and String.prototype.valueOf
+  both return thisStringValue of the receiver, which accepts a primitive String
+  or an object with [[StringData]] and throws TypeError otherwise. A primitive
+  String property lookup sees its own virtual length and indexed descriptors
+  before continuing at String.prototype, with the primitive as the receiver
+  for inherited accessors. Length counts UTF-16 code units. Each in-range
+  canonical index holds one code unit and is enumerable, nonwritable and
+  nonconfigurable. Length is nonenumerable, nonwritable and nonconfigurable.
+  ToObject on a String primitive creates a fresh String exotic object with
+  that StringData and prototype String.prototype, with its virtual indices
+  ordered before length. Construction converts the input with ToString
+  (empty string when omitted), selects the prototype via NewTarget and creates
+  a fresh String exotic object. A non-object NewTarget prototype falls back to
+  the canonical String.prototype. Construction with a Symbol throws TypeError.
+- Function.prototype.call requires a callable receiver and forwards the
+  first argument as thisArgument, or undefined if absent, and the remaining
+  arguments as the argument list. Return the target call's result or abrupt
+  completion. Function.prototype[@@hasInstance] returns OrdinaryHasInstance
+  of the receiver and first argument, with absent argument treated as
+  undefined. Both native objects have distinct identities.
+- Array.prototype.map and Array.prototype.join are generic. Both start with
+  ToObject of the receiver and LengthOfArrayLike. Map then requires a callable
+  first argument, creates the destination via ArraySpeciesCreate, and visits the
+  captured range in order. For each present index, including inherited ones,
+  it reads the value and calls the callback with value, index and the converted
+  receiver and with thisArgument equal to the second argument or undefined.
+  It creates a data property for the returned value at the matching index
+  and returns the destination. Join converts a supplied non-undefined
+  separator with ToString, using a comma otherwise. It gets all indices in
+  order and returns the joined string. Null and undefined contribute empty
+  strings; other values undergo ToString. Both propagate abrupt completions.
+
+- **LANG-OBJECTS-1, LANG-FUNCTIONS-1** — In an installed VM, String() is "", String(undefined)
+  is "undefined", and String(Symbol.iterator) is "Symbol(Symbol.iterator)".
+  Both String methods return "" with String.prototype as receiver and throw
+  TypeError with an ordinary object lacking [[StringData]] as receiver.
+  A String primitive with code units
+  0xd83d and 0xde00 has length 2 and index 0 holds only 0xd83d.
+  Two calls to ToObject on that primitive yield distinct wrappers whose
+  prototype is String.prototype and whose initial own keys are "0", "1",
+  "length", in order. String.prototype.valueOf with either wrapper as receiver
+  returns the original two code units.
+  Map over an array of length 3 with an own value 7 at index 1 only, using a
+  callback returning value plus index, returns an Array of length 3 with an
+  own value 8 at index 1 only. Join on that input with separator "|" returns
+  "|7|". A strict receiver-returning function called via Function.prototype.call
+  with argument 7 returns 7. The canonical hasInstance method returns false
+  when called with a noncallable ordinary object as its receiver.
