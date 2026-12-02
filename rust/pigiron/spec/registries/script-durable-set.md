@@ -89,6 +89,8 @@ No stubs, host delegates or source exclusions are introduced for those names.
 They need GetSetRecord's size coercion and ordered property access, direct
 iteration of a set-like keys result with method-specific closing, correct branch
 and result order under guest mutation, and bounded, transactional result building.
+The successor [Set Composition registry](script-set-composition.md) admits all
+seven methods in profile 25.
 They do not depend on species lookup, classes or BigInt admission.
 BigInt remains independently deferred. WeakMap and WeakSet have distinct
 retention and ephemeron requirements and are outside this profile.

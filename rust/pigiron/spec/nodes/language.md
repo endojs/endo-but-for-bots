@@ -55,6 +55,8 @@ The [boxed scalar registry](../registries/script-boxed-scalars.md) specifies
 Number and Boolean constructor, prototype and persistent wrapper behavior for profile 23.
 The [durable Set registry](../registries/script-durable-set.md) specifies profile 24
 construction, membership, iteration and persistence.
+The [Set composition registry](../registries/script-set-composition.md) adds
+the seven ECMAScript 2025 composition methods in profile 25.
 
 ## Requirements
 
@@ -92,7 +94,8 @@ construction, membership, iteration and persistence.
   standard methods, accessors and iterators using shared intrinsics.
   Apply the receiver, SameValueZero, live traversal and return semantics of
   `ecma262-set`. The [Set persistence contract](persistent-set.md) governs durable
-  state and point resolution. Profile 24 admits the core and defers composition.
+  state and point resolution. Profile 24 admits the core. Profile 25 additionally
+  admits composition, including the observable set-like argument protocol.
 - **LANG-WEAK-1** — Provide WeakMap and WeakSet with ECMAScript receiver checks,
   key admissibility, identity comparison, and ephemeron semantics.
   The deterministic profile omits WeakRef and FinalizationRegistry and schedules no

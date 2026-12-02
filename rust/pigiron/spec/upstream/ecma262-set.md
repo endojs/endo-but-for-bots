@@ -10,5 +10,6 @@ affects: [persistent-set, language]
 
 The pinned ECMAScript 2025 Set Objects clause specifies the constructor, comparison,
 mutation, composition, species getter and Set Iterator behavior.
-The profile 24 milestone covers durable Set core and iteration.
+Profile 24 covers durable Set core and iteration.
+Profile 25 additionally covers the seven composition methods and GetSetRecord.
 [Read the primary source.](https://262.ecma-international.org/16.0/#sec-set-objects)
