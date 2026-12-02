@@ -261,6 +261,27 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 28 native synchronous generators
+
+On a single frozen native binary and selector, profiles 27 and 28 each ran
+38,163 selected cases.
+Profile 28 passed 558 cases, reported 20,974 upstream harness errors and left
+16,631 cases unimplemented.
+The increase of 178 passes consists entirely of parse negatives.
+Another 1,283 cases moved from unimplemented to the existing TypeError in
+upstream `sta.js`.
+The 695-case generator shard reports 94 passes, 589 harness errors and 12
+unimplemented cases, with all records matching the full run.
+Profile 27 on the candidate matches the frozen predecessor on all 103,719
+inventory records.
+The final native replay after the consumer transfer view fix reproduced the
+earlier rows and recorded zero timeouts at 5,000 ms per case.
+
+A separate diagnostic using the intact test bodies and a reduced harness
+completed 548 body checks and passed the same 94 parse negatives.
+The [generator qualification ledger](../spec/registries/generator-test262.md#frozen-native-profile-28)
+records the exact dispositions, report digests and replay command.
+
 ### Profile 27 native AggregateError
 
 The frozen native runs for profiles 26 and 27 and the earlier corrected profile 26
