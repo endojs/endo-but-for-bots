@@ -154,8 +154,13 @@ before reporting those paths as verified.
   Run unmodified native strict Test262 cases from the member directories under
   `test/built-ins/Math/` for each installed operation and constant. Include the Math
   root cases `prop-desc.js`, `proto.js` and `Symbol.toStringTag.js` under that same
-  directory. Report exact strict case identities and outcomes. Maintain the per-case lockdown distinction
-  between mutable ES primordial method/global flags and frozen installed flags.
+  directory. Report exact strict case identities and outcomes. At this pin the
+  five f16round cases carry the Float16Array feature tag. Assess their actual
+  use of companion APIs and includes rather than filtering the directory by that
+  tag alone. In particular, value-conversion.js calls Math.f16round and uses the
+  byteConversionValues.js data and Array.prototype.forEach.
+  Maintain the per-case lockdown distinction between mutable ES primordial
+  method/global flags and frozen installed flags.
   Do not exclude a whole method directory for its descriptor probes. Preserve
   existing denominator and disposition for independently unsupported features.
 - The existing [property helper analysis](script-reflection-keys.md) records the
