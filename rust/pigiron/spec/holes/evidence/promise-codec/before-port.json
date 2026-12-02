@@ -1,0 +1,807 @@
+{
+  "implHash": "12711706f765419e47951687bf637f135948388a17bee3232598ac7bef1a21b8",
+  "checkHash": "576c628ac772dad0c3b0d0ebef85cdb206360abff4b9a607563450d626288af1",
+  "baselineMs": 1027,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 41,
+      "op": "extra",
+      "original": "self.len = end;",
+      "replacement": "self.len = end.saturating_sub(1);",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "canonical_gate_values",
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "canonical_queue_values"
+      ],
+      "class": null,
+      "note": "self.len = end.saturating_sub(1);"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "self.push(&word.to_be_bytes());",
+      "replacement": "self.push(&word.to_le_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "canonical_queue_values",
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "self.push(&word.to_le_bytes());"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 56,
+      "op": "extra",
+      "original": "None => self.tag(0),",
+      "replacement": "None => { self.tag(0); self.word(0); },",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "reaction_layouts_and_tag_positions",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "None => { self.tag(0); self.word(0); },"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "split_first_chunk().ok_or(DecodeError::Truncated)",
+      "replacement": "split_first_chunk().ok_or(DecodeError::InvalidTag)",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "canonical_gate_values",
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "canonical_queue_values"
+      ],
+      "class": null,
+      "note": "split_first_chunk().ok_or(DecodeError::InvalidTag)"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 71,
+      "op": "extra",
+      "original": "self.0 = rest;",
+      "replacement": "self.0 = rest.get(1..).unwrap_or(rest);",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "canonical_gate_values",
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "canonical_queue_values"
+      ],
+      "class": null,
+      "note": "self.0 = rest.get(1..).unwrap_or(rest);"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 81,
+      "op": "extra",
+      "original": "u64::from_be_bytes(self.take()?)",
+      "replacement": "u64::from_le_bytes(self.take()?)",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "canonical_queue_values",
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "u64::from_le_bytes(self.take()?)"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "0 => Ok(None),",
+      "replacement": "0 | 2 => Ok(None),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_decode_errors",
+        "reaction_layouts_and_tag_positions",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "0 | 2 => Ok(None),"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "1 => Ok(Some(self.word()?)),",
+      "replacement": "1 => Ok(Some(self.word()?.max(1))),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "reaction_layouts_and_tag_positions",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "1 => Ok(Some(self.word()?.max(1))),"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "if self.0.is_empty() {",
+      "replacement": "if self.0.len() <= 1 {",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "canonical_gate_values",
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "canonical_queue_values"
+      ],
+      "class": null,
+      "note": "if self.0.len() <= 1 {"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "if self.0.is_empty() {",
+      "replacement": "if self.0.iter().all(|byte| *byte == 0) && self.0.len() != 1 {",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_decode_errors"
+      ],
+      "class": null,
+      "note": "if self.0.iter().all(|byte| *byte == 0) && self.0.len() != 1 {"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "if self.0.is_empty() {",
+      "replacement": "if self.0.iter().fold(0u8, |acc, byte| acc ^ core::hint::black_box(*byte)) == 0 && self.0.is_empty() {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "PROMISE-CODEC-WORK-1 bounds inspected bytes and work independently of suffix length. The checksum traverses the entire suffix."
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "b\"promise/\"",
+      "replacement": "b\"promise:\"",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_keys",
+        "arbitrary_key_words"
+      ],
+      "class": null,
+      "note": "b\"promise:\""
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "key(1, &[promise.0])",
+      "replacement": "key(1, &[promise.0 & (u64::MAX >> 1)])",
+      "outcome": "killed",
+      "killedBy": [
+        "arbitrary_key_words"
+      ],
+      "class": null,
+      "note": "key(1, &[promise.0 & (u64::MAX >> 1)])"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 120,
+      "op": "extra",
+      "original": "key(2, &[gate.0])",
+      "replacement": "key(2, &[gate.0.wrapping_add(1)])",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_keys",
+        "arbitrary_key_words"
+      ],
+      "class": null,
+      "note": "key(2, &[gate.0.wrapping_add(1)])"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 125,
+      "op": "extra",
+      "original": "key(3, &[promise.0, index])",
+      "replacement": "key(3, &[index, promise.0])",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_keys",
+        "arbitrary_key_words"
+      ],
+      "class": null,
+      "note": "key(3, &[index, promise.0])"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 130,
+      "op": "extra",
+      "original": "key(4, &[index])",
+      "replacement": "key(4, &[index.swap_bytes()])",
+      "outcome": "killed",
+      "killedBy": [
+        "arbitrary_key_words"
+      ],
+      "class": null,
+      "note": "key(4, &[index.swap_bytes()])"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "key(5, &[])",
+      "replacement": "key(4, &[])",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_keys",
+        "arbitrary_key_words"
+      ],
+      "class": null,
+      "note": "key(4, &[])"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "PromiseState::Pending { count } => (0, count)",
+      "replacement": "PromiseState::Pending { count } => (0, count.min(u32::MAX.into()))",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "PromiseState::Pending { count } => (0, count.min(u32::MAX.into()))"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 143,
+      "op": "extra",
+      "original": "PromiseState::Settled(Completion::Fulfill(value)) => (1, value.0)",
+      "replacement": "PromiseState::Settled(Completion::Fulfill(value)) => (2, value.0)",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "PromiseState::Settled(Completion::Fulfill(value)) => (2, value.0)"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 152,
+      "op": "extra",
+      "original": "pub fn decode_promise_state(bytes: &[u8]) -> Result<PromiseState, DecodeError> {",
+      "replacement": "pub fn decode_promise_state(bytes: &[u8]) -> Result<PromiseState, DecodeError> {\n    if bytes.len() > 9 { return Err(DecodeError::TrailingBytes); }",
+      "outcome": "killed",
+      "killedBy": [
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "pub fn decode_promise_state(bytes: &[u8]) -> Result<PromiseState, DecodeError> {\n    if bytes.len() > 9 { return Err(DecodeError::TrailingBytes); }"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 156,
+      "op": "extra",
+      "original": "count: reader.word()?,\n        },",
+      "replacement": "count: reader.word()? & u32::MAX as u64,\n        },",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "count: reader.word()? & u32::MAX as u64,\n        },"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "2 => PromiseState::Settled(Completion::Reject(ValueId(reader.word()?)))",
+      "replacement": "2 => PromiseState::Settled(Completion::Fulfill(ValueId(reader.word()?)))",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_state_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "2 => PromiseState::Settled(Completion::Fulfill(ValueId(reader.word()?)))"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "ResolverGate::Open => 0,",
+      "replacement": "ResolverGate::Open => 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_gate_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "ResolverGate::Open => 1,"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 176,
+      "op": "extra",
+      "original": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {",
+      "replacement": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {\n    if bytes.len() > 2 { return Err(DecodeError::TrailingBytes); }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "PROMISE-CODEC-DECODE-1 requires InvalidTag for an invalid gate leading byte even with two extra bytes."
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "1 => ResolverGate::Used,",
+      "replacement": "1..=2 => ResolverGate::Used,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_decode_errors",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "1..=2 => ResolverGate::Used,"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 183,
+      "op": "extra",
+      "original": "reader.finish(gate)",
+      "replacement": "Ok(gate)",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_gate_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "Ok(gate)"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "bytes.optional_word(handler.map(|id| id.0));",
+      "replacement": "bytes.optional_word(handler.map(|id| id.0).filter(|id| *id != 0));",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "reaction_layouts_and_tag_positions",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "bytes.optional_word(handler.map(|id| id.0).filter(|id| *id != 0));"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "bytes.word(result.0);",
+      "replacement": "bytes.word(result.0.max(1));",
+      "outcome": "killed",
+      "killedBy": [
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "bytes.word(result.0.max(1));"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "bytes.word(continuation.0);",
+      "replacement": "bytes.word(continuation.0.min(u32::MAX.into()));",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "reaction_layouts_and_tag_positions",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "bytes.word(continuation.0.min(u32::MAX.into()));"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 205,
+      "op": "extra",
+      "original": "handler: reader.optional_word()?.map(CallableId),",
+      "replacement": "handler: reader.optional_word()?.filter(|id| *id != u64::MAX).map(CallableId),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values",
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "handler: reader.optional_word()?.filter(|id| *id != u64::MAX).map(CallableId),"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 208,
+      "op": "extra",
+      "original": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()?))),",
+      "replacement": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()? ^ 1))),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "canonical_job_values",
+        "reaction_layouts_and_tag_positions",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()? ^ 1))),"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "[reaction.on_fulfilled, reaction.on_rejected]",
+      "replacement": "[reaction.on_rejected, reaction.on_fulfilled]",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "[reaction.on_rejected, reaction.on_fulfilled]"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": "pub fn decode_reaction(bytes: &[u8]) -> Result<Reaction, DecodeError> {",
+      "replacement": "pub fn decode_reaction(bytes: &[u8]) -> Result<Reaction, DecodeError> {\n    if bytes.len() > 52 { return Err(DecodeError::TrailingBytes); }",
+      "outcome": "killed",
+      "killedBy": [
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "pub fn decode_reaction(bytes: &[u8]) -> Result<Reaction, DecodeError> {\n    if bytes.len() > 52 { return Err(DecodeError::TrailingBytes); }"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "on_rejected: read_branch(&mut reader)?,",
+      "replacement": "on_rejected: { let branch = read_branch(&mut reader)?; ReactionBranch { compartment: CompartmentId(0), ..branch } },",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_reaction_values",
+        "reaction_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "on_rejected: { let branch = read_branch(&mut reader)?; ReactionBranch { compartment: CompartmentId(0), ..branch } },"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 246,
+      "op": "extra",
+      "original": "JobKind::Thenable { .. } => 1,",
+      "replacement": "JobKind::Thenable { .. } => 2,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "JobKind::Thenable { .. } => 2,"
+    },
+    {
+      "id": "S53",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "bytes.word(job.compartment.0);",
+      "replacement": "bytes.word(if matches!(job.kind, JobKind::Reaction { .. }) { job.compartment.0.max(1) } else { job.compartment.0 });",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "PROMISE-CODEC-JOB-1 and PROMISE-CODEC-QUEUE-1 require encoding compartment identity zero for reaction jobs."
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 249,
+      "op": "extra",
+      "original": "bytes.optional_word(job.active_script.map(|id| id.0));",
+      "replacement": "bytes.optional_word(job.active_script.map(|id| id.0).filter(|id| *id != 0));",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values"
+      ],
+      "class": null,
+      "note": "bytes.optional_word(job.active_script.map(|id| id.0).filter(|id| *id != 0));"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "Completion::Reject(value) => (1, value),",
+      "replacement": "Completion::Reject(value) => (0, value),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "Completion::Reject(value) => (0, value),"
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 258,
+      "op": "extra",
+      "original": "bytes.word(value.0);",
+      "replacement": "bytes.word(value.0.max(1));",
+      "outcome": "killed",
+      "killedBy": [
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "bytes.word(value.0.max(1));"
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 258,
+      "op": "extra",
+      "original": "bytes.word(value.0);",
+      "replacement": "bytes.word(if value.0 == u64::MAX { 0 } else { value.0 });",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "PROMISE-CODEC-JOB-1 and PROMISE-CODEC-QUEUE-1 require encoding u64::MAX as a completion identity."
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "bytes.word(promise.0);\n            bytes.word(receiver.0);",
+      "replacement": "bytes.word(receiver.0);\n            bytes.word(promise.0);",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "bytes.word(receiver.0);\n            bytes.word(promise.0);"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 266,
+      "op": "extra",
+      "original": "bytes.word(receiver.0);",
+      "replacement": "bytes.word(receiver.0.max(1));",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values"
+      ],
+      "class": null,
+      "note": "bytes.word(receiver.0.max(1));"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 274,
+      "op": "extra",
+      "original": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {",
+      "replacement": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() < 10 { return Err(DecodeError::Truncated); }",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_decode_errors",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() < 10 { return Err(DecodeError::Truncated); }"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 274,
+      "op": "extra",
+      "original": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {",
+      "replacement": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() > 43 { return Err(DecodeError::TrailingBytes); }",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() > 43 { return Err(DecodeError::TrailingBytes); }"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "let active_script = reader.optional_word()?.map(ScriptId);",
+      "replacement": "let active_script = reader.optional_word()?.filter(|id| *id != 0).map(ScriptId);",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values"
+      ],
+      "class": null,
+      "note": "let active_script = reader.optional_word()?.filter(|id| *id != 0).map(ScriptId);"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 286,
+      "op": "extra",
+      "original": "0 => Completion::Fulfill(ValueId(reader.word()?)),",
+      "replacement": "0 => Completion::Reject(ValueId(reader.word()?)),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_job_values",
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "0 => Completion::Reject(ValueId(reader.word()?)),"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "1 => Completion::Reject(ValueId(reader.word()?)),",
+      "replacement": "1 => Completion::Reject(ValueId(reader.word()?.min(u64::MAX - 1))),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "PROMISE-CODEC-JOB-1 and PROMISE-CODEC-QUEUE-1 require decoding u64::MAX as the rejected job completion identity."
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 295,
+      "op": "extra",
+      "original": "method: CallableId(reader.word()?),",
+      "replacement": "method: CallableId(reader.word()?.max(1)),",
+      "outcome": "killed",
+      "killedBy": [
+        "job_layouts_and_tag_positions"
+      ],
+      "class": null,
+      "note": "method: CallableId(reader.word()?.max(1)),"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "bytes.word(queue.head);",
+      "replacement": "bytes.word(if queue.count == 0 { 0 } else { queue.head });",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_queue_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "bytes.word(if queue.count == 0 { 0 } else { queue.head });"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 309,
+      "op": "extra",
+      "original": "    bytes.word(queue.count);",
+      "replacement": "    bytes.word(if queue.head.checked_add(queue.count).is_none() && queue.count != u64::MAX && queue.head != u64::MAX { 0 } else { queue.count });",
+      "outcome": "killed",
+      "killedBy": [
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "    bytes.word(if queue.head.checked_add(queue.count).is_none() && queue.count != u64::MAX && queue.head != u64::MAX { 0 } else { queue.count });"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 314,
+      "op": "extra",
+      "original": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {",
+      "replacement": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {\n    if bytes.get(16..).is_some_and(|rest| rest.starts_with(&[0, 0])) { return Err(DecodeError::InvalidTag); }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "PROMISE-CODEC-DECODE-1 and PROMISE-CODEC-QUEUE-1 require TrailingBytes after reading both queue words, even when the suffix begins with two zeros."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 318,
+      "op": "extra",
+      "original": "count: reader.word()?,\n    };",
+      "replacement": "count: reader.word()?.min(1 << 63),\n    };",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_queue_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "count: reader.word()?.min(1 << 63),\n    };"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "    reader.finish(queue)",
+      "replacement": "    if queue.count == 0 { reader.finish(JobQueue { head: 0, ..queue }) } else { reader.finish(queue) }",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_queue_values",
+        "arbitrary_state_gate_and_queue_words"
+      ],
+      "class": null,
+      "note": "    if queue.count == 0 { reader.finish(JobQueue { head: 0, ..queue }) } else { reader.finish(queue) }"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

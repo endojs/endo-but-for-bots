@@ -190,6 +190,4 @@ For each row also decode every proper prefix and expect `Truncated`, then append
 
 ## Open questions
 
-- Does the owner approve this point key and value format for durable checkpoints?
-  The [promise-point-format](../decisions/promise-point-format.md) decision tracks approval
-  of the format requirements listed above.
+None. The point layout is a versioned engine convention recorded in the linked decision.

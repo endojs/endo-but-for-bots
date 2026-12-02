@@ -1,0 +1,373 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "key(1, &[promise.0])",
+    "replace": "key(1, &[promise.0 & (u64::MAX >> 1)])",
+    "note": "key(1, &[promise.0 & (u64::MAX >> 1)])"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "key(2, &[gate.0])",
+    "replace": "key(2, &[gate.0.wrapping_add(1)])",
+    "note": "key(2, &[gate.0.wrapping_add(1)])"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "key(3, &[promise.0, index])",
+    "replace": "key(3, &[index, promise.0])",
+    "note": "key(3, &[index, promise.0])"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "key(4, &[index])",
+    "replace": "key(4, &[index.swap_bytes()])",
+    "note": "key(4, &[index.swap_bytes()])"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "key(5, &[])",
+    "replace": "key(4, &[])",
+    "note": "key(4, &[])"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "b\"promise/\"",
+    "replace": "b\"promise:\"",
+    "note": "b\"promise:\""
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "self.push(&word.to_be_bytes());",
+    "replace": "self.push(&word.to_le_bytes());",
+    "note": "self.push(&word.to_le_bytes());"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "u64::from_be_bytes(self.take()?)",
+    "replace": "u64::from_le_bytes(self.take()?)",
+    "note": "u64::from_le_bytes(self.take()?)"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "self.len = end;",
+    "replace": "self.len = end.saturating_sub(1);",
+    "note": "self.len = end.saturating_sub(1);"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "self.0 = rest;",
+    "replace": "self.0 = rest.get(1..).unwrap_or(rest);",
+    "note": "self.0 = rest.get(1..).unwrap_or(rest);"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "split_first_chunk().ok_or(DecodeError::Truncated)",
+    "replace": "split_first_chunk().ok_or(DecodeError::InvalidTag)",
+    "note": "split_first_chunk().ok_or(DecodeError::InvalidTag)"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "if self.0.is_empty() {",
+    "replace": "if self.0.len() <= 1 {",
+    "note": "if self.0.len() <= 1 {"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "PromiseState::Pending { count } => (0, count)",
+    "replace": "PromiseState::Pending { count } => (0, count.min(u32::MAX.into()))",
+    "note": "PromiseState::Pending { count } => (0, count.min(u32::MAX.into()))"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "count: reader.word()?,\n        },",
+    "replace": "count: reader.word()? & u32::MAX as u64,\n        },",
+    "note": "count: reader.word()? & u32::MAX as u64,\n        },"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "PromiseState::Settled(Completion::Fulfill(value)) => (1, value.0)",
+    "replace": "PromiseState::Settled(Completion::Fulfill(value)) => (2, value.0)",
+    "note": "PromiseState::Settled(Completion::Fulfill(value)) => (2, value.0)"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "2 => PromiseState::Settled(Completion::Reject(ValueId(reader.word()?)))",
+    "replace": "2 => PromiseState::Settled(Completion::Fulfill(ValueId(reader.word()?)))",
+    "note": "2 => PromiseState::Settled(Completion::Fulfill(ValueId(reader.word()?)))"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "ResolverGate::Open => 0,",
+    "replace": "ResolverGate::Open => 1,",
+    "note": "ResolverGate::Open => 1,"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "1 => ResolverGate::Used,",
+    "replace": "1..=2 => ResolverGate::Used,",
+    "note": "1..=2 => ResolverGate::Used,"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "reader.finish(gate)",
+    "replace": "Ok(gate)",
+    "note": "Ok(gate)"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "None => self.tag(0),",
+    "replace": "None => { self.tag(0); self.word(0); },",
+    "note": "None => { self.tag(0); self.word(0); },"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "1 => Ok(Some(self.word()?)),",
+    "replace": "1 => Ok(Some(self.word()?.max(1))),",
+    "note": "1 => Ok(Some(self.word()?.max(1))),"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "0 => Ok(None),",
+    "replace": "0 | 2 => Ok(None),",
+    "note": "0 | 2 => Ok(None),"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "bytes.optional_word(handler.map(|id| id.0));",
+    "replace": "bytes.optional_word(handler.map(|id| id.0).filter(|id| *id != 0));",
+    "note": "bytes.optional_word(handler.map(|id| id.0).filter(|id| *id != 0));"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "handler: reader.optional_word()?.map(CallableId),",
+    "replace": "handler: reader.optional_word()?.filter(|id| *id != u64::MAX).map(CallableId),",
+    "note": "handler: reader.optional_word()?.filter(|id| *id != u64::MAX).map(CallableId),"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "bytes.word(continuation.0);",
+    "replace": "bytes.word(continuation.0.min(u32::MAX.into()));",
+    "note": "bytes.word(continuation.0.min(u32::MAX.into()));"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()?))),",
+    "replace": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()? ^ 1))),",
+    "note": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()? ^ 1))),"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "[reaction.on_fulfilled, reaction.on_rejected]",
+    "replace": "[reaction.on_rejected, reaction.on_fulfilled]",
+    "note": "[reaction.on_rejected, reaction.on_fulfilled]"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "on_rejected: read_branch(&mut reader)?,",
+    "replace": "on_rejected: { let branch = read_branch(&mut reader)?; ReactionBranch { compartment: CompartmentId(0), ..branch } },",
+    "note": "on_rejected: { let branch = read_branch(&mut reader)?; ReactionBranch { compartment: CompartmentId(0), ..branch } },"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "JobKind::Thenable { .. } => 1,",
+    "replace": "JobKind::Thenable { .. } => 2,",
+    "note": "JobKind::Thenable { .. } => 2,"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "bytes.optional_word(job.active_script.map(|id| id.0));",
+    "replace": "bytes.optional_word(job.active_script.map(|id| id.0).filter(|id| *id != 0));",
+    "note": "bytes.optional_word(job.active_script.map(|id| id.0).filter(|id| *id != 0));"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "let active_script = reader.optional_word()?.map(ScriptId);",
+    "replace": "let active_script = reader.optional_word()?.filter(|id| *id != 0).map(ScriptId);",
+    "note": "let active_script = reader.optional_word()?.filter(|id| *id != 0).map(ScriptId);"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "bytes.word(promise.0);\n            bytes.word(receiver.0);",
+    "replace": "bytes.word(receiver.0);\n            bytes.word(promise.0);",
+    "note": "bytes.word(receiver.0);\n            bytes.word(promise.0);"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "method: CallableId(reader.word()?),",
+    "replace": "method: CallableId(reader.word()?.max(1)),",
+    "note": "method: CallableId(reader.word()?.max(1)),"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "Completion::Reject(value) => (1, value),",
+    "replace": "Completion::Reject(value) => (0, value),",
+    "note": "Completion::Reject(value) => (0, value),"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "0 => Completion::Fulfill(ValueId(reader.word()?)),",
+    "replace": "0 => Completion::Reject(ValueId(reader.word()?)),",
+    "note": "0 => Completion::Reject(ValueId(reader.word()?)),"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "bytes.word(queue.head);",
+    "replace": "bytes.word(if queue.count == 0 { 0 } else { queue.head });",
+    "note": "bytes.word(if queue.count == 0 { 0 } else { queue.head });"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "    reader.finish(queue)",
+    "replace": "    if queue.count == 0 { reader.finish(JobQueue { head: 0, ..queue }) } else { reader.finish(queue) }",
+    "note": "    if queue.count == 0 { reader.finish(JobQueue { head: 0, ..queue }) } else { reader.finish(queue) }"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {",
+    "replace": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() < 10 { return Err(DecodeError::Truncated); }",
+    "note": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() < 10 { return Err(DecodeError::Truncated); }"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "pub fn decode_reaction(bytes: &[u8]) -> Result<Reaction, DecodeError> {",
+    "replace": "pub fn decode_reaction(bytes: &[u8]) -> Result<Reaction, DecodeError> {\n    if bytes.len() > 52 { return Err(DecodeError::TrailingBytes); }",
+    "note": "pub fn decode_reaction(bytes: &[u8]) -> Result<Reaction, DecodeError> {\n    if bytes.len() > 52 { return Err(DecodeError::TrailingBytes); }"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "pub fn decode_promise_state(bytes: &[u8]) -> Result<PromiseState, DecodeError> {",
+    "replace": "pub fn decode_promise_state(bytes: &[u8]) -> Result<PromiseState, DecodeError> {\n    if bytes.len() > 9 { return Err(DecodeError::TrailingBytes); }",
+    "note": "pub fn decode_promise_state(bytes: &[u8]) -> Result<PromiseState, DecodeError> {\n    if bytes.len() > 9 { return Err(DecodeError::TrailingBytes); }"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {",
+    "replace": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {\n    if bytes.len() > 2 { return Err(DecodeError::TrailingBytes); }",
+    "note": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {\n    if bytes.len() > 2 { return Err(DecodeError::TrailingBytes); }"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {",
+    "replace": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() > 43 { return Err(DecodeError::TrailingBytes); }",
+    "note": "pub fn decode_job(bytes: &[u8]) -> Result<Job, DecodeError> {\n    if bytes.len() > 43 { return Err(DecodeError::TrailingBytes); }"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "if self.0.is_empty() {",
+    "replace": "if self.0.iter().all(|byte| *byte == 0) && self.0.len() != 1 {",
+    "note": "if self.0.iter().all(|byte| *byte == 0) && self.0.len() != 1 {"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "count: reader.word()?,\n    };",
+    "replace": "count: reader.word()?.min(1 << 63),\n    };",
+    "note": "count: reader.word()?.min(1 << 63),\n    };"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "    bytes.word(queue.count);",
+    "replace": "    bytes.word(if queue.head.checked_add(queue.count).is_none() && queue.count != u64::MAX && queue.head != u64::MAX { 0 } else { queue.count });",
+    "note": "    bytes.word(if queue.head.checked_add(queue.count).is_none() && queue.count != u64::MAX && queue.head != u64::MAX { 0 } else { queue.count });"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "bytes.word(result.0);",
+    "replace": "bytes.word(result.0.max(1));",
+    "note": "bytes.word(result.0.max(1));"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "bytes.word(value.0);",
+    "replace": "bytes.word(value.0.max(1));",
+    "note": "bytes.word(value.0.max(1));"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "bytes.word(receiver.0);",
+    "replace": "bytes.word(receiver.0.max(1));",
+    "note": "bytes.word(receiver.0.max(1));"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {",
+    "replace": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {\n    if bytes.get(16..).is_some_and(|rest| rest.starts_with(&[0, 0])) { return Err(DecodeError::InvalidTag); }",
+    "note": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {\n    if bytes.get(16..).is_some_and(|rest| rest.starts_with(&[0, 0])) { return Err(DecodeError::InvalidTag); }"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "if self.0.is_empty() {",
+    "replace": "if self.0.iter().fold(0u8, |acc, byte| acc ^ core::hint::black_box(*byte)) == 0 && self.0.is_empty() {",
+    "note": "Obsolete generic checksum scan of trailing bytes before rejecting them"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "bytes.word(value.0);",
+    "replace": "bytes.word(if value.0 == u64::MAX { 0 } else { value.0 });",
+    "note": "Accidental use of all-ones sentinel for job completion value"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "find": "1 => Completion::Reject(ValueId(reader.word()?)),",
+    "replace": "1 => Completion::Reject(ValueId(reader.word()?.min(u64::MAX - 1))),",
+    "note": "Reserve all-ones sentinel in rejected job completion"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "find": "bytes.word(job.compartment.0);",
+    "replace": "bytes.word(if matches!(job.kind, JobKind::Reaction { .. }) { job.compartment.0.max(1) } else { job.compartment.0 });",
+    "note": "Implicit default compartment only on reaction jobs"
+  }
+]
