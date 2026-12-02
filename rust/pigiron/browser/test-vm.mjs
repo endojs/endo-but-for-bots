@@ -28,8 +28,16 @@ const native = command => {
   }
   return JSON.parse(run.stdout).result;
 };
+const expectedOutputs = {
+  protected: [
+    [1, 2, 3],
+    [8, 9, 4, 7, 5, 6],
+    [10, 11, 12],
+  ],
+  bindings: [[13], [8, 14, 15, 16, 20], [17, 21]],
+};
 const fixtures = new Map(
-  ['async', 'protected'].map(profile => {
+  ['async', 'protected', 'bindings'].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
@@ -42,15 +50,17 @@ const fixtures = new Map(
         `native export did not produce the ${profile} seed observation`,
       );
     }
-    if (profile === 'protected') {
+    if (profile === 'protected' || profile === 'bindings') {
       const outputs = [
         control.seed.state.batches.at(-1),
         control.resume.state.batches.at(-1),
         control.verify.state.batches.at(-1),
       ].map(batch => batch.map(record => record.payload[0]));
-      if (JSON.stringify(outputs) !== '[[1,2,3],[8,9,4,7,5,6],[10,11,12]]') {
+      if (
+        JSON.stringify(outputs) !== JSON.stringify(expectedOutputs[profile])
+      ) {
         throw Error(
-          `protected fixture did not preserve completions: ${JSON.stringify(outputs)}`,
+          `${profile} fixture produced unexpected output: ${JSON.stringify(outputs)}`,
         );
       }
     }
@@ -184,15 +194,14 @@ try {
         await exited;
       }
       if (phase === 'seed') {
-        const expected =
-          executionProfile === 'protected' ? fixture.retry : fixture.control;
+        const useRetry = executionProfile !== 'async';
+        const expected = useRetry ? fixture.retry : fixture.control;
         const result = native({
           command: 'nativeImport',
           profile: executionProfile,
-          shortBudget:
-            executionProfile === 'protected'
-              ? fixture.retry.resume.exhausted.initial
-              : undefined,
+          shortBudget: useRetry
+            ? fixture.retry.resume.exhausted.initial
+            : undefined,
           transfer: browserExport,
         });
         if (

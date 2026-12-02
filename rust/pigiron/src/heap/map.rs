@@ -1,16 +1,18 @@
 use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreGroup};
 
-use super::value::encode_map_key;
-use super::{corrupt, decode_value, encode_value, object_change, object_key, u64_record};
+use super::{
+    corrupt, decode_value_for_profile, encode_value, object_change, object_key, u64_record,
+};
+use super::{promise::MAX_VALUE_BYTES, value::encode_map_key};
 use super::{Heap, Object, ObjectId, Value};
 
 impl<G: StoreGroup> Heap<'_, G> {
     pub fn map_get(&mut self, id: ObjectId, key: &Value) -> Result<Value, StoreError> {
         let (size, next_ordinal) = self.map_metadata(id)?;
-        let record = self.read(map_entry(id, key))?;
+        let record = self.read_map_entry(map_entry(id, key))?;
         if let Some(record) = record {
             let (_, value) = entry_parts(&record, size, next_ordinal)?;
-            decode_value(value)
+            decode_value_for_profile(value, self.is_bindings_format())
         } else {
             Ok(Value::Undefined)
         }
@@ -18,7 +20,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub fn map_has(&mut self, id: ObjectId, key: &Value) -> Result<bool, StoreError> {
         let (size, next_ordinal) = self.map_metadata(id)?;
-        if let Some(record) = self.read(map_entry(id, key))? {
+        if let Some(record) = self.read_map_entry(map_entry(id, key))? {
             entry_parts(&record, size, next_ordinal)?;
             Ok(true)
         } else {
@@ -33,7 +35,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub fn map_set(&mut self, id: ObjectId, key: &Value, value: &Value) -> Result<(), StoreError> {
         let (size, next_ordinal) = self.map_metadata(id)?;
         let entry = map_entry(id, key);
-        if let Some(old) = self.read(entry.clone())? {
+        if let Some(old) = self.read_map_entry(entry.clone())? {
             let (ordinal, _) = entry_parts(&old, size, next_ordinal)?;
             return self.stage(&[Change::Put(entry, entry_record(ordinal, value))]);
         }
@@ -58,7 +60,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub fn map_delete(&mut self, id: ObjectId, key: &Value) -> Result<bool, StoreError> {
         let (size, next_ordinal) = self.map_metadata(id)?;
         let entry = map_entry(id, key);
-        let Some(record) = self.read(entry.clone())? else {
+        let Some(record) = self.read_map_entry(entry.clone())? else {
             return Ok(false);
         };
         let (ordinal, _) = entry_parts(&record, size, next_ordinal)?;
@@ -74,6 +76,14 @@ impl<G: StoreGroup> Heap<'_, G> {
             ),
         ])?;
         Ok(true)
+    }
+
+    fn read_map_entry(&mut self, entry: PointKey) -> Result<Option<Vec<u8>>, StoreError> {
+        if self.is_bindings_format() {
+            self.group.read_bounded(&entry, 8 + MAX_VALUE_BYTES)
+        } else {
+            self.read(entry)
+        }
     }
 
     fn map_metadata(&mut self, id: ObjectId) -> Result<(u64, u64), StoreError> {

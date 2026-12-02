@@ -59,7 +59,7 @@ impl<'a> Structure<'a> {
         if regions.len() > ops.len() || destinations.len() > ops.len() {
             return Err(WireError::Bounds);
         }
-        if !matches!(ops.first(), Some(EnterScope(_))) {
+        if !matches!(ops.first(), Some(EnterScope(_) | InstantiateBody(..))) {
             return Err(WireError::ControlFlow);
         }
         let mut expected = vec![None; ops.len()];
@@ -169,7 +169,7 @@ impl<'a> Structure<'a> {
                 || !matches!(ops.get(d.offset), Some(ReceiveTransfer(i, _)) if *i as usize == id)
                 || d.accumulator.is_some_and(|i| i >= d.completions)
                 || !match ops.get(d.scope) {
-                    Some(EnterScope(_)) => true,
+                    Some(EnterScope(_) | InstantiateBody(..)) => true,
                     Some(CatchEntry(id)) => regions[*id as usize].binding.is_some(),
                     _ => false,
                 }
@@ -272,6 +272,9 @@ fn can_throw(op: &Op) -> bool {
         | Store(_)
         | Key
         | Get
+        | UpdateName(..)
+        | UpdateMember(_)
+        | InstantiateBody(..)
         | Set
         | Delete
         | Call(_)
@@ -520,7 +523,7 @@ pub(super) fn verify(
             flow.route(path, layout, tail, CompletionKind::Throw, None)?;
         }
         match op {
-            EnterScope(_) => flow.open_scope(pc, &mut layout)?,
+            EnterScope(_) | InstantiateBody(..) => flow.open_scope(pc, &mut layout)?,
             LeaveScope => {
                 let scope = layout
                     .scope

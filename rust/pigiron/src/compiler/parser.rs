@@ -9,7 +9,7 @@ use super::{
     lexer::{Lexeme, Token},
     Binary, Binding,
     CompileError::{self, SourceLimit, Syntax, Unsupported},
-    Destination, Function, Op, Protection, Region, ScriptProfile, TransferKind, Unary,
+    Destination, Function, Op, Protection, Region, ScriptProfile, TransferKind, Unary, UpdateMode,
 };
 
 type Parsed<T> = Result<T, CompileError>;
@@ -31,6 +31,7 @@ enum Form {
     Call(Box<Expr>, Vec<Expr>),
     Construct(Box<Expr>, Vec<Expr>),
     Unary(Unary, Box<Expr>),
+    Update(UpdateMode, Box<Expr>),
     Await(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Logical(bool, Box<Expr>, Box<Expr>),
@@ -79,6 +80,7 @@ struct ListDeclarations {
     lexicals: BTreeSet<String>,
     functions: BTreeSet<String>,
     hoisted: Vec<Op>,
+    body_functions: BTreeMap<String, u32>,
 }
 
 struct SwitchClause {
@@ -114,6 +116,8 @@ pub(super) struct Parser {
     functions: Vec<Function>,
     function_depth: usize,
     await_allowed: bool,
+    in_allowed: bool,
+    vars: Vec<String>,
     loop_depth: usize,
     block_depth: usize,
     break_depth: Option<usize>,
@@ -132,6 +136,8 @@ impl Parser {
             functions: Vec::new(),
             function_depth: 0,
             await_allowed: false,
+            in_allowed: true,
+            vars: Vec::new(),
             loop_depth: 0,
             block_depth: 0,
             break_depth: None,
@@ -225,6 +231,7 @@ impl Parser {
     fn statement_list(&mut self, scope: Scope<'_>) -> Parsed<bool> {
         let enter_at = self.enter_scope(Vec::new());
         let mut declarations = ListDeclarations::default();
+        let var_start = self.vars.len();
         let reachable = self.list_items(scope, &mut declarations, false)?;
         if !declarations.lexicals.is_disjoint(&declarations.functions) {
             return Err(Syntax);
@@ -233,7 +240,7 @@ impl Parser {
             if !parameters.is_disjoint(&declarations.lexicals) {
                 return Err(Syntax);
             }
-            if !parameters.is_disjoint(&declarations.functions) {
+            if !self.profile.has_bindings() && !parameters.is_disjoint(&declarations.functions) {
                 return Err(Unsupported);
             }
         }
@@ -244,8 +251,24 @@ impl Parser {
                 return Err(Syntax);
             }
         }
+        self.check_var_conflicts(&declarations, var_start)?;
         self.set_scope_bindings(enter_at, declarations.bindings);
-        self.insert_prologue(enter_at + 1, declarations.hoisted);
+        if self.profile.has_bindings() && matches!(scope, Scope::Script | Scope::Function(_)) {
+            let mut seen = declarations.functions;
+            let vars = self
+                .vars
+                .drain(var_start..)
+                .filter(|name| seen.insert(name.clone()))
+                .collect();
+            let mut functions: Vec<_> = declarations.body_functions.into_iter().collect();
+            functions.sort_unstable_by_key(|(_, index)| *index);
+            let Op::EnterScope(bindings) = &mut self.ops[enter_at] else {
+                unreachable!()
+            };
+            self.ops[enter_at] = Op::InstantiateBody(mem::take(bindings), functions, vars);
+        } else {
+            self.insert_prologue(enter_at + 1, declarations.hoisted);
+        }
         match scope {
             Scope::Script if !matches!(self.token(), Token::End) => return Err(Syntax),
             Scope::Script => (),
@@ -282,7 +305,9 @@ impl Parser {
                 if declarations.lexicals.contains(&name) {
                     return Err(Syntax);
                 }
-                if !declarations.functions.insert(name.clone()) {
+                let body_function = self.profile.has_bindings()
+                    && matches!(scope, Scope::Script | Scope::Function(_));
+                if !declarations.functions.insert(name.clone()) && !body_function {
                     return Err(if matches!(scope, Scope::Block | Scope::Catch(_)) {
                         Syntax
                     } else {
@@ -291,10 +316,13 @@ impl Parser {
                 }
                 let index = self.nested(|parser| parser.function(is_async))?;
                 self.name_function(index, name.encode_utf16());
-                declarations.hoisted.push(Op::MakeFunction(index));
-                if matches!(scope, Scope::Script) {
+                if body_function {
+                    declarations.body_functions.insert(name, index);
+                } else if matches!(scope, Scope::Script) {
+                    declarations.hoisted.push(Op::MakeFunction(index));
                     declarations.hoisted.push(Op::DeclareGlobalFunction(name));
                 } else {
+                    declarations.hoisted.push(Op::MakeFunction(index));
                     declarations.hoisted.push(Op::Initialize(name.clone()));
                     declarations.hoisted.push(Op::Pop);
                     declarations.bindings.push(Binding {
@@ -312,6 +340,35 @@ impl Parser {
             reachable &= falls_through;
         }
         Ok(reachable)
+    }
+
+    fn check_var_conflicts(&self, declarations: &ListDeclarations, start: usize) -> Parsed<()> {
+        if self.vars[start..].iter().any(|name| {
+            declarations.lexicals.contains(name)
+                || (declarations.functions.contains(name)
+                    && !declarations.body_functions.contains_key(name))
+        }) {
+            return Err(Syntax);
+        }
+        Ok(())
+    }
+
+    fn var_declarations(&mut self) -> Parsed<()> {
+        self.expect("var")?;
+        loop {
+            let name = self.binding_name()?;
+            self.vars.push(name.clone());
+            if self.eat("=") {
+                let expression = self.expression(2)?;
+                self.infer_function_name(&expression, name.encode_utf16());
+                self.lower(expression);
+                self.ops.push(Op::Store(name));
+                self.ops.push(Op::Pop);
+            }
+            if !self.eat(",") {
+                return Ok(());
+            }
+        }
     }
 
     fn insert_prologue(&mut self, offset: usize, prologue: Vec<Op>) {
@@ -345,6 +402,11 @@ impl Parser {
             let reachable = result?;
             self.merge_completion(reachable);
             return Ok(reachable);
+        }
+        if self.profile.has_bindings() && self.is("var") {
+            self.var_declarations()?;
+            self.semicolon()?;
+            return Ok(true);
         }
         if self.eat("return") {
             if self.function_depth == 0 {
@@ -509,6 +571,7 @@ impl Parser {
         let enclosing_break_to = mem::replace(&mut self.protected.break_to, break_to);
         let switch_scope = self.new_scope();
         let mut declarations = ListDeclarations::default();
+        let var_start = self.vars.len();
         let mut clauses = Vec::new();
         let mut tags = Vec::new();
         let mut falls_through = true;
@@ -534,6 +597,7 @@ impl Parser {
         if !declarations.lexicals.is_disjoint(&declarations.functions) {
             return Err(Syntax);
         }
+        self.check_var_conflicts(&declarations, var_start)?;
         self.ops = enclosing_ops;
         self.break_depth = enclosing_break_depth;
         self.protected.break_to = enclosing_break_to;
@@ -607,18 +671,25 @@ impl Parser {
         let per_iteration = self.is("let");
         let lexical = per_iteration || self.is("const");
         let mut bindings = Vec::new();
+        let mut lexical_names = BTreeSet::new();
+        self.in_allowed = !self.profile.has_bindings();
         if lexical {
             let enter_at = self.enter_scope(Vec::new());
-            self.declarations(&mut bindings, &mut BTreeSet::new())?;
+            self.declarations(&mut bindings, &mut lexical_names)?;
             self.set_scope_bindings(enter_at, bindings.clone());
         } else if !self.is(";") {
             if self.is("var") {
-                return Err(Unsupported);
+                if !self.profile.has_bindings() {
+                    return Err(Unsupported);
+                }
+                self.var_declarations()?;
+            } else {
+                let initializer = self.expression(1)?;
+                self.lower(initializer);
+                self.ops.push(Op::Pop);
             }
-            let initializer = self.expression(1)?;
-            self.lower(initializer);
-            self.ops.push(Op::Pop);
         }
+        self.in_allowed = true;
         if self.is("in") || self.is("of") {
             return Err(Unsupported);
         }
@@ -662,7 +733,14 @@ impl Parser {
         let exit = self.jump(Op::JumpIfFalse(0));
         let body = self.ops.len();
         let (break_to, continue_to) = self.transfer_ids();
+        let var_start = self.vars.len();
         let reachable = self.loop_body(break_to, continue_to)?;
+        if self.vars[var_start..]
+            .iter()
+            .any(|name| lexical_names.contains(name))
+        {
+            return Err(Syntax);
+        }
         let continues = self.has_transfer(continue_to);
         if reachable || continues {
             if continues {
@@ -735,7 +813,10 @@ impl Parser {
             parameters: Vec::new(),
             ops: Vec::new(),
             is_async,
+            has_self_binding: false,
         });
+        let enclosing_in = mem::replace(&mut self.in_allowed, true);
+        let enclosing_vars = mem::take(&mut self.vars);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         self.expect("(")?;
         let mut parameters = Vec::new();
@@ -764,6 +845,8 @@ impl Parser {
         let reachable = self.statement_list(Scope::Function(&names));
         self.function_depth -= 1;
         self.await_allowed = enclosing_await;
+        self.in_allowed = enclosing_in;
+        self.vars = enclosing_vars;
         self.loop_depth = enclosing_loop_depth;
         self.block_depth = enclosing_block_depth;
         self.break_depth = enclosing_break_depth;
@@ -779,13 +862,15 @@ impl Parser {
             parameters,
             ops: mem::replace(&mut self.ops, enclosing_ops),
             is_async,
+            has_self_binding: false,
         };
         Ok(index as u32 + 1)
     }
 
     fn name_function(&mut self, index: u32, name: impl Iterator<Item = u16>) {
-        if self.profile.has_async() {
-            self.functions[(index - 1) as usize].name.extend(name);
+        let function = &mut self.functions[(index - 1) as usize];
+        if self.profile.has_async() && !function.has_self_binding {
+            function.name.extend(name);
         }
     }
 
@@ -837,7 +922,7 @@ impl Parser {
     }
 
     fn protected_profile(&self) -> bool {
-        self.profile == ScriptProfile::Exception
+        self.profile.has_protected()
     }
 
     fn new_scope(&mut self) -> Option<u32> {
@@ -996,7 +1081,7 @@ impl Parser {
         let mut destinations = Vec::new();
         for pc in 0..self.ops.len() {
             match &mut self.ops[pc] {
-                Op::EnterScope(bindings) => {
+                Op::EnterScope(bindings) | Op::InstantiateBody(bindings, _, _) => {
                     let anchor = bindings.pop().unwrap();
                     let id = anchor.name[1..].parse().unwrap();
                     scopes.insert(ScopeAnchor::Lexical(id), pc);
@@ -1076,12 +1161,41 @@ impl Parser {
         self.nested(|parser| parser.pratt(minimum))
     }
 
+    fn expression_with_in(&mut self, minimum: u8) -> Parsed<Expr> {
+        let previous = mem::replace(&mut self.in_allowed, true);
+        let result = self.expression(minimum);
+        self.in_allowed = previous;
+        result
+    }
+
+    fn update_expression(&self, mode: UpdateMode, target: Expr) -> Parsed<Expr> {
+        match &target.form {
+            Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
+            Form::Member(_, _) => (),
+            _ => return Err(Syntax),
+        }
+        let depth = target.depth;
+        Expr::new(Form::Update(mode, Box::new(target)), depth)
+    }
+
     fn pratt(&mut self, minimum: u8) -> Parsed<Expr> {
+        let prefix_update = self.is("++") || self.is("--");
         let left = self.prefix()?;
-        let mut left = self.suffix(left, true)?;
+        let mut left = if prefix_update {
+            left
+        } else {
+            self.suffix(left, true)?
+        };
+        if self.profile.has_bindings() && !self.tokens[self.offset].line_break {
+            if self.eat("++") {
+                left = self.update_expression(UpdateMode::PostfixIncrement, left)?;
+            } else if self.eat("--") {
+                left = self.update_expression(UpdateMode::PostfixDecrement, left)?;
+            }
+        }
         loop {
             if minimum <= 3 && self.eat("?") {
-                let yes = self.expression(2)?;
+                let yes = self.expression_with_in(2)?;
                 self.expect(":")?;
                 let no = self.expression(2)?;
                 let depth = left.depth.max(yes.depth).max(no.depth);
@@ -1133,12 +1247,22 @@ impl Parser {
                 "**" | "??" | "?." | "&" | "|" | "^" | "<<" | ">>" | ">>>" | "**=" | "??=" | "&&="
                 | "||=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=",
             ) => true,
-            Token::Name(name, false) => name == "instanceof" || name == "in",
+            Token::Name(name, false) => {
+                !self.profile.has_bindings() && (name == "instanceof" || name == "in")
+            }
             _ => false,
         }
     }
 
     fn infix(&self) -> Option<(Infix, u8)> {
+        if self.profile.has_bindings() {
+            if self.is("instanceof") {
+                return Some((Infix::Binary(Binary::Instanceof), 7));
+            }
+            if self.in_allowed && self.is("in") {
+                return Some((Infix::Binary(Binary::In), 7));
+            }
+        }
         let Token::Punct(text) = self.token() else {
             return None;
         };
@@ -1194,10 +1318,25 @@ impl Parser {
                         };
                     }
                     "function" if !escaped => {
-                        if !self.is("(") {
+                        let name = if self.is("(") {
+                            None
+                        } else if self.profile.has_bindings() && !self.is("*") {
+                            let Token::Name(name, _) = self.next() else {
+                                return Err(Syntax);
+                            };
+                            if !strict_binding_name(&name, false) {
+                                return Err(Syntax);
+                            }
+                            Some(name)
+                        } else {
                             return Err(Unsupported);
+                        };
+                        let index = self.nested(|parser| parser.function(false))?;
+                        if let Some(name) = name {
+                            self.name_function(index, name.encode_utf16());
+                            self.functions[(index - 1) as usize].has_self_binding = true;
                         }
-                        Op::MakeFunction(self.nested(|parser| parser.function(false))?)
+                        Op::MakeFunction(index)
                     }
                     "async"
                         if self.profile.has_async()
@@ -1237,6 +1376,18 @@ impl Parser {
                 };
                 Expr::new(Form::Literal(op), 0)
             }
+            Token::Punct(token @ ("++" | "--")) if self.profile.has_bindings() => {
+                let target = self.nested(Self::prefix)?;
+                let target = self.suffix(target, true)?;
+                self.update_expression(
+                    if token == "++" {
+                        UpdateMode::PrefixIncrement
+                    } else {
+                        UpdateMode::PrefixDecrement
+                    },
+                    target,
+                )
+            }
             Token::Punct("+") => self.unary(Unary::Plus),
             Token::Punct("-") => self.unary(Unary::Minus),
             Token::Punct("!") => self.unary(Unary::Not),
@@ -1244,7 +1395,7 @@ impl Parser {
                 if self.eat(")") {
                     return Err(if self.is("=>") { Unsupported } else { Syntax });
                 }
-                let expression = self.expression(1)?;
+                let expression = self.expression_with_in(1)?;
                 self.expect(")")?;
                 Ok(expression)
             }
@@ -1292,7 +1443,7 @@ impl Parser {
                 let key = Expr::new(Form::Literal(Op::String(name.encode_utf16().collect())), 0)?;
                 receiver = Expr::member(receiver, key)?;
             } else if self.eat("[") {
-                let key = self.expression(1)?;
+                let key = self.expression_with_in(1)?;
                 self.expect("]")?;
                 receiver = Expr::member(receiver, key)?;
             } else if calls && self.eat("(") {
@@ -1308,7 +1459,7 @@ impl Parser {
     fn arguments(&mut self) -> Parsed<Vec<Expr>> {
         let mut arguments = Vec::new();
         while !self.eat(")") {
-            arguments.push(self.expression(2)?);
+            arguments.push(self.expression_with_in(2)?);
             if !self.eat(",") {
                 self.expect(")")?;
                 break;
@@ -1325,7 +1476,7 @@ impl Parser {
                 length += 1;
                 continue;
             }
-            elements.push((length, self.expression(2)?));
+            elements.push((length, self.expression_with_in(2)?));
             length += 1;
             if !self.eat(",") {
                 self.expect("]")?;
@@ -1349,7 +1500,7 @@ impl Parser {
                 if key.iter().copied().eq("__proto__".encode_utf16()) {
                     return Err(Unsupported);
                 }
-                let value = self.expression(2)?;
+                let value = self.expression_with_in(2)?;
                 self.infer_function_name(&value, key.iter().copied());
                 value
             } else if self.is("(")
@@ -1440,6 +1591,14 @@ impl Parser {
                 self.lower(*value);
                 self.ops.push(Op::Unary(op));
             }
+            Form::Update(mode, target) => match target.form {
+                Form::Name(name) => self.ops.push(Op::UpdateName(mode, name)),
+                Form::Member(receiver, key) => {
+                    self.property(*receiver, *key);
+                    self.ops.push(Op::UpdateMember(mode));
+                }
+                _ => unreachable!("update target was checked"),
+            },
             Form::Binary(op, left, right) => {
                 self.lower(*left);
                 self.lower(*right);

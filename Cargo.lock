@@ -3775,6 +3775,8 @@ name = "pigiron"
 version = "0.1.0"
 dependencies = [
  "pigiron-fuel-balance",
+ "pigiron-intrinsic-manifest",
+ "pigiron-object-descriptors",
  "pigiron-promise-codec",
  "pigiron-promise-jobs",
  "pigiron-switch-plan",
@@ -3784,6 +3786,14 @@ dependencies = [
 
 [[package]]
 name = "pigiron-fuel-balance"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-intrinsic-manifest"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-object-descriptors"
 version = "0.0.0"
 
 [[package]]

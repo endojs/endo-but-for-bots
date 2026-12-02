@@ -22,11 +22,11 @@ pub(super) fn error_name(kind: ErrorKind) -> &'static str {
     }
 }
 
-fn is_key(key: &[u16], name: &str) -> bool {
+pub(super) fn is_key(key: &[u16], name: &str) -> bool {
     name.encode_utf16().eq(key.iter().copied())
 }
 
-fn index_key(key: &[u16]) -> Option<Option<u32>> {
+pub(super) fn index_key(key: &[u16]) -> Option<Option<u32>> {
     let text = String::from_utf16(key).ok()?;
     if text == "-0" {
         return Some(None);
@@ -68,7 +68,7 @@ fn relative_index(number: f64, length: u32) -> u32 {
     }
 }
 
-fn byte(number: f64) -> u8 {
+pub(super) fn byte(number: f64) -> u8 {
     if number.is_finite() {
         number.trunc().rem_euclid(256.0) as u8
     } else {
@@ -82,6 +82,7 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         ObjectKind::Ordinary => 1,
         ObjectKind::Array
         | ObjectKind::Map
+        | ObjectKind::String
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
         | ObjectKind::Promise => 2,
@@ -122,6 +123,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &[u16],
         meter_edges: bool,
     ) -> VmResult<Value> {
+        if self.profile.has_bindings() {
+            return self.get_binding_property(
+                receiver,
+                &super::realm::PropertyKey::String(key.to_vec()),
+                meter_edges,
+            );
+        }
         let Value::Object(id) = receiver else {
             return Ok(match receiver {
                 Value::Undefined | Value::Null => return Err(Stop::TYPE_ERROR),
@@ -246,6 +254,9 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn check_native(&self, native: Native) -> VmResult<()> {
+        if !self.profile.has_bindings() && matches!(native, Native::Intrinsic(_)) {
+            return Err(invalid_code("intrinsic requires the bindings profile"));
+        }
         if self.profile == crate::compiler::ScriptProfile::Core
             && matches!(
                 native,
@@ -408,6 +419,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &[u16],
         value: &Value,
     ) -> VmResult<()> {
+        if self.profile.has_bindings() {
+            return self.set_binding_property(
+                receiver,
+                &super::realm::PropertyKey::String(key.to_vec()),
+                value,
+            );
+        }
+        self.set_legacy_property(receiver, key, value)
+    }
+
+    pub(super) fn set_legacy_property(
+        &mut self,
+        receiver: &Value,
+        key: &[u16],
+        value: &Value,
+    ) -> VmResult<()> {
         let Value::Object(id) = receiver else {
             return Err(Stop::TYPE_ERROR);
         };
@@ -477,6 +504,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
             if self.checked_kind(*id)? == ObjectKind::Function {
+                if self.profile.has_bindings() && self.heap.is_compartment_constructor(*id)? {
+                    return self.with_call_depth(|vm| {
+                        vm.charge(1)?;
+                        Err(Stop::TYPE_ERROR)
+                    });
+                }
                 if self.profile.has_promises() {
                     if let Some(slots) = self.heap.resolver_slots(*id)? {
                         return self.with_call_depth(|vm| {
@@ -506,9 +539,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.check_native(*native)?;
         self.charge(1)?;
         match native {
+            Native::Intrinsic(id) => self.call_manifest(*id, receiver, args),
             Native::ObjectToString => self.object_to_string(receiver),
             Native::ObjectValueOf => match receiver {
                 Value::Object(_) | Value::Native(_) => Ok(receiver.clone()),
+                Value::String(units) if self.profile.has_bindings() => self.box_string(units),
                 Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
                 _ => Err(Stop::UNSUPPORTED),
             },
@@ -591,19 +626,48 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn object_to_string(&mut self, receiver: &Value) -> VmResult<Value> {
+        if self.profile.has_bindings() && matches!(receiver, Value::Object(_) | Value::Native(_)) {
+            let key = Self::well_known_key("toStringTag")?;
+            if let Value::String(tag) = self.get_binding_property(receiver, &key, false)? {
+                let length = tag.len() + "[object ]".len();
+                if length > super::MAX_STRING_UNITS {
+                    return Err(Stop::Resource("string-code-units"));
+                }
+                self.charge_units(length)?;
+                let mut string = key_units("[object ");
+                string.extend(tag);
+                string.push(u16::from(b']'));
+                return Ok(Value::String(string));
+            }
+        }
         let text = match receiver {
             Value::Undefined => "[object Undefined]",
             Value::Null => "[object Null]",
             Value::Bool(_) => "[object Boolean]",
             Value::Number(_) => "[object Number]",
             Value::String(_) => "[object String]",
+            Value::Symbol(_) => "[object Symbol]",
+            value
+                if self.profile.has_bindings()
+                    && *value == super::realm::intrinsic("String.prototype") =>
+            {
+                "[object String]"
+            }
+            Value::Native(native) if self.profile.has_bindings() && native.is_callable() => {
+                "[object Function]"
+            }
+            Value::Native(_) if self.profile.has_bindings() => "[object Object]",
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
             Value::Object(id) => match self.heap.kind(*id)? {
                 ObjectKind::Ordinary => "[object Object]",
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",
+                ObjectKind::String => "[object String]",
                 ObjectKind::ArrayBuffer => "[object ArrayBuffer]",
+                ObjectKind::Array if self.profile.has_bindings() => "[object Array]",
+                ObjectKind::Uint8Array if self.profile.has_bindings() => "[object Uint8Array]",
+                ObjectKind::Function if self.profile.has_bindings() => "[object Function]",
                 ObjectKind::Array | ObjectKind::Uint8Array | ObjectKind::Function => {
                     return Err(Stop::UNSUPPORTED);
                 }
@@ -613,6 +677,31 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn construct(&mut self, callee: &Value, args: &[Value]) -> VmResult<Value> {
+        if self.profile.has_bindings() {
+            match callee {
+                Value::Object(id) => {
+                    if self.checked_kind(*id)? != ObjectKind::Function
+                        || self.heap.resolver_slots(*id)?.is_some()
+                    {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    if self.heap.is_compartment_constructor(*id)? {
+                        return self.with_call_depth(|vm| {
+                            vm.charge(1)?;
+                            vm.construct_compartment(args)
+                        });
+                    }
+                    return self.construct_function(*id, args);
+                }
+                Value::Native(Native::Intrinsic(id)) => {
+                    return self.with_call_depth(|vm| {
+                        vm.charge(1)?;
+                        vm.construct_manifest(*id, args)
+                    });
+                }
+                _ => {}
+            }
+        }
         let input = ConstructorArgument::Guest(argument(args, 0));
         if self.profile.has_promises() {
             return self.with_call_depth(|vm| vm.construct_with_argument(callee, input));

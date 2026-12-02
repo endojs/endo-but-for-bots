@@ -107,32 +107,85 @@ impl<G: StoreGroup> Vm<'_, G> {
             .frame
             .code
             .ok_or_else(|| invalid_code("closure requires installed code"))?;
-        let count = self.frame.scopes.iter().flatten().count();
+        let entry = if self.profile.has_async() {
+            let program = self.load_closure_program(code)?;
+            let entry = program
+                .functions()
+                .get((function - 1) as usize)
+                .ok_or_else(|| invalid_code("missing function body"))?;
+            Some((
+                entry.name.clone(),
+                entry.parameters.len() as u16,
+                entry.is_async,
+                entry.has_self_binding,
+            ))
+        } else {
+            None
+        };
+        let has_self = entry.as_ref().is_some_and(|(_, _, _, has_self)| *has_self);
+        let count = self.frame.scopes.iter().flatten().count() + usize::from(has_self);
         if count > MAX_CAPTURE_SCOPES {
             return Err(Stop::Resource("capture-scopes"));
         }
         self.charge(count as u64)?;
-        let record = Closure {
+        let mut record = Closure {
             code,
             function,
             compartment: self.frame.compartment,
             global: self.frame.global,
             scopes: self.frame.scopes.iter().flatten().copied().collect(),
         };
-        let metadata = if self.profile.has_async() {
-            let program = self.load_closure_program(code)?;
-            let entry = program
-                .functions()
-                .get((function - 1) as usize)
-                .ok_or_else(|| invalid_code("missing function body"))?;
-            self.charge_units(entry.name.len())?;
-            Some((entry.name.clone(), entry.parameters.len() as u16))
-        } else {
-            None
-        };
+        if let Some((name, _, _, _)) = &entry {
+            self.charge_units(name.len())?;
+        }
+        if self.profile.has_bindings() {
+            self.charge(1)?;
+        }
         let id = self.heap.allocate(ObjectKind::Function)?;
-        if let Some((name, arity)) = metadata {
+        if let Some((name, arity, is_async, has_self)) = entry {
+            if has_self {
+                let self_name = String::from_utf16(&name)
+                    .map_err(|_| invalid_code("invalid self binding name"))?;
+                self.charge(1)?;
+                let scope = self.heap.allocate(ObjectKind::Ordinary)?;
+                self.add_cell(
+                    scoped_key(scope, &self_name),
+                    false,
+                    Some(Value::Object(id)),
+                )?;
+                record.scopes.push(scope);
+            }
             self.heap.define_function_metadata(id, name, arity)?;
+            if self.profile.has_bindings() && !is_async {
+                self.charge(1)?;
+                let prototype = self.heap.allocate(ObjectKind::Ordinary)?;
+                self.charge(1)?;
+                if !self.heap.define_data_property(
+                    id,
+                    &super::key_units("prototype"),
+                    &Value::Object(prototype),
+                    true,
+                    false,
+                    false,
+                )? {
+                    return Err(invalid_code(
+                        "fresh ordinary function descriptor was rejected",
+                    ));
+                }
+                self.charge(1)?;
+                if !self.heap.define_data_property(
+                    prototype,
+                    &super::key_units("constructor"),
+                    &Value::Object(id),
+                    true,
+                    false,
+                    true,
+                )? {
+                    return Err(invalid_code(
+                        "fresh ordinary function descriptor was rejected",
+                    ));
+                }
+            }
         }
         self.heap
             .group()
@@ -162,16 +215,28 @@ impl<G: StoreGroup> Vm<'_, G> {
             .functions()
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing function body"))?;
+        if self.profile.has_bindings() {
+            self.charge(closure.scopes.len() as u64)?;
+            self.validate_closure_scopes(id, &closure, function)?;
+        }
         let asynchronous = if function.is_async {
             Some(self.start_async(id, closure.function, closure.compartment)?)
         } else {
             None
         };
-        self.charge(closure.scopes.len() as u64)?;
+        if !self.profile.has_bindings() {
+            self.charge(closure.scopes.len() as u64)?;
+        }
         self.charge(function.parameters.len() as u64)?;
+        if self.profile.has_bindings() {
+            self.charge(1)?;
+        }
         let parameter_scope = self.heap.allocate(ObjectKind::Ordinary)?;
         let mut changes = Vec::with_capacity(function.parameters.len());
         for (index, name) in function.parameters.iter().enumerate() {
+            if self.profile.has_bindings() {
+                self.charge(1)?;
+            }
             let cell = Cell {
                 mutable: true,
                 value: Some(args.get(index).cloned().unwrap_or(Value::Undefined)),
@@ -180,6 +245,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 scoped_key(parameter_scope, name),
                 cell.encode(),
             ));
+        }
+        if self.profile.has_bindings() {
+            self.charge(1)?; // The implicit arguments cell.
         }
         changes.push(self.create_arguments(parameter_scope, args)?);
         self.heap.group().stage(&changes, &[])?;
@@ -203,6 +271,72 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.call_depth -= 1;
         self.frame = caller;
         result
+    }
+
+    fn validate_closure_scopes(
+        &mut self,
+        id: ObjectId,
+        closure: &Closure,
+        function: &crate::compiler::Function,
+    ) -> VmResult<()> {
+        let mut identities = std::collections::BTreeSet::new();
+        for scope in &closure.scopes {
+            if !identities.insert(*scope) || self.checked_kind(*scope)? != ObjectKind::Ordinary {
+                return Err(invalid_code("invalid captured scope identity"));
+            }
+        }
+        if function.has_self_binding {
+            let scope = closure
+                .scopes
+                .last()
+                .ok_or_else(|| invalid_code("missing self scope"))?;
+            let name = String::from_utf16(&function.name)
+                .map_err(|_| invalid_code("invalid self binding name"))?;
+            let cell = self
+                .read_cell(scoped_key(*scope, &name))?
+                .ok_or_else(|| invalid_code("missing self cell"))?;
+            if cell.mutable || cell.value != Some(Value::Object(id)) {
+                return Err(invalid_code("invalid closure self cell"));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn construct_function(&mut self, id: ObjectId, args: &[Value]) -> VmResult<Value> {
+        let closure = self.read_closure(id)?;
+        let program = self.load_closure_program(closure.code)?;
+        let function = program
+            .functions()
+            .get((closure.function - 1) as usize)
+            .ok_or_else(|| invalid_code("missing constructor body"))?;
+        if function.is_async {
+            return Err(Stop::TYPE_ERROR);
+        }
+        if self.call_depth == MAX_CALL_DEPTH {
+            return Err(Stop::Resource("call-depth"));
+        }
+        if compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
+            || self.checked_kind(closure.global)? != ObjectKind::Ordinary
+        {
+            return Err(invalid_code("persisted constructor realm mismatch"));
+        }
+        self.charge(1)?;
+        let prototype =
+            self.get_property_with_edges(&Value::Object(id), &super::key_units("prototype"), true)?;
+        self.charge(1)?;
+        let receiver = self.heap.allocate(ObjectKind::Ordinary)?;
+        if matches!(prototype, Value::Object(_) | Value::Native(_))
+            && prototype != super::realm::intrinsic("Object.prototype")
+        {
+            self.write_binding_prototype(receiver, &prototype)?;
+        }
+        let receiver = Value::Object(receiver);
+        let result = self.call_function(id, &receiver, args)?;
+        Ok(if matches!(result, Value::Object(_) | Value::Native(_)) {
+            result
+        } else {
+            receiver
+        })
     }
 
     pub(super) fn read_closure(&mut self, id: ObjectId) -> VmResult<Closure> {

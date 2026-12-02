@@ -131,6 +131,7 @@ Each candidate probe consumes one fuel unit.
 Construction also consumes one fuel unit per installed manifest binding, one unit per initial
 constructor descriptor, and one unit each for the persistent receiver, constructor, and global
 allocations.
+Installing each copied endowment consumes one unit in addition to its validation cost.
 The descriptor traversal and guest argument validation debit their own work before installation.
 
 At a trusted administrative safe point, the host names an existing compartment and an own data

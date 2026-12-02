@@ -8,7 +8,7 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::{Op, Phase, ScriptProfile},
+    compiler::{Op, Phase},
     heap::{
         continuation::{ResumeOwner, Suspended, SuspendedHeader},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
@@ -21,7 +21,7 @@ use super::{
     compartment_global, invalid_code,
     promises::promise_object,
     protected::{pending_signature, with_scope_prefix, ProtectedFrame},
-    read_point, scoped_key, Cell, Frame, Stop, Vm, VmResult, MAX_CELL_BYTES,
+    scoped_key, Frame, Stop, Vm, VmResult,
 };
 
 #[derive(Clone, Copy)]
@@ -186,7 +186,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             scope_count: self.frame.scopes.len() as u32,
             operand_count: site.operand_count as u32,
             saved_completion_count: site.saved_completion_count as u32,
-            pending_count: (self.profile == ScriptProfile::Exception)
+            pending_count: (self.profile.has_protected())
                 .then_some(self.frame.protected.pending.len() as u32),
         };
         self.charge_capture_slots()?;
@@ -298,7 +298,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .iter()
             .filter(|r| r.phase == Phase::Finally)
             .count() as u32;
-        let expected_pending = (self.profile == ScriptProfile::Exception).then_some(pending_count);
+        let expected_pending = (self.profile.has_protected()).then_some(pending_count);
         if header.scope_count as usize != scope_prefix + site.scope_entries.len()
             || header.pending_count != expected_pending
             || header.operand_count as usize != site.operand_count
@@ -339,15 +339,27 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.check_scope_binding(scope, name, true, true)?;
                 }
                 self.check_scope_binding(scope, "arguments", true, true)?;
+                if let Some(Op::InstantiateBody(_, functions, vars)) = function.ops.first() {
+                    let parameters: BTreeSet<_> = function.parameters.iter().collect();
+                    for name in functions.iter().map(|(name, _)| name).chain(vars) {
+                        if !parameters.contains(name) {
+                            self.check_scope_binding(scope, name, true, true)?;
+                        }
+                    }
+                }
             } else {
                 let entry = site.scope_entries[position - scope_prefix];
                 match (function.ops.get(entry), scope) {
-                    (Some(Op::EnterScope(bindings)), Some(scope)) if !bindings.is_empty() => {
+                    (
+                        Some(Op::EnterScope(bindings) | Op::InstantiateBody(bindings, ..)),
+                        Some(scope),
+                    ) if !bindings.is_empty() => {
                         for binding in bindings {
                             self.check_scope_binding(scope, &binding.name, binding.mutable, false)?;
                         }
                     }
-                    (Some(Op::EnterScope(bindings)), None) if bindings.is_empty() => {}
+                    (Some(Op::EnterScope(bindings) | Op::InstantiateBody(bindings, ..)), None)
+                        if bindings.is_empty() => {}
                     (Some(Op::CatchEntry(region)), Some(scope)) => {
                         let name = program
                             .regions(header.function as usize)
@@ -425,7 +437,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let completion = if fulfilled {
             self.push(value)
                 .and_then(|()| self.execute_at(&program, function_index, pc))
-        } else if self.profile == ScriptProfile::Exception {
+        } else if self.profile.has_protected() {
             self.route_guest_throw(&program, function_index, &mut pc, Stop::Throw(value))
                 .and_then(|completion| match completion {
                     Some(value) => Ok(value),
@@ -454,9 +466,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         initialized: bool,
     ) -> VmResult<()> {
         self.charge(1)?;
-        let record = read_point(self.heap.group(), scoped_key(scope, name), MAX_CELL_BYTES)?
+        let cell = self
+            .read_cell(scoped_key(scope, name))?
             .ok_or_else(|| invalid_code("missing continuation scope binding"))?;
-        let cell = Cell::decode(&record)?;
         if cell.mutable != mutable || (initialized && cell.value.is_none()) {
             return Err(invalid_code("invalid continuation scope binding"));
         }

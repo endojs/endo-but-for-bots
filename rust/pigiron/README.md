@@ -156,6 +156,10 @@ Set `PIGIRON_CHROME` to select the browser executable.
 The [protected execution tests](tests/protected_execution.rs) retain pending returns, throws,
 breaks and continues while a finally clause awaits, then compare reopened and uninterrupted
 execution. The browser fixture also exercises pending returns and throws in both transfer directions.
+Its profile 5 fixture reopens strict Script checkpoints containing a constructor with captured
+bindings and an instance whose original prototype survives reassignment.
+It checks symbol key order, sparse Array operations, ordered output, and fuel across both
+transfer directions and across fresh Chrome processes.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

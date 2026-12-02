@@ -78,3 +78,36 @@ Page writes that leave the entire page zero delete its record. Reads of the enti
 are explicit operations intended for bounded byte output.
 This point slice leaves the full language object descriptor, collection iteration, array length reduction, reclamation,
 BigInt, Symbol, resizable buffer and detachment contracts for later implementation.
+
+## Bindings profile additions
+
+Profile 5 adds point representations for well-known symbols and references to the shared
+intrinsic manifest. Value tag `0b` carries a symbol name. Native reference `07 11`
+carries an intrinsic name. Each name is the manifest's exact UTF-8 spelling, between
+one and 128 bytes. Reject unknown names, malformed encodings and unsupported profile tags.
+The references can occur in ordinary data, accessor, scope, continuation and Map records
+as permitted by their field types. The canonical target requires no per-vat heap record.
+
+All prefixes in the table are hexadecimal. Object IDs, ordinals and positions use u64
+big-endian. A property suffix consists of its descriptor's key prefix and name bytes with
+the object ID omitted. Preserve every code unit of a string key.
+
+| Heap key after its prefix | Prefix | Contents |
+| --- | --- | --- |
+| Object ID | `07` | Explicit prototype Value under the [construction contract](script-bindings-and-operators.md) |
+| Object ID, symbol name | `08` | Own descriptor keyed by the well-known symbol. Species keeps prefix `06` with no name bytes. |
+| Object ID | `09` | Single byte `01` indicates nonextensibility. Absence means extensible. |
+| Object ID | `0a` | Live own-key count and next insertion ordinal. Absence represents an empty index. |
+| Object ID, dense slot position | `0b` | Original insertion ordinal followed by the property suffix |
+| Object ID, property suffix | `0c` | Reverse mapping to the live dense slot position |
+| Array ID | `0d` | Single byte `01` indicates nonwritable length. Absence means writable. |
+
+Stage the descriptor, both directions of its index entry, and the header in the same
+delivery update. Replacing a property keeps its ordinal. Deleting it can move the last
+slot into its position while retaining the moved property's original ordinal.
+Deleting the last property can clear the header. Re-inserting a key places it after the
+surviving keys of the same class. Reflection returns array indices in ascending numeric
+order, followed by other strings and then symbols in their respective creation order.
+An exotic object's virtual properties participate under that object's own-key rules.
+Reading a single property needs no index enumeration.
+Traversing ordinary own properties of a Map wrapper reads none of its Map entries.

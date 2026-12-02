@@ -1,0 +1,85 @@
+//! String conversion, boxing and virtual primitive String descriptors.
+
+use super::{
+    intrinsic, is_key, is_object, OwnProperty, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult,
+};
+use crate::{
+    heap::{string_index, string_index_descriptor, string_length_descriptor},
+    vm::MAX_STRING_UNITS,
+};
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(in crate::vm) fn box_string(&mut self, units: &[u16]) -> VmResult<Value> {
+        if units.len() > MAX_STRING_UNITS {
+            return Err(Stop::Resource("string-code-units"));
+        }
+        self.charge(1)?;
+        self.charge_units(units.len())?;
+        Ok(Value::Object(self.heap.allocate_string_object(units)?))
+    }
+
+    fn string_argument(&mut self, args: &[Value]) -> VmResult<Vec<u16>> {
+        let Some(input) = args.first() else {
+            return Ok(Vec::new());
+        };
+        let value = self.primitive(input, true)?;
+        self.string(&value)
+    }
+
+    pub(super) fn string_call(&mut self, args: &[Value]) -> VmResult<Value> {
+        if let Some(Value::Symbol(id)) = args.first() {
+            return Ok(Value::from(
+                format!("Symbol(Symbol.{})", id.name()).as_str(),
+            ));
+        }
+        self.string_argument(args).map(Value::String)
+    }
+
+    pub(super) fn construct_string(&mut self, args: &[Value]) -> VmResult<Value> {
+        let units = self.string_argument(args)?;
+        // Native construction currently supplies the callee itself as NewTarget.
+        self.charge(1)?;
+        let prototype =
+            self.get_binding_property(&intrinsic("String"), &PropertyKey::from("prototype"), true)?;
+        let object = self.box_string(&units)?;
+        if is_object(&prototype) && prototype != intrinsic("String.prototype") {
+            let Value::Object(id) = object else {
+                unreachable!()
+            };
+            self.write_binding_prototype(id, &prototype)?;
+        }
+        Ok(object)
+    }
+
+    pub(super) fn this_string_value(&mut self, receiver: &Value) -> VmResult<Value> {
+        match receiver {
+            Value::String(_) => self.copy_library_value(receiver),
+            Value::Object(object) => {
+                let length = self
+                    .heap
+                    .string_object_length(*object)?
+                    .ok_or(Stop::TYPE_ERROR)?;
+                self.charge_units(length as usize)?;
+                Ok(Value::String(
+                    self.heap.string_object_data(*object, length)?,
+                ))
+            }
+            value if *value == intrinsic("String.prototype") => Ok(Value::from("")),
+            _ => Err(Stop::TYPE_ERROR),
+        }
+    }
+
+    pub(super) fn primitive_string_own_property(
+        units: &[u16],
+        key: &PropertyKey,
+    ) -> Option<OwnProperty> {
+        let PropertyKey::String(key) = key else {
+            return None;
+        };
+        let length = units.len() as u32;
+        if is_key(key, "length") {
+            return Some(string_length_descriptor(length));
+        }
+        string_index(key, length).map(|index| string_index_descriptor(units[index as usize]))
+    }
+}

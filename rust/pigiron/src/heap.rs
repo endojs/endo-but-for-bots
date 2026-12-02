@@ -1,14 +1,23 @@
 //! Point-addressed guest records staged in the active checkpoint group.
 
 mod bytes;
+mod compartment;
 pub(crate) mod continuation;
 mod map;
 pub(crate) mod promise;
 mod property;
+mod property_index;
+mod string_object;
 mod value;
 
 pub use bytes::Uint8View;
+pub(crate) use compartment::GuestCompartment;
 pub(crate) use property::OwnProperty;
+pub(crate) use property_index::OwnKey;
+pub(crate) use string_object::{
+    string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
+};
+pub(crate) use value::decode_value_for_profile;
 pub use value::{decode_value, encode_value, ErrorKind, Native, ObjectId, Value};
 
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup};
@@ -23,6 +32,7 @@ pub enum ObjectKind {
     ArrayBuffer,
     Promise,
     Error(ErrorKind),
+    String,
 }
 
 #[derive(Clone, Copy)]
@@ -35,6 +45,7 @@ enum Object {
     ArrayBuffer(u32),
     Promise,
     Error(ErrorKind),
+    String(u32),
 }
 
 impl Object {
@@ -48,6 +59,7 @@ impl Object {
             Self::ArrayBuffer(_) => ObjectKind::ArrayBuffer,
             Self::Promise => ObjectKind::Promise,
             Self::Error(kind) => ObjectKind::Error(kind),
+            Self::String(_) => ObjectKind::String,
         }
     }
 
@@ -71,6 +83,7 @@ impl Object {
             Self::ArrayBuffer(length) => tagged(6, length.to_be_bytes()),
             Self::Promise => vec![7],
             Self::Error(kind) => vec![8, kind.selector()],
+            Self::String(length) => tagged(9, length.to_be_bytes()),
         }
     }
 
@@ -103,6 +116,13 @@ impl Object {
             [6, rest @ ..] => Ok(Self::ArrayBuffer(u32_record(rest)?)),
             [7] => Ok(Self::Promise),
             [8, kind] => Ok(Self::Error(ErrorKind::read(*kind)?)),
+            [9, rest @ ..] => {
+                let length = u32_record(rest)?;
+                if length as usize > MAX_STRING_UNITS {
+                    return Err(corrupt("StringData length exceeds limit"));
+                }
+                Ok(Self::String(length))
+            }
             _ => Err(corrupt("invalid object metadata")),
         }
     }
@@ -153,12 +173,17 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::ArrayBuffer => Object::ArrayBuffer(0),
             ObjectKind::Promise => Object::Promise,
             ObjectKind::Error(kind) => Object::Error(kind),
+            ObjectKind::String => return self.allocate_string_object(&[]),
         };
         self.allocate_object(object)
     }
 
     pub fn allocate_array(&mut self, length: u32) -> Result<ObjectId, StoreError> {
         self.allocate_object(Object::Array(length))
+    }
+
+    fn is_bindings_format(&self) -> bool {
+        self.group.checkpoint_format() == crate::store::BINDINGS_FORMAT
     }
 
     pub fn kind(&mut self, id: ObjectId) -> Result<ObjectKind, StoreError> {
@@ -174,15 +199,26 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     pub fn get_property(&mut self, id: ObjectId, name: &[u16]) -> Result<Value, StoreError> {
-        if is_length(name) {
-            if let Object::Array(length) = self.object(id)? {
-                return Ok(Value::Number(f64::from(length)));
+        if is_length(name) || self.is_bindings_format() {
+            match self.object(id)? {
+                Object::Array(length) if is_length(name) => {
+                    return Ok(Value::Number(f64::from(length)));
+                }
+                Object::String(length) => {
+                    if let Some(property) = self.string_exotic_property(id, length, name)? {
+                        return Ok(property.into_data().expect("String exotic data property"));
+                    }
+                }
+                _ => {}
             }
         }
         self.get_own_property_value(property_key(id, name))
     }
 
     pub fn has_property(&mut self, id: ObjectId, name: &[u16]) -> Result<bool, StoreError> {
+        if self.is_bindings_format() {
+            return Ok(self.own_property(id, name)?.is_some());
+        }
         if is_length(name) && matches!(self.object(id)?, Object::Array(_)) {
             return Ok(true);
         }
@@ -198,6 +234,12 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         let object = self.object(id)?;
         if let Object::Array(length) = object {
             if is_length(name) {
+                if !self.array_length_writable(id)? {
+                    return Err(problem(
+                        StoreErrorKind::Storage,
+                        "array length is not writable",
+                    ));
+                }
                 let new_length = match value {
                     Value::Number(number)
                         if number.fract() == 0.0
@@ -216,6 +258,28 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
                 }
                 return self.stage(&[object_change(id, Object::Array(new_length))]);
             }
+        }
+        if self.is_bindings_format() {
+            let current = self.own_property(id, name)?;
+            let writable = current.as_ref().is_none_or(OwnProperty::writable);
+            if writable
+                && self.define_data_property(
+                    id,
+                    name,
+                    value,
+                    writable,
+                    current.as_ref().is_none_or(OwnProperty::enumerable),
+                    current.as_ref().is_none_or(OwnProperty::configurable),
+                )?
+            {
+                return Ok(());
+            }
+            return Err(problem(
+                StoreErrorKind::Storage,
+                "cannot write own data property",
+            ));
+        }
+        if let Object::Array(length) = object {
             if let Some(index) = array_index(name).filter(|index| *index >= length) {
                 return self.stage(&[
                     object_change(id, Object::Array(index + 1)),
@@ -227,6 +291,14 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     fn allocate_object(&mut self, object: Object) -> Result<ObjectId, StoreError> {
+        self.allocate_object_with(object, |_| Vec::new())
+    }
+
+    fn allocate_object_with(
+        &mut self,
+        object: Object,
+        extra: impl FnOnce(ObjectId) -> Vec<Change>,
+    ) -> Result<ObjectId, StoreError> {
         let counter = PointKey {
             space: Space::Allocation,
             key: b"object".to_vec(),
@@ -244,10 +316,17 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             .checked_add(1)
             .ok_or_else(|| problem(StoreErrorKind::Storage, "object identity exhausted"))?;
         let id = ObjectId::from_bytes(next.to_be_bytes());
-        self.stage(&[
+        let header = [
             Change::Put(counter, next.to_be_bytes().to_vec()),
             object_change(id, object),
-        ])?;
+        ];
+        let mut extra = extra(id);
+        if extra.is_empty() {
+            self.stage(&header)?;
+        } else {
+            extra.extend(header);
+            self.stage(&extra)?;
+        }
         self.last_allocated = Some(next);
         Ok(id)
     }
@@ -257,13 +336,23 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             .group
             .read_bounded(&object_key(id, 1), 17)?
             .ok_or_else(|| corrupt("missing object record"))?;
-        Object::decode(&record)
+        let object = Object::decode(&record)?;
+        if matches!(object, Object::String(_)) && !self.is_bindings_format() {
+            return Err(corrupt("String object requires checkpoint format 5"));
+        }
+        Ok(object)
     }
 
     fn read_value(&mut self, key: PointKey) -> Result<Value, StoreError> {
-        self.read(key)?
+        let bindings = self.is_bindings_format();
+        let record = if bindings {
+            self.group.read_bounded(&key, promise::MAX_VALUE_BYTES)?
+        } else {
+            self.read(key)?
+        };
+        record
             .as_deref()
-            .map(decode_value)
+            .map(|record| decode_value_for_profile(record, bindings))
             .transpose()
             .map(|value| value.unwrap_or(Value::Undefined))
     }
@@ -290,7 +379,7 @@ fn is_length(name: &[u16]) -> bool {
     name == LENGTH
 }
 
-fn array_index(name: &[u16]) -> Option<u32> {
+pub(crate) fn array_index(name: &[u16]) -> Option<u32> {
     if name.is_empty() || (name.len() > 1 && name[0] == u16::from(b'0')) {
         return None;
     }

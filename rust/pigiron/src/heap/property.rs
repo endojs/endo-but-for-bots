@@ -1,8 +1,12 @@
-//! Point records for property descriptors and the dedicated well-known species key.
+//! Point records for property descriptors and object shape.
+
+use pigiron_intrinsic_manifest::SymbolId;
+use pigiron_object_descriptors::{self as descriptors, Descriptor, Patch, PatchKind, Property};
 
 use super::{
-    array_index, corrupt, decode_value, encode_value, is_length, object_key, property_key, Heap,
-    ObjectId, ObjectKind, Value,
+    array_index, corrupt, decode_value, decode_value_for_profile, encode_value, is_length,
+    object_key, promise::MAX_VALUE_BYTES, property_key, string_index, value::MAX_REFERENCE_BYTES,
+    Heap, Native, Object, ObjectId, ObjectKind, Value,
 };
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
 
@@ -12,11 +16,23 @@ const ACCESSOR_TAG: u8 = 8;
 const FUNCTION_METADATA_TAG: u8 = 9;
 // A callable Value is at most a Native byte-out reference: two tag bytes, a
 // u64 endowment identity, and a u32 output tag.
-const MAX_CALLABLE_BYTES: usize = 14;
+const MAX_LEGACY_CALLABLE_BYTES: usize = 14;
+const DATA_DESCRIPTOR_TAG: u8 = 10;
+const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
+const PROTOTYPE_PREFIX: u8 = 7;
+const SYMBOL_PREFIX: u8 = 8;
+const EXTENSIBILITY_PREFIX: u8 = 9;
+const ARRAY_LENGTH_PREFIX: u8 = 13;
 
 pub(crate) enum OwnProperty {
     Data(Value),
     FunctionMetadata(Value),
+    DataDescriptor {
+        value: Value,
+        writable: bool,
+        enumerable: bool,
+        configurable: bool,
+    },
     Accessor {
         get: Option<Value>,
         set: Option<Value>,
@@ -26,7 +42,75 @@ pub(crate) enum OwnProperty {
 }
 
 impl OwnProperty {
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn writable(&self) -> bool {
+        match self {
+            Self::Data(_) => true,
+            Self::DataDescriptor { writable, .. } => *writable,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn enumerable(&self) -> bool {
+        match self {
+            Self::Data(_) => true,
+            Self::FunctionMetadata(_) => false,
+            Self::DataDescriptor { enumerable, .. } | Self::Accessor { enumerable, .. } => {
+                *enumerable
+            }
+        }
+    }
+
+    pub(crate) fn configurable(&self) -> bool {
+        match self {
+            Self::Data(_) | Self::FunctionMetadata(_) => true,
+            Self::DataDescriptor { configurable, .. } | Self::Accessor { configurable, .. } => {
+                *configurable
+            }
+        }
+    }
+
+    pub(crate) fn into_data(self) -> Option<Value> {
+        match self {
+            Self::Data(value)
+            | Self::FunctionMetadata(value)
+            | Self::DataDescriptor { value, .. } => Some(value),
+            Self::Accessor { .. } => None,
+        }
+    }
+
+    fn into_descriptor(self) -> Descriptor<Value, Callable> {
+        let enumerable = self.enumerable();
+        let configurable = self.configurable();
+        let writable = self.writable();
+        let kind = match self {
+            Self::Accessor { get, set, .. } => Property::Accessor {
+                get: get.map(Callable::from_value),
+                set: set.map(Callable::from_value),
+            },
+            _ => Property::Data {
+                value: self.into_data().expect("data property"),
+                writable,
+            },
+        };
+        Descriptor {
+            enumerable,
+            configurable,
+            kind,
+        }
+    }
+
+    fn decode(record: &[u8], bindings: bool) -> Result<Self, StoreError> {
+        if let [DATA_DESCRIPTOR_TAG, flags, data @ ..] = record {
+            if !bindings || *flags >= 7 {
+                return Err(corrupt("invalid data descriptor attributes"));
+            }
+            return Ok(Self::DataDescriptor {
+                value: decode_value(data)?,
+                writable: flags & 1 != 0,
+                enumerable: flags & 2 != 0,
+                configurable: flags & 4 != 0,
+            });
+        }
         if let [FUNCTION_METADATA_TAG, data @ ..] = record {
             return match decode_value(data)? {
                 value @ Value::String(_) => Ok(Self::FunctionMetadata(value)),
@@ -41,23 +125,40 @@ impl OwnProperty {
             };
         }
         let [ACCESSOR_TAG, rest @ ..] = record else {
-            return decode_value(record).map(Self::Data);
+            return decode_value_for_profile(record, bindings).map(Self::Data);
         };
         let [flags, getter_length, accessors @ ..] = rest else {
             return Err(corrupt("short property accessor descriptor"));
         };
-        if *flags > 3 || accessors.len() > 2 * MAX_CALLABLE_BYTES {
+        let max_accessor_bytes = if bindings {
+            MAX_REFERENCE_BYTES
+        } else {
+            MAX_LEGACY_CALLABLE_BYTES
+        };
+        if *flags > 3 || accessors.len() > 2 * max_accessor_bytes {
             return Err(corrupt("invalid property accessor descriptor"));
         }
         let (get, set) = accessors
             .split_at_checked(usize::from(*getter_length))
             .ok_or_else(|| corrupt("invalid property getter length"))?;
         Ok(Self::Accessor {
-            get: decode_accessor(get)?,
-            set: decode_accessor(set)?,
+            get: decode_accessor(get, max_accessor_bytes, bindings)?,
+            set: decode_accessor(set, max_accessor_bytes, bindings)?,
             enumerable: flags & 1 != 0,
             configurable: flags & 2 != 0,
         })
+    }
+
+    fn encode_data(value: &Value, writable: bool, enumerable: bool, configurable: bool) -> Vec<u8> {
+        let data = encode_value(value);
+        if writable && enumerable && configurable {
+            return data;
+        }
+        let flags =
+            u8::from(writable) | (u8::from(enumerable) << 1) | (u8::from(configurable) << 2);
+        let mut record = vec![DATA_DESCRIPTOR_TAG, flags];
+        record.extend(data);
+        record
     }
 
     fn encode_accessor(
@@ -76,14 +177,42 @@ impl OwnProperty {
     }
 }
 
-fn decode_accessor(record: &[u8]) -> Result<Option<Value>, StoreError> {
+// A callable is either a heap identity or a native identity.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Callable {
+    Heap(ObjectId),
+    Native(Native),
+}
+
+impl Callable {
+    fn from_value(value: Value) -> Self {
+        match value {
+            Value::Object(id) => Self::Heap(id),
+            Value::Native(native) => Self::Native(native),
+            _ => unreachable!("validated callable value"),
+        }
+    }
+
+    fn into_value(self) -> Value {
+        match self {
+            Self::Heap(id) => Value::Object(id),
+            Self::Native(native) => Value::Native(native),
+        }
+    }
+}
+
+fn decode_accessor(
+    record: &[u8],
+    max_bytes: usize,
+    bindings: bool,
+) -> Result<Option<Value>, StoreError> {
     if record.is_empty() {
         return Ok(None);
     }
-    if record.len() > MAX_CALLABLE_BYTES {
+    if record.len() > max_bytes {
         return Err(corrupt("property accessor exceeds callable bounds"));
     }
-    let value = decode_value(record)?;
+    let value = decode_value_for_profile(record, bindings)?;
     match value {
         Value::Object(_) => Ok(Some(value)),
         Value::Native(native) if native.is_callable() => Ok(Some(value)),
@@ -102,24 +231,34 @@ impl<G: StoreGroup> Heap<'_, G> {
             ("name", Value::String(name)),
             ("length", Value::Number(f64::from(arity))),
         ];
-        self.stage(&properties.map(|(name, value)| {
+        let changes = properties.map(|(name, value)| {
             let mut data = vec![FUNCTION_METADATA_TAG];
             data.extend(encode_value(&value));
             Change::Put(
                 property_key(id, &name.encode_utf16().collect::<Vec<_>>()),
                 data,
             )
-        }))
+        });
+        if self.is_bindings_format() {
+            for change in changes {
+                let Change::Put(key, data) = change else {
+                    unreachable!("metadata is materialized as data records");
+                };
+                self.put_own_property(id, key, data)?;
+            }
+            Ok(())
+        } else {
+            self.stage(&changes)
+        }
     }
 
     pub(super) fn get_own_property_value(&mut self, key: PointKey) -> Result<Value, StoreError> {
-        Ok(match self.read_own_property(key)? {
-            Some(OwnProperty::Data(value) | OwnProperty::FunctionMetadata(value)) => value,
-            Some(OwnProperty::Accessor { .. }) => {
-                return Err(corrupt("property accessor requires an active VM receiver"));
-            }
-            None => Value::Undefined,
-        })
+        match self.read_own_property(key)? {
+            Some(property) => property
+                .into_data()
+                .ok_or_else(|| corrupt("property accessor requires an active VM receiver")),
+            None => Ok(Value::Undefined),
+        }
     }
 
     pub(crate) fn property_getter(
@@ -146,7 +285,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 self.check_accessors(set.iter())?;
                 Some(set.unwrap_or(Value::Undefined))
             }
-            Some(OwnProperty::FunctionMetadata(_)) => Some(Value::Undefined),
+            Some(property) if !property.writable() => Some(Value::Undefined),
             _ => None,
         })
     }
@@ -156,20 +295,16 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ObjectId,
         name: &[u16],
     ) -> Result<bool, StoreError> {
-        if is_length(name) && self.kind(id)? == ObjectKind::Array {
+        if (is_length(name) || self.is_bindings_format())
+            && match self.object(id)? {
+                Object::Array(_) => is_length(name),
+                Object::String(length) => is_length(name) || string_index(name, length).is_some(),
+                _ => false,
+            }
+        {
             return Ok(false);
         }
-        let key = property_key(id, name);
-        match self.read_own_property(key.clone())? {
-            Some(OwnProperty::Accessor {
-                configurable: false,
-                ..
-            }) => return Ok(false),
-            None => return Ok(true),
-            _ => {}
-        }
-        self.stage(&[Change::Delete(key)])?;
-        Ok(true)
+        self.delete_own_property(id, property_key(id, name))
     }
 
     pub(crate) fn species_property(
@@ -193,16 +328,26 @@ impl<G: StoreGroup> Heap<'_, G> {
         enumerable: bool,
         configurable: bool,
     ) -> Result<(), StoreError> {
-        match self.kind(id)? {
-            ObjectKind::Array if is_length(name) || array_index(name).is_some() => {
+        match self.object(id)? {
+            Object::Array(_) if is_length(name) || array_index(name).is_some() => {
                 return Err(corrupt("fixture cannot replace Array indexed metadata"));
             }
-            ObjectKind::Uint8Array => {
+            Object::Uint8Array(_) => {
                 return Err(corrupt("fixture accessor on a byte view"));
+            }
+            Object::String(length) if is_length(name) || string_index(name, length).is_some() => {
+                return Err(corrupt("fixture cannot replace String exotic metadata"));
             }
             _ => {}
         }
-        self.write_accessor(property_key(id, name), get, set, enumerable, configurable)
+        self.write_accessor(
+            id,
+            property_key(id, name),
+            get,
+            set,
+            enumerable,
+            configurable,
+        )
     }
 
     /// Install trusted conformance data under the well-known Symbol.species.
@@ -220,7 +365,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 "fixture cannot replace nonconfigurable species property",
             ));
         }
-        self.stage(&[Change::Put(key, encode_value(value))])
+        self.put_own_property(id, key, encode_value(value))
     }
 
     /// Install a trusted conformance accessor under the well-known Symbol.species.
@@ -233,11 +378,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         configurable: bool,
     ) -> Result<(), StoreError> {
         self.kind(id)?;
-        self.write_accessor(species_key(id), get, set, enumerable, configurable)
+        self.write_accessor(id, species_key(id), get, set, enumerable, configurable)
     }
 
     fn write_accessor(
         &mut self,
+        id: ObjectId,
         key: PointKey,
         get: Option<Value>,
         set: Option<Value>,
@@ -258,7 +404,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("fixture cannot redefine nonconfigurable accessor"));
         }
         let record = OwnProperty::encode_accessor(get, set, enumerable, configurable);
-        self.stage(&[Change::Put(key, record)])
+        self.put_own_property(id, key, record)
     }
 
     fn check_accessors<'v>(
@@ -276,15 +422,432 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     fn read_own_property(&mut self, key: PointKey) -> Result<Option<OwnProperty>, StoreError> {
-        self.read(key)?
+        let bindings = self.is_bindings_format();
+        let record = if bindings {
+            self.group.read_bounded(&key, MAX_PROPERTY_BYTES)?
+        } else {
+            self.read(key)?
+        };
+        record
             .as_deref()
-            .map(OwnProperty::decode)
+            .map(|record| OwnProperty::decode(record, bindings))
             .transpose()
     }
 }
 
 fn species_key(id: ObjectId) -> PointKey {
     object_key(id, 6)
+}
+
+impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn own_property(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+    ) -> Result<Option<OwnProperty>, StoreError> {
+        let object = self.object(id)?;
+        if let super::Object::Array(length) = object {
+            if is_length(name) {
+                return Ok(Some(OwnProperty::DataDescriptor {
+                    value: Value::Number(f64::from(length)),
+                    writable: self.array_length_writable(id)?,
+                    enumerable: false,
+                    configurable: false,
+                }));
+            }
+        }
+        if let Object::String(length) = object {
+            if let Some(property) = self.string_exotic_property(id, length, name)? {
+                return Ok(Some(property));
+            }
+        }
+        self.checked_own_property(property_key(id, name))
+    }
+
+    pub(crate) fn own_symbol_property(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolId,
+    ) -> Result<Option<OwnProperty>, StoreError> {
+        self.kind(id)?;
+        self.checked_own_property(symbol_key(id, symbol))
+    }
+
+    fn checked_own_property(&mut self, key: PointKey) -> Result<Option<OwnProperty>, StoreError> {
+        let property = self.read_own_property(key)?;
+        if let Some(OwnProperty::Accessor { get, set, .. }) = &property {
+            self.check_accessors(get.iter().chain(set.iter()))?;
+        }
+        Ok(property)
+    }
+
+    pub(crate) fn is_extensible(&mut self, id: ObjectId) -> Result<bool, StoreError> {
+        self.kind(id)?;
+        match self
+            .group
+            .read_bounded(&object_key(id, EXTENSIBILITY_PREFIX), 1)?
+            .as_deref()
+        {
+            None => Ok(true),
+            Some([1]) => Ok(false),
+            _ => Err(corrupt("invalid object extensibility record")),
+        }
+    }
+
+    pub(crate) fn prevent_extensions(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        if self.is_extensible(id)? {
+            self.stage(&[Change::Put(object_key(id, EXTENSIBILITY_PREFIX), vec![1])])?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn prototype_override(&mut self, id: ObjectId) -> Result<Option<Value>, StoreError> {
+        self.kind(id)?;
+        let record = self
+            .group
+            .read_bounded(&object_key(id, PROTOTYPE_PREFIX), MAX_REFERENCE_BYTES)?;
+        let value = record.as_deref().map(decode_value).transpose()?;
+        if let Some(prototype) = &value {
+            self.check_prototype(id, prototype)?;
+        }
+        Ok(value)
+    }
+
+    pub(crate) fn set_prototype_override(
+        &mut self,
+        id: ObjectId,
+        prototype: &Value,
+    ) -> Result<(), StoreError> {
+        self.kind(id)?;
+        self.check_prototype(id, prototype)?;
+        self.stage(&[Change::Put(
+            object_key(id, PROTOTYPE_PREFIX),
+            encode_value(prototype),
+        )])
+    }
+
+    pub(crate) fn clear_prototype_override(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        self.kind(id)?;
+        self.stage(&[Change::Delete(object_key(id, PROTOTYPE_PREFIX))])
+    }
+
+    fn check_prototype(&mut self, id: ObjectId, prototype: &Value) -> Result<(), StoreError> {
+        match prototype {
+            Value::Object(prototype_id) if *prototype_id != id => {
+                self.kind(*prototype_id)?;
+                Ok(())
+            }
+            Value::Native(super::Native::ByteOut { identity, .. })
+                if *identity != id && self.kind(*identity)? == ObjectKind::Function =>
+            {
+                Ok(())
+            }
+            Value::Native(super::Native::Intrinsic(_)) | Value::Null => Ok(()),
+            _ => Err(corrupt("invalid prototype override")),
+        }
+    }
+
+    pub(crate) fn define_data_property(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        value: &Value,
+        writable: bool,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Result<bool, StoreError> {
+        let object = self.object(id)?;
+        if let Object::String(length) = object {
+            if let Some(property) = self.string_exotic_property(id, length, name)? {
+                let expected_enumerable = property.enumerable();
+                let expected_value = property.into_data().expect("String exotic data property");
+                return Ok(!writable
+                    && !configurable
+                    && enumerable == expected_enumerable
+                    && same_value(value, &expected_value));
+            }
+        }
+        let mut extra = None;
+        if let super::Object::Array(length) = object {
+            if is_length(name) {
+                return self.define_array_length(
+                    id,
+                    length,
+                    value,
+                    writable,
+                    enumerable,
+                    configurable,
+                );
+            }
+            if let Some(index) = array_index(name).filter(|index| *index >= length) {
+                if !self.array_length_writable(id)? {
+                    return Ok(false);
+                }
+                extra = Some(super::object_change(id, super::Object::Array(index + 1)));
+            }
+        }
+        self.apply_property_patch(
+            id,
+            property_key(id, name),
+            &Patch {
+                enumerable: Some(enumerable),
+                configurable: Some(configurable),
+                kind: PatchKind::Data {
+                    value: Some(value.clone()),
+                    writable: Some(writable),
+                },
+            },
+            extra,
+        )
+    }
+
+    fn define_array_length(
+        &mut self,
+        id: ObjectId,
+        old: u32,
+        value: &Value,
+        writable: bool,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Result<bool, StoreError> {
+        if enumerable || configurable {
+            return Ok(false);
+        }
+        let Value::Number(number) = value else {
+            return Ok(false);
+        };
+        if number.fract() != 0.0 || *number < f64::from(old) || *number > f64::from(u32::MAX) {
+            return Ok(false);
+        }
+        let length = *number as u32;
+        if !self.array_length_writable(id)? {
+            return Ok(!writable && length == old);
+        }
+        self.write_array_length(id, old, length, writable)?;
+        Ok(true)
+    }
+
+    // The caller has validated the descriptor and completed any index deletions.
+    pub(crate) fn write_array_length(
+        &mut self,
+        id: ObjectId,
+        old: u32,
+        length: u32,
+        writable: bool,
+    ) -> Result<(), StoreError> {
+        let mut changes = Vec::new();
+        if length != old {
+            changes.push(super::object_change(id, super::Object::Array(length)));
+        }
+        if !writable {
+            changes.push(Change::Put(object_key(id, ARRAY_LENGTH_PREFIX), vec![1]));
+        }
+        if !changes.is_empty() {
+            self.stage(&changes)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn array_length_writable(&mut self, id: ObjectId) -> Result<bool, StoreError> {
+        if !self.is_bindings_format() {
+            return Ok(true);
+        }
+        match self
+            .group
+            .read_bounded(&object_key(id, ARRAY_LENGTH_PREFIX), 1)?
+            .as_deref()
+        {
+            None => Ok(true),
+            Some([1]) => Ok(false),
+            _ => Err(corrupt("invalid array length descriptor record")),
+        }
+    }
+
+    pub(crate) fn define_symbol_data_property(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolId,
+        value: &Value,
+        writable: bool,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Result<bool, StoreError> {
+        self.apply_property_patch(
+            id,
+            symbol_key(id, symbol),
+            &Patch {
+                enumerable: Some(enumerable),
+                configurable: Some(configurable),
+                kind: PatchKind::Data {
+                    value: Some(value.clone()),
+                    writable: Some(writable),
+                },
+            },
+            None,
+        )
+    }
+
+    pub(crate) fn define_accessor(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        get: Option<Value>,
+        set: Option<Value>,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Result<bool, StoreError> {
+        // Length and integer-indexed exotic keys require their specialized operations.
+        let object = self.object(id)?;
+        match object {
+            Object::Array(_) if is_length(name) => return Ok(false),
+            Object::Uint8Array(_) if array_index(name).is_some() => return Ok(false),
+            Object::String(length) if is_length(name) || string_index(name, length).is_some() => {
+                return Ok(false);
+            }
+            _ => {}
+        }
+        let mut extra = None;
+        if let Object::Array(length) = object {
+            if let Some(index) = array_index(name).filter(|index| *index >= length) {
+                if !self.array_length_writable(id)? {
+                    return Ok(false);
+                }
+                extra = Some(super::object_change(id, super::Object::Array(index + 1)));
+            }
+        }
+        let patch = self.accessor_patch(get, set, enumerable, configurable)?;
+        self.apply_property_patch(id, property_key(id, name), &patch, extra)
+    }
+
+    pub(crate) fn define_symbol_accessor(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolId,
+        get: Option<Value>,
+        set: Option<Value>,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Result<bool, StoreError> {
+        let patch = self.accessor_patch(get, set, enumerable, configurable)?;
+        self.apply_property_patch(id, symbol_key(id, symbol), &patch, None)
+    }
+
+    fn accessor_patch(
+        &mut self,
+        get: Option<Value>,
+        set: Option<Value>,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Result<Patch<Value, Callable>, StoreError> {
+        self.check_accessors(get.iter().chain(set.iter()))?;
+        Ok(Patch {
+            enumerable: Some(enumerable),
+            configurable: Some(configurable),
+            kind: PatchKind::Accessor {
+                get: Some(get.map(Callable::from_value)),
+                set: Some(set.map(Callable::from_value)),
+            },
+        })
+    }
+
+    fn apply_property_patch(
+        &mut self,
+        id: ObjectId,
+        key: PointKey,
+        patch: &Patch<Value, Callable>,
+        extra: Option<Change>,
+    ) -> Result<bool, StoreError> {
+        let extensible = self.is_extensible(id)?;
+        let current = self
+            .checked_own_property(key.clone())?
+            .map(OwnProperty::into_descriptor);
+        match descriptors::define(
+            current.as_ref(),
+            extensible,
+            patch,
+            &Value::Undefined,
+            same_value,
+        ) {
+            descriptors::Change::Rejected => Ok(false),
+            descriptors::Change::Unchanged => Ok(true),
+            descriptors::Change::Replace(descriptor) => {
+                let record = match descriptor.kind {
+                    Property::Data { value, writable } => OwnProperty::encode_data(
+                        &value,
+                        writable,
+                        descriptor.enumerable,
+                        descriptor.configurable,
+                    ),
+                    Property::Accessor { get, set } => OwnProperty::encode_accessor(
+                        get.map(Callable::into_value),
+                        set.map(Callable::into_value),
+                        descriptor.enumerable,
+                        descriptor.configurable,
+                    ),
+                };
+                let mut changes = Vec::new();
+                if current.is_none() {
+                    self.index_new_property(id, &key, &mut changes)?;
+                }
+                changes.push(Change::Put(key, record));
+                changes.extend(extra);
+                self.stage(&changes)?;
+                Ok(true)
+            }
+        }
+    }
+
+    pub(crate) fn delete_symbol_property(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolId,
+    ) -> Result<bool, StoreError> {
+        self.kind(id)?;
+        self.delete_own_property(id, symbol_key(id, symbol))
+    }
+
+    fn put_own_property(
+        &mut self,
+        id: ObjectId,
+        key: PointKey,
+        record: Vec<u8>,
+    ) -> Result<(), StoreError> {
+        let mut changes = Vec::new();
+        if self.is_bindings_format() && self.read_own_property(key.clone())?.is_none() {
+            self.index_new_property(id, &key, &mut changes)?;
+        }
+        changes.push(Change::Put(key, record));
+        self.stage(&changes)
+    }
+
+    fn delete_own_property(&mut self, id: ObjectId, key: PointKey) -> Result<bool, StoreError> {
+        if let Some(property) = self.read_own_property(key.clone())? {
+            if !property.configurable() {
+                return Ok(false);
+            }
+            let mut changes = Vec::new();
+            self.index_deleted_property(id, &key, &mut changes)?;
+            changes.push(Change::Delete(key));
+            self.stage(&changes)?;
+        }
+        Ok(true)
+    }
+}
+
+fn symbol_key(id: ObjectId, symbol: SymbolId) -> PointKey {
+    if symbol.name() == "species" {
+        return species_key(id);
+    }
+    let mut key = object_key(id, SYMBOL_PREFIX);
+    key.key.extend(symbol.name().as_bytes());
+    key
+}
+
+fn same_value(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Number(left), Value::Number(right)) => descriptors::same_number(*left, *right),
+        _ => left == right,
+    }
 }
 
 #[cfg(test)]
@@ -348,7 +911,162 @@ mod tests {
             &[8, 0, 1, 0],
             &[8, 0, 0, 7, 12, 0],
         ] {
-            assert!(OwnProperty::decode(invalid).is_err());
+            assert!(OwnProperty::decode(invalid, false).is_err());
         }
+    }
+
+    #[test]
+    fn bindings_descriptors_use_exact_canonical_records() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_bindings_format().unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let object = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let key = [u16::from(b'x')];
+        let point = property_key(object, &key);
+        assert!(heap
+            .define_data_property(object, &key, &Value::Null, true, false, false)
+            .unwrap());
+        assert_eq!(heap.read(point.clone()).unwrap(), Some(vec![10, 1, 1]));
+        assert!(heap
+            .define_data_property(object, &key, &Value::Bool(true), false, false, false)
+            .unwrap());
+        assert_eq!(heap.read(point.clone()).unwrap(), Some(vec![10, 0, 3]));
+        assert!(!heap
+            .define_data_property(object, &key, &Value::Null, false, false, false)
+            .unwrap());
+        assert!(!heap.delete_property(object, &key).unwrap());
+
+        let short_key = [u16::from(b'y')];
+        assert!(heap
+            .define_data_property(object, &short_key, &Value::Undefined, true, true, true)
+            .unwrap());
+        assert_eq!(
+            heap.read(property_key(object, &short_key)).unwrap(),
+            Some(vec![0])
+        );
+        assert!(heap.has_property(object, &short_key).unwrap());
+        for invalid in [&[10, 7, 0][..], &[10, 8, 0], &[10, 0], &[10, 0, 0, 0]] {
+            assert!(OwnProperty::decode(invalid, true).is_err());
+        }
+        assert!(OwnProperty::decode(&[10, 0, 0], false).is_err());
+    }
+
+    #[test]
+    fn shape_points_are_sparse_and_own_keys_follow_deletes() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_bindings_format().unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let object = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let prototype = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let species = pigiron_intrinsic_manifest::symbol("species").unwrap();
+        let has_instance = pigiron_intrinsic_manifest::symbol("hasInstance").unwrap();
+        let symbol_text: Vec<_> = "Symbol.hasInstance".encode_utf16().collect();
+        assert_eq!(heap.own_key_count(object).unwrap(), 0);
+        assert!(heap.is_extensible(object).unwrap());
+        assert!(heap.prototype_override(object).unwrap().is_none());
+
+        heap.set_prototype_override(object, &Value::Object(prototype))
+            .unwrap();
+        assert_eq!(
+            heap.prototype_override(object).unwrap(),
+            Some(Value::Object(prototype))
+        );
+        heap.clear_prototype_override(object).unwrap();
+        assert!(heap.prototype_override(object).unwrap().is_none());
+        assert!(heap
+            .set_prototype_override(object, &Value::Object(object))
+            .is_err());
+
+        heap.set_property(object, &symbol_text, &Value::Null)
+            .unwrap();
+        assert!(heap
+            .define_symbol_data_property(object, has_instance, &Value::Undefined, true, true, true)
+            .unwrap());
+        assert!(heap
+            .define_symbol_accessor(object, species, None, None, false, true)
+            .unwrap());
+        assert_eq!(heap.own_key_count(object).unwrap(), 3);
+        assert!(heap.own_keys(object, 2).unwrap().is_none());
+        assert_eq!(
+            heap.own_keys(object, 3).unwrap().unwrap(),
+            [
+                super::super::OwnKey::String(symbol_text.clone()),
+                super::super::OwnKey::Symbol(has_instance),
+                super::super::OwnKey::Symbol(species),
+            ]
+        );
+        assert_eq!(
+            heap.get_property(object, &symbol_text).unwrap(),
+            Value::Null
+        );
+        assert!(heap.delete_symbol_property(object, has_instance).unwrap());
+        assert!(heap
+            .own_symbol_property(object, has_instance)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            heap.own_keys(object, 2).unwrap().unwrap(),
+            [
+                super::super::OwnKey::String(symbol_text),
+                super::super::OwnKey::Symbol(species),
+            ]
+        );
+        heap.prevent_extensions(object).unwrap();
+        assert!(!heap
+            .define_symbol_data_property(object, has_instance, &Value::Null, true, true, true)
+            .unwrap());
+        assert!(heap
+            .define_symbol_data_property(object, species, &Value::Null, true, true, true)
+            .unwrap());
+        assert!(!heap.is_extensible(object).unwrap());
+    }
+
+    #[test]
+    fn prototype_reads_reject_oversized_and_missing_references() {
+        use crate::store::StoreErrorKind;
+
+        for bad in [
+            &[0; MAX_REFERENCE_BYTES + 1][..],
+            &[6, 0, 0, 0, 0, 0, 0, 0, 7],
+            &[1, 0],
+        ] {
+            let store = MemoryStore::new();
+            let mut group = store.begin(None).unwrap();
+            group.enable_bindings_format().unwrap();
+            group.begin_delivery().unwrap();
+            let mut heap = Heap::new(&mut group);
+            let object = heap.allocate(ObjectKind::Ordinary).unwrap();
+            heap.stage(&[Change::Put(object_key(object, 7), bad.to_vec())])
+                .unwrap();
+            assert_eq!(
+                heap.prototype_override(object).unwrap_err().kind,
+                StoreErrorKind::Corrupt
+            );
+        }
+    }
+
+    #[test]
+    fn array_length_cannot_grow_after_making_it_nonwritable() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_bindings_format().unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let array = heap.allocate_array(1).unwrap();
+        let key = "length".encode_utf16().collect::<Vec<_>>();
+        let index = [u16::from(b'1')];
+        assert!(heap
+            .define_data_property(array, &key, &Value::Number(1.0), false, false, false)
+            .unwrap());
+        assert!(!heap.own_property(array, &key).unwrap().unwrap().writable());
+        assert!(!heap
+            .define_data_property(array, &index, &Value::Null, true, true, true)
+            .unwrap());
+        assert_eq!(heap.get_property(array, &key).unwrap(), Value::Number(1.0));
+        assert_eq!(heap.own_key_count(array).unwrap(), 1);
     }
 }

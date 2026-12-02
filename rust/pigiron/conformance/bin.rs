@@ -11,7 +11,7 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_exception_compartment, evaluate, DeliveryProgress, Evaluation,
+        compartment_global, create_bindings_compartment, evaluate, DeliveryProgress, Evaluation,
         GuestError,
     },
 };
@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use std::io::{self, Read};
 
 const COMPARTMENT: u64 = 1;
-const PROFILE: ScriptProfile = ScriptProfile::Exception;
+const PROFILE: ScriptProfile = ScriptProfile::Bindings;
 const SCRIPT_FUEL: u64 = 1_000_000;
 
 fn harness_error(detail: impl std::fmt::Display) -> Value {
@@ -131,7 +131,7 @@ const PRINT_HOST: &str = r#"
 "#;
 
 fn install_print(group: &mut impl StoreGroup) -> Result<ObjectId, Value> {
-    create_exception_compartment(group, PRINT_COMPARTMENT, &[]).map_err(harness_error)?;
+    create_bindings_compartment(group, PRINT_COMPARTMENT, &[]).map_err(harness_error)?;
     let artifact = compile_artifact_for_profile(PRINT_HOST, PROFILE)
         .map_err(|error| harness_error(format!("print host compilation: {error:?}")))?;
     install_for_profile(group, PRINT_COMPARTMENT, &artifact, PROFILE)
@@ -187,7 +187,7 @@ fn run(request: &Value) -> Result<Value, Value> {
 
     let store = MemoryStore::new();
     let mut group = store.begin(None).map_err(harness_error)?;
-    create_exception_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
+    create_bindings_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
     let print_home = if request["async"].as_bool() == Some(true) {
         Some(install_print(&mut group)?)
     } else {
@@ -308,6 +308,10 @@ mod tests {
         for (source, kind) in [
             ("throw new RangeError('guest');", "RangeError"),
             ("let x; x.missing;", "TypeError"),
+            (
+                "let error = new RangeError(); error.constructor = TypeError;",
+                "TypeError",
+            ),
         ] {
             assert_eq!(
                 run(&json!({"source":source,"harness":[]})),
@@ -319,7 +323,7 @@ mod tests {
             "throw 'TypeError';",
             "throw {name: 'TypeError', constructor: TypeError};",
             "throw TypeError.prototype;",
-            "let error = new TypeError(); error.constructor = RangeError; throw error;",
+            "let error = new TypeError(); Object.defineProperty(error, 'constructor', {value: RangeError}); throw error;",
         ] {
             assert_eq!(
                 run(&json!({"source":source,"harness":[]})),
@@ -333,7 +337,7 @@ mod tests {
     fn runtime_throw_remains_observable_after_promise_jobs_drain() {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        create_exception_compartment(&mut group, COMPARTMENT, &[]).unwrap();
+        create_bindings_compartment(&mut group, COMPARTMENT, &[]).unwrap();
         let throwing = "
             let observed = 0;
             let p = new Promise(function (resolve) { resolve(7); });
@@ -380,7 +384,7 @@ mod tests {
     fn unsupported_execution_does_not_produce_a_guest_throw() {
         assert_eq!(
             run(&json!({
-                "harness":[],"source":"let items = [1]; items.length = 0;",
+                "harness":[],"source":"Object.create(null, {});",
                 "negativePhase":"runtime"
             })),
             Ok(json!({"status":"unimplemented"}))

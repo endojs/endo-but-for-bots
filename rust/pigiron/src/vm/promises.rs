@@ -109,6 +109,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Object(id) if self.checked_kind(*id)? == ObjectKind::Function => {
                 if let Some(slots) = self.heap.resolver_slots(*id)? {
                     Ok(slots.home)
+                } else if self.profile.has_bindings()
+                    && self.heap.is_compartment_constructor(*id)?
+                {
+                    Ok(fallback)
                 } else {
                     self.closure_home(*id).map(CompartmentId)
                 }
@@ -162,7 +166,14 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<IntrinsicCapability> {
         self.charge(1)?;
         let gate = ResolverGateId(self.fresh_promise_identity()?);
-        Ok(self.heap.allocate_resolver_pair(promise, gate, home)?)
+        let pair = self.heap.allocate_resolver_pair(promise, gate, home)?;
+        if self.profile.has_bindings() {
+            self.heap
+                .define_function_metadata(pair.resolve, Vec::new(), 1)?;
+            self.heap
+                .define_function_metadata(pair.reject, Vec::new(), 1)?;
+        }
+        Ok(pair)
     }
 
     pub(super) fn new_promise(&mut self, home: CompartmentId) -> VmResult<IntrinsicCapability> {
@@ -466,30 +477,36 @@ impl<G: StoreGroup> Vm<'_, G> {
             _ => return Err(Stop::TYPE_ERROR),
         }
         self.charge(1)?;
-        let species = match constructor {
-            Value::Native(Native::Promise) => {
-                self.call(&constructor, &Value::Native(Native::PromiseSpecies), &[])?
-            }
-            Value::Object(id) => match self.heap.species_property(id)? {
-                Some(OwnProperty::Data(value)) => value,
-                Some(OwnProperty::FunctionMetadata(_)) => {
-                    return Err(invalid_code("invalid species property descriptor"));
+        let species = if self.profile.has_bindings() {
+            self.get_binding_property(&constructor, &Self::well_known_key("species")?, true)?
+        } else {
+            match constructor {
+                Value::Native(Native::Promise) => {
+                    self.call(&constructor, &Value::Native(Native::PromiseSpecies), &[])?
                 }
-                Some(OwnProperty::Accessor {
-                    get: Some(getter), ..
-                }) => self.invoke_getter(&constructor, &getter)?,
-                Some(OwnProperty::Accessor { get: None, .. }) => Value::Undefined,
-                None => {
-                    let kind = self.checked_kind(id)?;
-                    self.charge_prototype_edges(super::native::default_prototype_edges(kind))?;
+                Value::Object(id) => match self.heap.species_property(id)? {
+                    Some(OwnProperty::Data(value) | OwnProperty::DataDescriptor { value, .. }) => {
+                        value
+                    }
+                    Some(OwnProperty::FunctionMetadata(_)) => {
+                        return Err(invalid_code("invalid species property descriptor"));
+                    }
+                    Some(OwnProperty::Accessor {
+                        get: Some(getter), ..
+                    }) => self.invoke_getter(&constructor, &getter)?,
+                    Some(OwnProperty::Accessor { get: None, .. }) => Value::Undefined,
+                    None => {
+                        let kind = self.checked_kind(id)?;
+                        self.charge_prototype_edges(super::native::default_prototype_edges(kind))?;
+                        Value::Undefined
+                    }
+                },
+                Value::Native(native) => {
+                    self.charge_prototype_edges(super::native::native_prototype_edges(native))?;
                     Value::Undefined
                 }
-            },
-            Value::Native(native) => {
-                self.charge_prototype_edges(super::native::native_prototype_edges(native))?;
-                Value::Undefined
+                _ => return Err(invalid_code("invalid object constructor")),
             }
-            _ => return Err(invalid_code("invalid object constructor")),
         };
         match species {
             Value::Undefined | Value::Null => Ok(default),

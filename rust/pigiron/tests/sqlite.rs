@@ -209,7 +209,8 @@ fn future_format_is_recognized_before_v1_schema_validation() {
     let path = fixture.0.join("fixture.sqlite");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '5'",
+        // Keep the hypothetical future schema beyond the supported profile revisions.
+        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '999'",
     )
     .unwrap();
     drop(conn);
@@ -438,4 +439,69 @@ fn bounded_point_reads_reject_oversized_blobs_without_copying_the_payload() {
 
     let group = store.begin(Some("bounded")).unwrap();
     group.discard().unwrap();
+}
+
+#[cfg(feature = "conformance-cli")]
+#[test]
+fn harden_exhaustion_and_exact_retry_survive_cold_reopen() {
+    use pigiron::{
+        heap::Value,
+        store::BINDINGS_FORMAT,
+        vm::{create_bindings_compartment, evaluate, DeliveryProgress, Evaluation},
+    };
+
+    const SETUP: &str = "var root = {}, child = {}; root.self = root; root.child = child;";
+    const HARDEN: &str = "harden(root);";
+    const UNFROZEN: &str = "!Object.isFrozen(root) && !Object.isFrozen(child);";
+    const FROZEN: &str = "Object.isFrozen(root) && Object.isFrozen(child);";
+    // Seven guest instructions, one dispatch, and ten graph credits.
+    const EXACT: u64 = 18;
+
+    let fixture = Fixture::new();
+    {
+        let store = fixture.open();
+        let mut group = store.begin(None).unwrap();
+        create_bindings_compartment(&mut group, 1, &[]).unwrap();
+        for source in [SETUP, HARDEN, UNFROZEN, FROZEN] {
+            let artifact = compile_artifact_for_profile(source, ScriptProfile::Bindings).unwrap();
+            install_for_profile(&mut group, 1, &artifact, ScriptProfile::Bindings).unwrap();
+        }
+        assert!(matches!(
+            evaluate(&mut group, 1, SETUP, 1_000).unwrap(),
+            (
+                DeliveryProgress::Quiescent { .. },
+                Some(Evaluation::Completed(_))
+            )
+        ));
+        let mut head = next("harden-retry");
+        head.format_version = BINDINGS_FORMAT.into();
+        assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+    }
+    {
+        let store = fixture.open();
+        let mut group = store.begin(Some("harden-retry")).unwrap();
+        assert!(matches!(
+            evaluate(&mut group, 1, HARDEN, EXACT - 1).unwrap(),
+            (DeliveryProgress::FuelExhausted { fuel }, None) if fuel.consumed == EXACT - 1
+        ));
+        assert!(matches!(
+            evaluate(&mut group, 1, UNFROZEN, 1_000).unwrap().1,
+            Some(Evaluation::Completed(Value::Bool(true)))
+        ));
+        group.discard().unwrap();
+    }
+    {
+        let store = fixture.open();
+        let mut group = store.begin(Some("harden-retry")).unwrap();
+        assert!(matches!(
+            evaluate(&mut group, 1, HARDEN, EXACT).unwrap(),
+            (DeliveryProgress::Quiescent { fuel }, Some(Evaluation::Completed(Value::Object(_))))
+                if fuel.consumed == EXACT
+        ));
+        assert!(matches!(
+            evaluate(&mut group, 1, FROZEN, 1_000).unwrap().1,
+            Some(Evaluation::Completed(Value::Bool(true)))
+        ));
+        group.discard().unwrap();
+    }
 }

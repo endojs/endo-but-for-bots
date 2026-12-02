@@ -152,9 +152,9 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     use Op::*;
     Ok(match op {
         Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_) | Load(_)
-        | ResolveTypeof(_) | MakeFunction(_) => (0, 1),
+        | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
         Initialize(_) | Store(_) | Unary(_) | Key | Await => (1, 1),
-        Get | Delete | Define(_) | Binary(_) => (2, 1),
+        Get | Delete | Define(_) | Binary(_) | UpdateMember(_) => (2, 1),
         Set => (3, 1),
         Dup => (1, 2),
         Dup2 => (2, 4),
@@ -173,6 +173,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
             )
         }
         EnterScope(_)
+        | InstantiateBody(..)
         | LeaveScope
         | Jump(_)
         | PushCompletion

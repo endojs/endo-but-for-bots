@@ -1,15 +1,17 @@
 //! Concrete completion routing over verified protected-region metadata.
 
+use std::collections::BTreeMap;
+
 use crate::{
     compiler::{ActiveRegion, CompletionKind, PendingSignature, Phase, Region, ScriptProgram},
     heap::{
         continuation::{PendingCompletion, PendingKind},
-        Value,
+        ObjectId, Value,
     },
     store::StoreGroup,
 };
 
-use super::{invalid_code, Binding, Stop, Vm, VmResult};
+use super::{invalid_code, Binding, GuestError, Stop, Vm, VmResult};
 
 #[derive(Default)]
 pub(super) struct ProtectedFrame {
@@ -17,6 +19,9 @@ pub(super) struct ProtectedFrame {
     pub(super) active: Vec<ActiveRegion>,
     pub(super) pending: Vec<PendingCompletion>,
     catch_value: Option<Value>,
+    // Transient provenance for the typed error boundary of synchronous calls.
+    // Async frames preserve the actual error object across suspension instead.
+    typed_errors: BTreeMap<ObjectId, GuestError>,
 }
 
 impl ProtectedFrame {
@@ -40,6 +45,7 @@ impl ProtectedFrame {
                 .collect(),
             pending,
             catch_value: None,
+            typed_errors: BTreeMap::new(),
         }
     }
 }
@@ -188,11 +194,39 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.trim_terminal()?;
                     return Err(stop);
                 }
-                self.guest_error_object(error)?
+                let value = self.guest_error_object(error)?;
+                if self.frame.async_activation.is_none() {
+                    let Value::Object(id) = &value else {
+                        return Err(invalid_code("guest error did not allocate an object"));
+                    };
+                    self.frame.protected.typed_errors.insert(*id, error);
+                }
+                value
             }
             other => return Err(other),
         };
         self.route_to_pc(program, function, pc, PendingKind::Throw, Some(value))
+    }
+
+    pub(super) fn route_transfer(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        pc: &mut usize,
+        kind: PendingKind,
+    ) -> VmResult<Option<Value>> {
+        let target = transfer_target(kind).ok_or_else(|| invalid_code("invalid transfer"))?;
+        let destination = &program.destinations(function)[target];
+        let value = if destination.accumulator.is_none() {
+            self.frame.completion.take()
+        } else {
+            // An accumulator sink can leave both completion slots live.
+            if let Some(Value::String(units)) = &self.frame.completion {
+                self.charge_units(units.len())?;
+            }
+            self.frame.completion.clone()
+        };
+        self.route_to_pc(program, function, pc, kind, value)
     }
 
     pub(super) fn route_to_pc(
@@ -217,6 +251,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.trim_phase(active, target.is_some(), &mut value)?;
             if active.phase == Phase::Try && kind == PendingKind::Throw {
                 if let Some(entry) = region.catch_entry {
+                    if let Some(Value::Object(id)) = &value {
+                        self.frame.protected.typed_errors.remove(id);
+                    }
                     self.frame.protected.catch_value = value;
                     self.frame
                         .protected
@@ -230,7 +267,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
             if active.phase == Phase::Finally {
-                self.pop_pending(active)?;
+                let discarded = self.pop_pending(active)?;
+                if discarded.kind == PendingKind::Throw {
+                    if let Some(Value::Object(id)) = discarded.value {
+                        self.frame.protected.typed_errors.remove(&id);
+                    }
+                }
             } else if let Some(entry) = region.finally_entry {
                 self.dispatch_finally(active, entry, pc, kind, value)?;
                 return Ok(None);
@@ -270,7 +312,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.trim_terminal()?;
         match (kind, value) {
             (PendingKind::Return, Some(value)) => Ok(Some(value)),
-            (PendingKind::Throw, Some(value)) => Err(Stop::Throw(value)),
+            (PendingKind::Throw, Some(value)) => {
+                if let Value::Object(id) = &value {
+                    if let Some(error) = self.frame.protected.typed_errors.remove(id) {
+                        return Err(Stop::Abrupt(error));
+                    }
+                }
+                Err(Stop::Throw(value))
+            }
             _ => Err(invalid_code("invalid terminal abrupt completion")),
         }
     }

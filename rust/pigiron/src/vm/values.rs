@@ -14,7 +14,7 @@ pub(super) fn truthy(value: &Value) -> bool {
         Value::Bool(value) => *value,
         Value::Number(value) => *value != 0.0 && !value.is_nan(),
         Value::String(value) => !value.is_empty(),
-        Value::Object(_) | Value::Native(_) => true,
+        Value::Object(_) | Value::Native(_) | Value::Symbol(_) => true,
     }
 }
 
@@ -25,6 +25,7 @@ fn primitive_type(value: &Value) -> Value {
         Value::Bool(_) => "boolean",
         Value::Number(_) => "number",
         Value::String(_) => "string",
+        Value::Symbol(_) => "symbol",
         Value::Native(native) if native.is_callable() => "function",
         Value::Native(_) => "object",
     }))
@@ -135,6 +136,7 @@ fn strict_equal(left: &Value, right: &Value) -> bool {
         (Value::String(a), Value::String(b)) => a == b,
         (Value::Object(a), Value::Object(b)) => a == b,
         (Value::Native(a), Value::Native(b)) => a == b,
+        (Value::Symbol(a), Value::Symbol(b)) => a == b,
         _ => false,
     }
 }
@@ -164,6 +166,19 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Cow<'v, Value>> {
         if !matches!(value, Value::Object(_) | Value::Native(_)) {
             return Ok(Cow::Borrowed(value));
+        }
+
+        if self.profile.has_bindings() {
+            let key = Self::well_known_key("toPrimitive")?;
+            let method = self.get_binding_property(value, &key, false)?;
+            if !matches!(method, Value::Undefined | Value::Null) {
+                let hint = Value::from(if string_hint { "string" } else { "number" });
+                let result = self.call(value, &method, &[hint])?;
+                if matches!(result, Value::Object(_) | Value::Native(_)) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                return Ok(Cow::Owned(result));
+            }
         }
 
         let methods = if string_hint {
@@ -200,6 +215,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 units.clone()
             }
             Value::Object(_) | Value::Native(_) => return Err(Stop::UNSUPPORTED),
+            Value::Symbol(_) => return Err(Stop::TYPE_ERROR),
         })
     }
 
@@ -218,6 +234,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 number_from_string(units)
             }
             Value::Object(_) | Value::Native(_) => return Err(Stop::UNSUPPORTED),
+            Value::Symbol(_) => return Err(Stop::TYPE_ERROR),
         })
     }
 
@@ -273,6 +290,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
         Ok(match operator {
+            Binary::Instanceof => Value::Bool(self.instance_of(left, right)?),
+            Binary::In => Value::Bool(self.binding_in(left, right)?),
             Binary::StrictEqual => Value::Bool(strict_equal(left, right)),
             Binary::StrictNotEqual => Value::Bool(!strict_equal(left, right)),
             Binary::Equal => Value::Bool(self.abstract_equal(left, right)?),

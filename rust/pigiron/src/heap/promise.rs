@@ -7,7 +7,9 @@ use pigiron_promise_jobs::{
     Reaction, ResolverGate, ScriptId, ValueId,
 };
 
-use super::{corrupt, decode_value, encode_value, u64_record, Heap, ObjectId, ObjectKind, Value};
+use super::{
+    corrupt, decode_value_for_profile, encode_value, u64_record, Heap, ObjectId, ObjectKind, Value,
+};
 use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
 pub(crate) const MAX_PROMISE_REACTIONS: u64 = 1_024;
@@ -368,7 +370,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_value(&mut self, id: ValueId) -> Result<Value, StoreError> {
         require_nonzero(id.0)?;
         let record = self.required_promise_record(value_key(id), MAX_VALUE_BYTES)?;
-        let value = decode_value(&record)?;
+        let value = decode_value_for_profile(&record, self.is_bindings_format())?;
         if let Value::Object(object) = value {
             self.kind(object)?;
         }

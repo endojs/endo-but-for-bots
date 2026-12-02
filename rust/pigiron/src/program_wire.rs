@@ -7,10 +7,12 @@ mod protection;
 
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
-use crate::compiler::{compile_script_for_profile, CompileError, Function, ScriptProgram};
+use crate::compiler::{
+    compile_script_for_profile, strict_binding_name, CompileError, Function, Op, ScriptProgram,
+};
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ASYNC_FORMAT, EXCEPTION_FORMAT, FORMAT, PROMISE_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, PROMISE_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -23,7 +25,9 @@ const CORE_HEADER: [u8; 12] = [1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 const PROMISE_HEADER: [u8; 12] = [1, 0, 2, 0, 1, 0, 0, 0, 3, 0, 0, 0];
 const ASYNC_HEADER: [u8; 12] = [1, 0, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0];
 const EXCEPTION_HEADER: [u8; 12] = [1, 0, 4, 0, 1, 0, 0, 0, 15, 0, 0, 0];
+const BINDINGS_HEADER: [u8; 12] = [1, 0, 5, 0, 1, 0, 0, 0, 31, 0, 0, 0];
 const ASYNC_FLAG: u16 = 1;
+const SELF_FLAG: u16 = 2;
 
 pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
     match group.checkpoint_format() {
@@ -31,6 +35,7 @@ pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptPro
         PROMISE_FORMAT => Ok(ScriptProfile::Promise),
         ASYNC_FORMAT => Ok(ScriptProfile::Async),
         EXCEPTION_FORMAT => Ok(ScriptProfile::Exception),
+        BINDINGS_FORMAT => Ok(ScriptProfile::Bindings),
         _ => Err(problem(
             StoreErrorKind::UnsupportedFormat,
             "unknown Script checkpoint profile",
@@ -50,6 +55,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Promise) => group.enable_promise_format(),
         (ScriptProfile::Core, ScriptProfile::Async) => group.enable_async_format(),
         (ScriptProfile::Core, ScriptProfile::Exception) => group.enable_exception_format(),
+        (ScriptProfile::Core, ScriptProfile::Bindings) => group.enable_bindings_format(),
         _ => Err(incompatible_format()),
     }
 }
@@ -60,6 +66,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Promise => &PROMISE_HEADER,
         ScriptProfile::Async => &ASYNC_HEADER,
         ScriptProfile::Exception => &EXCEPTION_HEADER,
+        ScriptProfile::Bindings => &BINDINGS_HEADER,
     }
 }
 
@@ -178,13 +185,85 @@ pub fn compile_artifact_for_profile(
     })
 }
 
+fn valid_self_name(units: &[u16]) -> bool {
+    use crate::syntax::{identifier_part, identifier_start};
+    String::from_utf16(units).is_ok_and(|name| {
+        let mut chars = name.chars();
+        chars.next().is_some_and(identifier_start)
+            && chars.all(identifier_part)
+            && strict_binding_name(&name, false)
+    })
+}
+
+fn verify_body_bindings(
+    ops: &[Op],
+    parameters: &[String],
+    is_async: bool,
+    functions: &[Function],
+    selected: &mut std::collections::BTreeSet<u32>,
+) -> Result<(), WireError> {
+    let Some(Op::InstantiateBody(bindings, hoisted, vars)) = ops.first() else {
+        return Err(WireError::ControlFlow);
+    };
+    if bindings.len() + hoisted.len() + vars.len() > 1024 {
+        return Err(WireError::Bounds);
+    }
+    let parameters: std::collections::BTreeSet<_> = parameters.iter().collect();
+    let mut names = std::collections::BTreeSet::new();
+    let strict = |name: &str| strict_binding_name(name, is_async);
+    if parameters.iter().any(|name| !strict(name)) {
+        return Err(WireError::Format);
+    }
+    for binding in bindings {
+        if !strict(&binding.name)
+            || parameters.contains(&binding.name)
+            || !names.insert(&binding.name)
+        {
+            return Err(WireError::Format);
+        }
+    }
+    for (name, id) in hoisted {
+        let function = id
+            .checked_sub(1)
+            .and_then(|index| functions.get(index as usize))
+            .ok_or(WireError::Format)?;
+        if !strict(name)
+            || !names.insert(name)
+            || !selected.insert(*id)
+            || function.has_self_binding
+            || !function.name.iter().copied().eq(name.encode_utf16())
+        {
+            return Err(WireError::Format);
+        }
+    }
+    for name in vars {
+        if !strict(name) || !names.insert(name) {
+            return Err(WireError::Format);
+        }
+    }
+    for op in &ops[1..] {
+        match op {
+            Op::InstantiateBody(..) => return Err(WireError::ControlFlow),
+            Op::EnterScope(bindings) if bindings.iter().any(|binding| !strict(&binding.name)) => {
+                return Err(WireError::Format);
+            }
+            Op::UpdateName(_, name) | Op::Store(name) | Op::Initialize(name) if !strict(name) => {
+                return Err(WireError::Format);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireError> {
-    let bodies = std::iter::once((&[][..], program.ops(), false, &[][..])).chain(
+    let bodies = std::iter::once((&[][..], program.ops(), false, false, &[][..])).chain(
         program.functions().iter().map(|f| {
             (
                 f.parameters.as_slice(),
                 f.ops.as_slice(),
                 f.is_async,
+                f.has_self_binding,
                 f.name.as_slice(),
             )
         }),
@@ -195,9 +274,16 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     }
     let mut keys = std::collections::BTreeSet::new();
     let mut op_total = 0;
-    for (index, (params, ops, _, name)) in bodies.clone().enumerate() {
+    let mut selected = std::collections::BTreeSet::new();
+    for (index, (params, ops, is_async, has_self_binding, name)) in bodies.clone().enumerate() {
         if params.len() > 1024 {
             return Err(WireError::Bounds);
+        }
+        if program.profile().has_bindings() {
+            if has_self_binding && (is_async || !valid_self_name(name)) {
+                return Err(WireError::Format);
+            }
+            verify_body_bindings(ops, params, is_async, program.functions(), &mut selected)?;
         }
         keys.extend(
             params
@@ -229,12 +315,12 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     count(&mut functions, entries);
     let mut code = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
-    for (index, (params, ops, is_async, name)) in bodies.enumerate() {
+    for (index, (params, ops, is_async, has_self_binding, name)) in bodies.enumerate() {
         if (is_async || !name.is_empty()) && !program.profile().has_async() {
             return Err(WireError::Incompatible);
         }
         let (body, offsets) = encode_code(ops, &indexes)?;
-        let depth = if program.profile() == ScriptProfile::Exception {
+        let depth = if program.profile().has_protected() {
             protected_flow::verify(
                 ops,
                 program.regions(index),
@@ -262,14 +348,14 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         functions.extend_from_slice(&name.to_le_bytes());
         functions.extend_from_slice(&depth.to_le_bytes());
         functions.extend_from_slice(&[0; 2]);
-        let flags = if is_async { ASYNC_FLAG } else { 0 };
+        let flags = (u16::from(is_async) * ASYNC_FLAG) | (u16::from(has_self_binding) * SELF_FLAG);
         functions.extend_from_slice(&flags.to_le_bytes());
         for p in params {
             functions.extend_from_slice(
                 &indexes[&instructions::text_key(p.encode_utf16())].to_le_bytes(),
             );
         }
-        if program.profile() == ScriptProfile::Exception {
+        if program.profile().has_protected() {
             protection::encode(
                 &mut functions,
                 program.regions(index),
@@ -309,6 +395,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == PROMISE_HEADER => ScriptProfile::Promise,
         header if header == ASYNC_HEADER => ScriptProfile::Async,
         header if header == EXCEPTION_HEADER => ScriptProfile::Exception,
+        header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
         _ => return Err(WireError::Incompatible),
     };
     let body = r.u32()? as usize;
@@ -368,10 +455,19 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             return Err(WireError::Format);
         }
         let flags = f.u16()?;
-        if flags & !ASYNC_FLAG != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
+        let allowed_flags = if profile.has_bindings() {
+            ASYNC_FLAG | SELF_FLAG
+        } else {
+            ASYNC_FLAG
+        };
+        if flags & !allowed_flags != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
-        let is_async = flags == ASYNC_FLAG;
+        let is_async = flags & ASYNC_FLAG != 0;
+        let has_self_binding = flags & SELF_FLAG != 0;
+        if has_self_binding && (is_async || !valid_self_name(&name)) {
+            return Err(WireError::Format);
+        }
         let mut parameters = Vec::new();
         let mut names = std::collections::BTreeSet::new();
         for _ in 0..arity {
@@ -382,12 +478,20 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             }
             parameters.push(name);
         }
-        let protected = if profile == ScriptProfile::Exception {
+        let protected = if profile.has_protected() {
             protection::WireProtection::read(&mut f, len)?
         } else {
             protection::WireProtection::default()
         };
-        ranges.push((offset..end, parameters, depth, is_async, name, protected));
+        ranges.push((
+            offset..end,
+            parameters,
+            depth,
+            is_async,
+            has_self_binding,
+            name,
+            protected,
+        ));
         offset = end;
     }
     f.end()?;
@@ -405,7 +509,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     let mut total = 0;
     let mut protected = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
-    for (index, (range, parameters, depth, is_async, name, wire_tables)) in
+    for (index, (range, parameters, depth, is_async, has_self_binding, name, wire_tables)) in
         ranges.into_iter().enumerate()
     {
         let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
@@ -413,7 +517,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if total > MAX_OPS {
             return Err(WireError::Bounds);
         }
-        let (actual_depth, sites) = if profile == ScriptProfile::Exception {
+        let (actual_depth, sites) = if profile.has_protected() {
             let mut tables = wire_tables.decode(&offsets, &table, &mut remaining, is_async)?;
             let (depth, sites, destination_depths) = protected_flow::verify(
                 &ops,
@@ -447,6 +551,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                 parameters,
                 ops,
                 is_async,
+                has_self_binding,
             });
         }
     }
@@ -459,12 +564,26 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
 }
 
 fn grant_key(compartment: u64, source: &[u8; 32]) -> PointKey {
-    let mut key = b"admit:".to_vec();
-    key.extend_from_slice(&compartment.to_be_bytes());
-    key.extend_from_slice(source);
+    namespaced_grant_key(b"admit:", compartment, source)
+}
+
+fn namespaced_grant_key(namespace: &[u8], compartment: u64, source: &[u8; 32]) -> PointKey {
     PointKey {
         space: Space::Execution,
-        key,
+        key: [namespace, &compartment.to_be_bytes(), source].concat(),
+    }
+}
+
+fn target_grant_key(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    source: &[u8; 32],
+    profile: ScriptProfile,
+) -> Result<PointKey, StoreError> {
+    if profile.has_bindings() && crate::vm::is_guest_compartment(group, compartment)? {
+        Ok(namespaced_grant_key(b"admit-guest:", compartment, source))
+    } else {
+        Ok(grant_key(compartment, source))
     }
 }
 
@@ -507,13 +626,36 @@ pub fn install_for_profile(
     if execution_profile(group)? != profile {
         return Err(WireError::Incompatible.into());
     }
+    let key = target_grant_key(group, compartment, &artifact.source, profile)?;
+    if key.key.starts_with(b"admit-guest:") {
+        return Err(problem(
+            StoreErrorKind::Conflict,
+            "guest compartment requires receiver admission",
+        )
+        .into());
+    }
+    install_at_key(group, key, artifact, profile)
+}
+
+pub(crate) fn install_guest_artifact(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    artifact: &CompiledArtifact,
+) -> Result<(), ProgramError> {
+    let key = namespaced_grant_key(b"admit-guest:", compartment, &artifact.source);
+    install_at_key(group, key, artifact, ScriptProfile::Bindings)
+}
+
+fn install_at_key(
+    group: &mut impl StoreGroup,
+    key: PointKey,
+    artifact: &CompiledArtifact,
+    profile: ScriptProfile,
+) -> Result<(), ProgramError> {
     load_for_profile(&artifact.bytes, profile)?;
     group.stage_group(&[
         Change::Put(code_key(&artifact.identity), artifact.bytes.clone()),
-        Change::Put(
-            grant_key(compartment, &artifact.source),
-            artifact.identity.to_vec(),
-        ),
+        Change::Put(key, artifact.identity.to_vec()),
     ])?;
     Ok(())
 }
@@ -533,21 +675,43 @@ pub fn resolve_for_profile(
     source: &str,
     profile: ScriptProfile,
 ) -> Result<ScriptProgram, ProgramError> {
+    read_granted_code(group, compartment, source, profile)?.verify(profile)
+}
+
+pub(crate) struct GrantedCode {
+    digest: [u8; 32],
+    id: [u8; 32],
+    pub(crate) bytes: Vec<u8>,
+}
+
+impl GrantedCode {
+    pub(crate) fn verify(self, profile: ScriptProfile) -> Result<ScriptProgram, ProgramError> {
+        if self.bytes.get(24..56) != Some(&self.digest[..]) || sha256(&self.bytes) != self.id {
+            return Err(ProgramError::MissingCode);
+        }
+        Ok(load_for_profile(&self.bytes, profile)?)
+    }
+}
+
+pub(crate) fn read_granted_code(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    source: &str,
+    profile: ScriptProfile,
+) -> Result<GrantedCode, ProgramError> {
     if execution_profile(group)? != profile {
         return Err(WireError::Incompatible.into());
     }
     let digest = source_digest(source, profile)?;
+    let key = target_grant_key(group, compartment, &digest, profile)?;
     let id = group
-        .read_bounded(&grant_key(compartment, &digest), 32)?
+        .read_bounded(&key, 32)?
         .ok_or(ProgramError::Ungranted)?;
     let id: [u8; 32] = id.try_into().map_err(|_| ProgramError::MissingCode)?;
-    let code = group
+    let bytes = group
         .read_bounded(&code_key(&id), MAX_BYTES)?
         .ok_or(ProgramError::MissingCode)?;
-    if code.get(24..56) != Some(&digest[..]) || sha256(&code) != id {
-        return Err(ProgramError::MissingCode);
-    }
-    Ok(load_for_profile(&code, profile)?)
+    Ok(GrantedCode { digest, id, bytes })
 }
 
 /// Recover verified executable code for an existing durable closure.

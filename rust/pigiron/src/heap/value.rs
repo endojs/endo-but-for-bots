@@ -1,3 +1,5 @@
+use pigiron_intrinsic_manifest::{self as manifest, Id, SymbolId};
+
 use crate::store::StoreError;
 
 use super::corrupt;
@@ -74,11 +76,16 @@ pub enum Native {
     PromisePrototype,
     ErrorConstructor(ErrorKind),
     ErrorPrototype(ErrorKind),
+    Intrinsic(Id),
 }
 
 impl Native {
     pub(crate) fn is_callable(self) -> bool {
-        !matches!(self, Self::PromisePrototype | Self::ErrorPrototype(_))
+        match self {
+            Self::PromisePrototype | Self::ErrorPrototype(_) => false,
+            Self::Intrinsic(id) => manifest::object(id).call != manifest::Dispatch::Absent,
+            _ => true,
+        }
     }
 }
 
@@ -91,12 +98,27 @@ pub enum Value {
     String(Vec<u16>),
     Object(ObjectId),
     Native(Native),
+    Symbol(SymbolId),
 }
 
 impl From<&str> for Value {
     fn from(text: &str) -> Self {
         Self::String(text.encode_utf16().collect())
     }
+}
+
+// Stable canonical manifest names avoid renumbering persisted values when the
+// generated graph inserts, removes or rearranges an unrelated entry.
+pub(super) const MAX_MANIFEST_NAME_BYTES: usize = 128;
+pub(super) const MAX_REFERENCE_BYTES: usize = 2 + MAX_MANIFEST_NAME_BYTES;
+const INTRINSIC_SELECTOR: u8 = 17;
+const SYMBOL_TAG: u8 = 11;
+
+fn manifest_name(bytes: &[u8]) -> Result<&str, StoreError> {
+    if bytes.is_empty() || bytes.len() > MAX_MANIFEST_NAME_BYTES {
+        return Err(corrupt("invalid manifest identity length"));
+    }
+    core::str::from_utf8(bytes).map_err(|_| corrupt("invalid manifest identity encoding"))
 }
 
 const NAN: u64 = 0x7ff8_0000_0000_0000;
@@ -148,7 +170,15 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
                 Native::PromisePrototype => record.push(14),
                 Native::ErrorConstructor(kind) => record.extend([15, kind.selector()]),
                 Native::ErrorPrototype(kind) => record.extend([16, kind.selector()]),
+                Native::Intrinsic(id) => {
+                    record.push(INTRINSIC_SELECTOR);
+                    record.extend(id.name().as_bytes());
+                }
             }
+        }
+        Value::Symbol(id) => {
+            record.push(SYMBOL_TAG);
+            record.extend(id.name().as_bytes());
         }
     }
     record
@@ -160,6 +190,13 @@ pub(super) fn encode_map_key(value: &Value) -> Vec<u8> {
     } else {
         encode_value(value)
     }
+}
+
+pub(crate) fn decode_value_for_profile(record: &[u8], bindings: bool) -> Result<Value, StoreError> {
+    if !bindings && matches!(record, [SYMBOL_TAG, ..] | [7, INTRINSIC_SELECTOR, ..]) {
+        return Err(corrupt("value requires the Script bindings profile"));
+    }
+    decode_value(record)
 }
 
 pub fn decode_value(record: &[u8]) -> Result<Value, StoreError> {
@@ -202,8 +239,78 @@ pub fn decode_value(record: &[u8]) -> Result<Value, StoreError> {
             [14] => Native::PromisePrototype,
             [15, kind] => Native::ErrorConstructor(ErrorKind::read(*kind)?),
             [16, kind] => Native::ErrorPrototype(ErrorKind::read(*kind)?),
+            [INTRINSIC_SELECTOR, name @ ..] => Native::Intrinsic(
+                manifest::intrinsic(manifest_name(name)?)
+                    .ok_or_else(|| corrupt("unknown intrinsic identity"))?,
+            ),
             _ => return Err(corrupt("invalid native selector")),
         })),
+        [SYMBOL_TAG, name @ ..] => manifest::symbol(manifest_name(name)?)
+            .map(Value::Symbol)
+            .ok_or_else(|| corrupt("unknown symbol identity")),
         _ => Err(corrupt("invalid value record")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::heap::{Heap, ObjectKind};
+    use crate::store::{MemoryStore, Store, StoreGroup};
+
+    #[test]
+    fn canonical_manifest_keys_are_bounded_and_distinct() {
+        for id in manifest::objects() {
+            let value = Value::Native(Native::Intrinsic(*id));
+            let encoded = encode_value(&value);
+            assert!(encoded.len() <= MAX_REFERENCE_BYTES);
+            assert_eq!(decode_value(&encoded).unwrap(), value);
+        }
+        for id in manifest::symbols() {
+            let value = Value::Symbol(*id);
+            let encoded = encode_value(&value);
+            assert!(encoded.len() <= MAX_REFERENCE_BYTES);
+            assert_eq!(decode_value(&encoded).unwrap(), value);
+        }
+
+        let intrinsic = Value::Native(Native::Intrinsic(manifest::intrinsic("Object").unwrap()));
+        let symbol = Value::Symbol(manifest::symbol("hasInstance").unwrap());
+        assert_eq!(
+            encode_value(&intrinsic),
+            [b"\x07\x11".as_slice(), b"Object"].concat()
+        );
+        assert_eq!(encode_value(&symbol), b"\x0bhasInstance");
+        assert!(decode_value_for_profile(&encode_value(&intrinsic), false).is_err());
+        assert!(decode_value_for_profile(&encode_value(&symbol), false).is_err());
+        assert_eq!(encode_value(&Value::Native(Native::Map)), [7, 1]);
+        assert_eq!(
+            encode_value(&Value::Native(Native::PromisePrototype)),
+            [7, 14]
+        );
+
+        for malformed in [
+            &[7, 17][..],
+            b"\x07\x11Object\0",
+            b"\x07\x11\xff",
+            b"\x0bSymbol.hasInstance",
+            &[11; MAX_MANIFEST_NAME_BYTES + 2],
+        ] {
+            assert!(decode_value(malformed).is_err());
+        }
+
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_bindings_format().unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let map = heap.allocate(ObjectKind::Map).unwrap();
+        let strings = [Value::from("Symbol.hasInstance"), Value::from("Object")];
+        let keys = [symbol, intrinsic];
+        for (key, spelling) in keys.iter().zip(strings.iter()) {
+            heap.map_set(map, key, spelling).unwrap();
+            assert_eq!(heap.map_get(map, key).unwrap(), *spelling);
+            assert!(!heap.map_has(map, spelling).unwrap());
+        }
+        assert_eq!(heap.map_size(map).unwrap(), 2);
     }
 }

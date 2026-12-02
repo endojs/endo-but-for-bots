@@ -6,10 +6,12 @@ use pigiron_promise_jobs::{
 };
 
 use super::{
-    corrupt, decode_value, encode_value, promise::MAX_VALUE_BYTES, tagged, u32_record, u64_record,
-    Heap, Native, ObjectId, ObjectKind, Value,
+    corrupt, decode_value_for_profile, encode_value, promise::MAX_VALUE_BYTES, tagged, u32_record,
+    u64_record, Heap, Native, ObjectId, ObjectKind, Value,
 };
-use crate::store::{Change, PointKey, Space, StoreError, StoreGroup, EXCEPTION_FORMAT};
+use crate::store::{
+    Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, EXCEPTION_FORMAT,
+};
 
 const HEADER_BYTES: usize = 101;
 const PROTECTED_HEADER_BYTES: usize = HEADER_BYTES + 4;
@@ -227,7 +229,10 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
-        let size = if self.group.checkpoint_format() == EXCEPTION_FORMAT {
+        let size = if matches!(
+            self.group.checkpoint_format(),
+            EXCEPTION_FORMAT | BINDINGS_FORMAT
+        ) {
             PROTECTED_HEADER_BYTES
         } else {
             HEADER_BYTES
@@ -339,7 +344,10 @@ impl<G: StoreGroup> Heap<'_, G> {
         reaction: Reaction,
         queue_index: u64,
     ) -> Result<Change, StoreError> {
-        let mut header = if self.group.checkpoint_format() == EXCEPTION_FORMAT {
+        let mut header = if matches!(
+            self.group.checkpoint_format(),
+            EXCEPTION_FORMAT | BINDINGS_FORMAT
+        ) {
             require_continuation_id(id)?;
             self.read_continuation_header(id)?
         } else {
@@ -392,7 +400,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         if bytes.len() > MAX_VALUE_BYTES {
             return Err(corrupt("async frame value exceeds heap bounds"));
         }
-        let value = decode_value(bytes)?;
+        let value = decode_value_for_profile(bytes, self.is_bindings_format())?;
         match value {
             Value::Object(id) => {
                 self.kind(id)?;

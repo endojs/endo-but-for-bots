@@ -20,15 +20,27 @@ pub enum ScriptProfile {
     Promise,
     Async,
     Exception,
+    Bindings,
 }
 
 impl ScriptProfile {
     pub const fn has_promises(self) -> bool {
-        matches!(self, Self::Promise | Self::Async | Self::Exception)
+        matches!(
+            self,
+            Self::Promise | Self::Async | Self::Exception | Self::Bindings
+        )
     }
 
     pub const fn has_async(self) -> bool {
-        matches!(self, Self::Async | Self::Exception)
+        matches!(self, Self::Async | Self::Exception | Self::Bindings)
+    }
+
+    pub const fn has_protected(self) -> bool {
+        matches!(self, Self::Exception | Self::Bindings)
+    }
+
+    pub const fn has_bindings(self) -> bool {
+        matches!(self, Self::Bindings)
     }
 
     pub const fn schedule(self) -> &'static str {
@@ -37,6 +49,7 @@ impl ScriptProfile {
             Self::Promise => "pigiron-script-work-2",
             Self::Async => "pigiron-script-work-3",
             Self::Exception => "pigiron-script-work-4",
+            Self::Bindings => "pigiron-script-work-5",
         }
     }
 }
@@ -72,6 +85,16 @@ pub enum Binary {
     StrictNotEqual,
     Equal,
     NotEqual,
+    Instanceof,
+    In,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateMode {
+    PrefixIncrement,
+    PrefixDecrement,
+    PostfixIncrement,
+    PostfixDecrement,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +112,10 @@ pub enum Op {
     String(Vec<u16>),
     This,
     EnterScope(Vec<Binding>),
+    /// Lexical declarations, selected hoisted functions, and remaining var names.
+    InstantiateBody(Vec<Binding>, Vec<(String, u32)>, Vec<String>),
+    UpdateName(UpdateMode, String),
+    UpdateMember(UpdateMode),
     LeaveScope,
     Load(String),
     ResolveTypeof(String),
@@ -138,6 +165,8 @@ pub struct Function {
     pub name: Vec<u16>,
     pub parameters: Vec<String>,
     pub is_async: bool,
+    /// Whether the name creates an immutable binding in the closure's capture.
+    pub has_self_binding: bool,
     pub ops: Vec<Op>,
 }
 
@@ -148,7 +177,7 @@ pub struct AwaitSite {
     pub byte_offset: u32,
     pub operand_count: usize,
     pub saved_completion_count: usize,
-    /// Local EnterScope and binding CatchEntry instruction indexes, outermost first.
+    /// Local InstantiateBody, EnterScope, and binding CatchEntry indexes, outermost first.
     pub scope_entries: Vec<usize>,
     pub active_regions: Vec<ActiveRegion>,
     pending: Option<PendingRelation>,

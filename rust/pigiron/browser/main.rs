@@ -5,11 +5,12 @@ use pigiron::{
     store::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
-        MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT, EXCEPTION_FORMAT,
+        MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT,
+        EXCEPTION_FORMAT,
     },
     vm::{
-        create_async_compartment, create_exception_compartment, run_delivery, DeliveryProgress,
-        Endowment, FuelAccounting,
+        admit_guest_compartment, create_async_compartment, create_bindings_compartment,
+        create_exception_compartment, run_delivery, DeliveryProgress, Endowment, FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -20,6 +21,10 @@ mod asynchronous {
 
 mod protected {
     include!("protected-fixture.rs");
+}
+
+mod bindings {
+    include!("bindings-fixture.rs");
 }
 
 struct Fixture {
@@ -43,6 +48,13 @@ const PROTECTED: Fixture = Fixture {
     setup: protected::SETUP,
     settle: protected::SETTLE,
     verify: protected::VERIFY,
+};
+const BINDINGS: Fixture = Fixture {
+    profile: ScriptProfile::Bindings,
+    format: BINDINGS_FORMAT,
+    setup: bindings::SETUP,
+    settle: bindings::SETTLE,
+    verify: bindings::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -115,6 +127,9 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
         ScriptProfile::Exception => {
             create_exception_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::Bindings => {
+            create_bindings_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -123,14 +138,23 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
         install_for_profile(&mut group, COMPARTMENT, &artifact, fixture.profile).unwrap();
     }
     let define = execute(&mut group, OUT);
-    if fixture.profile == ScriptProfile::Exception {
+    if matches!(
+        fixture.profile,
+        ScriptProfile::Exception | ScriptProfile::Bindings
+    ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
     }
     let setup = execute(&mut group, fixture.setup);
+    let mut compile_count = 5;
+    if fixture.profile == ScriptProfile::Bindings {
+        let artifact = compile_artifact_for_profile(bindings::CHILD, fixture.profile).unwrap();
+        admit_guest_compartment(&mut group, COMPARTMENT, "child", &artifact).unwrap();
+        compile_count += 1;
+    }
     publish(group, "pending", fixture.format, &[1]);
     json!({
-        "compileCount": 5, "define": fuel_json(define), "setup": fuel_json(setup),
+        "compileCount": compile_count, "define": fuel_json(define), "setup": fuel_json(setup),
         "state": inspect(store, &["pending"]),
     })
 }
@@ -178,6 +202,7 @@ fn main() {
     let short_budget = command["shortBudget"].as_u64();
     let fixture = match command["profile"].as_str() {
         Some("protected") => &PROTECTED,
+        Some("bindings") => &BINDINGS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };

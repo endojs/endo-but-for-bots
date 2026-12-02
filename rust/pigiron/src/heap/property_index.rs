@@ -1,0 +1,279 @@
+//! Dense own-property index for operations which explicitly traverse an object's shape.
+//! Ordinary lookups do not consult this index. Inserts/deletes touch only selected points.
+//! The header stores the live count and next ordinal. Each slot stores its
+//! original ordinal followed by a tagged property key suffix. Its reverse
+//! point contains the slot position. Deletion moves the last live slot into
+//! the gap without changing its ordinal. All integers are u64 big-endian.
+
+use pigiron_intrinsic_manifest::{self as manifest, SymbolId};
+
+use super::{corrupt, object_key, u64_record, Heap, ObjectId, ObjectKind};
+use crate::store::{Change, PointKey, StoreError, StoreGroup};
+
+const COUNT: u8 = 10;
+const SLOT: u8 = 11;
+const POSITION: u8 = 12;
+const MAX_SLOT_BYTES: usize = 8 + super::promise::MAX_VALUE_BYTES;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OwnKey {
+    String(Vec<u16>),
+    Symbol(SymbolId),
+}
+
+impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn own_keys(
+        &mut self,
+        id: ObjectId,
+        max: usize,
+    ) -> Result<Option<Vec<OwnKey>>, StoreError> {
+        let (index, array) = self.own_key_layout(id)?;
+        if index.len() + usize::from(array) > max {
+            return Ok(None);
+        }
+        let mut entries = Vec::new();
+        for position in 0..index.count {
+            let slot = self.property_slot_at(id, position, index.next)?;
+            if self.property_position(id, slot.suffix())? != Some(position) {
+                return Err(corrupt("invalid own key position"));
+            }
+            let key = decode_key(slot.suffix())?;
+            entries.push((slot.ordinal(), key));
+        }
+        entries.sort_unstable_by_key(|(ordinal, _)| *ordinal);
+        if entries.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(corrupt("duplicate own key ordinal"));
+        }
+        let length = array.then(|| OwnKey::String("length".encode_utf16().collect()));
+        Ok(Some(
+            length
+                .into_iter()
+                .chain(entries.into_iter().map(|(_, key)| key))
+                .collect(),
+        ))
+    }
+
+    pub(crate) fn own_key_count(&mut self, id: ObjectId) -> Result<usize, StoreError> {
+        let (index, array) = self.own_key_layout(id)?;
+        Ok(index.len() + usize::from(array))
+    }
+
+    fn own_key_layout(&mut self, id: ObjectId) -> Result<(Index, bool), StoreError> {
+        let array = self.kind(id)? == ObjectKind::Array;
+        let index = self.property_index(id)?;
+        if usize::try_from(index.count)
+            .ok()
+            .and_then(|count| count.checked_add(usize::from(array)))
+            .is_none()
+        {
+            return Err(corrupt("invalid own key count"));
+        }
+        Ok((index, array))
+    }
+
+    pub(super) fn index_new_property(
+        &mut self,
+        id: ObjectId,
+        key: &PointKey,
+        changes: &mut Vec<Change>,
+    ) -> Result<(), StoreError> {
+        if !self.is_bindings_format() {
+            return Ok(());
+        }
+        let suffix = key_suffix(key);
+        let index = self.property_index(id)?;
+        if self.property_position(id, &suffix)?.is_some() {
+            return Err(corrupt("orphaned own key position"));
+        }
+        let next = index
+            .next
+            .checked_add(1)
+            .ok_or_else(|| corrupt("own key ordinals exhausted"))?;
+        let position = index.count;
+        let updated_index = Index {
+            count: position + 1,
+            next,
+        };
+        let mut slot = index.next.to_be_bytes().to_vec();
+        slot.extend_from_slice(&suffix);
+        changes.extend([
+            Change::Put(object_key(id, COUNT), updated_index.encode()),
+            Change::Put(slot_key(id, position), slot),
+            Change::Put(position_key(id, &suffix), position.to_be_bytes().to_vec()),
+        ]);
+        Ok(())
+    }
+
+    pub(super) fn index_deleted_property(
+        &mut self,
+        id: ObjectId,
+        key: &PointKey,
+        changes: &mut Vec<Change>,
+    ) -> Result<(), StoreError> {
+        if !self.is_bindings_format() {
+            return Ok(());
+        }
+        let suffix = key_suffix(key);
+        let index = self.property_index(id)?;
+        let position = self
+            .property_position(id, &suffix)?
+            .filter(|position| *position < index.count)
+            .ok_or_else(|| corrupt("missing own key position"))?;
+        if self.property_slot_at(id, position, index.next)?.suffix() != suffix {
+            return Err(corrupt("own key position mismatch"));
+        }
+        let last = index.count - 1;
+        if position != last {
+            let relocated = self.property_slot_at(id, last, index.next)?;
+            if self.property_position(id, relocated.suffix())? != Some(last) {
+                return Err(corrupt("invalid last own key position"));
+            }
+            changes.extend([
+                Change::Put(
+                    position_key(id, relocated.suffix()),
+                    position.to_be_bytes().to_vec(),
+                ),
+                Change::Put(slot_key(id, position), relocated.bytes),
+            ]);
+        }
+        changes.extend([
+            Change::Delete(position_key(id, &suffix)),
+            Change::Delete(slot_key(id, last)),
+            if last == 0 {
+                Change::Delete(object_key(id, COUNT))
+            } else {
+                Change::Put(
+                    object_key(id, COUNT),
+                    Index {
+                        count: last,
+                        ..index
+                    }
+                    .encode(),
+                )
+            },
+        ]);
+        Ok(())
+    }
+
+    fn property_index(&mut self, id: ObjectId) -> Result<Index, StoreError> {
+        match self.group.read_bounded(&object_key(id, COUNT), 16)? {
+            None => Ok(Index { count: 0, next: 0 }),
+            Some(record) => {
+                let record = record
+                    .split_at_checked(8)
+                    .ok_or_else(|| corrupt("truncated own key index metadata"))?;
+                let count = u64_record(record.0)?;
+                let next = u64_record(record.1)?;
+                if count == 0 || count > next {
+                    return Err(corrupt("invalid own key index metadata"));
+                }
+                Ok(Index { count, next })
+            }
+        }
+    }
+
+    fn property_position(
+        &mut self,
+        id: ObjectId,
+        suffix: &[u8],
+    ) -> Result<Option<u64>, StoreError> {
+        self.group
+            .read_bounded(&position_key(id, suffix), 8)?
+            .as_deref()
+            .map(u64_record)
+            .transpose()
+    }
+
+    fn property_slot_at(
+        &mut self,
+        id: ObjectId,
+        position: u64,
+        next: u64,
+    ) -> Result<Slot, StoreError> {
+        let bytes = self
+            .group
+            .read_bounded(&slot_key(id, position), MAX_SLOT_BYTES)?
+            .ok_or_else(|| corrupt("missing own key slot"))?;
+        let (ordinal, suffix) = bytes
+            .split_at_checked(8)
+            .ok_or_else(|| corrupt("truncated own key slot"))?;
+        let ordinal = u64_record(ordinal)?;
+        if ordinal >= next || suffix.is_empty() {
+            return Err(corrupt("invalid own key slot"));
+        }
+        Ok(Slot { ordinal, bytes })
+    }
+}
+
+struct Index {
+    count: u64,
+    next: u64,
+}
+
+impl Index {
+    fn encode(&self) -> Vec<u8> {
+        let mut record = self.count.to_be_bytes().to_vec();
+        record.extend(self.next.to_be_bytes());
+        record
+    }
+
+    fn len(&self) -> usize {
+        usize::try_from(self.count).expect("validated own key count")
+    }
+}
+
+struct Slot {
+    ordinal: u64,
+    bytes: Vec<u8>,
+}
+
+impl Slot {
+    fn ordinal(&self) -> u64 {
+        self.ordinal
+    }
+
+    fn suffix(&self) -> &[u8] {
+        &self.bytes[8..]
+    }
+}
+
+fn key_suffix(key: &PointKey) -> Vec<u8> {
+    let mut suffix = vec![key.key[0]];
+    suffix.extend_from_slice(&key.key[9..]);
+    suffix
+}
+
+fn position_key(id: ObjectId, suffix: &[u8]) -> PointKey {
+    let mut key = object_key(id, POSITION);
+    key.key.extend_from_slice(suffix);
+    key
+}
+
+fn slot_key(id: ObjectId, position: u64) -> PointKey {
+    let mut key = object_key(id, SLOT);
+    key.key.extend(position.to_be_bytes());
+    key
+}
+
+fn decode_key(suffix: &[u8]) -> Result<OwnKey, StoreError> {
+    match suffix {
+        [2, units @ ..] if units.len() % 2 == 0 => Ok(OwnKey::String(
+            units
+                .chunks_exact(2)
+                .map(|unit| u16::from_be_bytes([unit[0], unit[1]]))
+                .collect(),
+        )),
+        [6] => manifest::symbol("species")
+            .map(OwnKey::Symbol)
+            .ok_or_else(|| corrupt("missing species symbol")),
+        [8, name @ ..] if name.len() <= super::value::MAX_MANIFEST_NAME_BYTES => {
+            std::str::from_utf8(name)
+                .ok()
+                .and_then(manifest::symbol)
+                .filter(|symbol| symbol.name() != "species")
+                .map(OwnKey::Symbol)
+                .ok_or_else(|| corrupt("unknown own symbol key"))
+        }
+        _ => Err(corrupt("invalid own key encoding")),
+    }
+}

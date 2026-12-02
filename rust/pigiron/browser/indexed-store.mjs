@@ -59,7 +59,8 @@ const frontier = value =>
   typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value);
 
 /** @param {string} value */
-const supported = value => value === '1' || value === '2' || value === '3' || value === '4';
+const supported = value =>
+  value === '1' || value === '2' || value === '3' || value === '4' || value === '5';
 
 /** @param {unknown} value @returns {value is Head} */
 const isHead = value =>

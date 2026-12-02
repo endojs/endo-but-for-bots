@@ -1,11 +1,16 @@
 //! Execute trusted Script programs in the private checkpoint overlay.
 
 mod async_functions;
+mod bindings;
 mod closures;
+mod compartment;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
+pub use compartment::admit_guest_compartment;
+pub(crate) use compartment::is_guest_compartment;
 mod native;
 mod promises;
 mod protected;
+mod realm;
 mod values;
 
 use std::{
@@ -16,8 +21,8 @@ use std::{
 use crate::{
     compiler::{Binding, Op, ScriptProgram},
     heap::{
-        continuation::PendingKind, decode_value, encode_value, ErrorKind, Heap, Native, ObjectId,
-        ObjectKind, Value,
+        continuation::PendingKind, decode_value_for_profile, encode_value, ErrorKind, Heap, Native,
+        ObjectId, ObjectKind, Value, MAX_STRING_UNITS,
     },
     program_wire::{
         execution_profile, initialize_profile, resolve_for_profile, ProgramError, ScriptProfile,
@@ -29,9 +34,9 @@ pub const SCHEDULE: &str = ScriptProfile::Core.schedule();
 pub const PROMISE_SCHEDULE: &str = ScriptProfile::Promise.schedule();
 pub const ASYNC_SCHEDULE: &str = ScriptProfile::Async.schedule();
 pub const EXCEPTION_SCHEDULE: &str = ScriptProfile::Exception.schedule();
+pub const BINDINGS_SCHEDULE: &str = ScriptProfile::Bindings.schedule();
 const STACK_LIMIT: usize = 1_024;
 const MAX_CALL_DEPTH: u32 = 64;
-const MAX_STRING_UNITS: usize = 65_536;
 const MAX_CELL_BYTES: usize = 2 + 2 * MAX_STRING_UNITS;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -102,6 +107,15 @@ pub fn create_exception_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::Exception)
 }
 
+/// Provision a compartment with Script bindings and ordinary constructors.
+pub fn create_bindings_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Bindings)
+}
+
 fn provision_compartment(
     group: &mut impl StoreGroup,
     compartment: u64,
@@ -133,12 +147,14 @@ fn provision_compartment(
     let mut names = BTreeSet::new();
     for endowment in endowments {
         let name = endowment.name.as_str();
-        if name.is_empty()
-            || name.len() > MAX_STRING_UNITS
-            || RESERVED_ENDOWMENTS.contains(&name)
-            || bindings.contains_key(name)
-            || !names.insert(name)
-        {
+        let valid_name = if profile.has_bindings() {
+            realm::valid_compartment_binding_name(name, &key_units(name))
+        } else {
+            !name.is_empty()
+                && name.len() <= MAX_STRING_UNITS
+                && !RESERVED_ENDOWMENTS.contains(&name)
+        };
+        if !valid_name || bindings.contains_key(name) || !names.insert(name) {
             return Err(problem(StoreErrorKind::Conflict, "invalid endowment name"));
         }
     }
@@ -162,8 +178,12 @@ fn provision_compartment(
         }
     }
     let global = heap.allocate(ObjectKind::Ordinary)?;
-    for (name, value) in bindings {
-        heap.set_property(global, &key_units(name), &value)?;
+    if profile.has_bindings() {
+        compartment::install_initial_globals(&mut heap, global)?;
+    } else {
+        for (name, value) in bindings {
+            heap.set_property(global, &key_units(name), &value)?;
+        }
     }
     for endowment in endowments {
         let identity = heap.allocate(ObjectKind::Function)?;
@@ -179,7 +199,9 @@ fn provision_compartment(
             )])?;
         }
     }
-    heap.set_property(global, &key_units("globalThis"), &Value::Object(global))?;
+    if !profile.has_bindings() {
+        heap.set_property(global, &key_units("globalThis"), &Value::Object(global))?;
+    }
     heap.group().stage_group(&[
         Change::Put(key, global.to_bytes().to_vec()),
         Change::Put(global_identity_key(global), vec![1]),
@@ -495,13 +517,13 @@ fn immutable_global(key: &[u16]) -> bool {
 }
 
 impl Cell {
-    fn decode(data: &[u8]) -> Result<Self, StoreError> {
+    fn decode(data: &[u8], bindings: bool) -> Result<Self, StoreError> {
         let (flags, rest) = data
             .split_first()
             .ok_or_else(|| corrupt("empty lexical cell"))?;
         let value = match flags {
             0 | 1 if rest.is_empty() => None,
-            2 | 3 => Some(decode_value(rest)?),
+            2 | 3 => Some(decode_value_for_profile(rest, bindings)?),
             _ => return Err(corrupt("invalid lexical cell encoding")),
         };
         Ok(Self {
@@ -587,7 +609,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn read_cell(&mut self, key: PointKey) -> VmResult<Option<Cell>> {
         read_point(self.heap.group(), key, MAX_CELL_BYTES)?
-            .map(|data| Cell::decode(&data).map_err(Stop::from))
+            .map(|data| Cell::decode(&data, self.profile.has_bindings()).map_err(Stop::from))
             .transpose()
     }
 
@@ -599,6 +621,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             let scope = if bindings.is_empty() {
                 None
             } else {
+                if self.profile.has_bindings() {
+                    self.charge(1)?;
+                }
                 Some(self.heap.allocate(ObjectKind::Ordinary)?)
             };
             self.frame.scopes.push(scope);
@@ -606,6 +631,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let mut changes = Vec::with_capacity(bindings.len());
         for binding in bindings {
+            if self.profile.has_bindings() {
+                self.charge(1)?;
+            }
             let key = if let Some(scope) = scope {
                 scoped_key(scope, &binding.name)
             } else {
@@ -655,6 +683,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             return cell.value.map(Some).ok_or(Stop::REFERENCE_ERROR);
         }
         let key = key_units(name);
+        if self.profile.has_bindings() {
+            let receiver = Value::Object(self.frame.global);
+            return if self.has_binding_property(&receiver, &key)? {
+                self.get_property(&receiver, &key).map(Some)
+            } else {
+                Ok(None)
+            };
+        }
         if self.heap.has_property(self.frame.global, &key)? {
             let global = self.frame.global;
             if self.profile.has_promises() {
@@ -688,10 +724,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let key = key_units(name);
         let global = self.frame.global;
-        if !self.heap.has_property(global, &key)? {
+        let receiver = Value::Object(global);
+        let exists = if self.profile.has_bindings() {
+            self.has_binding_property(&receiver, &key)?
+        } else {
+            self.heap.has_property(global, &key)?
+        };
+        if !exists {
             return Err(Stop::REFERENCE_ERROR);
         }
-        self.set_property(&Value::Object(global), &key, &value)
+        self.set_property(&receiver, &key, &value)
     }
 
     fn execute(&mut self, program: &ScriptProgram, function: usize) -> VmResult<Value> {
@@ -719,7 +761,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             let step = match self.execute_instruction(program, function, ops, op, index, &mut pc) {
                 Ok(Instruction::Next) => None,
                 Ok(Instruction::Return(value))
-                    if self.profile != ScriptProfile::Exception || function == 0 =>
+                    if !self.profile.has_protected() || function == 0 =>
                 {
                     Some(value)
                 }
@@ -730,10 +772,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.end_phase(program, function, &mut pc, region)?
                 }
                 Ok(Instruction::Transfer(kind)) => {
-                    let value = self.frame.completion.clone();
-                    self.route_to_pc(program, function, &mut pc, kind, value)?
+                    self.route_transfer(program, function, &mut pc, kind)?
                 }
-                Err(stop) if self.profile == ScriptProfile::Exception => {
+                Err(stop) if self.profile.has_protected() => {
                     self.route_guest_throw(program, function, &mut pc, stop)?
                 }
                 Err(stop) => return Err(stop),
@@ -773,7 +814,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::Array(length) => Value::Object(self.heap.allocate_array(*length)?),
             Op::Key => {
                 let value = self.pop()?;
-                Value::String(self.property_key(&value)?)
+                if self.profile.has_bindings() {
+                    match self.binding_property_key(&value)? {
+                        realm::PropertyKey::String(key) => Value::String(key),
+                        realm::PropertyKey::Symbol(key) => Value::Symbol(key),
+                    }
+                } else {
+                    Value::String(self.property_key(&value)?)
+                }
             }
             Op::Get => {
                 let key = self.pop()?;
@@ -781,8 +829,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Undefined | Value::Null) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                let key = self.property_key(&key)?;
-                self.get_property(&receiver, &key)?
+                if self.profile.has_bindings() {
+                    let key = self.binding_property_key(&key)?;
+                    self.get_binding_property(&receiver, &key, false)?
+                } else {
+                    let key = self.property_key(&key)?;
+                    self.get_property(&receiver, &key)?
+                }
             }
             Op::Delete => {
                 let key = self.pop()?;
@@ -790,8 +843,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Undefined | Value::Null) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                let key = self.property_key(&key)?;
-                self.delete_property(&receiver, &key)?;
+                if self.profile.has_bindings() {
+                    let key = self.binding_property_key(&key)?;
+                    self.delete_binding_property(&receiver, &key)?;
+                } else {
+                    let key = self.property_key(&key)?;
+                    self.delete_property(&receiver, &key)?;
+                }
                 Value::Bool(true)
             }
             Op::Set => {
@@ -801,8 +859,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Undefined | Value::Null) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                let key = self.property_key(&key)?;
-                self.set_property(&receiver, &key, &value)?;
+                if self.profile.has_bindings() {
+                    let key = self.binding_property_key(&key)?;
+                    self.set_binding_property(&receiver, &key, &value)?;
+                } else {
+                    let key = self.property_key(&key)?;
+                    self.set_property(&receiver, &key, &value)?;
+                }
                 value
             }
             Op::Define(key) => {
@@ -857,6 +920,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::Pop => {
                 self.pop()?;
                 return Ok(Instruction::Next);
+            }
+            Op::InstantiateBody(bindings, functions, vars) => {
+                self.instantiate_body(script, bindings, functions, vars)?;
+                return Ok(Instruction::Next);
+            }
+            Op::UpdateName(mode, name) => self.update_name(*mode, name)?,
+            Op::UpdateMember(mode) => {
+                let key = self.pop()?;
+                let receiver = self.pop()?;
+                self.update_member(*mode, &receiver, &key)?
             }
             Op::EnterScope(bindings) => {
                 if index == 0 && script {

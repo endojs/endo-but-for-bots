@@ -1,0 +1,142 @@
+//! Guest compartment entry points for the Bindings Script profile.
+
+use std::{mem, rc::Rc};
+
+use pigiron_intrinsic_manifest as manifest;
+
+use crate::{
+    compiler::{strict_binding_name, MAX_SOURCE_BYTES},
+    heap::{Native, ObjectKind, OwnKey, Value},
+    program_wire::{read_granted_code, ProgramError},
+    store::StoreGroup,
+    syntax::{identifier_part, identifier_start},
+};
+
+use crate::vm::{
+    invalid_code, promises::ActiveScript, Frame, Stop, Vm, VmResult, MAX_STRING_UNITS,
+};
+
+use super::intrinsic;
+
+pub(in crate::vm) fn valid_compartment_binding_name(name: &str, units: &[u16]) -> bool {
+    let mut chars = name.chars();
+    units.len() <= MAX_STRING_UNITS
+        && chars.next().is_some_and(identifier_start)
+        && chars.all(identifier_part)
+        && strict_binding_name(name, false)
+        && !manifest::is_protected(units)
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(in crate::vm) fn construct_compartment(&mut self, args: &[Value]) -> VmResult<Value> {
+        let bag = match args {
+            [] | [Value::Undefined] => return self.create_guest_compartment(&[]),
+            [Value::Object(bag)] if self.checked_kind(*bag)? == ObjectKind::Ordinary => *bag,
+            _ => return Err(Stop::TYPE_ERROR),
+        };
+        self.charge(1)?;
+        if self.heap.compartment_receiver(bag)?.is_some() {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let prototype = self.binding_prototype(&Value::Object(bag))?;
+        if prototype != Value::Null && prototype != intrinsic("Object.prototype") {
+            return Err(Stop::TYPE_ERROR);
+        }
+
+        let keys = self.binding_own_keys(bag)?;
+        let mut endowments = Vec::with_capacity(keys.len());
+        for key in keys {
+            let OwnKey::String(key) = key else {
+                return Err(Stop::TYPE_ERROR);
+            };
+            self.charge_units(key.len())?;
+            let name = String::from_utf16(&key).map_err(|_| Stop::TYPE_ERROR)?;
+            if !valid_compartment_binding_name(&name, &key) {
+                return Err(Stop::TYPE_ERROR);
+            }
+            let value = self
+                .heap
+                .own_property(bag, &key)?
+                .ok_or_else(|| invalid_code("missing indexed endowment property"))?
+                .into_data()
+                .ok_or(Stop::TYPE_ERROR)?;
+            match &value {
+                Value::String(units) => self.charge_units(units.len())?,
+                Value::Native(Native::ByteOut { identity, tag }) => {
+                    self.endowment_home(*identity, *tag)?;
+                }
+                _ => {}
+            }
+            endowments.push((name, value));
+        }
+        self.create_guest_compartment(&endowments)
+    }
+
+    fn require_compartment(&mut self, receiver: &Value) -> VmResult<crate::heap::GuestCompartment> {
+        let Value::Object(object) = receiver else {
+            return Err(Stop::TYPE_ERROR);
+        };
+        self.heap
+            .compartment_receiver(*object)?
+            .ok_or(Stop::TYPE_ERROR)
+    }
+
+    pub(super) fn compartment_global_this(&mut self, receiver: &Value) -> VmResult<Value> {
+        Ok(Value::Object(self.require_compartment(receiver)?.global))
+    }
+
+    pub(super) fn evaluate_compartment(
+        &mut self,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        let target = self.require_compartment(receiver)?;
+        let [Value::String(units)] = args else {
+            return Err(Stop::TYPE_ERROR);
+        };
+        self.charge_units(units.len())?;
+        // Admitted compiler inputs are UTF-8. A lone surrogate or an input
+        // exceeding the compiler's source limit cannot have a grant.
+        let source = String::from_utf16(units).map_err(|_| Stop::SYNTAX_ERROR)?;
+        if source.len() > MAX_SOURCE_BYTES {
+            return Err(Stop::SYNTAX_ERROR);
+        }
+        self.charge(1)?;
+        let code = match read_granted_code(self.heap.group(), target.id, &source, self.profile) {
+            Ok(code) => code,
+            Err(ProgramError::Ungranted) => return Err(Stop::SYNTAX_ERROR),
+            Err(ProgramError::Store(error)) => return Err(error.into()),
+            Err(_) => return Err(invalid_code("invalid compartment Script grant")),
+        };
+        // Verify every resolved binding and charge the same work even when the
+        // executable also appears in the closure cache.
+        self.charge_units(code.bytes.len())?;
+        let program = Rc::new(
+            code.verify(self.profile)
+                .map_err(|_| invalid_code("invalid admitted compartment Script"))?,
+        );
+        let code = program
+            .identity()
+            .ok_or_else(|| invalid_code("missing admitted compartment Script identity"))?;
+        self.code_cache.insert(code, Rc::clone(&program));
+        let frame = Frame::new(
+            target.id,
+            target.global,
+            Value::Object(target.global),
+            Some(code),
+            Vec::new(),
+        );
+        let caller = mem::replace(&mut self.frame, frame);
+        let caller_script = mem::replace(
+            &mut self.script_association,
+            ActiveScript::Unbound {
+                code,
+                compartment: target.id,
+            },
+        );
+        let completion = self.execute(&program, 0);
+        self.frame = caller;
+        self.script_association = caller_script;
+        completion
+    }
+}

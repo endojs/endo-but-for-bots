@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
-    EXCEPTION_FORMAT,
+    BINDINGS_FORMAT, EXCEPTION_FORMAT,
 };
 use crate::program_wire::{load_artifact, ScriptProfile};
 
@@ -136,6 +136,7 @@ impl LogicalCheckpoint {
         let profile = match head.format_version.as_str() {
             ASYNC_FORMAT => ScriptProfile::Async,
             EXCEPTION_FORMAT => ScriptProfile::Exception,
+            BINDINGS_FORMAT => ScriptProfile::Bindings,
             _ => {
                 return Err(problem(
                     StoreErrorKind::UnsupportedFormat,

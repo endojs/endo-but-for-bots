@@ -3,7 +3,7 @@ id: script-bindings-and-operators
 kind: registry
 target: rust
 depends: [language, aot, heap, realm, meter, turn, object-descriptors, intrinsic-manifest, test262]
-affects: [LANG-PROFILE-1, LANG-BINDINGS-1, LANG-FUNCTIONS-1, LANG-OBJECTS-1, LANG-COMPLETION-1, AOT-FORMAT-1, AOT-LOWERING-1, AOT-VERIFY-1, AOT-RESTART-1, HEAP-ROOTS-1, HEAP-EXECUTION-1, METER-SCHEDULE-1, METER-BOUNDARY-1, TURN-EFFECT-1, BROWSER-PARITY-1]
+affects: [LANG-PROFILE-1, LANG-BINDINGS-1, LANG-FUNCTIONS-1, LANG-OBJECTS-1, LANG-COMPLETION-1, AOT-FORMAT-1, AOT-LOWERING-1, AOT-VERIFY-1, AOT-RESTART-1, HEAP-ROOTS-1, HEAP-EXECUTION-1, METER-SCHEDULE-1, METER-HARDEN-1, METER-BOUNDARY-1, TURN-EFFECT-1, BROWSER-PARITY-1]
 ---
 
 # Script bindings, ordinary constructors and update expressions
@@ -244,7 +244,44 @@ Cache state and storage adapter do not affect guest debits. Stage each operation
 the current delivery overlay and discard it under the inherited delivery rollback
 contract on infrastructure, quota or fuel failure.
 
+### Native harden work
+
+Schedule 5 uses the [graph traversal debits](../decisions/fuel-model.md) with its
+inherited one-credit native dispatch.
+At the call instruction, the self-edge and child fixture costs 12 credits and the
+aliased accessor fixture costs 8 credits.
+A budget one credit below either total reaches the final prototype slot debit.
+Instructions before and after the call account for their own credits.
+Use the inherited string copy charge when returning a primitive string.
+
+Charge two credits before each distinct nonterminal node, one before each own
+descriptor, one per object-valued data edge or present accessor edge, and one
+before reading the prototype slot.
+Discover each nonterminal target once, queue it in FIFO order, and visit own keys
+in ECMAScript order with getter before setter and prototype last.
+Charge even when a node was already shallow frozen or an edge points to a
+previously discovered object or to a manifest-certified terminal.
+A host callable endowment uses the same node and prototype charges, with no own
+descriptors. It is outside the manifest certificate.
+The node charge covers the staged integrity transition.
+
+Exclude Map entries, backing bytes, integer-indexed view elements, virtual String
+properties, and Promise internal state from the traversal.
+Check the existing per-object own-key quota before collecting the key list.
+The queue and discovered set each admit up to 65,536 identities, checking both
+limits before insertion.
+Remove a queue entry when node processing begins and retain discovery records
+through the end of the call.
+The ordinary prototype depth check applies before freezing the preflighted graph.
+Fuel and quota exhaustion roll back the active delivery, including any harden
+writes staged before later execution exhausts fuel.
+
 ## Implementation handoff
+
+The [String wrapper records](script-string-objects.md) specify indexed descriptors,
+boxing and point reads for the captured UTF-16 data.
+The [indexed descriptor rules](script-indexed-descriptors.md) specify Uint8Array
+definitions, Array length conversion and sparse truncation.
 
 - Compiler and wire verifier cover whole-source declaration classifications and conflict
   sets, prologue order and encoding, strict target grammar, relational precedence,

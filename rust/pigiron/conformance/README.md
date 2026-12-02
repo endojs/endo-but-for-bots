@@ -108,7 +108,7 @@ JSON
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime with Script execution profile 4 (protected regions).
+runtime with Script execution profile 5 (bindings, constructors and protected regions).
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -156,8 +156,16 @@ Two passed, 38,253 were unimplemented, and 42 hit compiler source limits, record
 harness errors.
 There were zero unexpected completions or timeouts in the full native run.
 
-The compiler still reports unimplemented for the pinned upstream `assert.js`
-harness before most executable test bodies can run.
+The profile 5 adapter compiled the unmodified upstream `assert.js`, `sta.js` and
+`doneprintHandle.js`. It executed `assert.js` and its `assert.sameValue` check.
+The full native run on this profile produced 2 passes, 23,594 unimplemented results,
+and 14,701 harness errors across the same 38,297 selected variants.
+Of the harness errors, 14,655 stopped in `sta.js` at its assignment to an inherited
+frozen `toString`. The rest reached a source limit (44) or artifact limit (2).
+The [open lockdown decision](../spec/decisions/prototype-overrides.md) records this
+compatibility choice.
+Native and Chrome agreed on every case in the 18-variant profile 5 development shard:
+2 passed, 5 were unimplemented and 11 stopped during harness initialization.
 Focused adapter tests exercise state shared by harness and test scripts, isolation between
 cases, parse-only handling, runtime throw classification, Promise-job drain, and fuel exhaustion.
 The focused Chrome probe observed the Promise reaction's effect through the subsequent harness

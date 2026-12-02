@@ -18,10 +18,12 @@ const module = await WebAssembly.compileStreaming(
 );
 const encoder = new TextEncoder();
 const pendingPrefix = encoder.encode('script-async-pending/');
-const continuationPrefix =
-  profile === 'protected'
-    ? pendingPrefix
-    : encoder.encode('script-async-frame/');
+const coldReadPrefix = {
+  async: encoder.encode('script-async-frame/'),
+  protected: pendingPrefix,
+  bindings: encoder.encode('script-scope/'),
+}[profile];
+const captureName = encoder.encode('count');
 
 /** @param {unknown} value */
 const canonical = value =>
@@ -71,9 +73,14 @@ try {
                 !request.keys.some(
                   ([space, key]) =>
                     space === 3 &&
-                    continuationPrefix.every(
+                    coldReadPrefix.every(
                       (byte, index) => key[index] === byte,
-                    ),
+                    ) &&
+                    (profile !== 'bindings' ||
+                      captureName.every(
+                        (byte, index) =>
+                          key[key.length - captureName.length + index] === byte,
+                      )),
                 )
               ) {
                 return;
@@ -83,7 +90,7 @@ try {
               await new Promise(resolve => setTimeout(resolve, 50));
               if (trace.length !== count) {
                 throw Error(
-                  'additional VM store work overtook the delayed continuation point',
+                  'additional VM store work overtook the delayed point read',
                 );
               }
               const independent = await openIndexedStore({
@@ -110,7 +117,7 @@ try {
           },
         );
         if (phase === 'resume' && vat !== 'immediate' && !delayed) {
-          throw Error('fixture missed the cold continuation read');
+          throw Error('fixture missed the cold point read');
         }
         const expected = (vat === 'retry' ? fixture.retry : fixture.control)[
           phase
@@ -194,7 +201,7 @@ try {
         ) {
           throw Error('incompatible transfer exposed an imported head');
         }
-        if (profile === 'protected') {
+        if (profile === 'protected' || profile === 'bindings') {
           const wrongHistory = structuredClone(
             /** @type {WireTransfer} */ (fixture.nativeExport),
           );
@@ -214,6 +221,7 @@ try {
           }
           const mismatchCheck = await runVm(module, target, {
             command: 'validateTransfer',
+            profile,
             transfer: profileMismatch,
           });
           if (

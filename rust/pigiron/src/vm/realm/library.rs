@@ -1,0 +1,603 @@
+//! Native operations whose identities and descriptors come from the intrinsic manifest.
+
+use super::*;
+use crate::vm::native::argument;
+
+const MAX_ARRAY_WORK: u32 = 65_536;
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn copy_library_value(&mut self, value: &Value) -> VmResult<Value> {
+        if let Value::String(units) = value {
+            self.charge_units(units.len())?;
+        }
+        Ok(value.clone())
+    }
+
+    pub(in crate::vm) fn call_manifest(
+        &mut self,
+        id: Id,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        match manifest::object(id).call {
+            manifest::Dispatch::Absent | manifest::Dispatch::ThrowTypeError => {
+                return Err(Stop::TYPE_ERROR)
+            }
+            manifest::Dispatch::Native => {}
+        }
+        let input = argument(args, 0);
+        match id.name() {
+            "Compartment.prototype.evaluate" => self.evaluate_compartment(receiver, args),
+            "Compartment.prototype.get globalThis" => self.compartment_global_this(receiver),
+            "Function.prototype" | "lockdown" => Ok(Value::Undefined),
+            "Function.prototype.call" => {
+                self.call(input, receiver, args.get(1..).unwrap_or_default())
+            }
+            "Function.prototype.apply" => {
+                if !self.is_callable(receiver)? {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let list = argument(args, 1);
+                let values = if matches!(list, Value::Undefined | Value::Null) {
+                    Vec::new()
+                } else {
+                    if !is_object(list) {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    let length = self.array_like_length(list)?;
+                    let mut values = Vec::with_capacity(length as usize);
+                    for index in 0..length {
+                        self.charge(1)?;
+                        values.push(self.get_property(list, &key_units(&index.to_string()))?);
+                    }
+                    values
+                };
+                self.call(input, receiver, &values)
+            }
+            "Function.prototype.toString" => {
+                if !self.is_callable(receiver)? {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                Ok(Value::from("function () { [native code] }"))
+            }
+            "Function.prototype[@@hasInstance]" => {
+                Ok(Value::Bool(self.ordinary_has_instance(receiver, input)?))
+            }
+            "Object" | "Array" => self.construct_manifest(id, args),
+            "String" => self.string_call(args),
+            "String.prototype.toString" | "String.prototype.valueOf" => {
+                self.this_string_value(receiver)
+            }
+            "Error.prototype.toString" => {
+                if !is_object(receiver) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let name = self.get_property(receiver, &key_units("name"))?;
+                let name = if matches!(name, Value::Undefined) {
+                    key_units("Error")
+                } else {
+                    let name = self.primitive(&name, true)?;
+                    self.string(&name)?
+                };
+                let message = self.get_property(receiver, &key_units("message"))?;
+                let message = if matches!(message, Value::Undefined) {
+                    Vec::new()
+                } else {
+                    let message = self.primitive(&message, true)?;
+                    self.string(&message)?
+                };
+                if name.is_empty() {
+                    return Ok(Value::String(message));
+                }
+                if message.is_empty() {
+                    return Ok(Value::String(name));
+                }
+                let length = name.len() + message.len() + 2;
+                if length > crate::vm::MAX_STRING_UNITS {
+                    return Err(Stop::Resource("string-code-units"));
+                }
+                self.charge_units(length)?;
+                let mut result = name;
+                result.extend(key_units(": "));
+                result.extend(message);
+                Ok(Value::String(result))
+            }
+            "Object.getPrototypeOf" => {
+                if matches!(input, Value::String(_)) {
+                    return Ok(intrinsic("String.prototype"));
+                }
+                if !is_object(input) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                self.next_prototype(input, &mut Vec::new(), true)
+            }
+            "Object.setPrototypeOf" => {
+                let parent = argument(args, 1);
+                if !is_object(parent) && *parent != Value::Null {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                if matches!(input, Value::Null | Value::Undefined) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                if !is_object(input) || self.binding_prototype(input)? == *parent {
+                    return self.copy_library_value(input);
+                }
+                let Value::Object(object) = input else {
+                    return Err(Stop::TYPE_ERROR);
+                };
+                if !self.heap.is_extensible(*object)?
+                    || parent == input
+                    || (is_object(parent) && self.prototype_chain_contains(parent, input)?)
+                {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                self.write_binding_prototype(*object, parent)?;
+                self.copy_library_value(input)
+            }
+            "Object.create" => {
+                if !is_object(input) && *input != Value::Null {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                if !matches!(argument(args, 1), Value::Undefined) {
+                    return Err(Stop::UNSUPPORTED);
+                }
+                self.charge(1)?;
+                let object = self.heap.allocate(ObjectKind::Ordinary)?;
+                self.write_binding_prototype(object, input)?;
+                Ok(Value::Object(object))
+            }
+            "Object.keys" => self.binding_keys(input, true),
+            "Reflect.ownKeys" => self.binding_keys(input, false),
+            "Object.getOwnPropertyDescriptor" => {
+                if matches!(input, Value::Null | Value::Undefined) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let key = self.binding_property_key(argument(args, 1))?;
+                match self.binding_own_property(input, &key)? {
+                    Some(property) => self.descriptor_object(property),
+                    None => Ok(Value::Undefined),
+                }
+            }
+            "Object.defineProperty" => {
+                if !is_object(input) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let key = self.binding_property_key(argument(args, 1))?;
+                self.define_binding_property(input, &key, argument(args, 2))?;
+                self.copy_library_value(input)
+            }
+            "harden" => self.binding_harden(input),
+            "Object.freeze" => self.binding_freeze(input),
+            "Object.isFrozen" => self.binding_is_frozen(input).map(Value::Bool),
+            "Object.preventExtensions" => {
+                if let Value::Object(object) = input {
+                    self.heap.prevent_extensions(*object)?;
+                }
+                self.copy_library_value(input)
+            }
+            "Object.isExtensible" => Ok(Value::Bool(match input {
+                Value::Object(object) => self.heap.is_extensible(*object)?,
+                Value::Native(native) => {
+                    manifest_identity(*native).is_some_and(|id| manifest::object(id).extensible)
+                }
+                _ => false,
+            })),
+            "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => {
+                let key = self.binding_property_key(input)?;
+                if matches!(receiver, Value::Null | Value::Undefined) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let property = self.binding_own_property(receiver, &key)?;
+                Ok(Value::Bool(
+                    if id.name() == "Object.prototype.hasOwnProperty" {
+                        property.is_some()
+                    } else {
+                        property.is_some_and(|property| property.enumerable())
+                    },
+                ))
+            }
+            "Object.prototype.isPrototypeOf" => {
+                if !is_object(input) {
+                    return Ok(Value::Bool(false));
+                }
+                if matches!(receiver, Value::Null | Value::Undefined) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                Ok(Value::Bool(self.prototype_chain_contains(input, receiver)?))
+            }
+            "Object.prototype.toLocaleString" => {
+                let method = self.get_property(receiver, &key_units("toString"))?;
+                self.call(receiver, &method, &[])
+            }
+            "Array.prototype.map" => self.array_map(receiver, args),
+            "Array.prototype.join" => self.array_join(receiver, input),
+            "Map.prototype.get size" => {
+                let Value::Object(id) = receiver else {
+                    return Err(Stop::TYPE_ERROR);
+                };
+                if self.checked_kind(*id)? != ObjectKind::Map {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                Ok(Value::Number(self.heap.map_size(*id)? as f64))
+            }
+            "ArrayBuffer.prototype.get byteLength" => {
+                let Value::Object(id) = receiver else {
+                    return Err(Stop::TYPE_ERROR);
+                };
+                if self.checked_kind(*id)? != ObjectKind::ArrayBuffer {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                Ok(Value::Number(f64::from(self.heap.buffer_length(*id)?)))
+            }
+            "TypedArray.prototype.get length"
+            | "TypedArray.prototype.get byteLength"
+            | "TypedArray.prototype.get byteOffset"
+            | "TypedArray.prototype.get buffer" => {
+                let Value::Object(object) = receiver else {
+                    return Err(Stop::TYPE_ERROR);
+                };
+                if self.checked_kind(*object)? != ObjectKind::Uint8Array {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let view = self.heap.uint8_view(*object)?;
+                Ok(match id.name() {
+                    "TypedArray.prototype.get buffer" => Value::Object(view.buffer),
+                    "TypedArray.prototype.get byteOffset" => Value::Number(f64::from(view.offset)),
+                    _ => Value::Number(f64::from(view.length)),
+                })
+            }
+            "TypedArray.prototype.get [@@toStringTag]" => Ok(match receiver {
+                Value::Object(object) if self.checked_kind(*object)? == ObjectKind::Uint8Array => {
+                    Value::from("Uint8Array")
+                }
+                _ => Value::Undefined,
+            }),
+            _ => Err(Stop::UNSUPPORTED),
+        }
+    }
+
+    pub(in crate::vm) fn construct_manifest(&mut self, id: Id, args: &[Value]) -> VmResult<Value> {
+        match manifest::object(id).construct {
+            manifest::Dispatch::Absent | manifest::Dispatch::ThrowTypeError => {
+                return Err(Stop::TYPE_ERROR)
+            }
+            manifest::Dispatch::Native => {}
+        }
+        match id.name() {
+            "Object" => match argument(args, 0) {
+                value if is_object(value) => Ok(value.clone()),
+                Value::String(units) => self.box_string(units),
+                Value::Null | Value::Undefined => {
+                    self.charge(1)?;
+                    Ok(Value::Object(self.heap.allocate(ObjectKind::Ordinary)?))
+                }
+                _ => Err(Stop::UNSUPPORTED),
+            },
+            "String" => self.construct_string(args),
+            "Array" => {
+                if let [Value::Number(length)] = args {
+                    if !(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0 {
+                        return Err(Stop::RANGE_ERROR);
+                    }
+                    self.charge(1)?;
+                    return Ok(Value::Object(self.heap.allocate_array(*length as u32)?));
+                }
+                self.charge(1)?;
+                let array = self.heap.allocate_array(args.len() as u32)?;
+                for (index, item) in args.iter().enumerate() {
+                    self.charge(1)?;
+                    self.heap
+                        .set_property(array, &key_units(&index.to_string()), item)?;
+                }
+                Ok(Value::Object(array))
+            }
+            _ => Err(Stop::UNSUPPORTED),
+        }
+    }
+
+    fn array_like_length(&mut self, receiver: &Value) -> VmResult<u32> {
+        let length = self.get_property(receiver, &key_units("length"))?;
+        let length = self.number(&length)?.trunc().max(0.0);
+        if length > f64::from(MAX_ARRAY_WORK) {
+            return Err(Stop::Resource("array-length"));
+        }
+        Ok(length as u32)
+    }
+
+    fn array_map(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+        let length = self.array_like_length(receiver)?;
+        let mapper = argument(args, 0);
+        if !self.is_callable(mapper)? {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let this_arg = argument(args, 1);
+        self.charge(1)?;
+        let mapped = self.heap.allocate_array(length)?;
+        for index in 0..length {
+            let key = key_units(&index.to_string());
+            self.charge(1)?;
+            if self.has_binding_property(receiver, &key)? {
+                let item = self.get_property(receiver, &key)?;
+                let result = self.call(
+                    this_arg,
+                    mapper,
+                    &[item, Value::Number(f64::from(index)), receiver.clone()],
+                )?;
+                self.heap.set_property(mapped, &key, &result)?;
+            }
+        }
+        Ok(Value::Object(mapped))
+    }
+
+    fn array_join(&mut self, receiver: &Value, separator: &Value) -> VmResult<Value> {
+        let length = self.array_like_length(receiver)?;
+        let separator = if matches!(separator, Value::Undefined) {
+            vec![u16::from(b',')]
+        } else {
+            let separator = self.primitive(separator, true)?;
+            self.string(&separator)?
+        };
+        let mut string = Vec::new();
+        for index in 0..length {
+            self.charge(1)?;
+            let item = self.get_property(receiver, &key_units(&index.to_string()))?;
+            let units = if matches!(item, Value::Undefined | Value::Null) {
+                Vec::new()
+            } else {
+                let item = self.primitive(&item, true)?;
+                self.string(&item)?
+            };
+            let separator = if index == 0 { &[][..] } else { &separator[..] };
+            let added = separator.len() + units.len();
+            if string.len() + added > crate::vm::MAX_STRING_UNITS {
+                return Err(Stop::Resource("string-code-units"));
+            }
+            self.charge_units(added)?;
+            string.extend(separator);
+            string.extend(units);
+        }
+        Ok(Value::String(string))
+    }
+
+    fn descriptor_object(&mut self, property: OwnProperty) -> VmResult<Value> {
+        self.charge(1)?;
+        let object = self.heap.allocate(ObjectKind::Ordinary)?;
+        let mut fields = vec![
+            ("enumerable", Value::Bool(property.enumerable())),
+            ("configurable", Value::Bool(property.configurable())),
+        ];
+        let writable = property.writable();
+        if let OwnProperty::Accessor { get, set, .. } = property {
+            fields.push(("get", get.unwrap_or(Value::Undefined)));
+            fields.push(("set", set.unwrap_or(Value::Undefined)));
+        } else {
+            fields.push(("writable", Value::Bool(writable)));
+            fields.push((
+                "value",
+                property
+                    .into_data()
+                    .ok_or_else(|| invalid_code("invalid own descriptor"))?,
+            ));
+        }
+        for (key, value) in fields {
+            self.charge(1)?;
+            self.heap.set_property(object, &key_units(key), &value)?;
+        }
+        Ok(Value::Object(object))
+    }
+
+    fn descriptor_field(&mut self, object: &Value, name: &str) -> VmResult<Option<Value>> {
+        let key = key_units(name);
+        self.charge(1)?;
+        if self.has_binding_property(object, &key)? {
+            return self.get_property(object, &key).map(Some);
+        }
+        Ok(None)
+    }
+
+    fn define_binding_property(
+        &mut self,
+        input: &Value,
+        key: &PropertyKey,
+        descriptor_object: &Value,
+    ) -> VmResult<()> {
+        if !is_object(descriptor_object) {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let enumerable = self
+            .descriptor_field(descriptor_object, "enumerable")?
+            .as_ref()
+            .map(truthy);
+        let configurable = self
+            .descriptor_field(descriptor_object, "configurable")?
+            .as_ref()
+            .map(truthy);
+        let value = self.descriptor_field(descriptor_object, "value")?;
+        let writable = self
+            .descriptor_field(descriptor_object, "writable")?
+            .as_ref()
+            .map(truthy);
+        let getter = self.descriptor_field(descriptor_object, "get")?;
+        if let Some(getter) = &getter {
+            if !matches!(getter, Value::Undefined) && !self.is_callable(getter)? {
+                return Err(Stop::TYPE_ERROR);
+            }
+        }
+        let setter = self.descriptor_field(descriptor_object, "set")?;
+        if let Some(setter) = &setter {
+            if !matches!(setter, Value::Undefined) && !self.is_callable(setter)? {
+                return Err(Stop::TYPE_ERROR);
+            }
+        }
+        let accessor = getter.is_some() || setter.is_some();
+        let data = value.is_some() || writable.is_some();
+        if accessor && data {
+            return Err(Stop::TYPE_ERROR);
+        }
+        if let (Value::Object(object), PropertyKey::String(key)) = (input, key) {
+            let desc = indexed::IndexedDescriptor {
+                value: value.as_ref(),
+                writable,
+                enumerable,
+                configurable,
+                accessor,
+            };
+            match self.checked_kind(*object)? {
+                ObjectKind::Array if is_key(key, "length") => {
+                    return self.define_array_length(*object, desc);
+                }
+                ObjectKind::Uint8Array => {
+                    if let Some(index) = index_key(key) {
+                        return self.define_uint8_index(*object, index, desc);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let old = self.binding_own_property(input, key)?;
+        let old_configurable = old.as_ref().is_some_and(OwnProperty::configurable);
+        let old_enumerable = old.as_ref().is_some_and(OwnProperty::enumerable);
+        let old_writable = old.as_ref().is_some_and(OwnProperty::writable);
+        if old.is_some()
+            && !old_configurable
+            && (configurable == Some(true) || enumerable.is_some_and(|v| v != old_enumerable))
+        {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let enumerable = enumerable.unwrap_or(old_enumerable);
+        let configurable = configurable.unwrap_or(old_configurable);
+        let old_accessor = matches!(old, Some(OwnProperty::Accessor { .. }));
+        if old.is_some()
+            && !old_configurable
+            && ((old_accessor && data) || (!old_accessor && accessor))
+        {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let next = if accessor || old_accessor && !data {
+            let (old_get, old_set) = match old {
+                Some(OwnProperty::Accessor { get, set, .. }) => (get, set),
+                _ => (None, None),
+            };
+            let get = getter.map_or_else(
+                || old_get.clone(),
+                |value| (!matches!(value, Value::Undefined)).then_some(value),
+            );
+            let set = setter.map_or_else(
+                || old_set.clone(),
+                |value| (!matches!(value, Value::Undefined)).then_some(value),
+            );
+            if old_accessor && !old_configurable && (get != old_get || set != old_set) {
+                return Err(Stop::TYPE_ERROR);
+            }
+            OwnProperty::Accessor {
+                get,
+                set,
+                enumerable,
+                configurable,
+            }
+        } else {
+            let had_data = old.is_some() && !old_accessor;
+            let old_value = old
+                .and_then(OwnProperty::into_data)
+                .unwrap_or(Value::Undefined);
+            let value = value.unwrap_or_else(|| old_value.clone());
+            let writable = writable.unwrap_or(old_writable);
+            if had_data
+                && !old_configurable
+                && !old_writable
+                && (writable || !same_value(&value, &old_value))
+            {
+                return Err(Stop::TYPE_ERROR);
+            }
+            descriptor(value, writable, enumerable, configurable)
+        };
+
+        if let Value::Object(object) = input {
+            if self.binding_own_property(input, key)?.is_none()
+                && !self.heap.is_extensible(*object)?
+            {
+                return Err(Stop::TYPE_ERROR);
+            }
+            let accepted = match (key, next) {
+                (
+                    PropertyKey::String(key),
+                    OwnProperty::Accessor {
+                        get,
+                        set,
+                        enumerable,
+                        configurable,
+                    },
+                ) => self
+                    .heap
+                    .define_accessor(*object, key, get, set, enumerable, configurable)?,
+                (
+                    PropertyKey::Symbol(key),
+                    OwnProperty::Accessor {
+                        get,
+                        set,
+                        enumerable,
+                        configurable,
+                    },
+                ) => self.heap.define_symbol_accessor(
+                    *object,
+                    *key,
+                    get,
+                    set,
+                    enumerable,
+                    configurable,
+                )?,
+                (
+                    PropertyKey::String(key),
+                    OwnProperty::DataDescriptor {
+                        value,
+                        writable,
+                        enumerable,
+                        configurable,
+                    },
+                ) => self.heap.define_data_property(
+                    *object,
+                    key,
+                    &value,
+                    writable,
+                    enumerable,
+                    configurable,
+                )?,
+                (
+                    PropertyKey::Symbol(key),
+                    OwnProperty::DataDescriptor {
+                        value,
+                        writable,
+                        enumerable,
+                        configurable,
+                    },
+                ) => self.heap.define_symbol_data_property(
+                    *object,
+                    *key,
+                    &value,
+                    writable,
+                    enumerable,
+                    configurable,
+                )?,
+                _ => return Err(invalid_code("invalid replacement descriptor")),
+            };
+            return if accepted {
+                Ok(())
+            } else {
+                Err(Stop::TYPE_ERROR)
+            };
+        }
+        if self.binding_own_property(input, key)?.is_none() {
+            return Err(Stop::TYPE_ERROR);
+        }
+        Ok(())
+    }
+}
+
+fn same_value(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Number(left), Value::Number(right)) => {
+            left.to_bits() == right.to_bits() || left.is_nan() && right.is_nan()
+        }
+        _ => left == right,
+    }
+}

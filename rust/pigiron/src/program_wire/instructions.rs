@@ -1,6 +1,6 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
-use crate::compiler::{Binary, Binding, Op, ScriptProfile, TransferKind, Unary};
+use crate::compiler::{Binary, Binding, Op, ScriptProfile, TransferKind, Unary, UpdateMode};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNARY: &[Unary] = &[
@@ -24,7 +24,17 @@ const BINARY: &[Binary] = &[
     Binary::StrictNotEqual,
     Binary::Equal,
     Binary::NotEqual,
+    Binary::Instanceof,
+    Binary::In,
 ];
+
+const UPDATE_MODES: &[UpdateMode] = &[
+    UpdateMode::PrefixIncrement,
+    UpdateMode::PrefixDecrement,
+    UpdateMode::PostfixIncrement,
+    UpdateMode::PostfixDecrement,
+];
+const MAX_BINDINGS: usize = 1024;
 
 fn number_key(n: f64) -> Vec<u8> {
     let bits = if n.is_nan() {
@@ -56,8 +66,22 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             Define(s) | String(s) => {
                 keys.insert(text_key(s.iter().copied()));
             }
-            Load(n) | ResolveTypeof(n) | Initialize(n) | Store(n) | DeclareGlobalFunction(n) => {
+            Load(n)
+            | ResolveTypeof(n)
+            | Initialize(n)
+            | Store(n)
+            | DeclareGlobalFunction(n)
+            | UpdateName(_, n) => {
                 keys.insert(text_key(n.encode_utf16()));
+            }
+            InstantiateBody(bindings, functions, vars) => {
+                keys.extend(bindings.iter().map(|b| text_key(b.name.encode_utf16())));
+                keys.extend(
+                    functions
+                        .iter()
+                        .map(|(name, _)| text_key(name.encode_utf16())),
+                );
+                keys.extend(vars.iter().map(|name| text_key(name.encode_utf16())));
             }
             EnterScope(names) => {
                 for b in names {
@@ -131,6 +155,9 @@ pub(super) fn encode_code(
             Continue(_) => 0x3b,
             ReceiveTransfer(_, _) => 0x3c,
             Nop => 0x3d,
+            InstantiateBody(..) => 0x3e,
+            UpdateName(..) => 0x3f,
+            UpdateMember(_) => 0x40,
         };
         bytes.push(tag);
         match op {
@@ -141,12 +168,19 @@ pub(super) fn encode_code(
             Load(n) | Initialize(n) | ResolveTypeof(n) | Store(n) | DeclareGlobalFunction(n) => {
                 bytes.extend_from_slice(&table[&text_key(n.encode_utf16())].to_le_bytes())
             }
-            EnterScope(bindings) => {
+            EnterScope(bindings) | InstantiateBody(bindings, _, _) => {
                 count(&mut bytes, bindings.len());
                 for b in bindings {
                     bytes.extend_from_slice(&table[&text_key(b.name.encode_utf16())].to_le_bytes());
                     bytes.push(u8::from(b.mutable));
                 }
+            }
+            UpdateName(mode, name) => {
+                bytes.push(UPDATE_MODES.iter().position(|item| item == mode).unwrap() as u8);
+                bytes.extend_from_slice(&table[&text_key(name.encode_utf16())].to_le_bytes());
+            }
+            UpdateMember(mode) => {
+                bytes.push(UPDATE_MODES.iter().position(|item| item == mode).unwrap() as u8);
             }
             Array(n) | Call(n) | Construct(n) | MakeFunction(n) | EnterTry(n) | CatchEntry(n)
             | FinallyEntry(n) | EndPhase(n) | Break(n) | Continue(n) => {
@@ -166,6 +200,17 @@ pub(super) fn encode_code(
                 count(&mut bytes, 0);
             }
             _ => {}
+        }
+        if let InstantiateBody(_, functions, vars) = op {
+            count(&mut bytes, functions.len());
+            for (name, index) in functions {
+                bytes.extend_from_slice(&table[&text_key(name.encode_utf16())].to_le_bytes());
+                bytes.extend_from_slice(&index.to_le_bytes());
+            }
+            count(&mut bytes, vars.len());
+            for name in vars {
+                bytes.extend_from_slice(&table[&text_key(name.encode_utf16())].to_le_bytes());
+            }
         }
     }
     for (index, target) in jumps {
@@ -219,7 +264,8 @@ pub(super) fn decode_code(
             return Err(WireError::Bounds);
         }
         offsets.push((code.len() - r.0.len()) as u32);
-        let op = match r.byte()? {
+        let tag = r.byte()?;
+        let op = match tag {
             1 => {
                 let key = constant(&mut r)?;
                 match key[0] {
@@ -234,9 +280,9 @@ pub(super) fn decode_code(
             0x13 => Op::Bool(true),
             0x14 => Op::This,
             0x15 => Op::LeaveScope,
-            0x16 => {
-                let n = r.u32()?;
-                if n > 1024 {
+            0x16 | 0x3e if tag == 0x16 || profile.has_bindings() => {
+                let n = r.u32()? as usize;
+                if n > MAX_BINDINGS {
                     return Err(WireError::Bounds);
                 }
                 let mut bindings = Vec::new();
@@ -253,7 +299,35 @@ pub(super) fn decode_code(
                     };
                     bindings.push(Binding { name, mutable });
                 }
-                Op::EnterScope(bindings)
+                if tag == 0x16 {
+                    Op::EnterScope(bindings)
+                } else {
+                    let function_count = r.u32()? as usize;
+                    if function_count > MAX_BINDINGS - n {
+                        return Err(WireError::Bounds);
+                    }
+                    let mut functions = Vec::with_capacity(function_count);
+                    for _ in 0..function_count {
+                        let name = read_name(constant(&mut r)?, remaining)?;
+                        if !names.insert(name.clone()) {
+                            return Err(WireError::Format);
+                        }
+                        functions.push((name, r.u32()?));
+                    }
+                    let var_count = r.u32()? as usize;
+                    if var_count > MAX_BINDINGS - n - function_count {
+                        return Err(WireError::Bounds);
+                    }
+                    let mut vars = Vec::with_capacity(var_count);
+                    for _ in 0..var_count {
+                        let name = read_name(constant(&mut r)?, remaining)?;
+                        if !names.insert(name.clone()) {
+                            return Err(WireError::Format);
+                        }
+                        vars.push(name);
+                    }
+                    Op::InstantiateBody(bindings, functions, vars)
+                }
             }
             0x17 => Op::Load(read_name(constant(&mut r)?, remaining)?),
             0x18 => Op::ResolveTypeof(read_name(constant(&mut r)?, remaining)?),
@@ -269,7 +343,13 @@ pub(super) fn decode_code(
             0x22 => Op::Dup2,
             0x23 => Op::Pop,
             0x24 => Op::Unary(*UNARY.get(r.byte()? as usize).ok_or(WireError::Format)?),
-            0x25 => Op::Binary(*BINARY.get(r.byte()? as usize).ok_or(WireError::Format)?),
+            0x25 => {
+                let op = *BINARY.get(r.byte()? as usize).ok_or(WireError::Format)?;
+                if matches!(op, Binary::Instanceof | Binary::In) && !profile.has_bindings() {
+                    return Err(WireError::Incompatible);
+                }
+                Op::Binary(op)
+            }
             0x26 => Op::Jump(r.u32()?),
             0x27 => Op::JumpIfFalse(r.u32()?),
             0x28 => Op::JumpIfTrue(r.u32()?),
@@ -282,11 +362,13 @@ pub(super) fn decode_code(
             0x2f => Op::ReturnScript,
             0x30 => Op::MakeFunction(r.u32()?),
             0x31 => Op::ReturnFunction,
-            0x32 => Op::DeclareGlobalFunction(read_name(constant(&mut r)?, remaining)?),
+            0x32 if !profile.has_bindings() => {
+                Op::DeclareGlobalFunction(read_name(constant(&mut r)?, remaining)?)
+            }
             0x33 if profile.has_promises() => Op::Throw,
             0x34 if profile.has_promises() => Op::Delete,
             0x35 if profile.has_async() => Op::Await,
-            tag @ 0x36..=0x3d if profile == ScriptProfile::Exception => match tag {
+            tag @ 0x36..=0x3d if profile.has_protected() => match tag {
                 0x36 => Op::EnterTry(r.u32()?),
                 0x37 => Op::CatchEntry(r.u32()?),
                 0x38 => Op::FinallyEntry(r.u32()?),
@@ -303,7 +385,17 @@ pub(super) fn decode_code(
                 ),
                 _ => Op::Nop,
             },
-            0x33..=0x3d => return Err(WireError::Incompatible),
+            0x3f | 0x40 if profile.has_bindings() => {
+                let mode = *UPDATE_MODES
+                    .get(r.byte()? as usize)
+                    .ok_or(WireError::Format)?;
+                if tag == 0x3f {
+                    Op::UpdateName(mode, read_name(constant(&mut r)?, remaining)?)
+                } else {
+                    Op::UpdateMember(mode)
+                }
+            }
+            0x32..=0x40 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

@@ -1,0 +1,112 @@
+//! Array and integer-indexed exotic definitions.
+
+use std::cmp::Reverse;
+
+use crate::heap::{array_index, OwnKey};
+use crate::vm::native::byte;
+
+use super::*;
+
+#[derive(Default)]
+pub(super) struct IndexedDescriptor<'v> {
+    pub(super) value: Option<&'v Value>,
+    pub(super) writable: Option<bool>,
+    pub(super) enumerable: Option<bool>,
+    pub(super) configurable: Option<bool>,
+    pub(super) accessor: bool,
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn define_uint8_index(
+        &mut self,
+        object: ObjectId,
+        index: Option<u32>,
+        desc: IndexedDescriptor<'_>,
+    ) -> VmResult<()> {
+        let Some(index) = index else {
+            return Err(Stop::TYPE_ERROR);
+        };
+        if index >= self.heap.uint8_length(object)?
+            || desc.accessor
+            || desc.configurable == Some(false)
+            || desc.enumerable == Some(false)
+            || desc.writable == Some(false)
+        {
+            return Err(Stop::TYPE_ERROR);
+        }
+        if let Some(value) = desc.value {
+            let byte = byte(self.number(value)?);
+            self.heap.uint8_set(object, index, byte)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn define_array_length(
+        &mut self,
+        object: ObjectId,
+        desc: IndexedDescriptor<'_>,
+    ) -> VmResult<()> {
+        let requested = if let Some(value) = desc.value {
+            let uint32_input = self.number(value)?;
+            let length = if uint32_input.is_finite() {
+                uint32_input.trunc().rem_euclid(4_294_967_296.0) as u32
+            } else {
+                0
+            };
+            if f64::from(length) != self.number(value)? {
+                return Err(Stop::RANGE_ERROR);
+            }
+            Some(length)
+        } else {
+            None
+        };
+        let Some(OwnProperty::DataDescriptor {
+            value: Value::Number(old),
+            writable: old_writable,
+            ..
+        }) = self.heap.own_property(object, &key_units("length"))?
+        else {
+            return Err(invalid_code("missing Array length descriptor"));
+        };
+        let old = old as u32;
+        let requested = requested.unwrap_or(old);
+        let writable = desc.writable.unwrap_or(old_writable);
+        if desc.accessor
+            || desc.configurable == Some(true)
+            || desc.enumerable == Some(true)
+            || !old_writable && (writable || requested != old)
+        {
+            return Err(Stop::TYPE_ERROR);
+        }
+
+        let mut length = requested;
+        if requested < old {
+            let mut indices = self
+                .binding_own_keys(object)?
+                .into_iter()
+                .filter_map(|key| match key {
+                    OwnKey::String(key) => array_index(&key)
+                        .filter(|index| *index >= requested)
+                        .map(|index| (index, key)),
+                    OwnKey::Symbol(_) => None,
+                })
+                .collect::<Vec<_>>();
+            indices.sort_unstable_by_key(|(index, _)| Reverse(*index));
+            for (index, key) in indices {
+                self.charge(1)?;
+                if !self.heap.delete_property(object, &key)? {
+                    length = index + 1;
+                    break;
+                }
+            }
+        }
+        if old_writable {
+            self.heap
+                .write_array_length(object, old, length, writable)?;
+        }
+        if length != requested {
+            return Err(Stop::TYPE_ERROR);
+        }
+        Ok(())
+    }
+}
