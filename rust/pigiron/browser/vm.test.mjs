@@ -6,6 +6,10 @@ import {
   forInPoints,
 } from './for-in-checkpoint.mjs';
 import { openIndexedStore } from './indexed-store.mjs';
+import {
+  checkObjectLiteralPoints,
+  lateSourceKey,
+} from './object-literal-checkpoint.mjs';
 import { checkSpreadPoints } from './spread-checkpoint.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
@@ -40,6 +44,7 @@ const coldReadPrefix = {
   'for-in': encoder.encode('script-for-in-cursor/'),
   'bound-functions': encoder.encode('script-bound-function/'),
   spread: encoder.encode('script-spread-builder/'),
+  'object-rest-spread': encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -57,6 +62,18 @@ const canonical = value =>
         )
       : field,
   );
+
+/** @param {TraceEvent[]} trace @param {string} vat @param {number[]} key */
+function readExecutionPoint(trace, vat, key) {
+  const encoded = canonical([
+    vat,
+    3,
+    key.map(byte => byte.toString(16).padStart(2, '0')).join(''),
+  ]);
+  return trace.some(
+    event => event.op === 'read' && canonical(event.key) === encoded,
+  );
+}
 
 /** @param {(image: Transfer) => Promise<boolean>} authorize */
 async function checkMalformedPatternCheckpoint(authorize) {
@@ -222,7 +239,7 @@ async function checkMalformedStringCheckpoint(authorize) {
 
 /**
  * @typedef {{name: string, key: number[], space?: number, record: number[] | null,
- *   diagnostic: string, rejectTransfer?: boolean, oversized?: boolean}} DamageCase
+ *   diagnostic: string, rejectTransfer?: boolean, oversized?: boolean, unreadKey?: number[]}} DamageCase
  */
 
 /**
@@ -239,6 +256,7 @@ async function checkDamagedPoints(image, cases, authorize) {
     diagnostic,
     rejectTransfer,
     oversized,
+    unreadKey,
   } of cases) {
     /** @type {TraceEvent[]} */
     const trace = [];
@@ -272,6 +290,9 @@ async function checkDamagedPoints(image, cases, authorize) {
         profile,
         revision: 'damaged',
       });
+      if (unreadKey && readExecutionPoint(trace, image.lineage, unreadKey)) {
+        throw Error(`malformed ${name} reached resumed guest work`);
+      }
       if (oversized) {
         const idbKey = canonical([
           image.lineage,
@@ -556,6 +577,7 @@ try {
                 'for-in',
                 'bound-functions',
                 'spread',
+                'object-rest-spread',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -618,6 +640,13 @@ try {
           throw Error('fixture missed the cold point read');
         }
         if (
+          profile === 'object-rest-spread' &&
+          phase === 'resume' &&
+          !readExecutionPoint(trace, vat, lateSourceKey)
+        ) {
+          throw Error('fixture missed the resumed spread source read');
+        }
+        if (
           profile === 'string-iterators' &&
           phase === 'verify' &&
           trace.some(
@@ -672,6 +701,7 @@ try {
           'for-in',
           'bound-functions',
           'spread',
+          'object-rest-spread',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -679,6 +709,8 @@ try {
         else if (profile === 'for-in') checkForInPoints(image);
         else if (profile === 'promise-methods') checkPromisePoints(image);
         else if (profile === 'spread') checkSpreadPoints(image, true);
+        else if (profile === 'object-rest-spread')
+          checkObjectLiteralPoints(image, true);
         if (
           canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
           canonical(fixture.nativeExport)
@@ -705,6 +737,7 @@ try {
           'for-in',
           'bound-functions',
           'spread',
+          'object-rest-spread',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -971,6 +1004,26 @@ try {
           );
           evidence.corruptForInPointsRejected = damages.length;
         }
+        if (profile === 'object-rest-spread') {
+          const image = /** @type {WireTransfer} */ (fixture.nativeExport);
+          const substitution = checkObjectLiteralPoints(image, true);
+          if (!substitution) throw Error('expected one private literal target');
+          await checkDamagedPoints(
+            image,
+            [
+              {
+                name: 'object-literal-target',
+                space: 3,
+                ...substitution,
+                diagnostic: 'invalid continuation object literal slot',
+                rejectTransfer: true,
+                unreadKey: lateSourceKey,
+              },
+            ],
+            authorize,
+          );
+          evidence.objectLiteralSubstitutionRejected = true;
+        }
         const imported = await target.importCheckpoint(
           decodeTransfer(fixture.nativeExport),
           authorize,
@@ -1016,8 +1069,12 @@ try {
         evidence.nativeToBrowser = observation;
       } else {
         const retryTransfer =
-          ['for-in', 'bound-functions', 'spread'].includes(profile) &&
-          phase === 'resume';
+          [
+            'for-in',
+            'bound-functions',
+            'spread',
+            'object-rest-spread',
+          ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
           profile,
@@ -1066,6 +1123,13 @@ try {
             false,
           );
           evidence.spreadPointsRetired = true;
+        }
+        if (profile === 'object-rest-spread' && phase === 'resume') {
+          checkObjectLiteralPoints(
+            transferWire(await target.exportCheckpoint('settled')),
+            false,
+          );
+          evidence.objectLiteralPointsRetired = true;
         }
         evidence.nativeToBrowser = observation;
       }

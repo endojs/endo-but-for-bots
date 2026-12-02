@@ -102,6 +102,7 @@ function checkNativeForInTransferFailures(image) {
 }
 
 const expectedOutputs = {
+  'object-rest-spread': [[150], [8, 152, 153, 154], [155]],
   spread: [[140], [8, 142, 143, 109], [144]],
   'bound-functions': [[110], [8, 112, 17, 113, 114], [115]],
   'for-in': [[102, 103, 107], [8, 90, 101, 104, 105, 106], [108]],
@@ -146,6 +147,7 @@ const profiles = [
   'for-in',
   'bound-functions',
   'spread',
+  'object-rest-spread',
 ];
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (selection !== undefined && !profiles.includes(selection)) {
@@ -166,6 +168,7 @@ const fixtures = new Map(
         'for-in',
         'bound-functions',
         'spread',
+        'object-rest-spread',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -212,6 +215,7 @@ const modules = await loadFixtureModules([
   'transfer-fixture.mjs',
   'for-in-checkpoint.mjs',
   'spread-checkpoint.mjs',
+  'object-literal-checkpoint.mjs',
 ]);
 const artifact = await readFile(wasm);
 const profile = await mkdtemp(join(tmpdir(), 'pigiron-browser-vm-'));
@@ -279,6 +283,7 @@ try {
       'for-in',
       'bound-functions',
       'spread',
+      'object-rest-spread',
     ].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {

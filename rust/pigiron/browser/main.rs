@@ -8,15 +8,16 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
         EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-        PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+        OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
         create_bindings_compartment, create_bound_functions_compartment,
         create_exception_compartment, create_for_in_compartment, create_iterator_compartment,
-        create_map_iteration_compartment, create_promise_methods_compartment,
-        create_spread_compartment, create_string_iterator_compartment, run_delivery,
-        DeliveryProgress, Endowment, FuelAccounting,
+        create_map_iteration_compartment, create_object_rest_spread_compartment,
+        create_promise_methods_compartment, create_spread_compartment,
+        create_string_iterator_compartment, run_delivery, DeliveryProgress, Endowment,
+        FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -67,6 +68,10 @@ mod bound_functions {
 
 mod spread {
     include!("spread-fixture.rs");
+}
+
+mod object_rest_spread {
+    include!("object-rest-spread-fixture.rs");
 }
 
 struct Fixture {
@@ -169,6 +174,14 @@ const SPREAD: Fixture = Fixture {
     verify: spread::VERIFY,
 };
 
+const OBJECT_REST_SPREAD: Fixture = Fixture {
+    profile: ScriptProfile::ObjectRestSpread,
+    format: OBJECT_REST_SPREAD_FORMAT,
+    setup: object_rest_spread::SETUP,
+    settle: object_rest_spread::SETTLE,
+    verify: object_rest_spread::VERIFY,
+};
+
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
@@ -268,6 +281,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::IterableSpread => {
             create_spread_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::ObjectRestSpread => {
+            create_object_rest_spread_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -295,6 +311,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::ForIn
             | ScriptProfile::BoundFunctions
             | ScriptProfile::IterableSpread
+            | ScriptProfile::ObjectRestSpread
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -405,6 +422,7 @@ fn main() {
         Some("for-in") => &FOR_IN,
         Some("bound-functions") => &BOUND_FUNCTIONS,
         Some("spread") => &SPREAD,
+        Some("object-rest-spread") => &OBJECT_REST_SPREAD,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -428,7 +446,9 @@ fn main() {
                     let store = MemoryStore::from_checkpoint(image);
                     if matches!(
                         fixture.profile,
-                        ScriptProfile::ForIn | ScriptProfile::IterableSpread
+                        ScriptProfile::ForIn
+                            | ScriptProfile::IterableSpread
+                            | ScriptProfile::ObjectRestSpread
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -459,6 +479,7 @@ fn main() {
                 ScriptProfile::StringIterators
                     | ScriptProfile::PromiseMethods
                     | ScriptProfile::ForIn
+                    | ScriptProfile::ObjectRestSpread
             ));
             let key = PointKey {
                 space: match command["space"].as_u64() {

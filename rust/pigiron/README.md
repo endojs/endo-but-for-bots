@@ -263,6 +263,18 @@ Array holes and a receiver whose method changed while the guest was suspended.
 Native and Chrome observed the original function and the updated aliased data.
 Settlement rolled back at 382 credits and published the same ordered outputs at 383.
 
+The [object rest and spread profile](spec/registries/script-object-rest-spread.md)
+copies keys in ECMAScript order and checks each property's current enumerability before
+reading it. A getter can change which later properties get copied.
+Native [cost tests](tests/object_rest_spread_cost.rs) measured the same 25 guest credits,
+42 point reads and 445 bytes when a skipped sparse Array property held either a 5-byte
+or a 65,539-byte descriptor.
+A [SQLite restart test](tests/object_literal_restart.rs) suspended the guest midway through
+an object literal and verified that it resumed with the same partially built object.
+The [browser fixture](browser/object-rest-spread-fixture.rs) also transferred this state
+between native and IndexedDB. Settlement rolled back at 270 credits and published the
+same four outputs at 271 in both directions.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
