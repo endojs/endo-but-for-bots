@@ -110,13 +110,24 @@ length alone.
 | Native entry | Inherit the ordinary native call entry debit. |
 | Role checks | Debit one before each required check. The omitted-new-target path has one constructor check. Inherit any existing authentication debits. |
 | Object and length | Debit one before validating the input and beginning length acquisition. Inherit ordinary Get and Number coercion debits. |
+| Direct string data | When the length or an indexed Get resolves a data descriptor with a primitive String value, debit one per started 64 UTF-16 code units before handing over the data. Charge own and inherited descriptors, locked native data and synthetic boxed String indices identically. A stored string pays before decoding its UTF-16 payload. A getter returns its already-owned result through ordinary call. |
 | Index | Debit one before forming the decimal key and reading the index. Inherit ordinary Get and accessor debits. |
 | Retention | Check byte limits after a successful Get, then debit one before retaining that value. |
+| Argument handoff | Once every indexed Get and retention succeeds, debit the sum of one credit per started 64 UTF-16 units of each primitive String argument, counted with multiplicity. For apply include its supplied primitive String receiver under the same rule. Take this as one atomic debit immediately before dispatch. |
 | Dispatch | Inherit ordinary internal call or checked construct debits and the target's own work. No separate result debit. |
 
 With an ordinary one-target check, the incremental scalar debit excluding entry and
 inherited operation costs is 2 + 2n for a complete n-element list.
 A supplied valid new target adds one classification debit.
+The handoff charge depends only on the incoming values, including a receiver that a
+bound or arrow target subsequently ignores.
+An abrupt list acquisition incurs no handoff debit.
+A direct string datum can incur both the acquisition charge and the handoff charge.
+An accessor result incurs only the handoff charge plus ordinary getter execution.
+Bound forwarding, formal initialization, nested guest calls and async continuation
+execution retain their ordinary schedules.
+An explicitly nested Reflect invocation accounts for its own list.
+A failed handoff debit leaves the remaining fuel intact under the inherited atomic debit rule.
 Guest abrupt completion retains the effects allowed by normal catch and finally rules.
 Fuel exhaustion, host failures and resource limits escape guest catch and roll back the
 delivery, including staged mutations, jobs and output. Cleanup must allow a clean retry.

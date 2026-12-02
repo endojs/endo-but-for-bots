@@ -90,6 +90,11 @@ Also require the following paired and boundary controls.
   recursion through the Reflect identities. Distinguish length failure before any
   indexed Get from byte failure after the corresponding getter and before retention.
   Use one-below/exact fuel controls for observed checks, reads and retention.
+- Compare data and accessor results containing the same 0-, 1-, 64- and 65-unit
+  primitive strings, including a boxed String index, repeated references and a string
+  receiver ignored by a bound target. Verify one-short and exact handoff budgets.
+  An ordinary helper reached from an empty-list Reflect call must pay its normal
+  argument cost when it receives a string created inside the target.
 - Verify a failed delivery with staged effects rolls back and a retry starts with
   clear scratch counters. Exercise caught guest throws followed by a successful call.
   Save extracted and bound handles, then exercise reopen and transfer with native
