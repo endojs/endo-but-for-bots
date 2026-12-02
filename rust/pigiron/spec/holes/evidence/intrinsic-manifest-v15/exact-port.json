@@ -1,0 +1,55 @@
+{
+  "files": {
+    "Cargo.lock": "30717a89944a26b3da17ba6d669dd41792d351641699c2e89d287baa4c08485c",
+    "Cargo.toml": "4f8e632dbd3a1bd15335cc9dc2fdd587f4b60e6f935bf96f3c14a23909476297",
+    "check/adv-exact-lookups.rs": "7308e7e6d54f59eab425b80e8733ca15a3ef7c316b54833440cc309a896f51e4",
+    "check/checks.rs": "a70df4ac00071f58c9c311102db78733116c47cd79cf3c5043032c273115d7e6",
+    "check/inputs.sha256": "ef7a1c81eada64131e3bfb3c9097ae6c698870699392476df2c1c5ad99d58afc",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "fb9e6957768cdfe0655c8d198c952579f017616c22d0453ba539b9fb5e140b51"
+  },
+  "archivedWitnessSha256": "7308e7e6d54f59eab425b80e8733ca15a3ef7c316b54833440cc309a896f51e4",
+  "implHash": "bb4492b12dc39f579cf4efa238016e8eb395586d637b403cdb7e7498ba5d46c1",
+  "checkHash": "1c53d294e023142f9f33a5b65add8472e38ce758063e03ef769cd68a42443e7f",
+  "killedGaps": {
+    "S01": [
+      "adv-exact-lookups::native_ids_reject_noncanonical_spellings"
+    ],
+    "S02": [
+      "adv-exact-lookups::native_ids_reject_noncanonical_spellings"
+    ],
+    "S03": [
+      "adv-exact-lookups::native_ids_reject_noncanonical_spellings"
+    ],
+    "S04": [
+      "adv-exact-lookups::native_ids_reject_noncanonical_spellings"
+    ],
+    "S06": [
+      "adv-exact-lookups::native_ids_reject_noncanonical_spellings"
+    ],
+    "S19": [
+      "adv-exact-lookups::own_strings_reject_whitespace_case_folding_and_symbol_spellings"
+    ],
+    "S14": [
+      "adv-exact-lookups::own_strings_reject_whitespace_case_folding_and_symbol_spellings"
+    ],
+    "S21": [
+      "adv-exact-lookups::registered_symbol_names_reject_rendered_property_spellings"
+    ],
+    "S22": [
+      "adv-exact-lookups::registered_symbol_names_reject_rendered_property_spellings"
+    ],
+    "S23": [
+      "adv-exact-lookups::registered_symbol_names_reject_rendered_property_spellings"
+    ],
+    "S24": [
+      "adv-exact-lookups::protected_names_preserve_the_predecessor_comparison"
+    ],
+    "S25": [
+      "adv-exact-lookups::protected_names_preserve_the_predecessor_comparison"
+    ],
+    "S26": [
+      "adv-exact-lookups::protected_names_preserve_the_predecessor_comparison"
+    ]
+  }
+}

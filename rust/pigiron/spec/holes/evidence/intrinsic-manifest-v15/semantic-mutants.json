@@ -1,0 +1,331 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(name.trim()).map(|position| objects()[position])",
+    "note": "Trim whitespace around canonical IDs"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(name.trim_end_matches('\\u{feff}')).map(|position| objects()[position])",
+    "note": "Treat trailing BOM as ignored"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(name.trim_start_matches('\\0')).map(|position| objects()[position])",
+    "note": "Treat leading NUL as ignored"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(name.trim_start_matches('%').trim_end_matches('%')).map(|position| objects()[position])",
+    "note": "Accept percent-delimited specification nomenclature in the ABI"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(&name.replace('\\0', \"\")).map(|position| objects()[position])",
+    "note": "Strip embedded NUL while canonicalizing native names"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    if name == \"TypedArray.prototype.@@iterator\" { return Some(VALUES); }\n    index(name).map(|position| objects()[position])",
+    "note": "Accept dotted well-known-symbol alias as a native name"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(name.trim_end_matches('\\0')).map(|position| objects()[position])",
+    "note": "Assume UTF-8 ABI callers supply NUL-terminated names"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|position| objects()[position])",
+    "replace": "    index(name.trim_start_matches('\\u{feff}')).map(|position| objects()[position])",
+    "note": "Assume UTF-8 BOM is not part of an ID"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "Identity::Keys => \"TypedArray.prototype.keys\",",
+    "replace": "Identity::Keys => \"Uint8Array.prototype.keys\",",
+    "note": "Assign the inherited key method to the concrete prototype"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": ".chain([ENTRIES, KEYS, VALUES])",
+    "replace": ".chain([ENTRIES, VALUES])",
+    "note": "Omit keys from the sorted identity catalog"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "        ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.name()));",
+    "note": "Sort byte-comparable names in reverse order"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "        Self(Identity::Predecessor(id))",
+    "replace": "        if id.name() == \"Array.prototype.values\" { VALUES } else { Self(Identity::Predecessor(id)) }",
+    "note": "Collapse Array.values into the new TypedArray.values identity during lift"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "Identity::Entries | Identity::Keys | Identity::Values => None,",
+    "replace": "Identity::Entries | Identity::Keys => None,\n            Identity::Values => v14::intrinsic(\"Array.prototype.values\"),",
+    "note": "Project the new value into its Array namesake"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "String::from_utf16_lossy(key).eq_ignore_ascii_case(name)",
+    "note": "Match own property names with ASCII case folding"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "String::from_utf16_lossy(key).trim() == name",
+    "note": "Strip whitespace in own string lookup"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "String::from_utf16_lossy(key).starts_with(name)",
+    "note": "Use an own property name prefix as a key"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0xfeff))",
+    "note": "Remove BOM code units from own property input"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().take_while(|unit| *unit != 0))",
+    "note": "Treat NUL as the end of the UTF-16 own key"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|property| {",
+    "replace": "    if key == [b'@' as u16, b'@' as u16, b't' as u16, b'o' as u16, b'S' as u16, b't' as u16, b'r' as u16, b'i' as u16, b'n' as u16, b'g' as u16, b'T' as u16, b'a' as u16, b'g' as u16] {\n        return own_symbol(id, symbol(\"toStringTag\").expect(\"registered\"));\n    }\n    object(id).own.iter().find(|property| {",
+    "note": "Coalesce a legacy tag string with registered symbol lookup"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": ".find(|property| property.key == Key::Symbol(key))",
+    "replace": ".find(|property| property.key == Key::Symbol(symbol(\"iterator\").unwrap_or(key)))",
+    "note": "Route registered own-symbol lookup through the iterator key"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "    v14::symbol(name)",
+    "replace": "    v14::symbol(name.trim_start_matches(\"Symbol.\"))",
+    "note": "Treat Symbol-qualified names as registry spellings"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "    v14::symbol(name)",
+    "replace": "    v14::symbol(name.trim_start_matches(\"@@\"))",
+    "note": "Treat legacy @@ spellings as registry spellings"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "    v14::symbol(name)",
+    "replace": "    v14::symbol(name.trim_end_matches(|c: char| c.is_whitespace()))",
+    "note": "Ignore trailing whitespace in a registered symbol name"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "    v14::is_protected(name)",
+    "replace": "    v14::is_protected(name) || name == [95, 95, 112, 114, 111, 116, 111, 95, 95]",
+    "note": "Conflate protected globals with a prototype-pollution deny list"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "    v14::is_protected(name)",
+    "replace": "    let trimmed = String::from_utf16_lossy(name);\n    v14::is_protected(&trimmed.trim().encode_utf16().collect::<Vec<_>>())",
+    "note": "Trim whitespace before the protected-global name comparison"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "    v14::is_protected(name)",
+    "replace": "    let first = name.split(|value| *value == u16::from(b'.')).next().unwrap_or(&[]);\n    v14::is_protected(first)",
+    "note": "Treat a protected root as protecting any dot-qualified name"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "                name: global.name,",
+    "replace": "                name: if global.name == \"Uint8Array\" { \"TypedArray\" } else { global.name },",
+    "note": "Expose the abstract TypedArray constructor as a global instead of Uint8Array"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "v14::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+    "replace": "v14::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentGlobal,",
+    "note": "Reuse the dynamic global recipe instead of the compartment constructor recipe"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "                enumerable: global.enumerable,",
+    "replace": "                enumerable: !global.enumerable,",
+    "note": "Invert the enumerable flag during global lift"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "v14::Value::Symbol(id) => Value::Symbol(id),",
+    "replace": "v14::Value::Symbol(id) => Value::String(id.name()),",
+    "note": "Serialize symbol data as its name instead of lifting the symbol value"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "            set: set.map(Id::from_v14),",
+    "replace": "            set: set.or(get).map(Id::from_v14),",
+    "note": "Use the getter as a fallback setter when lifting an accessor"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "            properties.extend([\n                locked_data(Key::String(\"entries\"), Value::Object(ENTRIES)),\n                locked_data(Key::String(\"keys\"), Value::Object(KEYS)),\n            ]);",
+    "replace": "            properties.extend([\n                locked_data(Key::String(\"keys\"), Value::Object(KEYS)),\n                locked_data(Key::String(\"entries\"), Value::Object(ENTRIES)),\n            ]);",
+    "note": "Order the new string keys by registration instead of the manifest contract"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "locked_data(Key::Symbol(iterator), Value::Object(VALUES))",
+    "replace": "locked_data(Key::Symbol(iterator), Value::Object(KEYS))",
+    "note": "Point Symbol.iterator to keys instead of values"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "    let own = if id.name() == \"TypedArray.prototype\" {",
+    "replace": "    let own = if matches!(id.name(), \"TypedArray.prototype\" | \"Uint8Array.prototype\") {",
+    "note": "Attempt to install iterator methods on both the abstract and concrete prototypes"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "        prototype: old.prototype.map(Id::from_v14),",
+    "replace": "        prototype: if id.name() == \"Uint8Array.prototype\" { v14::intrinsic(\"Object.prototype\").map(Id::from_v14) } else { old.prototype.map(Id::from_v14) },",
+    "note": "Bypass the abstract prototype while preserving the concrete own list"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,",
+    "replace": "        construct: Dispatch::Native,",
+    "note": "Give native functions construction dispatch by default"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "        call: Dispatch::Native,",
+    "replace": "        call: Dispatch::Absent,",
+    "note": "Record native methods as noncallable"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "        extensible: false,",
+    "replace": "        extensible: true,",
+    "note": "Keep newly allocated function records extensible"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "            locked_data(Key::String(\"length\"), Value::NumberBits(0)),",
+    "replace": "            locked_data(Key::String(\"length\"), Value::NumberBits((-0.0_f64).to_bits())),",
+    "note": "Use signed negative zero for function length"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "            locked_data(Key::String(\"name\"), Value::String(name)),",
+    "replace": "            locked_data(Key::String(\"name\"), Value::String(name)),\n            locked_data(Key::String(\"prototype\"), Value::Undefined),",
+    "note": "Add a default own prototype property to method-shaped records"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "    id.as_v14().and_then(v14::scalar_slot)",
+    "replace": "    id.as_v14().or_else(|| v14::objects().iter().copied().find(|previous| v14::scalar_slot(*previous).is_some())).and_then(v14::scalar_slot)",
+    "note": "Inherit a predecessor scalar default on new native methods"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Leave the new data properties writable"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "let mut properties = Vec::with_capacity(own.len() + 4);",
+    "replace": "let mut properties = Vec::with_capacity(own.len());",
+    "note": "Reserve only the predecessor property capacity before the vector grows"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "        ids.sort_by_key(|id| id.name());",
+    "note": "Use stable sorting for the finite collection of distinct canonical IDs"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "        if property.key == Key::String(\"length\") {",
+    "replace": "        if property.key == Key::String(\"byteOffset\") {",
+    "note": "Insert entries and keys at the wrong preceding property"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "let prototype = v14::intrinsic(\"Function.prototype\")",
+    "replace": "let prototype = v14::intrinsic(\"Object.prototype\")",
+    "note": "Set the iterator function prototype to Object.prototype"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "    let iterator = symbol(\"iterator\").expect(\"v14 registers the iterator symbol\");",
+    "replace": "    let iterator = symbol(\"toStringTag\").expect(\"v14 registers the iterator symbol\");",
+    "note": "Register the alias edge under the tag symbol"
+  }
+]
