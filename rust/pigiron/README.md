@@ -317,6 +317,32 @@ After a caught guest error, completed writes and deletions survived restart.
 At 548 credits the complete delivery rolled back. At 549 credits both targets
 published the same ordered outputs.
 
+The [guest Symbols profile](spec/registries/script-symbols.md) preserves fresh and registered
+Symbol identities across checkpoints, including identities held only as property or Map keys.
+The [native SQLite test](tests/symbol_cold.rs) registered one million distinct names through
+1,000 guest deliveries and retained one additional registered Symbol as the lookup target.
+It compared that checkpoint with a control containing 1,001 names and the same number of
+completed inputs, since SQLite stores the input count in decimal.
+Each measured operation opened a fresh store handle, ran the guest and committed its output.
+
+| Cold Symbol operation | Records read | Bytes read | Records written | Bytes written | Guest credits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Registered hit and identity check | 32 | 5,214 | 3 | 38 | 27 |
+| Register a missing name | 28 | 5,151 | 7 | 175 | 34 |
+| Recover the name with `Symbol.keyFor` | 31 | 5,193 | 3 | 46 | 26 |
+
+Both registry sizes had the same costs and zero SQLite full-scan steps.
+In a separate test, growing an unrelated reachable graph from one object to one million
+left the exact selected keys and byte widths unchanged.
+Reading and updating a Symbol-keyed property took 45 record reads and 35 credits.
+Looking up, updating and deleting a Symbol-keyed Map entry took 104 reads and 94 credits.
+Neither operation read the Symbol description.
+A captured closure performing `map.has(s) && map.get(s) === s` read three fixed-width
+identity records when the value was `s`, and four when it was a distinct Symbol.
+After reopening, replay at the exact budget published the same two outputs.
+The [checkpoint fixture](browser/guest-symbols-fixture.rs) also suspended two async functions
+with Symbol keys, then resumed them after transfer between native Rust and browser IndexedDB.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

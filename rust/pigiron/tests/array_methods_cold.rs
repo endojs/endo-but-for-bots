@@ -2,32 +2,30 @@
 #![forbid(unsafe_code)]
 #![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
-};
+use std::path::Path;
+
+#[path = "support/cold.rs"]
+mod cold;
+use cold::{heap_key, index_name, populate_graph, Fixture, Observed, GRAPH_MAX, GRAPH_START};
 
 use pigiron::{
-    heap::{encode_value, Heap, ObjectId, ObjectKind, Value},
+    heap::{Heap, ObjectId, ObjectKind, Value},
     program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
     sqlite::SqliteStore,
     store::{
-        Change, MemoryStore, NextHead, Output, PointKey, Publication, Space, Store, StoreError,
-        StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT,
+        Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
+        StoreGroup, ARRAY_METHODS_FORMAT,
     },
     vm::{
         compartment_global, create_array_methods_compartment, run_delivery, DeliveryProgress,
         Endowment, FuelAccounting,
     },
 };
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 
 const BUDGET: u64 = 100_000;
 const TAG: u32 = 18;
 const INDEX: u64 = 64;
-const GRAPH_START: u64 = 10_000;
-const GRAPH_MAX: u32 = 1_000_000;
 const ALIASES: &str = "
     const isArray = Array.isArray;
     const push = Array.prototype.push;
@@ -41,36 +39,6 @@ const GRAPH_ENDPOINTS: &str = "
     const last = unrelated[unrelated.length - 1];
     emit(new Uint8Array([typeof first === 'object' && typeof last === 'object' && first !== null && last !== null]));
 ";
-
-struct Fixture(PathBuf);
-
-impl Fixture {
-    fn new() -> Self {
-        static SERIAL: AtomicUsize = AtomicUsize::new(0);
-        loop {
-            let path = std::env::temp_dir().join(format!(
-                "pigiron-array-cold-{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-            match fs::create_dir(&path) {
-                Ok(()) => return Self(path),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => panic!("create fixture: {error}"),
-            }
-        }
-    }
-
-    fn path(&self) -> PathBuf {
-        self.0.join("array.sqlite")
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
 
 fn next(revision: &str) -> NextHead {
     NextHead {
@@ -134,67 +102,6 @@ fn units(name: &str) -> Vec<u16> {
     name.encode_utf16().collect()
 }
 
-fn heap_key(tag: u8, id: ObjectId, suffix: &[u8]) -> Vec<u8> {
-    [&[tag][..], &id.to_bytes(), suffix].concat()
-}
-
-fn index_name(index: u64) -> Vec<u8> {
-    index
-        .to_string()
-        .encode_utf16()
-        .flat_map(u16::to_be_bytes)
-        .collect()
-}
-
-/// Create valid ordinary empty objects and a dense references array. The outer
-/// transaction owns only prepared statements and one record's temporary buffers.
-fn populate_graph(path: &Path, graph: ObjectId, count: u32) {
-    let mut connection = Connection::open(path).unwrap();
-    let tx = connection.transaction().unwrap();
-    {
-        let mut insert = tx
-            .prepare("INSERT INTO pigiron_record VALUES (1,?1,?2)")
-            .unwrap();
-        if count != 0 {
-            let count_bytes = u64::from(count).to_be_bytes();
-            insert
-                .execute(params![
-                    heap_key(10, graph, &[]),
-                    [count_bytes, count_bytes].concat()
-                ])
-                .unwrap();
-        }
-        for position in 0..u64::from(count) {
-            let identity = ObjectId::from_bytes((GRAPH_START + position).to_be_bytes());
-            insert
-                .execute(params![heap_key(1, identity, &[]), [1u8]])
-                .unwrap();
-            let name = index_name(position);
-            let suffix = [&[2u8][..], &name].concat();
-            let ordinal = position.to_be_bytes();
-            insert
-                .execute(params![
-                    heap_key(2, graph, &name),
-                    encode_value(&Value::Object(identity))
-                ])
-                .unwrap();
-            insert
-                .execute(params![heap_key(22, graph, &name), [1u8]])
-                .unwrap();
-            insert
-                .execute(params![
-                    heap_key(11, graph, &ordinal),
-                    [&ordinal[..], &suffix].concat()
-                ])
-                .unwrap();
-            insert
-                .execute(params![heap_key(12, graph, &suffix), ordinal])
-                .unwrap();
-        }
-    }
-    tx.commit().unwrap();
-}
-
 fn seed_graph(path: &Path, count: u32) -> (ObjectId, ObjectId) {
     let (selected, graph) = {
         let store = SqliteStore::open(path).unwrap();
@@ -232,83 +139,6 @@ fn seed_graph(path: &Path, count: u32) -> (ObjectId, ObjectId) {
     };
     populate_graph(path, graph, count);
     (selected, graph)
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Trace {
-    reads: Vec<(PointKey, Option<usize>)>,
-    writes: Vec<(PointKey, Option<usize>)>,
-    outputs: Vec<u8>,
-}
-struct Observed<G> {
-    inner: G,
-    trace: Trace,
-}
-impl<G> Observed<G> {
-    fn new(inner: G) -> Self {
-        Self {
-            inner,
-            trace: Trace::default(),
-        }
-    }
-}
-impl<G: StoreGroup> StoreGroup for Observed<G> {
-    fn checkpoint_format(&self) -> &str {
-        self.inner.checkpoint_format()
-    }
-    fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
-        self.inner.stage_group(changes)
-    }
-    fn begin_delivery(&mut self) -> Result<(), StoreError> {
-        self.inner.begin_delivery()
-    }
-    fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
-        self.inner.stage(changes, outputs)?;
-        self.trace
-            .writes
-            .extend(changes.iter().map(|change| match change {
-                Change::Put(key, bytes) => (key.clone(), Some(bytes.len())),
-                Change::Delete(key) => (key.clone(), None),
-            }));
-        self.trace.outputs.extend(
-            outputs
-                .iter()
-                .flat_map(|output| output.payload.iter().copied()),
-        );
-        Ok(())
-    }
-    fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
-        let values = self.inner.read(keys)?;
-        self.trace.reads.extend(
-            keys.iter()
-                .cloned()
-                .zip(values.iter().map(|value| value.as_ref().map(Vec::len))),
-        );
-        Ok(values)
-    }
-    fn read_bounded(
-        &mut self,
-        key: &PointKey,
-        width: usize,
-    ) -> Result<Option<Vec<u8>>, StoreError> {
-        let value = self.inner.read_bounded(key, width)?;
-        self.trace
-            .reads
-            .push((key.clone(), value.as_ref().map(Vec::len)));
-        Ok(value)
-    }
-    fn finish_delivery(&mut self) -> Result<(), StoreError> {
-        self.inner.finish_delivery()
-    }
-    fn discard_delivery(&mut self) -> Result<(), StoreError> {
-        self.inner.discard_delivery()
-    }
-    fn discard(self) -> Result<(), StoreError> {
-        self.inner.discard()
-    }
-    fn commit(self, revision: NextHead, retire: &[String]) -> Publication {
-        self.inner.commit(revision, retire)
-    }
 }
 
 fn selected_point(key: &PointKey, selected: ObjectId) -> bool {

@@ -48,6 +48,7 @@ const coldReadPrefix = {
   'object-methods': encoder.encode('script-method-home/'),
   'exact-math': encoder.encode('script-bound-function/'),
   'array-methods': encoder.encode('script-bound-function/'),
+  'guest-symbols': encoder.encode('script-symbol-meta/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -584,6 +585,7 @@ try {
                 'object-methods',
                 'exact-math',
                 'array-methods',
+                'guest-symbols',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -711,6 +713,7 @@ try {
           'object-methods',
           'exact-math',
           'array-methods',
+          'guest-symbols',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -750,6 +753,7 @@ try {
           'object-methods',
           'exact-math',
           'array-methods',
+          'guest-symbols',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1089,6 +1093,7 @@ try {
             'object-methods',
             'exact-math',
             'array-methods',
+            'guest-symbols',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
