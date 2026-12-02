@@ -49,6 +49,8 @@ The [arrow slice](../registries/script-arrows.md) specifies admitted ordinary an
 arrow forms and their persistent lexical receiver and arguments behavior.
 The [binding-pattern registry](../registries/script-binding-patterns.md) specifies declaration,
 for-of, catch and formal binding initialization for its development profile.
+The [for-in registry](../registries/script-for-in.md) specifies strict synchronous property
+enumeration, loop bindings and persistent cursor state for profile 11.
 
 ## Requirements
 
