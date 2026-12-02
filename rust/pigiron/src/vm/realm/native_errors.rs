@@ -41,7 +41,7 @@ impl ErrorList {
                 .try_reserve_exact(MAX_LIST_ENTRIES.div_ceil(LIST_CHUNK_ENTRIES))
                 .map_err(allocation_error)?;
         }
-        if self.usage.entries % LIST_CHUNK_ENTRIES == 0 {
+        if self.usage.entries.is_multiple_of(LIST_CHUNK_ENTRIES) {
             let mut chunk = Vec::new();
             chunk
                 .try_reserve_exact(LIST_CHUNK_ENTRIES)
@@ -217,6 +217,7 @@ pub fn thrown_native_error_type(
         frame: Frame::new(compartment, global, Value::Undefined, None, Vec::new()),
         call_depth: 0,
         active_array_iterators: Vec::new(),
+        executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
         code_cache: BTreeMap::new(),
         meter_artifact_loads: false,
@@ -310,6 +311,7 @@ mod tests {
             frame: Frame::new(1, global, Value::Object(global), None, Vec::new()),
             call_depth: 0,
             active_array_iterators: Vec::new(),
+            executing_generators: Vec::new(),
             aggregate_error_list: Default::default(),
             code_cache: Default::default(),
             meter_artifact_loads: false,

@@ -23,7 +23,7 @@ pub(super) struct ProtectedFrame {
     pub(super) pending: Vec<PendingCompletion>,
     catch_value: Option<Value>,
     // Transient provenance for the typed error boundary of synchronous calls.
-    // Async frames preserve the actual error object across suspension instead.
+    // Suspendable frames preserve the actual error object across suspension.
     typed_errors: BTreeMap<ObjectId, GuestError>,
 }
 
@@ -222,7 +222,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             Stop::Throw(value) => Ok(value),
             Stop::Abrupt(error) if is_guest_throw(&stop) => {
                 let value = self.guest_error_object(error)?;
-                if self.frame.async_activation.is_none() {
+                if self.frame.async_activation.is_none()
+                    && self.frame.generator_activation.is_none()
+                {
                     let Value::Object(id) = &value else {
                         return Err(invalid_code("guest error did not allocate an object"));
                     };
@@ -277,18 +279,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 &mut value,
             )?;
             self.trim_references(pattern.reference_depth)?;
-            let thrown = value
-                .take()
-                .ok_or_else(|| invalid_code("missing pattern throw"))?;
-            if kind != PendingKind::Throw {
+            if !matches!(kind, PendingKind::Return | PendingKind::Throw) {
                 return Err(invalid_code("statement transfer from a binding pattern"));
             }
-            let stop =
-                self.iterator_close(&mut pattern.iterator, Err::<(), _>(Stop::Throw(thrown)));
-            let Err(stop) = stop else {
-                return Err(invalid_code("iterator close dropped a pattern throw"));
-            };
-            value = Some(self.throw_value(stop)?);
+            (kind, value) = self.close_abrupt_iterator(&mut pattern.iterator, kind, value)?;
         }
         let destinations = program.destinations(function);
         let regions = program.regions(function);
@@ -336,22 +330,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     LoopRecord::ForOf(iterator) => iterator,
                 };
-                let completion = if kind == PendingKind::Throw {
-                    Err(Stop::Throw(
-                        value
-                            .take()
-                            .ok_or_else(|| invalid_code("missing throw value"))?,
-                    ))
-                } else {
-                    Ok(value.take())
-                };
-                match self.iterator_close(iterator, completion) {
-                    Ok(closed) => value = closed,
-                    Err(stop) => {
-                        value = Some(self.throw_value(stop)?);
-                        kind = PendingKind::Throw;
-                    }
-                }
+                (kind, value) = self.close_abrupt_iterator(iterator, kind, value)?;
                 continue;
             }
 
@@ -442,6 +421,25 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Err(Stop::Throw(value))
             }
             _ => Err(invalid_code("invalid terminal abrupt completion")),
+        }
+    }
+
+    fn close_abrupt_iterator(
+        &mut self,
+        iterator: &mut super::iterators::IteratorRecord,
+        kind: PendingKind,
+        value: Option<Value>,
+    ) -> VmResult<(PendingKind, Option<Value>)> {
+        let completion = if kind == PendingKind::Throw {
+            Err(Stop::Throw(
+                value.ok_or_else(|| invalid_code("missing throw value"))?,
+            ))
+        } else {
+            Ok(value)
+        };
+        match self.iterator_close(iterator, completion) {
+            Ok(closed) => Ok((kind, closed)),
+            Err(stop) => Ok((PendingKind::Throw, Some(self.throw_value(stop)?))),
         }
     }
 

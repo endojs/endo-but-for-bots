@@ -59,6 +59,159 @@ const MAX_PENDING: u32 = 256;
 const NO_TARGET: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SuspensionId {
+    Async(ContinuationId),
+    Generator(ObjectId),
+}
+
+impl From<ContinuationId> for SuspensionId {
+    fn from(id: ContinuationId) -> Self {
+        Self::Async(id)
+    }
+}
+
+impl SuspensionId {
+    pub(crate) fn word(self) -> u64 {
+        match self {
+            Self::Async(id) => id.0,
+            Self::Generator(id) => u64::from_be_bytes(id.to_bytes()),
+        }
+    }
+
+    pub(crate) fn is_generator(self) -> bool {
+        matches!(self, Self::Generator(_))
+    }
+
+    pub(crate) fn literal_owner(self, slot: u32) -> Vec<u8> {
+        match self {
+            Self::Async(frame) => ObjectLiteralOwner { frame, slot }.encode(),
+            Self::Generator(id) => {
+                [b"\x01".as_slice(), &id.to_bytes(), &slot.to_be_bytes()].concat()
+            }
+        }
+    }
+}
+
+pub(crate) const GENERATOR_HEADER_BYTES: usize = 100;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GeneratorHeader {
+    pub artifact: [u8; 32],
+    pub function: u32,
+    pub offset: u32,
+    pub callee: ObjectId,
+    pub home: CompartmentId,
+    pub global: ObjectId,
+    pub counts: [u32; 9],
+}
+
+impl GeneratorHeader {
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
+        if bytes.len() != GENERATOR_HEADER_BYTES {
+            return Err(corrupt("invalid generator frame header length"));
+        }
+        let mut counts = [0; 9];
+        for (count, encoded) in counts.iter_mut().zip(bytes[64..].chunks_exact(4)) {
+            *count = u32_record(encoded)?;
+        }
+        let [scopes, values, pending, loops, for_in, patterns, references, spreads, literals] =
+            counts;
+        let function = u32_record(&bytes[32..36])?;
+        if function == 0
+            || !(1..=MAX_SCOPES).contains(&scopes)
+            || !(2..=2 + MAX_OPERANDS + MAX_COMPLETIONS).contains(&values)
+            || references > MAX_PENDING
+            || [pending, loops, for_in, patterns, spreads, literals]
+                .iter()
+                .any(|&count| count > MAX_PENDING)
+            || pending + loops + for_in + patterns + spreads + literals > MAX_PENDING
+        {
+            return Err(corrupt("invalid generator frame counts"));
+        }
+        Ok(Self {
+            artifact: bytes[..32].try_into().expect("artifact address range"),
+            function,
+            offset: u32_record(&bytes[36..40])?,
+            callee: ObjectId::read(&bytes[40..48])?,
+            home: CompartmentId(u64_record(&bytes[48..56])?),
+            global: ObjectId::read(&bytes[56..64])?,
+            counts,
+        })
+    }
+
+    pub(crate) fn layout(
+        self,
+        operand_count: usize,
+        saved_completion_count: usize,
+    ) -> Result<FrameLayout, StoreError> {
+        let [scope_count, values, pending, loop_count, for_in_count, pattern_count, reference_count, spread_count, literal_count] =
+            self.counts;
+        if operand_count > MAX_OPERANDS as usize
+            || saved_completion_count > MAX_COMPLETIONS as usize
+            || values as usize != 2 + operand_count + saved_completion_count
+            || literal_count as usize > operand_count
+        {
+            return Err(corrupt("invalid generator frame value layout"));
+        }
+        Ok(FrameLayout {
+            artifact: self.artifact,
+            function: self.function,
+            offset: self.offset,
+            callee: self.callee,
+            home: self.home,
+            global: self.global,
+            scope_count,
+            operand_count: operand_count as u32,
+            saved_completion_count: saved_completion_count as u32,
+            pending_count: Some(pending),
+            loop_count,
+            for_in_count,
+            pattern_count,
+            reference_count,
+            spread_count,
+            literal_count,
+        })
+    }
+
+    fn encode(header: FrameLayout) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(GENERATOR_HEADER_BYTES);
+        bytes.extend(header.artifact);
+        bytes.extend(header.function.to_be_bytes());
+        bytes.extend(header.offset.to_be_bytes());
+        bytes.extend(header.callee.to_bytes());
+        bytes.extend(header.home.0.to_be_bytes());
+        bytes.extend(header.global.to_bytes());
+        for count in header.slot_counts() {
+            bytes.extend(count.to_be_bytes());
+        }
+        bytes
+    }
+}
+
+pub(super) const GENERATOR_TABLES: [&[u8]; 9] = [
+    b"scope/",
+    b"value/",
+    b"pending/",
+    b"for-of/",
+    b"for-in/",
+    b"binding-iterator/",
+    b"binding-reference/",
+    b"spread/",
+    b"object-literal/",
+];
+
+pub(crate) fn generator_key(suffix: &[u8], id: ObjectId, slot: Option<u32>) -> PointKey {
+    let mut key = [b"script-generator-".as_slice(), suffix, &id.to_bytes()].concat();
+    if let Some(slot) = slot {
+        key.extend(slot.to_be_bytes());
+    }
+    PointKey {
+        space: Space::Execution,
+        key,
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ResumeOwner {
     PendingReaction(u64),
     RunnableJob(u64),
@@ -86,6 +239,50 @@ pub(crate) struct SuspendedHeader {
     pub reference_count: u32,
     pub spread_count: u32,
     pub literal_count: u32,
+}
+
+/// Closure authority and indexed dimensions shared by the two suspension formats.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameLayout {
+    pub artifact: [u8; 32],
+    pub function: u32,
+    pub offset: u32,
+    pub callee: ObjectId,
+    pub home: CompartmentId,
+    pub global: ObjectId,
+    pub scope_count: u32,
+    pub operand_count: u32,
+    pub saved_completion_count: u32,
+    pub pending_count: Option<u32>,
+    pub loop_count: u32,
+    pub for_in_count: u32,
+    pub pattern_count: u32,
+    pub reference_count: u32,
+    pub spread_count: u32,
+    pub literal_count: u32,
+}
+
+impl From<SuspendedHeader> for FrameLayout {
+    fn from(header: SuspendedHeader) -> Self {
+        Self {
+            artifact: header.artifact,
+            function: header.function,
+            offset: header.await_offset,
+            callee: header.callee,
+            home: header.home,
+            global: header.global,
+            scope_count: header.scope_count,
+            operand_count: header.operand_count,
+            saved_completion_count: header.saved_completion_count,
+            pending_count: header.pending_count,
+            loop_count: header.loop_count,
+            for_in_count: header.for_in_count,
+            pattern_count: header.pattern_count,
+            reference_count: header.reference_count,
+            spread_count: header.spread_count,
+            literal_count: header.literal_count,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -219,20 +416,6 @@ impl ObjectLiteralOwner {
         record.extend(self.slot.to_be_bytes());
         record
     }
-
-    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
-        if record.len() != OBJECT_LITERAL_OWNER_BYTES {
-            return Err(corrupt("invalid object literal owner record length"));
-        }
-        let slot = u32_record(&record[8..])?;
-        if slot >= MAX_PENDING {
-            return Err(corrupt("invalid object literal owner slot"));
-        }
-        Ok(Self {
-            frame: ContinuationId(nonzero_word(&record[..8])?),
-            slot,
-        })
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -258,8 +441,8 @@ impl ValidatedResume {
     }
 }
 
-pub(crate) struct Suspended {
-    pub header: SuspendedHeader,
+pub(crate) struct Suspended<H> {
+    pub header: H,
     pub receiver: Value,
     pub scopes: Vec<Option<ObjectId>>,
     pub operands: Vec<Value>,
@@ -274,7 +457,65 @@ pub(crate) struct Suspended {
     pub references: Vec<SuspendedReference>,
 }
 
+impl FrameLayout {
+    fn slot_counts(self) -> [u32; 9] {
+        [
+            self.scope_count,
+            2 + self.operand_count + self.saved_completion_count,
+            self.pending_count.unwrap_or(0),
+            self.loop_count,
+            self.for_in_count,
+            self.pattern_count,
+            self.reference_count,
+            self.spread_count,
+            self.literal_count,
+        ]
+    }
+
+    pub(crate) fn consume_generator(self, id: ObjectId, delegate: bool) -> Vec<Change> {
+        let mut changes = vec![Change::Delete(generator_key(b"frame/", id, None))];
+        for (table, count) in GENERATOR_TABLES.into_iter().zip(self.slot_counts()) {
+            changes.extend(
+                (0..count).map(|slot| Change::Delete(generator_key(table, id, Some(slot)))),
+            );
+        }
+        if delegate {
+            changes.push(Change::Delete(generator_key(b"delegate/", id, None)));
+        }
+        changes
+    }
+}
+
 impl SuspendedHeader {
+    fn from_frame(
+        frame: FrameLayout,
+        result: CapabilityId,
+        awaited: PromiseId,
+        owner: ResumeOwner,
+    ) -> Self {
+        Self {
+            result,
+            awaited,
+            owner,
+            artifact: frame.artifact,
+            function: frame.function,
+            await_offset: frame.offset,
+            callee: frame.callee,
+            home: frame.home,
+            global: frame.global,
+            scope_count: frame.scope_count,
+            operand_count: frame.operand_count,
+            saved_completion_count: frame.saved_completion_count,
+            pending_count: frame.pending_count,
+            loop_count: frame.loop_count,
+            for_in_count: frame.for_in_count,
+            pattern_count: frame.pattern_count,
+            reference_count: frame.reference_count,
+            spread_count: frame.spread_count,
+            literal_count: frame.literal_count,
+        }
+    }
+
     fn encode(self) -> Vec<u8> {
         let patterns = self.pattern_count != 0 || self.reference_count != 0;
         let literals = self.literal_count != 0;
@@ -472,36 +713,74 @@ impl SuspendedHeader {
     }
 }
 
-impl Suspended {
-    pub(crate) fn changes(&self, id: ContinuationId) -> Result<Vec<Change>, StoreError> {
-        require_continuation_id(id)?;
+#[cfg(test)]
+impl Suspended<SuspendedHeader> {
+    fn changes(&self, id: ContinuationId) -> Result<Vec<Change>, StoreError> {
         let header = self.header.encode();
         SuspendedHeader::decode(&header)?;
-        if self.scopes.len() != self.header.scope_count as usize
-            || self.operands.len() != self.header.operand_count as usize
-            || self.saved_completions.len() != self.header.saved_completion_count as usize
-            || self.pending.len() != self.header.pending_count.unwrap_or(0) as usize
-            || self.for_in.len() != self.header.for_in_count as usize
-            || self.loops.len() != self.header.loop_count as usize
-            || self.patterns.len() != self.header.pattern_count as usize
-            || self.references.len() != self.header.reference_count as usize
-            || self.spreads.len() != self.header.spread_count as usize
-            || self.object_literals.len() != self.header.literal_count as usize
-            || ((self.header.for_in_count != 0
-                || self.header.loop_count != 0
-                || self.header.pattern_count != 0
-                || self.header.reference_count != 0
-                || self.header.spread_count != 0
-                || self.header.literal_count != 0)
-                && self.header.pending_count.is_none())
+        self.frame_changes(id.into(), self.header.into(), header)
+    }
+}
+
+impl Suspended<FrameLayout> {
+    pub(crate) fn async_changes(
+        &self,
+        id: ContinuationId,
+        result: CapabilityId,
+        awaited: PromiseId,
+        owner: ResumeOwner,
+    ) -> Result<Vec<Change>, StoreError> {
+        let header = SuspendedHeader::from_frame(self.header, result, awaited, owner).encode();
+        SuspendedHeader::decode(&header)?;
+        self.frame_changes(id.into(), self.header, header)
+    }
+
+    pub(crate) fn generator_changes(&self, id: ObjectId) -> Result<Vec<Change>, StoreError> {
+        let header = GeneratorHeader::encode(self.header);
+        GeneratorHeader::decode(&header)?
+            .layout(self.operands.len(), self.saved_completions.len())?;
+        self.frame_changes(SuspensionId::Generator(id), self.header, header)
+    }
+}
+
+impl<H> Suspended<H> {
+    fn frame_changes(
+        &self,
+        id: SuspensionId,
+        layout: FrameLayout,
+        header: Vec<u8>,
+    ) -> Result<Vec<Change>, StoreError> {
+        nonzero_word(&id.word().to_be_bytes())?;
+        if self.scopes.len() != layout.scope_count as usize
+            || self.operands.len() != layout.operand_count as usize
+            || self.saved_completions.len() != layout.saved_completion_count as usize
+            || self.pending.len() != layout.pending_count.unwrap_or(0) as usize
+            || self.for_in.len() != layout.for_in_count as usize
+            || self.loops.len() != layout.loop_count as usize
+            || self.patterns.len() != layout.pattern_count as usize
+            || self.references.len() != layout.reference_count as usize
+            || self.spreads.len() != layout.spread_count as usize
+            || self.object_literals.len() != layout.literal_count as usize
+            || ((layout.for_in_count != 0
+                || layout.loop_count != 0
+                || layout.pattern_count != 0
+                || layout.reference_count != 0
+                || layout.spread_count != 0
+                || layout.literal_count != 0)
+                && layout.pending_count.is_none())
         {
-            return Err(corrupt("async frame slot counts differ from header"));
+            return Err(corrupt("frame slot counts differ from header"));
         }
-        let mut changes = vec![
-            Change::Put(root_key(id), vec![1]),
-            Change::Put(frame_key(id), header),
-            value_change(id, 0, &self.receiver, false)?,
-        ];
+        let mut changes = match id {
+            SuspensionId::Async(id) => vec![
+                Change::Put(root_key(id), vec![1]),
+                Change::Put(frame_key(id), header),
+                value_change(id.into(), 0, &self.receiver, false)?,
+            ],
+            SuspensionId::Generator(id) => {
+                vec![Change::Put(generator_key(b"frame/", id, None), header)]
+            }
+        };
         for (index, scope) in (0..).zip(&self.scopes) {
             let record = match scope {
                 Some(scope) => {
@@ -513,11 +792,17 @@ impl Suspended {
             };
             changes.push(Change::Put(scope_key(id, index), record));
         }
+        if id.is_generator() {
+            changes.push(value_change(id, 0, &self.receiver, false)?);
+            changes.push(optional_value_change(id, 1, self.completion.as_ref())?);
+        }
         for (index, operand) in (2..).zip(&self.operands) {
             changes.push(value_change(id, index, operand, false)?);
         }
-        changes.push(optional_value_change(id, 1, self.completion.as_ref())?);
-        for (index, completion) in (2 + self.header.operand_count..).zip(&self.saved_completions) {
+        if !id.is_generator() {
+            changes.push(optional_value_change(id, 1, self.completion.as_ref())?);
+        }
+        for (index, completion) in (2 + layout.operand_count..).zip(&self.saved_completions) {
             changes.push(optional_value_change(id, index, completion.as_ref())?);
         }
         for (index, pending) in (0..).zip(&self.pending) {
@@ -525,6 +810,11 @@ impl Suspended {
         }
         for (index, live) in (0..).zip(&self.loops) {
             changes.push(Change::Put(for_of_key(id, index), live.encode()?));
+        }
+        if id.is_generator() {
+            for (index, live) in (0..).zip(&self.for_in) {
+                changes.push(Change::Put(for_in_key(id, index), live.encode()?));
+            }
         }
         for (index, live) in (0..).zip(&self.patterns) {
             let bytes = match live {
@@ -552,14 +842,16 @@ impl Suspended {
         for (index, slot) in (0..).zip(&self.spreads) {
             changes.push(Change::Put(spread_key(id, index), slot.encode()?));
         }
-        for (index, live) in (0..).zip(&self.for_in) {
-            changes.push(Change::Put(for_in_key(id, index), live.encode()?));
+        if !id.is_generator() {
+            for (index, live) in (0..).zip(&self.for_in) {
+                changes.push(Change::Put(for_in_key(id, index), live.encode()?));
+            }
         }
         for (slot, literal) in (0..).zip(&self.object_literals) {
             changes.push(Change::Put(object_literal_key(id, slot), literal.encode()));
             changes.push(Change::Put(
                 object_literal_owner_key(literal.target),
-                ObjectLiteralOwner { frame: id, slot }.encode(),
+                id.literal_owner(slot),
             ));
         }
         Ok(changes)
@@ -567,6 +859,65 @@ impl Suspended {
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn generator_header(&mut self, id: ObjectId) -> Result<GeneratorHeader, StoreError> {
+        if !self.script_profile().supports_generators() {
+            return Err(corrupt("generator frame requires profile 28"));
+        }
+        GeneratorHeader::decode(
+            &self.required_frame_record(
+                generator_key(b"frame/", id, None),
+                GENERATOR_HEADER_BYTES,
+            )?,
+        )
+    }
+
+    pub(crate) fn generator_delegate(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<(Value, Value), StoreError> {
+        let point = self.required_frame_record(
+            generator_key(b"delegate/", id, None),
+            4 + 2 * MAX_VALUE_BYTES,
+        )?;
+        let (iterator, next) = generator_delegate_payload(&point)?;
+        let iterator = self.generator_delegate_value(iterator)?;
+        if !matches!(iterator, Value::Object(_) | Value::Native(_)) {
+            return Err(corrupt("generator delegate iterator is not an object"));
+        }
+        Ok((iterator, self.generator_delegate_value(next)?))
+    }
+
+    fn generator_delegate_value(&mut self, record: &[u8]) -> Result<Value, StoreError> {
+        let value = self.required_frame_value(record)?;
+        if matches!(value, Value::Native(_)) && encode_value(&value) != record {
+            return Err(corrupt("noncanonical generator delegate reference"));
+        }
+        Ok(value)
+    }
+
+    pub(crate) fn has_literal_owner(&mut self, target: ObjectId) -> Result<bool, StoreError> {
+        let limit =
+            OBJECT_LITERAL_OWNER_BYTES + usize::from(self.script_profile().supports_generators());
+        Ok(self
+            .group
+            .read_bounded(&object_literal_owner_key(target), limit)?
+            .is_some())
+    }
+
+    pub(crate) fn check_literal_owner(
+        &mut self,
+        target: ObjectId,
+        id: SuspensionId,
+        slot: u32,
+    ) -> Result<bool, StoreError> {
+        let limit =
+            OBJECT_LITERAL_OWNER_BYTES + usize::from(self.script_profile().supports_generators());
+        Ok(self
+            .group
+            .read_bounded(&object_literal_owner_key(target), limit)?
+            == Some(id.literal_owner(slot)))
+    }
+
     pub(crate) fn continuation_header(
         &mut self,
         id: ContinuationId,
@@ -615,7 +966,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_scope(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
     ) -> Result<Option<ObjectId>, StoreError> {
         match self
@@ -630,7 +981,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_receiver(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
     ) -> Result<Value, StoreError> {
         let bytes = self.required_frame_record(value_key(id, 0), MAX_VALUE_BYTES)?;
         self.required_frame_value(&bytes)
@@ -638,7 +989,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_operand(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
     ) -> Result<Value, StoreError> {
         if index >= MAX_OPERANDS {
@@ -650,14 +1001,14 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_completion(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
     ) -> Result<Option<Value>, StoreError> {
         self.optional_frame_value(id, 1)
     }
 
     pub(crate) fn continuation_saved_completion(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         operand_count: u32,
         index: u32,
     ) -> Result<Option<Value>, StoreError> {
@@ -670,7 +1021,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     /// Read one pending slot after the caller checks the count against its verified Await site.
     pub(crate) fn continuation_pending(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
     ) -> Result<PendingCompletion, StoreError> {
         if index >= MAX_PENDING {
@@ -706,7 +1057,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     /// Read and validate a loop point's fixed fields before processing its Values.
     pub(crate) fn continuation_for_of(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
         acquire_offset: u32,
     ) -> Result<EncodedLoop, StoreError> {
@@ -722,10 +1073,11 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_object_literal(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         slot: u32,
     ) -> Result<SuspendedObjectLiteral, StoreError> {
-        require_continuation_id(id)?;
+        let id = id.into();
+        nonzero_word(&id.word().to_be_bytes())?;
         if !self.script_profile().has_object_rest_spread() || slot >= MAX_PENDING {
             return Err(corrupt("invalid continuation object literal slot"));
         }
@@ -734,26 +1086,13 @@ impl<G: StoreGroup> Heap<'_, G> {
         SuspendedObjectLiteral::decode(&record)
     }
 
-    pub(crate) fn object_literal_owner(
-        &mut self,
-        target: ObjectId,
-    ) -> Result<Option<ObjectLiteralOwner>, StoreError> {
-        self.group
-            .read_bounded(
-                &object_literal_owner_key(target),
-                OBJECT_LITERAL_OWNER_BYTES,
-            )?
-            .as_deref()
-            .map(ObjectLiteralOwner::decode)
-            .transpose()
-    }
-
     pub(crate) fn continuation_spread(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         slot: u32,
     ) -> Result<SuspendedSpread, StoreError> {
-        require_continuation_id(id)?;
+        let id = id.into();
+        nonzero_word(&id.word().to_be_bytes())?;
         if !self.script_profile().has_spread() || slot >= MAX_PENDING {
             return Err(corrupt("invalid continuation spread slot"));
         }
@@ -763,7 +1102,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_for_in(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
         acquire_offset: u32,
     ) -> Result<SuspendedForIn, StoreError> {
@@ -802,7 +1141,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     /// A completed pattern owns no iterator or next-method edge.
     pub(crate) fn continuation_pattern(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
         offset: u32,
     ) -> Result<Option<EncodedLoop>, StoreError> {
@@ -823,7 +1162,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(crate) fn continuation_reference(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
         offset: u32,
     ) -> Result<ReferenceBase, StoreError> {
@@ -948,7 +1287,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     fn optional_frame_value(
         &mut self,
-        id: ContinuationId,
+        id: impl Into<SuspensionId>,
         index: u32,
     ) -> Result<Option<Value>, StoreError> {
         let record = self.required_frame_record(value_key(id, index), 1 + MAX_VALUE_BYTES)?;
@@ -1022,7 +1361,7 @@ fn encode_frame_value(value: &Value) -> Result<Vec<u8>, StoreError> {
 }
 
 fn value_change(
-    id: ContinuationId,
+    id: SuspensionId,
     index: u32,
     value: &Value,
     optional: bool,
@@ -1033,7 +1372,7 @@ fn value_change(
 }
 
 fn optional_value_change(
-    id: ContinuationId,
+    id: SuspensionId,
     index: u32,
     value: Option<&Value>,
 ) -> Result<Change, StoreError> {
@@ -1041,6 +1380,31 @@ fn optional_value_change(
         Some(value) => value_change(id, index, value, true),
         None => Ok(Change::Put(value_key(id, index), vec![0])),
     }
+}
+
+pub(crate) fn generator_delegate_payload(point: &[u8]) -> Result<(&[u8], &[u8]), StoreError> {
+    let len = u32_record(
+        point
+            .get(..4)
+            .ok_or_else(|| corrupt("truncated generator delegate"))?,
+    )? as usize;
+    if !(1..=MAX_VALUE_BYTES).contains(&len)
+        || !(5 + len..=4 + len + MAX_VALUE_BYTES).contains(&point.len())
+    {
+        return Err(corrupt("invalid generator delegate lengths"));
+    }
+    Ok((&point[4..4 + len], &point[4 + len..]))
+}
+
+pub(crate) fn generator_delegate_change(
+    id: ObjectId,
+    iterator: &Value,
+    next: &Value,
+) -> Result<Change, StoreError> {
+    let iterator = encode_frame_value(iterator)?;
+    let next = encode_frame_value(next)?;
+    let point = [&(iterator.len() as u32).to_be_bytes()[..], &iterator, &next].concat();
+    Ok(Change::Put(generator_key(b"delegate/", id, None), point))
 }
 
 fn require_continuation_id(id: ContinuationId) -> Result<(), StoreError> {
@@ -1076,32 +1440,41 @@ fn frame_key(id: ContinuationId) -> PointKey {
     frame_point(Space::Execution, b"script-async-frame/", id)
 }
 
-pub(super) fn operand_key(id: ContinuationId, index: u32) -> PointKey {
+fn suspension_slot(suffix: &[u8], id: SuspensionId, slot: u32) -> PointKey {
+    match id {
+        SuspensionId::Async(id) => {
+            slot_point(&[b"script-async-".as_slice(), suffix].concat(), id, slot)
+        }
+        SuspensionId::Generator(id) => generator_key(suffix, id, Some(slot)),
+    }
+}
+
+pub(super) fn operand_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     value_key(id, 2 + index)
 }
 
-fn value_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-value/", id, index)
+fn value_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"value/", id.into(), index)
 }
 
-fn scope_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-scope/", id, index)
+fn scope_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"scope/", id.into(), index)
 }
 
-fn pending_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-pending/", id, index)
+fn pending_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"pending/", id.into(), index)
 }
 
-fn pattern_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-binding-iterator/", id, index)
+fn pattern_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"binding-iterator/", id.into(), index)
 }
 
-fn reference_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-binding-reference/", id, index)
+fn reference_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"binding-reference/", id.into(), index)
 }
 
-pub(crate) fn object_literal_key(id: ContinuationId, slot: u32) -> PointKey {
-    slot_point(b"script-async-object-literal/", id, slot)
+pub(crate) fn object_literal_key(id: impl Into<SuspensionId>, slot: u32) -> PointKey {
+    suspension_slot(b"object-literal/", id.into(), slot)
 }
 
 pub(crate) fn object_literal_owner_key(target: ObjectId) -> PointKey {
@@ -1113,16 +1486,16 @@ pub(crate) fn object_literal_owner_key(target: ObjectId) -> PointKey {
     }
 }
 
-pub(crate) fn spread_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-spread/", id, index)
+pub(crate) fn spread_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"spread/", id.into(), index)
 }
 
-pub(crate) fn for_in_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-for-in/", id, index)
+pub(crate) fn for_in_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"for-in/", id.into(), index)
 }
 
-fn for_of_key(id: ContinuationId, index: u32) -> PointKey {
-    slot_point(b"script-async-for-of/", id, index)
+fn for_of_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+    suspension_slot(b"for-of/", id.into(), index)
 }
 
 #[cfg(test)]
@@ -1131,7 +1504,7 @@ mod tests {
     use crate::store::{MemoryStore, NextHead, Publication, Store, StoreErrorKind};
     use pigiron_promise_jobs::{JobQueue, Registration, ValueId};
 
-    fn frame(callee: ObjectId, global: ObjectId, awaited: PromiseId) -> Suspended {
+    fn frame(callee: ObjectId, global: ObjectId, awaited: PromiseId) -> Suspended<SuspendedHeader> {
         Suspended {
             header: SuspendedHeader {
                 artifact: [0xa5; 32],
@@ -1167,6 +1540,71 @@ mod tests {
             patterns: vec![],
             references: vec![],
         }
+    }
+
+    #[test]
+    fn generator_header_and_delegate_use_exact_bounded_points() {
+        let object = ObjectId::from_bytes(91_u64.to_be_bytes());
+        let callee = ObjectId::from_bytes(3_u64.to_be_bytes());
+        let global = ObjectId::from_bytes(4_u64.to_be_bytes());
+        let mut header: FrameLayout = frame(callee, global, PromiseId(7)).header.into();
+        header.pending_count = Some(0);
+        header.spread_count = 1;
+        let bytes = GeneratorHeader::encode(header);
+        let mut expected = vec![0xa5; 32];
+        for field in [2_u32, 0x1234] {
+            expected.extend(field.to_be_bytes());
+        }
+        for field in [3_u64, 0, 4] {
+            expected.extend(field.to_be_bytes());
+        }
+        for count in [2_u32, 5, 0, 0, 0, 0, 0, 1, 0] {
+            expected.extend(count.to_be_bytes());
+        }
+        assert_eq!(bytes, expected);
+        let decoded = GeneratorHeader::decode(&bytes).unwrap();
+        assert!(decoded.layout(1, 2).is_ok());
+        assert!(decoded.layout(1, 1).is_err());
+        assert!(decoded.layout(0, MAX_COMPLETIONS as usize + 1).is_err());
+        assert!(GeneratorHeader::decode(&bytes[..99]).is_err());
+        let mut oversized = bytes;
+        oversized[64..68].copy_from_slice(&(MAX_SCOPES + 1).to_be_bytes());
+        assert!(GeneratorHeader::decode(&oversized).is_err());
+
+        let Change::Put(key, delegate) =
+            generator_delegate_change(object, &Value::Object(global), &Value::Number(-0.0))
+                .unwrap()
+        else {
+            panic!("delegate must be written")
+        };
+        let expect_key = [b"script-generator-delegate/".as_slice(), &object.to_bytes()].concat();
+        assert_eq!(
+            key,
+            PointKey {
+                space: Space::Execution,
+                key: expect_key
+            }
+        );
+        let iterator = encode_value(&Value::Object(global));
+        let next = encode_value(&Value::Number(-0.0));
+        assert_eq!(
+            generator_delegate_payload(&delegate).unwrap(),
+            (iterator.as_slice(), next.as_slice())
+        );
+        assert!(generator_delegate_payload(&[0, 0, 0, 0, 1]).is_err());
+        assert!(generator_delegate_payload(&delegate[..4 + iterator.len()]).is_err());
+
+        let changes = header.consume_generator(object, true);
+        assert_eq!(changes.len(), 10);
+        assert_eq!(
+            changes[0],
+            Change::Delete(generator_key(b"frame/", object, None))
+        );
+        assert_eq!(
+            changes[1],
+            Change::Delete(generator_key(b"scope/", object, Some(0)))
+        );
+        assert_eq!(changes[9], Change::Delete(key));
     }
 
     #[test]

@@ -103,6 +103,8 @@ mod exponentiation_tests;
 mod flow;
 #[cfg(test)]
 mod for_in_tests;
+#[cfg(test)]
+mod generator_tests;
 mod instructions;
 #[cfg(test)]
 mod object_literal_tests;
@@ -124,10 +126,10 @@ use crate::store::{
     AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT,
     COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT,
-    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
+    SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -156,6 +158,7 @@ const DURABLE_SET_HEADER: [u8; 12] = [1, 0, 24, 0, 1, 0, 0, 0, 255, 255, 255, 0]
 const SET_COMPOSITION_HEADER: [u8; 12] = [1, 0, 25, 0, 1, 0, 0, 0, 255, 255, 255, 1];
 const NATIVE_ERRORS_HEADER: [u8; 12] = [1, 0, 26, 0, 1, 0, 0, 0, 255, 255, 255, 3];
 const AGGREGATE_ERROR_HEADER: [u8; 12] = [1, 0, 27, 0, 1, 0, 0, 0, 255, 255, 255, 7];
+const GENERATORS_HEADER: [u8; 12] = [1, 0, 28, 0, 1, 0, 0, 0, 255, 255, 255, 15];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -173,6 +176,7 @@ const METHOD_FLAG: u16 = 1 << 6;
 const ACCESSOR_SHIFT: u16 = 7;
 const ACCESSOR_FLAGS: u16 = 3 << ACCESSOR_SHIFT;
 const INHERITS_HOME_FLAG: u16 = 1 << 9;
+const GENERATOR_FLAG: u16 = 1 << 10;
 
 fn method_flags(method: Option<MethodKind>, inherits_home: bool) -> u16 {
     match method {
@@ -189,6 +193,11 @@ fn decode_method_flags(
     syntactic_count: usize,
     has_rest: bool,
 ) -> Result<(Option<MethodKind>, bool), WireError> {
+    if flags & GENERATOR_FLAG != 0
+        && flags & (ASYNC_FLAG | ARROW_FLAG | ACCESSOR_FLAGS | INHERITS_HOME_FLAG) != 0
+    {
+        return Err(WireError::Format);
+    }
     let inherits_home = flags & INHERITS_HOME_FLAG != 0;
     let subtype = flags & ACCESSOR_FLAGS;
     let method = if flags & METHOD_FLAG != 0 {
@@ -283,6 +292,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         SET_COMPOSITION_FORMAT => ScriptProfile::SetComposition,
         NATIVE_ERRORS_FORMAT => ScriptProfile::NativeErrors,
         AGGREGATE_ERROR_FORMAT => ScriptProfile::AggregateError,
+        GENERATORS_FORMAT => ScriptProfile::Generators,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -328,6 +338,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::AggregateError) => {
             group.enable_aggregate_error_format()
         }
+        (ScriptProfile::Core, ScriptProfile::Generators) => group.enable_generators_format(),
         (ScriptProfile::Core, ScriptProfile::GuestSymbols) => group.enable_guest_symbols_format(),
         (ScriptProfile::Core, ScriptProfile::ExactMath) => group.enable_exact_math_format(),
         (ScriptProfile::Core, ScriptProfile::ObjectMethods) => group.enable_object_methods_format(),
@@ -380,6 +391,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::SetComposition => &SET_COMPOSITION_HEADER,
         ScriptProfile::NativeErrors => &NATIVE_ERRORS_HEADER,
         ScriptProfile::AggregateError => &AGGREGATE_ERROR_HEADER,
+        ScriptProfile::Generators => &GENERATORS_HEADER,
     }
 }
 
@@ -617,6 +629,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         false,
         false,
         false,
+        false,
         &[][..],
         None,
         None,
@@ -627,6 +640,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             f.parameters.as_slice(),
             f.ops.as_slice(),
             f.is_async,
+            f.is_generator,
             f.has_self_binding,
             f.is_arrow,
             f.name.as_slice(),
@@ -644,9 +658,23 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     let mut selected = std::collections::BTreeSet::new();
     for (
         index,
-        (params, ops, is_async, has_self_binding, is_arrow, name, formals, method, inherits_home),
+        (
+            params,
+            ops,
+            is_async,
+            is_generator,
+            has_self_binding,
+            is_arrow,
+            name,
+            formals,
+            method,
+            inherits_home,
+        ),
     ) in bodies.clone().enumerate()
     {
+        if is_generator && !program.profile().supports_generators() {
+            return Err(WireError::Incompatible);
+        }
         if params.len() > 1024 {
             return Err(WireError::Bounds);
         }
@@ -707,7 +735,18 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     let mut budget = protected_flow::MAX_STATES;
     for (
         index,
-        (params, ops, is_async, has_self_binding, is_arrow, name, formals, method, inherits_home),
+        (
+            params,
+            ops,
+            is_async,
+            is_generator,
+            has_self_binding,
+            is_arrow,
+            name,
+            formals,
+            method,
+            inherits_home,
+        ),
     ) in bodies.enumerate()
     {
         if (is_async || !name.is_empty()) && !program.profile().has_async() {
@@ -726,6 +765,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     index,
                     functions: entries - 1,
                     is_async,
+                    is_generator,
                     has_patterns: program.profile().has_patterns(),
                     has_spread: program.profile().has_spread(),
                     has_object_rest_spread: program.profile().has_object_rest_spread(),
@@ -754,6 +794,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         functions.extend_from_slice(&depth.to_le_bytes());
         functions.extend_from_slice(&[0; 2]);
         let flags = (u16::from(is_async) * ASYNC_FLAG)
+            | (u16::from(is_generator) * GENERATOR_FLAG)
             | (u16::from(has_self_binding) * SELF_FLAG)
             | (u16::from(is_arrow) * ARROW_FLAG)
             | formals.map_or(0, |layout| {
@@ -834,6 +875,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == SET_COMPOSITION_HEADER => ScriptProfile::SetComposition,
         header if header == NATIVE_ERRORS_HEADER => ScriptProfile::NativeErrors,
         header if header == AGGREGATE_ERROR_HEADER => ScriptProfile::AggregateError,
+        header if header == GENERATORS_HEADER => ScriptProfile::Generators,
         header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
         header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
         header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,
@@ -912,10 +954,14 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if profile.has_object_methods() {
             allowed_flags |= METHOD_FLAG | ACCESSOR_FLAGS | INHERITS_HOME_FLAG;
         }
+        if profile.supports_generators() {
+            allowed_flags |= GENERATOR_FLAG;
+        }
         if flags & !allowed_flags != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
         let is_async = flags & ASYNC_FLAG != 0;
+        let is_generator = flags & GENERATOR_FLAG != 0;
         let has_self_binding = flags & SELF_FLAG != 0;
         let is_arrow = flags & ARROW_FLAG != 0;
         if has_self_binding && (is_async || is_arrow || !valid_self_name(&name)) {
@@ -965,6 +1011,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             parameters,
             depth,
             is_async,
+            is_generator,
             has_self_binding,
             is_arrow,
             name,
@@ -997,6 +1044,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             parameters,
             depth,
             is_async,
+            is_generator,
             has_self_binding,
             is_arrow,
             name,
@@ -1028,6 +1076,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                     index,
                     functions: entries - 1,
                     is_async,
+                    is_generator,
                     has_patterns: profile.has_patterns(),
                     has_spread: profile.has_spread(),
                     has_object_rest_spread: profile.has_object_rest_spread(),
@@ -1064,6 +1113,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                 formals,
                 ops,
                 is_async,
+                is_generator,
                 has_self_binding,
                 is_arrow,
                 method,

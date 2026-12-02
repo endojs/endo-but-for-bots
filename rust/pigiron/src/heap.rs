@@ -9,6 +9,8 @@ pub(crate) mod continuation;
 #[cfg(feature = "browser-cli")]
 mod expression_transfer;
 pub(crate) mod for_in;
+#[cfg(feature = "browser-cli")]
+pub(crate) mod generator_transfer;
 mod indexed_map;
 mod map;
 mod map_iterator;
@@ -73,6 +75,14 @@ pub enum ObjectKind {
     MapIterator,
     SetIterator,
     StringIterator,
+    Generator,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GeneratorStatus {
+    Start = 0,
+    Yield = 1,
+    Completed = 2,
 }
 
 pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
@@ -100,12 +110,14 @@ enum Object {
     MapIterator(MapIterationKind),
     SetIterator(SetIterationKind),
     StringIterator,
+    Generator(GeneratorStatus),
 }
 
 impl Object {
     fn kind(self) -> ObjectKind {
         match self {
             Self::Ordinary => ObjectKind::Ordinary,
+            Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
             Self::BoxedScalar(BoxedScalarData::Boolean(_)) => ObjectKind::BooleanWrapper,
             Self::BoxedScalar(BoxedScalarData::Number(_)) => ObjectKind::NumberWrapper,
@@ -132,6 +144,7 @@ impl Object {
     fn encode(self) -> Vec<u8> {
         match self {
             Self::Ordinary => vec![1],
+            Self::Generator(status) => vec![0x1a, status as u8],
             Self::SymbolWrapper => vec![symbol::WRAPPER_TAG],
             Self::BoxedScalar(data) => data.encode(),
             Self::Map { size, next_ordinal } => {
@@ -177,6 +190,12 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [0x1a, status] if profile.supports_generators() => Ok(Self::Generator(match status {
+                0 => GeneratorStatus::Start,
+                1 => GeneratorStatus::Yield,
+                2 => GeneratorStatus::Completed,
+                _ => return Err(corrupt("invalid generator status")),
+            })),
             [symbol::WRAPPER_TAG] => Ok(Self::SymbolWrapper),
             [boxed_scalar::BOOLEAN_TAG | boxed_scalar::NUMBER_TAG, ..] => {
                 BoxedScalarData::decode(record).map(Self::BoxedScalar)
@@ -352,9 +371,31 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         self.group
     }
 
+    pub(crate) fn allocate_generator(&mut self) -> Result<ObjectId, StoreError> {
+        if !self.script_profile().supports_generators() {
+            return Err(corrupt("generator requires profile 28"));
+        }
+        self.allocate_object(Object::Generator(GeneratorStatus::Start))
+    }
+
+    pub(crate) fn generator_status(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<Option<GeneratorStatus>, StoreError> {
+        match self.object(id)? {
+            Object::Generator(status) => Ok(Some(status)),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn generator_status_change(id: ObjectId, status: GeneratorStatus) -> Change {
+        Change::Put(object_key(id, 1), Object::Generator(status).encode())
+    }
+
     pub fn allocate(&mut self, kind: ObjectKind) -> Result<ObjectId, StoreError> {
         let object = match kind {
             ObjectKind::Ordinary => Object::Ordinary,
+            ObjectKind::Generator => return Err(corrupt("missing generator status")),
             ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
             ObjectKind::BooleanWrapper => return Err(corrupt("missing BooleanData")),
             ObjectKind::NumberWrapper => return Err(corrupt("missing NumberData")),

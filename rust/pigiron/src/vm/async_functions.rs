@@ -10,12 +10,15 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::{ActiveLoop, ActiveObjectLiteral, ExpressionOperandKind, LoopKind, Op, Phase},
+    compiler::{
+        ActiveLoop, ActiveObjectLiteral, AwaitSite, ExpressionOperandKind, LoopKind, Op, Phase,
+        ScriptProgram,
+    },
     heap::{
         continuation::{
-            check_expression_operand, object_literal_key, object_literal_owner_key,
-            ObjectLiteralOwner, ResumeOwner, Suspended, SuspendedForIn, SuspendedHeader,
-            SuspendedLoop, SuspendedObjectLiteral, SuspendedSpread, MAX_FOR_OF_LOOPS,
+            check_expression_operand, object_literal_key, object_literal_owner_key, FrameLayout,
+            ResumeOwner, Suspended, SuspendedForIn, SuspendedLoop, SuspendedObjectLiteral,
+            SuspendedSpread, SuspensionId, MAX_FOR_OF_LOOPS,
         },
         for_in::{ForInOwner, MAX_ACTIVATION_NAME_BYTES},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
@@ -60,6 +63,26 @@ impl SpreadTotals {
             return Err(invalid_code("invalid continuation spread totals"));
         }
         Ok(())
+    }
+}
+
+fn for_in_owner(id: SuspensionId, slot: u32) -> ForInOwner {
+    match id {
+        SuspensionId::Async(id) => ForInOwner::Suspended(id, slot),
+        SuspensionId::Generator(id) => ForInOwner::Generator(id, slot),
+    }
+}
+
+fn spread_owner(id: SuspensionId, slot: u32) -> SpreadOwner {
+    match id {
+        SuspensionId::Async(_) => SpreadOwner::Suspended {
+            frame: id.word(),
+            slot,
+        },
+        SuspensionId::Generator(_) => SpreadOwner::Generator {
+            frame: id.word(),
+            slot,
+        },
     }
 }
 
@@ -182,8 +205,51 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ));
             }
         };
+        let header = FrameLayout {
+            artifact,
+            function: activation.function,
+            offset: site.byte_offset,
+            callee: activation.callee,
+            home,
+            global: self.frame.global,
+            scope_count: 0,
+            operand_count: 0,
+            saved_completion_count: 0,
+            pending_count: None,
+            loop_count: 0,
+            for_in_count: 0,
+            pattern_count: 0,
+            reference_count: 0,
+            spread_count: 0,
+            literal_count: 0,
+        };
+        let (frame, ownership) = self.capture_activation(id.into(), &site, header)?;
+        let mut changes = frame.async_changes(id, activation.result, awaited, owner)?;
+        changes.extend(ownership);
+        match (registration, scheduled) {
+            (Registration::Retain { index, reaction }, None) => {
+                self.heap
+                    .retain_promise_reaction_with(awaited, state, index, reaction, &changes)?;
+            }
+            (Registration::Enqueue(_), Some((queue, write))) => {
+                self.heap
+                    .stage_promise_enqueue_with(queue, write, None, &changes)?;
+            }
+            _ => return Err(invalid_code("async registration changed during capture")),
+        }
+        Ok(())
+    }
+
+    pub(super) fn capture_activation(
+        &mut self,
+        id: SuspensionId,
+        site: &AwaitSite,
+        header: FrameLayout,
+    ) -> VmResult<(Suspended<FrameLayout>, Vec<Change>)> {
         let scope_prefix = self.frame.protected.scope_prefix;
-        if self.frame.operands.len() != site.operand_count
+        if (site.requires_empty_completion && self.frame.completion.is_some())
+            || self.frame.formal_arguments.is_some()
+            || self.frame.operands.len() != site.operand_count
             || self.frame.saved_completions.len() != site.saved_completion_count
             || self.frame.scopes.len() != scope_prefix + site.scope_entries.len()
             || self.frame.loops.len() != site.active_loops.len()
@@ -223,7 +289,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             )
         {
             return Err(invalid_code(
-                "active async frame does not match verified Await",
+                "active frame does not match verified suspension site",
             ));
         }
         let for_in_count = site
@@ -231,20 +297,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             .iter()
             .filter(|layout| layout.kind == LoopKind::ForIn)
             .count() as u32;
-        let header = SuspendedHeader {
-            artifact,
-            function: activation.function,
-            await_offset: site.byte_offset,
-            callee: activation.callee,
-            home,
-            global: self.frame.global,
-            result: activation.result,
-            awaited,
-            owner,
+        let header = FrameLayout {
             scope_count: self.frame.scopes.len() as u32,
             operand_count: site.operand_count as u32,
             saved_completion_count: site.saved_completion_count as u32,
-            pending_count: (self.profile.has_protected())
+            pending_count: self
+                .profile
+                .has_protected()
                 .then_some(self.frame.protected.pending.len() as u32),
             loop_count: site.active_loops.len() as u32 - for_in_count,
             for_in_count,
@@ -252,9 +311,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             reference_count: site.binding_references.len() as u32,
             spread_count: site.active_spreads.len() as u32,
             literal_count: site.active_object_literals.len() as u32,
+            ..header
         };
-        self.charge_capture_slots()?;
-        let (patterns, references) = self.capture_patterns(&site)?;
+        self.charge_capture_slots(id.is_generator())?;
+        let pattern_state = if id.is_generator() {
+            None
+        } else {
+            Some(self.capture_patterns(site, false)?)
+        };
         let mut loops = Vec::with_capacity(header.loop_count as usize);
         let mut for_in = Vec::with_capacity(header.for_in_count as usize);
         let mut ownership = Vec::with_capacity(header.for_in_count as usize);
@@ -270,8 +334,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }),
                 LoopRecord::ForIn(cursor) => {
                     self.charge(1)?; // For-in slot
-                    self.charge(1)?; // Current object Value
-                    let owner = ForInOwner::Suspended(id, for_in.len() as u32);
+                    if !id.is_generator() {
+                        self.charge(1)?;
+                    } // Current object Value
+                    let owner = for_in_owner(id, for_in.len() as u32);
                     ownership.push(cursor.owner_change(owner));
                     for_in.push(SuspendedForIn {
                         acquire_offset: layout.byte_offset,
@@ -280,6 +346,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
         }
+        let (patterns, references) = match pattern_state {
+            Some(state) => state,
+            None => self.capture_patterns(site, true)?,
+        };
         let mut spreads = Vec::with_capacity(site.active_spreads.len());
         let mut seen = BTreeSet::new();
         let mut totals = SpreadTotals::default();
@@ -304,17 +374,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(invalid_code("active spread does not match verified Await"));
             }
             totals.add(record.entries, record.bytes)?;
-            record.owner = SpreadOwner::Suspended {
-                frame: id.0,
-                slot: slot as u32,
-            };
+            record.owner = spread_owner(id, slot as u32);
             ownership.push(spread_header_change(live.id, record));
             spreads.push(SuspendedSpread {
                 begin_offset: record.begin,
                 builder: live.id,
             });
         }
-        let object_literals = self.capture_object_literals()?;
+        let object_literals = self.capture_object_literals(id.is_generator())?;
         let frame = Suspended {
             patterns,
             references,
@@ -330,23 +397,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             spreads,
             object_literals,
         };
-        let mut changes = frame.changes(id)?;
-        changes.extend(ownership);
-        match (registration, scheduled) {
-            (Registration::Retain { index, reaction }, None) => {
-                self.heap
-                    .retain_promise_reaction_with(awaited, state, index, reaction, &changes)?;
-            }
-            (Registration::Enqueue(_), Some((queue, write))) => {
-                self.heap
-                    .stage_promise_enqueue_with(queue, write, None, &changes)?;
-            }
-            _ => return Err(invalid_code("async registration changed during capture")),
-        }
-        Ok(())
+        Ok((frame, ownership))
     }
 
-    fn capture_object_literals(&mut self) -> VmResult<Vec<SuspendedObjectLiteral>> {
+    fn capture_object_literals(
+        &mut self,
+        generator: bool,
+    ) -> VmResult<Vec<SuspendedObjectLiteral>> {
         let mut slots = Vec::with_capacity(self.frame.object_literals.len());
         let mut seen = BTreeSet::new();
         for role in std::mem::take(&mut self.frame.object_literals) {
@@ -358,13 +415,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(invalid_code("aliased active object literals"));
             }
             self.charge(1)?;
-            if self.heap.object_literal_owner(target)?.is_some() {
+            if self.heap.has_literal_owner(target)? {
                 return Err(invalid_code(
                     "active object literal already has a suspended owner",
                 ));
             }
-            self.charge(1)?; // Forward slot.
-            self.charge(1)?; // Backlink.
+            if !generator {
+                self.charge(1)?; // Forward slot.
+                self.charge(1)?; // Backlink.
+            }
             slots.push(SuspendedObjectLiteral {
                 begin_offset: role.byte_offset,
                 operand: role.operand as u32,
@@ -376,7 +435,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn restore_object_literals(
         &mut self,
-        id: ContinuationId,
+        id: SuspensionId,
         roles: &[ActiveObjectLiteral],
         operands: &[Value],
         ownership: &mut Vec<Change>,
@@ -393,12 +452,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             {
                 return Err(invalid_code("invalid continuation object literal slot"));
             }
-            self.charge(1)?;
-            let owner = ObjectLiteralOwner { frame: id, slot };
-            if self.heap.object_literal_owner(stored.target)? != Some(owner) {
+            if !id.is_generator() {
+                self.charge(1)?;
+            }
+            if !self.heap.check_literal_owner(stored.target, id, slot)? {
                 return Err(invalid_code("invalid continuation object literal owner"));
             }
-            self.charge(1)?;
+            if !id.is_generator() {
+                self.charge(1)?;
+            }
             if self.heap.kind(stored.target)? != ObjectKind::Ordinary
                 || !self.heap.is_extensible(stored.target)?
             {
@@ -407,9 +469,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             targets.push(stored.target);
         }
         for (slot, target) in (0..).zip(targets) {
-            self.charge(1)?;
-            ownership.push(Change::Delete(object_literal_key(id, slot)));
-            self.charge(1)?;
+            if !id.is_generator() {
+                self.charge(1)?;
+                ownership.push(Change::Delete(object_literal_key(id, slot)));
+                self.charge(1)?;
+            }
             ownership.push(Change::Delete(object_literal_owner_key(target)));
         }
         Ok(())
@@ -417,7 +481,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn restore_spreads(
         &mut self,
-        id: ContinuationId,
+        id: SuspensionId,
         layouts: &[crate::compiler::ActiveSpread],
         ownership: &mut Vec<Change>,
     ) -> VmResult<Vec<ActiveSpread>> {
@@ -433,7 +497,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             let mut header = self.heap.spread_header(slot_record.builder)?;
             if header.begin != layout.byte_offset
                 || header.kind != layout.kind
-                || header.owner != (SpreadOwner::Suspended { frame: id.0, slot })
+                || header.owner != spread_owner(id, slot)
             {
                 return Err(invalid_code("invalid continuation spread owner or site"));
             }
@@ -455,7 +519,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(spreads)
     }
 
-    fn charge_capture_slots(&mut self) -> VmResult<()> {
+    fn charge_capture_slots(&mut self, generator: bool) -> VmResult<()> {
         fn string_len(value: Option<&Value>) -> usize {
             match value {
                 Some(Value::String(units)) => units.len(),
@@ -463,17 +527,29 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
 
+        if generator {
+            for _ in 0..self.frame.scopes.len() {
+                self.charge(1)?;
+            }
+        }
         self.charge(1)?;
         self.charge_units(string_len(Some(&self.frame.receiver)))?;
-        for _ in 0..self.frame.scopes.len() {
+        if generator {
             self.charge(1)?;
+            self.charge_units(string_len(self.frame.completion.as_ref()))?;
+        } else {
+            for _ in 0..self.frame.scopes.len() {
+                self.charge(1)?;
+            }
         }
         for index in 0..self.frame.operands.len() {
             self.charge(1)?;
             self.charge_units(string_len(self.frame.operands.get(index)))?;
         }
-        self.charge(1)?;
-        self.charge_units(string_len(self.frame.completion.as_ref()))?;
+        if !generator {
+            self.charge(1)?;
+            self.charge_units(string_len(self.frame.completion.as_ref()))?;
+        }
         for index in 0..self.frame.saved_completions.len() {
             self.charge(1)?;
             self.charge_units(string_len(self.frame.saved_completions[index].as_ref()))?;
@@ -491,9 +567,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             let iterator_len = string_len(Some(&iterator.iterator));
             let next_len = string_len(Some(&iterator.next));
             self.charge(1)?; // Loop point
-            self.charge(1)?; // Iterator Value
+            if !generator {
+                self.charge(1)?;
+            } // Iterator Value
             self.charge_units(iterator_len)?;
-            self.charge(1)?; // Captured next Value
+            if !generator {
+                self.charge(1)?;
+            } // Captured next Value
             self.charge_units(next_len)?;
         }
         Ok(())
@@ -523,14 +603,72 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap
                 .validate_continuation_job(id, header, index, job.compartment, completion)?;
         let program = self.load_closure_program(header.artifact)?;
-        let function = program
-            .functions()
-            .get((header.function - 1) as usize)
-            .filter(|function| function.is_async)
-            .ok_or_else(|| invalid_code("continuation function is not async"))?;
         let site = program
             .await_site_at_offset(header.function as usize, header.await_offset)
             .ok_or_else(|| invalid_code("continuation site is not a reachable Await"))?;
+        let ((mut frame, ownership), pair) =
+            self.restore_activation(id.into(), header.into(), &program, site.clone(), |vm| {
+                let pair = vm
+                    .heap
+                    .open_promise_capability(header.result, header.home)?;
+                vm.bind_job_script(job.active_script)?;
+                Ok(pair)
+            })?;
+        frame.async_activation = Some(Activation {
+            callee: header.callee,
+            function: header.function,
+            result: header.result,
+        });
+        let (value, fulfilled) = match completion {
+            Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
+            Completion::Reject(id) => (self.heap.promise_value(id)?, false),
+        };
+        self.check_value_reference(&value)?;
+        let mut changes = resume.consume_changes();
+        changes.extend(ownership);
+        self.heap.pop_promise_job_with(queue, index, &changes)?;
+
+        self.frame = frame;
+        self.call_depth = 1;
+        let function_index = header.function as usize;
+        let mut pc = site.op_index + 1;
+        let completion = if fulfilled {
+            self.push(value)
+                .and_then(|()| self.execute_at(&program, function_index, pc))
+        } else if self.profile.has_protected() {
+            self.route_guest_throw(&program, function_index, &mut pc, Stop::Throw(value))
+                .and_then(|completion| match completion {
+                    Some(value) => Ok(value),
+                    None => self.execute_at(&program, function_index, pc),
+                })
+        } else {
+            Err(Stop::Throw(value))
+        };
+        let result = self.finish_async(completion, pair);
+        self.call_depth = 0;
+        self.frame = Frame::new(
+            header.home.0,
+            header.global,
+            Value::Undefined,
+            None,
+            Vec::new(),
+        );
+        result.map(|_| ())
+    }
+
+    pub(super) fn restore_activation<T>(
+        &mut self,
+        id: SuspensionId,
+        header: FrameLayout,
+        program: &ScriptProgram,
+        site: AwaitSite,
+        before_slots: impl FnOnce(&mut Self) -> VmResult<T>,
+    ) -> VmResult<((Frame, Vec<Change>), T)> {
+        let function = program
+            .functions()
+            .get((header.function - 1) as usize)
+            .ok_or_else(|| invalid_code("missing suspension function"))?;
+        let generator = id.is_generator();
         self.check_guest_function_kind(header.callee, function)?;
         if self.checked_kind(header.callee)? != ObjectKind::Function {
             return Err(invalid_code("continuation callee is not a closure"));
@@ -545,7 +683,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(invalid_code("continuation callee realm mismatch"));
         }
-        let method_home = self.restore_method_home(header.callee, function)?;
+        let method_home = self.restore_method_home(header.callee, function, !generator)?;
+        if generator {
+            self.validate_closure_scopes(header.callee, &closure, function)?;
+        }
         let parameter_index = closure.scopes.len();
         let scope_prefix = parameter_index + 1;
         let pending_count = site
@@ -573,30 +714,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "continuation dimensions do not match verified Await",
             ));
         }
-        let pair = self
-            .heap
-            .open_promise_capability(header.result, header.home)?;
-        self.bind_job_script(job.active_script)?;
-
-        self.charge(1)?;
-        let receiver = self.heap.continuation_receiver(id)?;
-        self.check_restored_value(Some(&receiver))?;
-        if function.is_arrow {
-            let captured = self.read_arrow_this(header.callee)?;
-            let matches = match (&receiver, &captured) {
-                (Value::String(left), Value::String(right)) => {
-                    self.charge_units(left.len().min(right.len()))?;
-                    left == right
-                }
-                (Value::Number(left), Value::Number(right)) => {
-                    pigiron_object_descriptors::same_number(*left, *right)
-                }
-                _ => receiver == captured,
-            };
-            if !matches {
-                return Err(invalid_code("continuation arrow receiver mismatch"));
-            }
-        }
+        let context = before_slots(self)?;
+        let receiver = if generator {
+            None
+        } else {
+            self.charge(1)?;
+            let receiver = self.heap.continuation_receiver(id)?;
+            self.check_frame_value(Some(&receiver), generator)?;
+            self.check_arrow_receiver(header.callee, function, &receiver)?;
+            Some(receiver)
+        };
         // A parameter prologue shifts the body declaration instruction away from offset zero.
         let body = if function.formals.is_some() {
             site.scope_entries.iter().find_map(|&entry| {
@@ -631,7 +758,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             } else if position == parameter_index {
                 let scope = scope.ok_or_else(|| invalid_code("missing parameter scope"))?;
                 for name in &function.parameters {
-                    self.check_scope_binding(scope, name, true, true)?;
+                    self.check_scope_binding(scope, name, true, true, !generator)?;
                 }
                 if function.is_arrow {
                     self.charge(1)?;
@@ -640,7 +767,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                         return Err(invalid_code("unexpected continuation arrow arguments cell"));
                     }
                 } else {
-                    self.check_scope_binding(scope, "arguments", function.formals.is_none(), true)?;
+                    self.check_scope_binding(
+                        scope,
+                        "arguments",
+                        function.formals.is_none(),
+                        true,
+                        !generator,
+                    )?;
                 }
                 if let (false, Some(Op::InstantiateBody(_, functions, vars))) =
                     (separate_vars, body)
@@ -648,7 +781,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     let parameters: BTreeSet<_> = function.parameters.iter().collect();
                     for name in functions.iter().map(|(name, _)| name).chain(vars) {
                         if !parameters.contains(name) {
-                            self.check_scope_binding(scope, name, true, true)?;
+                            self.check_scope_binding(scope, name, true, true, !generator)?;
                         }
                     }
                 }
@@ -662,7 +795,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                             ));
                         };
                         for name in functions.iter().map(|(name, _)| name).chain(vars) {
-                            self.check_scope_binding(scope, name, true, true)?;
+                            self.check_scope_binding(scope, name, true, true, !generator)?;
                         }
                     }
                     (
@@ -670,7 +803,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                         Some(scope),
                     ) if !bindings.is_empty() => {
                         for binding in bindings {
-                            self.check_scope_binding(scope, &binding.name, binding.mutable, false)?;
+                            self.check_scope_binding(
+                                scope,
+                                &binding.name,
+                                binding.mutable,
+                                false,
+                                !generator,
+                            )?;
                         }
                     }
                     (Some(Op::EnterScope(bindings) | Op::InstantiateBody(bindings, ..)), None)
@@ -683,37 +822,65 @@ impl<G: StoreGroup> Vm<'_, G> {
                             .ok_or_else(|| {
                                 invalid_code("missing verified continuation catch binding")
                             })?;
-                        self.check_scope_binding(scope, name, true, true)?;
+                        self.check_scope_binding(scope, name, true, true, !generator)?;
                     }
                     _ => return Err(invalid_code("continuation scope occupancy mismatch")),
                 }
             }
             scopes.push(scope);
         }
+        let receiver = match receiver {
+            Some(receiver) => receiver,
+            None => {
+                self.charge(1)?;
+                let receiver = self.heap.continuation_receiver(id)?;
+                self.check_frame_value(Some(&receiver), generator)?;
+                receiver
+            }
+        };
+        let saved = if generator {
+            self.charge(1)?;
+            let saved = self.heap.continuation_completion(id)?;
+            if site.requires_empty_completion && saved.is_some() {
+                return Err(invalid_code(
+                    "generator start has a saved statement completion",
+                ));
+            }
+            self.check_frame_value(saved.as_ref(), generator)?;
+            Some(saved)
+        } else {
+            None
+        };
         let mut operands = Vec::with_capacity(site.operand_count);
         for slot in 0..header.operand_count {
             self.charge(1)?;
             let value = self.heap.continuation_operand(id, slot)?;
-            self.check_restored_value(Some(&value))?;
+            self.check_frame_value(Some(&value), generator)?;
             operands.push(value);
         }
-        self.charge(1)?;
-        let saved = self.heap.continuation_completion(id)?;
-        self.check_restored_value(saved.as_ref())?;
+        let saved = match saved {
+            Some(saved) => saved,
+            None => {
+                self.charge(1)?;
+                let saved = self.heap.continuation_completion(id)?;
+                self.check_frame_value(saved.as_ref(), generator)?;
+                saved
+            }
+        };
         let mut saved_completions = Vec::with_capacity(site.saved_completion_count);
         for slot in 0..header.saved_completion_count {
             self.charge(1)?;
             let value = self
                 .heap
                 .continuation_saved_completion(id, header.operand_count, slot)?;
-            self.check_restored_value(value.as_ref())?;
+            self.check_frame_value(value.as_ref(), generator)?;
             saved_completions.push(value);
         }
         let mut pending = Vec::with_capacity(pending_count as usize);
         for index in 0..pending_count {
             self.charge(1)?;
             let slot = self.heap.continuation_pending(id, index)?;
-            self.check_restored_value(slot.value.as_ref())?;
+            self.check_frame_value(slot.value.as_ref(), generator)?;
             pending.push(slot);
         }
         if !site.allows_pending(&pending.iter().map(pending_signature).collect::<Vec<_>>()) {
@@ -735,12 +902,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             let record = self
                 .heap
                 .continuation_for_of(id, slot, layout.byte_offset)?;
-            self.charge(1)?;
+            if !generator {
+                self.charge(1)?;
+            }
             let iterator = self.heap.continuation_iterator_value(&record)?;
-            self.check_restored_value(Some(&iterator))?;
-            self.charge(1)?;
+            self.check_frame_value(Some(&iterator), generator)?;
+            if !generator {
+                self.charge(1)?;
+            }
             let next = self.heap.continuation_next_value(&record)?;
-            self.check_restored_value(Some(&next))?;
+            self.check_frame_value(Some(&next), generator)?;
             iterators.push(IteratorRecord {
                 iterator,
                 next,
@@ -758,28 +929,36 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Value::DynamicSymbol(id),
             ) = (kind, value)
             {
-                self.validate_dynamic_symbol(*id)?;
+                if !generator {
+                    self.validate_dynamic_symbol(*id)?;
+                }
             }
         }
-        let patterns = self.restore_patterns(id, scope_prefix, &site)?;
-        let references =
-            self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?;
+        let pattern_state = if generator {
+            None
+        } else {
+            Some((
+                self.restore_patterns(id, scope_prefix, &site)?,
+                self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?,
+            ))
+        };
         let mut cursors = Vec::with_capacity(for_in_layouts.len());
         let mut identities = BTreeSet::new();
         let mut name_bytes = 0;
         let mut ownership = Vec::with_capacity(for_in_layouts.len());
         for (slot, layout) in (0..).zip(for_in_layouts) {
             self.charge(1)?; // For-in slot
-            self.charge(1)?; // Current object Value
+            if !generator {
+                self.charge(1)?;
+            } // Current object Value
             let record = self
                 .heap
                 .continuation_for_in(id, slot, layout.byte_offset)?;
             if !identities.insert(record.enumeration) {
                 return Err(invalid_code("aliased continuation for-in slots"));
             }
-            let cursor = self.heap.for_in_read_suspended(
-                id,
-                slot,
+            let cursor = self.heap.for_in_read_owned(
+                for_in_owner(id, slot),
                 layout.byte_offset,
                 record.enumeration,
             )?;
@@ -808,19 +987,17 @@ impl<G: StoreGroup> Vm<'_, G> {
                 },
             })
             .collect();
+        let (patterns, references) = match pattern_state {
+            Some(state) => state,
+            None => (
+                self.restore_patterns(id, scope_prefix, &site)?,
+                self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?,
+            ),
+        };
         let spreads = self.restore_spreads(id, &site.active_spreads, &mut ownership)?;
         self.restore_object_literals(id, &site.active_object_literals, &operands, &mut ownership)?;
-        let (value, fulfilled) = match completion {
-            Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
-            Completion::Reject(id) => (self.heap.promise_value(id)?, false),
-        };
-        self.check_value_reference(&value)?;
-        let mut changes = resume.consume_changes();
-        changes.extend(ownership);
-        self.heap.pop_promise_job_with(queue, index, &changes)?;
-
         let protected = ProtectedFrame::restore(scope_prefix, site.active_regions, pending);
-        self.frame = Frame {
+        let frame = Frame {
             compartment: header.home.0,
             global: header.global,
             receiver,
@@ -837,37 +1014,35 @@ impl<G: StoreGroup> Vm<'_, G> {
             patterns,
             references,
             formal_arguments: None,
-            async_activation: Some(Activation {
-                callee: header.callee,
-                function: header.function,
-                result: header.result,
-            }),
+            async_activation: None,
+            generator_activation: None,
         };
-        self.call_depth = 1;
-        let function_index = header.function as usize;
-        let mut pc = site.op_index + 1;
-        let completion = if fulfilled {
-            self.push(value)
-                .and_then(|()| self.execute_at(&program, function_index, pc))
-        } else if self.profile.has_protected() {
-            self.route_guest_throw(&program, function_index, &mut pc, Stop::Throw(value))
-                .and_then(|completion| match completion {
-                    Some(value) => Ok(value),
-                    None => self.execute_at(&program, function_index, pc),
-                })
-        } else {
-            Err(Stop::Throw(value))
-        };
-        let result = self.finish_async(completion, pair);
-        self.call_depth = 0;
-        self.frame = Frame::new(
-            header.home.0,
-            header.global,
-            Value::Undefined,
-            None,
-            Vec::new(),
-        );
-        result.map(|_| ())
+        Ok(((frame, ownership), context))
+    }
+
+    fn check_arrow_receiver(
+        &mut self,
+        callee: ObjectId,
+        function: &crate::compiler::Function,
+        receiver: &Value,
+    ) -> VmResult<()> {
+        if function.is_arrow {
+            let captured = self.read_arrow_this(callee)?;
+            let matches = match (receiver, &captured) {
+                (Value::String(left), Value::String(right)) => {
+                    self.charge_units(left.len().min(right.len()))?;
+                    left == right
+                }
+                (Value::Number(left), Value::Number(right)) => {
+                    pigiron_object_descriptors::same_number(*left, *right)
+                }
+                _ => receiver == &captured,
+            };
+            if !matches {
+                return Err(invalid_code("continuation arrow receiver mismatch"));
+            }
+        }
+        Ok(())
     }
 
     fn check_scope_binding(
@@ -876,8 +1051,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         name: &str,
         mutable: bool,
         initialized: bool,
+        charge_binding: bool,
     ) -> VmResult<()> {
-        self.charge(1)?;
+        if charge_binding {
+            self.charge(1)?;
+        }
         let cell = self
             .read_cell(scoped_key(scope, name))?
             .ok_or_else(|| invalid_code("missing continuation scope binding"))?;
@@ -885,19 +1063,30 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("invalid continuation scope binding"));
         }
         if let Some(value) = &cell.value {
-            self.check_value_reference(value)?;
+            self.check_frame_reference(value, !charge_binding)?;
         }
         Ok(())
     }
 
-    fn check_restored_value(&mut self, value: Option<&Value>) -> VmResult<()> {
+    pub(super) fn check_frame_value(
+        &mut self,
+        value: Option<&Value>,
+        generator: bool,
+    ) -> VmResult<()> {
         if let Some(value) = value {
             if let Value::String(units) = value {
                 self.charge_units(units.len())?;
             }
-            self.check_value_reference(value)?;
+            self.check_frame_reference(value, generator)?;
         }
         Ok(())
+    }
+
+    fn check_frame_reference(&mut self, value: &Value, generator: bool) -> VmResult<()> {
+        if let (true, Value::DynamicSymbol(id)) = (generator, value) {
+            self.heap.symbol_meta(*id)?;
+        }
+        self.check_value_reference(value)
     }
 
     pub(super) fn check_value_reference(&mut self, value: &Value) -> VmResult<()> {

@@ -145,7 +145,45 @@ fn check_artifacts(
 
 // Transfer is already a coherent in-memory view. Reuse the runtime's bounded
 // heap readers without copying the entire view into a writable store.
-struct TransferView<'a>(&'a BTreeMap<PointKey, Vec<u8>>, &'a str);
+struct TransferView<'a> {
+    points: &'a BTreeMap<PointKey, Vec<u8>>,
+    format: &'a str,
+    lineage: Option<[u8; 32]>,
+}
+
+impl<'a> TransferView<'a> {
+    fn new(
+        points: &'a BTreeMap<PointKey, Vec<u8>>,
+        format: &'a str,
+        enrolled_lineage: &str,
+    ) -> Result<Self, StoreError> {
+        let lineage = if super::consumer_format(format).is_some() {
+            let enrolled = parse_consumer_lineage(enrolled_lineage)?;
+            let key = PointKey {
+                space: Space::Root,
+                key: LINEAGE_KEY.to_vec(),
+            };
+            let actual = points
+                .get(&key)
+                .and_then(|bytes| decode_lineage(bytes))
+                .ok_or_else(|| corrupt("missing or malformed consumer lineage"))?;
+            if actual != enrolled {
+                return Err(problem(
+                    StoreErrorKind::Conflict,
+                    "consumer enrollment does not match lineage",
+                ));
+            }
+            Some(actual)
+        } else {
+            None
+        };
+        Ok(Self {
+            points,
+            format,
+            lineage,
+        })
+    }
+}
 
 fn read_only() -> StoreError {
     problem(
@@ -156,7 +194,11 @@ fn read_only() -> StoreError {
 
 impl StoreGroup for TransferView<'_> {
     fn checkpoint_format(&self) -> &str {
-        self.1
+        self.format
+    }
+
+    fn consumer_lineage(&self) -> Option<[u8; 32]> {
+        self.lineage
     }
 
     fn fail_group(&mut self) {
@@ -178,7 +220,7 @@ impl StoreGroup for TransferView<'_> {
     fn read(&mut self, points: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         Ok(points
             .iter()
-            .map(|point| self.0.get(point).cloned())
+            .map(|point| self.points.get(point).cloned())
             .collect())
     }
 
@@ -187,7 +229,7 @@ impl StoreGroup for TransferView<'_> {
         point: &PointKey,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
-        let value = self.0.get(point);
+        let value = self.points.get(point);
         if value.is_some_and(|value| value.len() > max_bytes) {
             return Err(corrupt("transfer point exceeds its byte limit"));
         }
@@ -242,34 +284,22 @@ impl LogicalCheckpoint {
                 "transfer lineage is not authorized",
             ));
         }
-        let enabled = super::consumer_format(&self.head.format_version).is_some();
-        let metadata = |name: &[u8]| {
+        let mut view =
+            TransferView::new(&self.points, &self.head.format_version, enrolled_lineage)?;
+        let enabled = view.consumer_lineage().is_some();
+        let issued = if enabled {
             self.points
                 .get(&PointKey {
                     space: Space::Root,
-                    key: name.to_vec(),
+                    key: ISSUED_KEY.to_vec(),
                 })
                 .map(Vec::as_slice)
-        };
-        let issued = if enabled {
-            let enrolled = parse_consumer_lineage(enrolled_lineage)?;
-            let actual = metadata(LINEAGE_KEY)
-                .and_then(decode_lineage)
-                .ok_or_else(|| corrupt("missing or malformed consumer lineage"))?;
-            if enrolled != actual {
-                return Err(problem(
-                    StoreErrorKind::Conflict,
-                    "consumer enrollment does not match lineage",
-                ));
-            }
-            metadata(ISSUED_KEY)
                 .and_then(decode_issued)
                 .ok_or_else(|| corrupt("missing or malformed consumer issuance mark"))?
         } else {
             0
         };
 
-        let mut view = TransferView(&self.points, &self.head.format_version);
         for (point, value) in &self.points {
             if !point.key.starts_with(b"consumer-invoke-1/") {
                 continue;
@@ -287,6 +317,20 @@ impl LogicalCheckpoint {
                 .ok_or_else(|| corrupt("invalid consumer pin key or issuance mark"))?;
             let pin = decode_pin(value).ok_or_else(|| corrupt("malformed consumer pin"))?;
             check_live_pin(&mut view, &pin)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_generator_export(&self) -> Result<(), StoreError> {
+        let profile = profile_for_format(&self.head.format_version)
+            .ok_or_else(|| corrupt("unknown transfer checkpoint format"))?;
+        let mut view = TransferView::new(&self.points, &self.head.format_version, &self.lineage)?;
+        if profile.supports_generators() {
+            check_artifacts(&self.points, profile)?.validate(&self.points, profile, &mut view)?;
+        }
+        crate::heap::generator_transfer::validate_transfer(&self.points, profile, &mut view)?;
+        if profile.supports_generators() {
+            crate::heap::for_in::validate_transfer(&self.points, profile)?;
         }
         Ok(())
     }
@@ -367,7 +411,9 @@ impl LogicalCheckpoint {
             }
         }
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
-        check_artifacts(&points, profile)?.validate(&points, profile)?;
+        let mut view = TransferView::new(&points, &head.format_version, enrolled_lineage)?;
+        check_artifacts(&points, profile)?.validate(&points, profile, &mut view)?;
+        crate::heap::generator_transfer::validate_transfer(&points, profile, &mut view)?;
         crate::heap::for_in::validate_transfer(&points, profile)?;
         crate::heap::symbol::validate_transfer(&points, profile)?;
         crate::heap::bound_function::validate_transfer(&points, profile)?;

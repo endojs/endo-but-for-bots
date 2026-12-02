@@ -317,10 +317,35 @@ impl<G: StoreGroup> Heap<'_, G> {
         name: Vec<u16>,
         arity: u16,
     ) -> Result<(), StoreError> {
-        let properties = [
-            ("name", Value::String(name)),
-            ("length", Value::Number(f64::from(arity))),
-        ];
+        self.define_function_metadata_properties(
+            id,
+            [
+                ("name", Value::String(name)),
+                ("length", Value::Number(f64::from(arity))),
+            ],
+        )
+    }
+
+    pub(crate) fn define_generator_function_metadata(
+        &mut self,
+        id: ObjectId,
+        name: Vec<u16>,
+        arity: u16,
+    ) -> Result<(), StoreError> {
+        self.define_function_metadata_properties(
+            id,
+            [
+                ("length", Value::Number(f64::from(arity))),
+                ("name", Value::String(name)),
+            ],
+        )
+    }
+
+    fn define_function_metadata_properties(
+        &mut self,
+        id: ObjectId,
+        properties: [(&str, Value); 2],
+    ) -> Result<(), StoreError> {
         let changes = properties.map(|(name, value)| {
             let mut data = vec![FUNCTION_METADATA_TAG];
             data.extend(encode_value(&value));

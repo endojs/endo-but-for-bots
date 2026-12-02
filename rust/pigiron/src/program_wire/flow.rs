@@ -22,7 +22,11 @@ pub(super) fn verify(
     if !matches!(ops.first(), Some(Op::EnterScope(_))) {
         return Err(WireError::ControlFlow);
     }
-    if !is_async && ops.iter().any(|op| matches!(op, Op::Await)) {
+    if ops.iter().any(|op| match op {
+        Op::Await => !is_async,
+        Op::GeneratorStart | Op::Yield | Op::YieldDelegate => true,
+        _ => false,
+    }) {
         return Err(WireError::ControlFlow);
     }
     let mut suspensions = SuspensionMap::default();
@@ -101,6 +105,7 @@ pub(super) fn verify(
                 if let Some(offsets) = offsets {
                     suspensions.sites.push(Suspension {
                         op_index: pc,
+                        requires_empty_completion: false,
                         byte_offset: offsets[pc],
                         operand_count: operand_count as usize,
                         saved_completion_count: s.completions as usize,
@@ -175,7 +180,8 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     Ok(match op {
         Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_) | Load(_)
         | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
-        Initialize(_) | Store(_) | Unary(_) | Key | Await | JumpIfNotNullish(_) => (1, 1),
+        Initialize(_) | Store(_) | Unary(_) | Key | Await | Yield | YieldDelegate
+        | JumpIfNotNullish(_) => (1, 1),
         Get | Delete | Define(_) | Binary(_) | UpdateMember(_) => (2, 1),
         Set => (3, 1),
         ForOfSetMember => (3, 0),
@@ -252,6 +258,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | ForInRepeat
         | ForOfStep
         | ForOfRepeat
+        | GeneratorStart
         | Nop => (0, 0),
     })
 }

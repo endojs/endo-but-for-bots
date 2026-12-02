@@ -4,15 +4,15 @@ use std::collections::BTreeMap;
 
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
-    store::{PointKey, Space, StoreError},
-    vm::{closure_key, transfer_closure_entry, CLOSURE_PREFIX},
+    store::{PointKey, Space, StoreError, StoreGroup},
+    vm::{arrow_this_key, closure_key, transfer_closure_entry, CLOSURE_PREFIX},
 };
 
 use super::{
     compartment::CONSTRUCTOR,
     corrupt,
     method_home::{decode_method_home, method_home_key, METHOD_FUNCTION_TAG, METHOD_HOME_PREFIX},
-    object_key, ObjectId,
+    object_key, Heap, ObjectId,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,9 +22,15 @@ enum HomeKind {
     Arrow,
 }
 
+#[derive(Clone, Copy)]
+struct EntryKind {
+    home: HomeKind,
+    generator: bool,
+}
+
 /// Retain only the flags needed to validate closures after the artifact pass.
 #[derive(Default)]
-pub(crate) struct MethodEntries(BTreeMap<[u8; 32], Vec<HomeKind>>);
+pub(crate) struct MethodEntries(BTreeMap<[u8; 32], Vec<EntryKind>>);
 
 impl MethodEntries {
     pub(crate) fn insert(&mut self, program: &ScriptProgram) -> Result<(), StoreError> {
@@ -36,14 +42,15 @@ impl MethodEntries {
             program
                 .functions()
                 .iter()
-                .map(|function| {
-                    if function.method.is_some() {
+                .map(|function| EntryKind {
+                    home: if function.method.is_some() {
                         HomeKind::Method
                     } else if function.inherits_home {
                         HomeKind::Arrow
                     } else {
                         HomeKind::None
-                    }
+                    },
+                    generator: function.is_generator,
                 })
                 .collect(),
         );
@@ -54,6 +61,7 @@ impl MethodEntries {
         &self,
         points: &BTreeMap<PointKey, Vec<u8>>,
         profile: ScriptProfile,
+        view: &mut impl StoreGroup,
     ) -> Result<(), StoreError> {
         for (key, record) in points {
             if key.space == Space::Heap
@@ -81,7 +89,7 @@ impl MethodEntries {
                 continue;
             }
             if let Some(suffix) = key.key.strip_prefix(CLOSURE_PREFIX) {
-                self.validate_closure(points, ObjectId::read(suffix)?, record)?;
+                self.validate_closure(points, ObjectId::read(suffix)?, record, profile, view)?;
             }
         }
         Ok(())
@@ -92,6 +100,8 @@ impl MethodEntries {
         points: &BTreeMap<PointKey, Vec<u8>>,
         closure: ObjectId,
         record: &[u8],
+        profile: ScriptProfile,
+        view: &mut impl StoreGroup,
     ) -> Result<(), StoreError> {
         let (code, index) = transfer_closure_entry(record)?;
         let kind = *self
@@ -100,15 +110,29 @@ impl MethodEntries {
             .and_then(|entries| entries.get((index - 1) as usize))
             .ok_or_else(|| corrupt("missing verified closure entry in transfer"))?;
         let metadata = points.get(&object_key(closure, 1)).map(Vec::as_slice);
-        if (metadata == Some(&[METHOD_FUNCTION_TAG])) != (kind == HomeKind::Method)
-            || kind == HomeKind::Arrow && metadata != Some(&[4])
+        if (metadata == Some(&[METHOD_FUNCTION_TAG])) != (kind.home == HomeKind::Method)
+            || kind.home == HomeKind::Arrow && metadata != Some(&[4])
         {
             return Err(corrupt(
                 "closure entry disagrees with method brand in transfer",
             ));
         }
+        if kind.generator {
+            let expected = if kind.home == HomeKind::Method {
+                METHOD_FUNCTION_TAG
+            } else {
+                4
+            };
+            if metadata != Some(&[expected])
+                || points.contains_key(&arrow_this_key(closure))
+                || points.contains_key(&object_key(closure, CONSTRUCTOR))
+            {
+                return Err(corrupt("inconsistent generator closure brand in transfer"));
+            }
+            validate_explicit_generator_prototype(points, profile, view, closure)?;
+        }
         let record = points.get(&method_home_key(closure));
-        if kind == HomeKind::None {
+        if kind.home == HomeKind::None {
             return if record.is_none() {
                 Ok(())
             } else {
@@ -125,4 +149,16 @@ impl MethodEntries {
         }
         Ok(())
     }
+}
+
+pub(super) fn validate_explicit_generator_prototype(
+    points: &BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+    view: &mut impl StoreGroup,
+    object: ObjectId,
+) -> Result<(), StoreError> {
+    let prototype = Heap::new(view)
+        .prototype_override(object)?
+        .ok_or_else(|| corrupt("missing explicit generator prototype in transfer"))?;
+    super::for_in::validate_transfer_object(points, &prototype, profile)
 }

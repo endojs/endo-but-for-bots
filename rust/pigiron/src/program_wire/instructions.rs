@@ -173,6 +173,12 @@ pub(super) fn encode_code(
             Throw => 0x33,
             Delete => 0x34,
             Await => 0x35,
+            GeneratorStart | Yield | YieldDelegate if !profile.supports_generators() => {
+                return Err(WireError::Incompatible);
+            }
+            GeneratorStart => 0x6b,
+            Yield => 0x6c,
+            YieldDelegate => 0x6d,
             EnterTry(_) => 0x36,
             CatchEntry(_) => 0x37,
             FinallyEntry(_) => 0x38,
@@ -607,7 +613,10 @@ pub(super) fn decode_code(
             0x68 if profile.has_coalescing() => Op::JumpIfNotNullish(r.u32()?),
             0x69 if profile.has_exponentiation() => Op::GetMemberReference,
             0x6a if profile.has_exponentiation() => Op::SetMemberReference,
-            0x32..=0x6a => return Err(WireError::Incompatible),
+            0x6b if profile.supports_generators() => Op::GeneratorStart,
+            0x6c if profile.supports_generators() => Op::Yield,
+            0x6d if profile.supports_generators() => Op::YieldDelegate,
+            0x32..=0x6d => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

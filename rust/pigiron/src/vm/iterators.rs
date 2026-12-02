@@ -24,7 +24,7 @@ pub(super) fn is_guest_throw(stop: &Stop) -> bool {
     )
 }
 
-fn require_object(value: &Value) -> VmResult<()> {
+pub(super) fn require_object(value: &Value) -> VmResult<()> {
     if !matches!(value, Value::Object(_) | Value::Native(_)) {
         return Err(Stop::TYPE_ERROR);
     }
@@ -54,7 +54,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::Object(object))
     }
 
-    fn iterator_get_method(
+    pub(super) fn iterator_get_method(
         &mut self,
         receiver: &Value,
         key: &PropertyKey,

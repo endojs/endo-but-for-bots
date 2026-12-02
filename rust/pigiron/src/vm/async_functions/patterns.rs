@@ -2,14 +2,13 @@
 
 use crate::compiler::{AwaitSite, BindingMode, Op, PatternOperandKind};
 use crate::heap::continuation::{
-    ReferenceBase, SuspendedLoop, SuspendedPattern, SuspendedReference,
+    ReferenceBase, SuspendedLoop, SuspendedPattern, SuspendedReference, SuspensionId,
 };
 use crate::heap::{ObjectId, Value};
 use crate::store::StoreGroup;
 use crate::vm::iterators::IteratorRecord;
 use crate::vm::patterns::{BindingBase, LivePattern, LiveReference};
 use crate::vm::{invalid_code, scoped_key, Vm, VmResult};
-use pigiron_promise_jobs::ContinuationId;
 
 pub(super) fn check_operands(site: &AwaitSite, operands: &[Value]) -> VmResult<()> {
     for &(index, kind) in &site.operand_kinds {
@@ -34,6 +33,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn capture_patterns(
         &mut self,
         site: &AwaitSite,
+        generator: bool,
     ) -> VmResult<(Vec<SuspendedPattern>, Vec<SuspendedReference>)> {
         check_operands(site, &self.frame.operands)?;
         if self.frame.patterns.len() != site.active_patterns.len()
@@ -67,7 +67,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Err(invalid_code("unexpected open binding iterator"));
                 }
                 for value in [&live.iterator.iterator, &live.iterator.next] {
-                    self.charge(1)?;
+                    if !generator {
+                        self.charge(1)?;
+                    }
                     if let Value::String(units) = value {
                         self.charge_units(units.len())?;
                     }
@@ -92,7 +94,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             let base = match live.base {
                 BindingBase::Scope(scope) => {
-                    self.charge(1)?;
+                    if !generator {
+                        self.charge(1)?;
+                    }
                     ReferenceBase::Scope(scope)
                 }
                 BindingBase::Global => ReferenceBase::Global,
@@ -111,7 +115,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn restore_patterns(
         &mut self,
-        id: ContinuationId,
+        id: SuspensionId,
         prefix: usize,
         site: &AwaitSite,
     ) -> VmResult<Vec<LivePattern>> {
@@ -123,12 +127,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .continuation_pattern(id, index as u32, layout.byte_offset)?;
             let iterator = match encoded {
                 Some(bytes) if layout.may_be_open => {
-                    self.charge(1)?;
+                    if !id.is_generator() {
+                        self.charge(1)?;
+                    }
                     let iterator = self.heap.continuation_iterator_value(&bytes)?;
-                    self.check_restored_value(Some(&iterator))?;
-                    self.charge(1)?;
+                    self.check_frame_value(Some(&iterator), id.is_generator())?;
+                    if !id.is_generator() {
+                        self.charge(1)?;
+                    }
                     let next = self.heap.continuation_next_value(&bytes)?;
-                    self.check_restored_value(Some(&next))?;
+                    self.check_frame_value(Some(&next), id.is_generator())?;
                     IteratorRecord {
                         iterator,
                         next,
@@ -160,7 +168,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn restore_references(
         &mut self,
-        id: ContinuationId,
+        id: SuspensionId,
         prefix: usize,
         site: &AwaitSite,
         scopes: &[Option<ObjectId>],
@@ -181,7 +189,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .and_then(|index| scopes.get(prefix + index))
                 .copied()
                 .flatten();
-            let base = self.validate_reference(base, *mode, name, explicit_scope, scopes)?;
+            let base = self.validate_reference(
+                base,
+                *mode,
+                name,
+                explicit_scope,
+                scopes,
+                id.is_generator(),
+            )?;
             references.push(LiveReference {
                 resolve: layout.resolve,
                 base,
@@ -197,8 +212,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         name: &str,
         explicit_scope: Option<ObjectId>,
         scopes: &[Option<ObjectId>],
+        generator: bool,
     ) -> VmResult<BindingBase> {
-        if let ReferenceBase::Scope(_) = base {
+        if !generator && matches!(base, ReferenceBase::Scope(_)) {
             self.charge(1)?;
         }
         if mode == BindingMode::Initialize {
@@ -214,7 +230,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         // Bindings inside these scopes are stable across guest changes to global properties.
         for scope in scopes.iter().rev().flatten() {
-            self.charge(1)?;
+            if !generator {
+                self.charge(1)?;
+            }
             if self.read_cell(scoped_key(*scope, name))?.is_some() {
                 return if base == ReferenceBase::Scope(*scope) {
                     Ok(BindingBase::Scope(*scope))

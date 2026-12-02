@@ -91,7 +91,8 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::ArrayIterator
         | ObjectKind::MapIterator
         | ObjectKind::SetIterator
-        | ObjectKind::StringIterator => 3,
+        | ObjectKind::StringIterator
+        | ObjectKind::Generator => 3,
     }
 }
 
@@ -748,7 +749,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 | ObjectKind::MapIterator
                 | ObjectKind::Set
                 | ObjectKind::SetIterator
-                | ObjectKind::StringIterator => "[object Object]",
+                | ObjectKind::StringIterator
+                | ObjectKind::Generator => "[object Object]",
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",

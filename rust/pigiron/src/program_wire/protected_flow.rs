@@ -31,6 +31,7 @@ pub(super) struct FunctionContext<'a> {
     pub(super) index: usize,
     pub(super) functions: usize,
     pub(super) is_async: bool,
+    pub(super) is_generator: bool,
     pub(super) has_patterns: bool,
     pub(super) has_spread: bool,
     pub(super) has_object_rest_spread: bool,
@@ -67,6 +68,7 @@ struct Structure<'a> {
     private_paths: Vec<Option<usize>>,
     super_heads: Vec<Option<usize>>,
     body: usize,
+    generator_start: Option<usize>,
 }
 
 impl<'a> Structure<'a> {
@@ -86,10 +88,24 @@ impl<'a> Structure<'a> {
         {
             return Err(WireError::ControlFlow);
         }
+        // The inherited InstantiateBody instruction performs the last step
+        // of declaration instantiation. No guest body evaluation may run before
+        // capture, so the marker must be its immediate successor.
+        let generator_start = context.is_generator.then_some(body + 1);
+        if generator_start.is_some_and(|start| {
+            context.index == 0
+                || context.is_async
+                || !matches!(ops.get(body), Some(InstantiateBody(..)))
+                || !matches!(ops.get(start), Some(GeneratorStart))
+                || start + 1 >= ops.len()
+        }) {
+            return Err(WireError::ControlFlow);
+        }
         let mut expected = vec![None; ops.len()];
         let mut previous = None;
         for (id, r) in regions.iter().enumerate() {
-            if previous.is_some_and(|pc| pc >= r.try_entry)
+            if generator_start.is_some_and(|start| r.try_entry <= start)
+                || previous.is_some_and(|pc| pc >= r.try_entry)
                 || r.end >= ops.len()
                 || r.catch_entry.is_none() && r.finally_entry.is_none()
                 || r.binding.is_some() && r.catch_entry.is_none()
@@ -144,6 +160,7 @@ impl<'a> Structure<'a> {
             private_paths: vec![None; ops.len()],
             super_heads: vec![None; ops.len()],
             body,
+            generator_start,
         };
         let mut path: PhasePath = None;
         let mut depth = 0;
@@ -192,6 +209,12 @@ impl<'a> Structure<'a> {
                 }
                 ReturnFunction if context.index == 0 => return Err(WireError::ControlFlow),
                 Await if !context.is_async => return Err(WireError::ControlFlow),
+                GeneratorStart if generator_start != Some(pc) => {
+                    return Err(WireError::ControlFlow)
+                }
+                Yield | YieldDelegate if generator_start.is_none_or(|start| pc <= start) => {
+                    return Err(WireError::ControlFlow)
+                }
                 EnterScope(names) if names.len() > MAX_SLOTS => return Err(WireError::Bounds),
                 MakeFunction(id) if *id == 0 || *id as usize > context.functions => {
                     return Err(WireError::Format)
@@ -205,7 +228,8 @@ impl<'a> Structure<'a> {
 
         let mut previous = None;
         for (id, d) in destinations.iter().enumerate() {
-            if previous.is_some_and(|pc| pc >= d.offset)
+            if generator_start.is_some_and(|start| d.offset <= start)
+                || previous.is_some_and(|pc| pc >= d.offset)
                 || !matches!(ops.get(d.offset), Some(ReceiveTransfer(i, _)) if *i as usize == id)
                 || d.accumulator.is_some_and(|i| i >= d.completions)
                 || !match ops.get(d.scope) {
@@ -225,6 +249,15 @@ impl<'a> Structure<'a> {
         result.check_patterns(ops, context, &depths)?;
         result.check_private_intervals(ops, context, &depths)?;
         result.check_expression_instructions(ops, context)?;
+        if generator_start.is_some_and(|start| {
+            result.loops.paths[start].is_some()
+                || result.loops.sinks[start].is_some()
+                || result.patterns[start].is_some()
+                || result.private_paths[start].is_some()
+                || result.super_heads[start].is_some()
+        }) {
+            return Err(WireError::ControlFlow);
+        }
         let catch_scopes: BTreeSet<_> = regions
             .iter()
             .filter(|r| r.patterned_catch)
@@ -292,6 +325,7 @@ impl<'a> Structure<'a> {
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
                     || (pc < body) != (to < body)
                     || to == body
+                    || generator_start.is_some_and(|start| (pc > start) != (to > start))
                     || catch_scopes.contains(&to)
                     || result.private_paths[to] != result.private_paths[pc]
                     || matches!(ops[to], SpreadEnd | ObjectLiteralEnd | SuperHeadBegin)
@@ -572,6 +606,8 @@ fn can_throw(op: &Op) -> bool {
         | Construct(_)
         | DeclareGlobalFunction(_)
         | Await
+        | Yield
+        | YieldDelegate
         | ForOfSetMember
         | PatternAcquire(_)
         | PatternNext(_)
@@ -1050,7 +1086,7 @@ pub(super) fn verify(
         initial.scope = Some(ops.len());
     }
     flow.edge(0, initial, 0)?;
-    let mut awaits = BTreeMap::new();
+    let mut captures = BTreeMap::new();
     while let Some((pc, mut layout, tail)) = flow.queue.pop() {
         let op = &ops[pc];
         let pattern = flow.structure.patterns[pc];
@@ -1460,8 +1496,32 @@ pub(super) fn verify(
                     .checked_sub(1)
                     .ok_or(WireError::ControlFlow)?;
             }
+            GeneratorStart => {
+                if layout.scope != Some(flow.structure.body)
+                    || layout.operands != 0
+                    || layout.completions != 0
+                    || layout.references != 0
+                    || layout.kinds != 0
+                    || layout.private != 0
+                    || layout.expressions != 0
+                    || layout.super_head.is_some()
+                    || path.is_some()
+                    || loop_path.is_some()
+                    || pattern.is_some()
+                    || tail != 0
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                captures.insert(pc, layout);
+            }
+            Yield | YieldDelegate => {
+                flow.route_at(pc, true, layout, tail, CompletionKind::Return, None)?;
+                if offsets.is_some() {
+                    captures.insert(pc, layout);
+                }
+            }
             Await if offsets.is_some() => {
-                awaits.insert(pc, layout);
+                captures.insert(pc, layout);
             }
             _ => {}
         }
@@ -1479,6 +1539,14 @@ pub(super) fn verify(
         {
             flow.edge(*target as usize, layout, tail)?;
         }
+    }
+
+    if flow
+        .structure
+        .generator_start
+        .is_some_and(|start| !captures.contains_key(&start))
+    {
+        return Err(WireError::ControlFlow);
     }
 
     let mut result = SuspensionMap::default();
@@ -1535,7 +1603,7 @@ pub(super) fn verify(
         } else {
             None
         };
-        for (pc, layout) in awaits {
+        for (pc, layout) in captures {
             if layout.expressions != 0 {
                 let expressions = flow.expression_operands(layout.expressions);
                 *flow.budget = flow
@@ -1624,6 +1692,7 @@ pub(super) fn verify(
             }
             result.sites.push(Suspension {
                 op_index: pc,
+                requires_empty_completion: matches!(ops[pc], GeneratorStart),
                 byte_offset: offsets[pc],
                 operand_count: layout.operands,
                 saved_completion_count: layout.completions,

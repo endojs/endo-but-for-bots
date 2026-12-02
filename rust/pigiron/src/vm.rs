@@ -17,7 +17,8 @@ pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
     BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
     CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
-    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
+    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -27,6 +28,9 @@ pub use consumer_pins::{
 };
 mod for_in;
 mod for_of;
+mod generators;
+#[cfg(feature = "browser-cli")]
+pub(crate) use generators::validate_generator_frame;
 mod iterators;
 mod math;
 mod native;
@@ -342,6 +346,14 @@ pub fn create_aggregate_error_compartment(
         ScriptProfile::AggregateError,
     )
 }
+/// Provision a compartment with Generators.
+pub fn create_generators_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Generators)
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -603,6 +615,7 @@ fn execute_granted_delivery(
         ),
         call_depth: 0,
         active_array_iterators: Vec::new(),
+        executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         meter_artifact_loads: false,
@@ -714,6 +727,7 @@ impl From<crate::heap::SetHeapError> for Stop {
 
 enum Instruction {
     Next,
+    Suspend(Value),
     Return(Value),
     EndPhase(u32),
     Transfer(PendingKind),
@@ -737,6 +751,7 @@ struct Frame {
     completion: Option<Value>,
     saved_completions: Vec<Option<Value>>,
     async_activation: Option<async_functions::Activation>,
+    generator_activation: Option<generators::Activation>,
     protected: protected::ProtectedFrame,
     loops: Vec<for_of::LiveLoop>,
     spreads: Vec<spread::ActiveSpread>,
@@ -766,6 +781,7 @@ impl Frame {
             completion: None,
             saved_completions: Vec::new(),
             async_activation: None,
+            generator_activation: None,
             protected,
             loops: Vec::new(),
             spreads: Vec::new(),
@@ -782,6 +798,7 @@ struct Vm<'a, G: StoreGroup> {
     frame: Frame,
     call_depth: u32,
     active_array_iterators: Vec<ObjectId>,
+    executing_generators: Vec<ObjectId>,
     aggregate_error_list: realm::native_errors::ListUsage,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     meter_artifact_loads: bool,
@@ -1129,6 +1146,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(1)?;
             let step = match self.execute_instruction(program, function, ops, op, index, &mut pc) {
                 Ok(Instruction::Next) => None,
+                Ok(Instruction::Suspend(value)) => return Ok(value),
                 Ok(Instruction::Return(value))
                     if !self.profile.has_protected() || function == 0 =>
                 {
@@ -1578,6 +1596,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .take()
                     .ok_or_else(|| invalid_code("missing formal argument cursor"))?;
                 return Ok(Instruction::Next);
+            }
+            Op::GeneratorStart => return self.generator_start(program, index),
+            Op::Yield => {
+                let value = self.pop()?;
+                return self.generator_yield(program, index, value);
+            }
+            Op::YieldDelegate => {
+                let value = self.pop()?;
+                return self.generator_yield_delegate(program, index, value);
             }
             Op::Await => {
                 let operand = self.pop()?;

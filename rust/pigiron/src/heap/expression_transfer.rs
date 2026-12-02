@@ -6,7 +6,9 @@ use pigiron_promise_codec as codec;
 use pigiron_promise_jobs::{ContinuationId, JobKind, PromiseState, ReactionAction, ReactionBranch};
 
 use super::{
-    continuation::{self, ResumeOwner, SuspendedHeader, SuspendedSpread},
+    continuation::{
+        self, FrameLayout, ResumeOwner, SuspendedHeader, SuspendedSpread, SuspensionId,
+    },
     corrupt, decode_value_for_profile,
     for_in::validate_transfer_object,
     promise::{MAX_PROMISE_JOBS, MAX_PROMISE_REACTIONS},
@@ -43,6 +45,7 @@ impl<'a> ExpressionTransfer<'a> {
         let mut private_points = 0;
         for (key, data) in points {
             if key.key.starts_with(b"script-async-object-literal/")
+                || key.key.starts_with(b"script-generator-object-literal/")
                 || key.key.starts_with(b"script-object-literal-owner/")
             {
                 if key.space != Space::Execution || !profile.has_object_rest_spread() {
@@ -62,6 +65,7 @@ impl<'a> ExpressionTransfer<'a> {
                 SPREAD_RECEIVER_PREFIX,
                 SPREAD_ENTRY_PREFIX,
                 SLOT,
+                b"script-generator-spread/",
             ]
             .iter()
             .any(|prefix| key.key.starts_with(prefix))
@@ -146,8 +150,9 @@ impl<'a> ExpressionTransfer<'a> {
 
     pub(super) fn validate_frame(
         &mut self,
-        frame: u64,
-        header: &SuspendedHeader,
+        id: SuspensionId,
+        header: &FrameLayout,
+        async_header: Option<&SuspendedHeader>,
         site: &AwaitSite,
     ) -> Result<(), StoreError> {
         if site.active_spreads.len() != header.spread_count as usize {
@@ -162,12 +167,14 @@ impl<'a> ExpressionTransfer<'a> {
         {
             return Ok(());
         }
-        self.frame_owner(frame, header)?;
+        if let SuspensionId::Async(frame) = id {
+            self.frame_owner(
+                frame.0,
+                async_header.ok_or_else(|| corrupt("missing async transfer header"))?,
+            )?;
+        }
         for &(position, kind) in &site.expression_operands {
-            let bytes = self.read(continuation::operand_key(
-                ContinuationId(frame),
-                position as u32,
-            ))?;
+            let bytes = self.read(continuation::operand_key(id, position as u32))?;
             if bytes.len() > MAX_SPREAD_VALUE_BYTES {
                 return Err(corrupt("oversized continuation expression operand"));
             }
@@ -175,25 +182,36 @@ impl<'a> ExpressionTransfer<'a> {
             continuation::check_expression_operand(kind, &value)?;
             validate_transfer_object(self.points, &value, self.profile)?;
         }
-        self.check_literal_roles(ContinuationId(frame), &site.active_object_literals)?;
+        self.check_literal_roles(id, &site.active_object_literals)?;
         let mut entries = 0u32;
         let mut bytes = 0u32;
         for (slot, layout) in (0u32..).zip(&site.active_spreads) {
-            let link = SuspendedSpread::decode(
-                self.read(continuation::spread_key(ContinuationId(frame), slot))?,
-            )?;
+            let link = SuspendedSpread::decode(self.read(continuation::spread_key(id, slot))?)?;
             if link.builder > self.last
                 || link.begin_offset != layout.byte_offset
                 || !self.owners.insert(link.builder)
             {
                 return Err(corrupt("invalid spread slot ownership in transfer"));
             }
-            let id = link.builder;
-            let h =
-                SpreadHeader::decode(self.read(spread_key(SPREAD_BUILDER_PREFIX, id, None))?)?;
+            let builder = link.builder;
+            let h = SpreadHeader::decode(self.read(spread_key(
+                SPREAD_BUILDER_PREFIX,
+                builder,
+                None,
+            ))?)?;
             if h.begin != layout.byte_offset
                 || h.kind != layout.kind
-                || h.owner != (SpreadOwner::Suspended { frame, slot })
+                || h.owner
+                    != (match id {
+                        SuspensionId::Async(frame) => SpreadOwner::Suspended {
+                            frame: frame.0,
+                            slot,
+                        },
+                        SuspensionId::Generator(_) => SpreadOwner::Generator {
+                            frame: id.word(),
+                            slot,
+                        },
+                    })
             {
                 return Err(corrupt("inconsistent spread header and slot in transfer"));
             }
@@ -206,24 +224,22 @@ impl<'a> ExpressionTransfer<'a> {
                 .filter(|n| *n <= MAX_SPREAD_TOTAL_BYTES)
                 .ok_or_else(|| corrupt("spread activation byte limit in transfer"))?;
             self.visited += 2;
-            self.check_values(id, h)?;
+            self.check_values(builder, h)?;
         }
         Ok(())
     }
 
     fn check_literal_roles(
         &mut self,
-        frame: ContinuationId,
+        id: SuspensionId,
         layouts: &[crate::compiler::ActiveObjectLiteral],
     ) -> Result<(), StoreError> {
         use super::{
-            continuation::{ObjectLiteralOwner, SuspendedObjectLiteral},
-            object_key,
-            property::EXTENSIBILITY_PREFIX,
+            continuation::SuspendedObjectLiteral, object_key, property::EXTENSIBILITY_PREFIX,
         };
         for (slot, layout) in (0u32..).zip(layouts) {
             let role = SuspendedObjectLiteral::decode(
-                self.read(continuation::object_literal_key(frame, slot))?,
+                self.read(continuation::object_literal_key(id, slot))?,
             )?;
             if role.begin_offset != layout.byte_offset
                 || role.operand as usize != layout.operand
@@ -233,7 +249,7 @@ impl<'a> ExpressionTransfer<'a> {
                     "invalid object literal path or duplicate target in transfer",
                 ));
             }
-            let saved = self.read(continuation::operand_key(frame, role.operand))?;
+            let saved = self.read(continuation::operand_key(id, role.operand))?;
             if saved.strip_prefix(&[6]) != Some(role.target.to_bytes().as_slice())
                 || self.read(object_key(role.target, 1))? != [1]
                 || self
@@ -244,10 +260,8 @@ impl<'a> ExpressionTransfer<'a> {
                     "inconsistent private object literal target in transfer",
                 ));
             }
-            let owner = ObjectLiteralOwner::decode(
-                self.read(continuation::object_literal_owner_key(role.target))?,
-            )?;
-            if owner != (ObjectLiteralOwner { frame, slot }) {
+            let owner = self.read(continuation::object_literal_owner_key(role.target))?;
+            if owner != id.literal_owner(slot) {
                 return Err(corrupt(
                     "inconsistent private object literal target in transfer",
                 ));

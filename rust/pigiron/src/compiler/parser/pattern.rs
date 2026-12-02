@@ -1,8 +1,10 @@
-use super::{strict_binding_name, Expr, FunctionKind, Lexeme, Parsed, Parser, Token};
+use super::{
+    strict_binding_name, Expr, FunctionFlavor, FunctionKind, Lexeme, Parsed, Parser, Token,
+};
 use super::{
     ArrowSyntax, Binary, BindingMode, BindingSyntax, BitwiseSyntax, CoalescingSyntax,
-    ExponentiationSyntax, Form, FormalLayout, MethodKind, ObjectMethodSyntax, Op, SourceLimit,
-    Syntax,
+    ExponentiationSyntax, Form, FormalLayout, GeneratorSyntax, MethodKind, ObjectMethodSyntax, Op,
+    SourceLimit, Syntax,
 };
 use std::collections::BTreeSet;
 
@@ -275,6 +277,7 @@ impl Parser {
             Ok(name)
         } else {
             Err(match origin {
+                BindingOrigin::Ordinary if self.reserved_yield_identifier(&name) => GeneratorSyntax,
                 BindingOrigin::Ordinary => Syntax,
                 BindingOrigin::Arrow => ArrowSyntax,
                 BindingOrigin::Method => ObjectMethodSyntax,
@@ -357,6 +360,9 @@ impl Parser {
                 if self.is(",") {
                     return Err(BindingSyntax);
                 }
+                if self.formal_yield_forbidden && self.is("=") {
+                    return Err(GeneratorSyntax);
+                }
                 self.expect("]")?;
                 break;
             }
@@ -405,6 +411,9 @@ impl Parser {
                 }
                 if self.eat("...") {
                     rest = Some(self.binding_pattern_with_origin(origin)?);
+                    if self.formal_yield_forbidden && (self.is(",") || self.is("=")) {
+                        return Err(GeneratorSyntax);
+                    }
                     self.expect(")")?;
                     break;
                 }
@@ -458,7 +467,7 @@ impl Parser {
     pub(super) fn patterned_function(
         &mut self,
         formals: Formals,
-        is_async: bool,
+        flavor: FunctionFlavor,
         is_arrow: bool,
         concise: bool,
         method: Option<MethodKind>,
@@ -473,6 +482,8 @@ impl Parser {
                 ArrowSyntax
             } else if method.is_some() {
                 ObjectMethodSyntax
+            } else if flavor == FunctionFlavor::Generator {
+                GeneratorSyntax
             } else {
                 Syntax
             });
@@ -487,7 +498,7 @@ impl Parser {
         };
         let parameters = formals.bound_names.clone();
         let formals = (!formals.simple).then_some(formals);
-        self.function_body(parameters, names, is_async, kind, concise, formals)
+        self.function_body(parameters, names, flavor, kind, concise, formals)
     }
 
     pub(super) fn lower_formals(&mut self, formals: Formals) -> FormalLayout {

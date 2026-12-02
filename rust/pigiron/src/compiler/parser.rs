@@ -10,7 +10,7 @@ use super::{
     Binary, Binding, BindingMode,
     CompileError::{
         self, ArrowSyntax, BindingSyntax, BitwiseSyntax, CoalescingSyntax, ExponentiationSyntax,
-        ObjectMethodSyntax, SourceLimit, SwitchSyntax, Syntax, Unsupported,
+        GeneratorSyntax, ObjectMethodSyntax, SourceLimit, SwitchSyntax, Syntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
@@ -51,6 +51,7 @@ enum Form {
     Unary(Unary, Box<Expr>),
     Update(UpdateMode, Box<Expr>),
     Await(Box<Expr>),
+    Yield(Option<Box<Expr>>, bool),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Logical(bool, Box<Expr>, Box<Expr>),
     Coalesce(Box<Expr>, Box<Expr>),
@@ -191,6 +192,13 @@ impl FunctionKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FunctionFlavor {
+    Ordinary,
+    Async,
+    Generator,
+}
+
 #[derive(Default)]
 struct ListDeclarations {
     bindings: Vec<Binding>,
@@ -239,6 +247,8 @@ pub(super) struct Parser {
     super_allowed: bool,
     formal_await_forbidden: bool,
     await_allowed: bool,
+    yield_allowed: bool,
+    formal_yield_forbidden: bool,
     in_allowed: bool,
     for_target: bool,
     vars: Vec<String>,
@@ -280,6 +290,8 @@ impl Parser {
             super_allowed: false,
             formal_await_forbidden: false,
             await_allowed: false,
+            yield_allowed: false,
+            formal_yield_forbidden: false,
             in_allowed: true,
             for_target: false,
             vars: Vec::new(),
@@ -378,6 +390,9 @@ impl Parser {
 
     fn statement_list(&mut self, scope: Scope<'_>) -> Parsed<bool> {
         let enter_at = self.enter_scope(Vec::new());
+        if matches!(scope, Scope::Function(..)) && self.yield_allowed {
+            self.ops.push(Op::GeneratorStart);
+        }
         let mut declarations = ListDeclarations::default();
         let var_start = self.vars.len();
         let reachable = self.list_items(scope, &mut declarations, false)?;
@@ -477,9 +492,7 @@ impl Parser {
             } else if self.is("function") || self.profile.has_async() && self.async_function() {
                 let is_async = self.eat("async");
                 self.expect("function")?;
-                if self.is("*") {
-                    return Err(Unsupported);
-                }
+                let flavor = self.function_flavor(is_async)?;
                 let name = self.binding_name()?;
                 if declarations.lexicals.contains(&name) {
                     return Err(duplicate_name_error);
@@ -498,7 +511,7 @@ impl Parser {
                         },
                     );
                 }
-                let index = self.nested(|parser| parser.function(is_async))?;
+                let index = self.nested(|parser| parser.function(flavor))?;
                 self.name_function(index, name.encode_utf16());
                 if body_function {
                     declarations.body_functions.insert(name, index);
@@ -635,6 +648,9 @@ impl Parser {
                 unreachable!();
             };
             self.expect(":")?;
+            if self.reserved_yield_identifier(&name) {
+                return Err(GeneratorSyntax);
+            }
             if !strict_reference_name(&name, self.await_allowed)
                 || self
                     .protected
@@ -1576,7 +1592,25 @@ impl Parser {
         self.ops.push(Op::LeaveScope);
     }
 
-    fn function(&mut self, is_async: bool) -> Parsed<u32> {
+    fn function_flavor(&mut self, is_async: bool) -> Parsed<FunctionFlavor> {
+        if self.eat("*") {
+            if is_async || !self.profile.supports_generators() {
+                return Err(Unsupported);
+            }
+            Ok(FunctionFlavor::Generator)
+        } else if is_async {
+            Ok(FunctionFlavor::Async)
+        } else {
+            Ok(FunctionFlavor::Ordinary)
+        }
+    }
+
+    fn function(&mut self, flavor: FunctionFlavor) -> Parsed<u32> {
+        let is_async = flavor == FunctionFlavor::Async;
+        let enclosing_yield =
+            mem::replace(&mut self.yield_allowed, flavor == FunctionFlavor::Generator);
+        let enclosing_formal_yield =
+            mem::replace(&mut self.formal_yield_forbidden, self.yield_allowed);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         self.expect("(")?;
@@ -1589,8 +1623,10 @@ impl Parser {
             self.new_target_allowed = outer_new_target;
             self.await_allowed = enclosing_await;
             self.formal_await_forbidden = enclosing_formal_await;
+            self.yield_allowed = enclosing_yield;
+            self.formal_yield_forbidden = enclosing_formal_yield;
             self.expect("{")?;
-            return self.patterned_function(formals, is_async, false, false, None);
+            return self.patterned_function(formals, flavor, false, false, None);
         }
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
@@ -1610,11 +1646,13 @@ impl Parser {
         }
         self.await_allowed = enclosing_await;
         self.formal_await_forbidden = enclosing_formal_await;
+        self.yield_allowed = enclosing_yield;
+        self.formal_yield_forbidden = enclosing_formal_yield;
         self.expect("{")?;
         self.function_body(
             parameters,
             names,
-            is_async,
+            flavor,
             FunctionKind::Ordinary,
             false,
             None,
@@ -1625,11 +1663,13 @@ impl Parser {
         &mut self,
         parameters: Vec<String>,
         names: BTreeSet<String>,
-        is_async: bool,
+        flavor: FunctionFlavor,
         kind: FunctionKind,
         concise: bool,
         formals: Option<Formals>,
     ) -> Parsed<u32> {
+        let is_async = flavor == FunctionFlavor::Async;
+        let is_generator = flavor == FunctionFlavor::Generator;
         let is_arrow = kind.is_arrow();
         let method = kind.method();
         let inherits_home = is_arrow && self.super_allowed;
@@ -1641,6 +1681,7 @@ impl Parser {
             formals: None,
             ops: Vec::new(),
             is_async,
+            is_generator,
             is_arrow,
             has_self_binding: false,
             method,
@@ -1649,6 +1690,8 @@ impl Parser {
         let enclosing_in = self.in_allowed;
         self.in_allowed = !concise || enclosing_in;
         let enclosing_vars = mem::take(&mut self.vars);
+        let enclosing_yield = mem::replace(&mut self.yield_allowed, is_generator);
+        let enclosing_formal_yield = mem::take(&mut self.formal_yield_forbidden);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         let enclosing_new_target = self.new_target_allowed;
@@ -1672,6 +1715,8 @@ impl Parser {
         self.super_allowed = enclosing_super;
         self.formal_await_forbidden = enclosing_formal_await;
         self.await_allowed = enclosing_await;
+        self.yield_allowed = enclosing_yield;
+        self.formal_yield_forbidden = enclosing_formal_yield;
         self.in_allowed = enclosing_in;
         self.vars = enclosing_vars;
         self.loop_depth = enclosing_loop_depth;
@@ -1690,6 +1735,7 @@ impl Parser {
             formals,
             ops: mem::replace(&mut self.ops, enclosing_ops),
             is_async,
+            is_generator,
             is_arrow,
             has_self_binding: false,
             method,
@@ -2053,8 +2099,13 @@ impl Parser {
         self.tables[function] = tables;
     }
 
+    fn reserved_yield_identifier(&self, name: &str) -> bool {
+        name == "yield" && self.profile.supports_generators()
+    }
+
     fn binding_name(&mut self) -> Parsed<String> {
         match self.next() {
+            Token::Name(name, _) if self.reserved_yield_identifier(&name) => Err(GeneratorSyntax),
             Token::Name(name, _) if strict_binding_name(&name, self.await_allowed) => Ok(name),
             Token::Punct("{" | "[" | "...") => Err(Unsupported),
             _ => Err(Syntax),
@@ -2126,6 +2177,13 @@ impl Parser {
     }
 
     fn arrow(&mut self, is_async: bool) -> Parsed<Expr> {
+        let flavor = if is_async {
+            FunctionFlavor::Async
+        } else {
+            FunctionFlavor::Ordinary
+        };
+        let enclosing_formal_yield = self.formal_yield_forbidden;
+        self.formal_yield_forbidden |= self.yield_allowed;
         if is_async {
             self.expect("async")?;
         }
@@ -2138,10 +2196,10 @@ impl Parser {
             self.expect("=>")?;
             self.await_allowed = enclosing_await;
             self.formal_await_forbidden = enclosing_formal_await;
+            self.formal_yield_forbidden = enclosing_formal_yield;
             let concise = !self.eat("{");
-            let index = self.nested(|parser| {
-                parser.patterned_function(formals, is_async, true, concise, None)
-            })?;
+            let index = self
+                .nested(|parser| parser.patterned_function(formals, flavor, true, concise, None))?;
             return Expr::new(Form::Literal(Op::MakeFunction(index)), 0);
         }
         let mut parameters = Vec::new();
@@ -2171,6 +2229,7 @@ impl Parser {
         self.expect("=>")?;
         self.await_allowed = enclosing_await;
         self.formal_await_forbidden = enclosing_formal_await;
+        self.formal_yield_forbidden = enclosing_formal_yield;
         let concise = !self.eat("{");
         let kind = if simple {
             FunctionKind::Arrow
@@ -2178,7 +2237,7 @@ impl Parser {
             FunctionKind::NonSimpleArrow
         };
         let index = self.nested(|parser| {
-            parser.function_body(parameters, names, is_async, kind, concise, None)
+            parser.function_body(parameters, names, flavor, kind, concise, None)
         })?;
         if !simple {
             return Err(Unsupported);
@@ -2255,12 +2314,15 @@ impl Parser {
     }
 
     fn pratt(&mut self, minimum: u8) -> Parsed<Expr> {
-        let arrow = if minimum <= 2 && self.profile.has_bindings() {
+        let is_yield = minimum <= 2 && self.yield_allowed && self.is("yield");
+        let arrow = if !is_yield && minimum <= 2 && self.profile.has_bindings() {
             self.arrow_head()?
         } else {
             None
         };
-        let mut left = if let Some(is_async) = arrow {
+        let mut left = if is_yield {
+            self.yield_expression()?
+        } else if let Some(is_async) = arrow {
             self.arrow(is_async)?
         } else if minimum <= 2
             && self.profile.has_object_rest_spread()
@@ -2295,9 +2357,8 @@ impl Parser {
                 left
             }
         };
-        // An ungrouped arrow participates in a sequence, but is not an operand
-        // of a higher-precedence operator. Its concise body parses those itself.
-        if arrow.is_some() && (!self.is(",") || minimum > 1) {
+        // An ungrouped arrow or yield only participates in the outer sequence.
+        if (is_yield || arrow.is_some()) && (!self.is(",") || minimum > 1) {
             return Ok(left);
         }
         loop {
@@ -2477,6 +2538,46 @@ impl Parser {
         })
     }
 
+    fn yield_expression(&mut self) -> Parsed<Expr> {
+        if self.formal_yield_forbidden {
+            return Err(GeneratorSyntax);
+        }
+        self.expect("yield")?;
+        let followed_by_line_break = self.tokens[self.offset].line_break;
+        if followed_by_line_break && self.is("*") {
+            return Err(GeneratorSyntax);
+        }
+        let delegate = self.eat("*");
+        let operand = if delegate
+            || !followed_by_line_break
+                && matches!(
+                    self.token(),
+                    Token::Name(..)
+                        | Token::Number(_)
+                        | Token::String(_)
+                        | Token::Punct("(" | "{" | "[" | "+" | "-" | "!" | "~" | "++" | "--" | "/")
+                )
+                && !(self.is("in") || self.is("instanceof"))
+        {
+            let operand = self.expression(2).map_err(|error| match error {
+                Syntax => GeneratorSyntax,
+                other => other,
+            })?;
+            Some(Box::new(operand))
+        } else {
+            if !followed_by_line_break
+                && (self.is("=>")
+                    || self.is("?")
+                    || self.infix().is_some_and(|(_, precedence)| precedence > 1))
+            {
+                return Err(GeneratorSyntax);
+            }
+            None
+        };
+        let depth = operand.as_ref().map_or(0, |expr| expr.depth);
+        Expr::new(Form::Yield(operand, delegate), depth)
+    }
+
     fn prefix(&mut self) -> Parsed<Expr> {
         match self.next() {
             Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
@@ -2508,12 +2609,16 @@ impl Parser {
                         };
                     }
                     "function" if !escaped => {
+                        let flavor = self.function_flavor(false)?;
                         let name = if self.is("(") {
                             None
                         } else if self.profile.has_bindings() && !self.is("*") {
                             let Token::Name(name, _) = self.next() else {
                                 return Err(Syntax);
                             };
+                            if self.reserved_yield_identifier(&name) {
+                                return Err(GeneratorSyntax);
+                            }
                             if !strict_binding_name(&name, false) {
                                 return Err(Syntax);
                             }
@@ -2521,7 +2626,7 @@ impl Parser {
                         } else {
                             return Err(Unsupported);
                         };
-                        let index = self.nested(|parser| parser.function(false))?;
+                        let index = self.nested(|parser| parser.function(flavor))?;
                         if let Some(name) = name {
                             self.name_function(index, name.encode_utf16());
                             self.functions[(index - 1) as usize].has_self_binding = true;
@@ -2538,7 +2643,9 @@ impl Parser {
                         if !self.is("(") {
                             return Err(Unsupported);
                         }
-                        Op::MakeFunction(self.nested(|parser| parser.function(true))?)
+                        Op::MakeFunction(
+                            self.nested(|parser| parser.function(FunctionFlavor::Async))?,
+                        )
                     }
                     "await" if self.formal_await_forbidden => return Err(ArrowSyntax),
                     "await" if self.await_allowed => {
@@ -2563,6 +2670,7 @@ impl Parser {
                     {
                         return Err(Unsupported)
                     }
+                    "yield" if self.profile.supports_generators() => return Err(GeneratorSyntax),
                     _ if reserved(&name) => return Err(Syntax),
                     _ => return Expr::new(Form::Name(name), 0),
                 };
@@ -2783,19 +2891,21 @@ impl Parser {
         let has_methods = self.profile.has_object_methods();
         let mut prefix = None;
         if has_methods {
-            if self.is("*") {
-                return Err(Unsupported);
-            }
-            if let Some(next) = self.tokens.get(self.offset + 1).filter(|next| {
+            if self.eat("*") {
+                if !self.profile.supports_generators() {
+                    return Err(Unsupported);
+                }
+                prefix = Some((MethodKind::Ordinary, FunctionFlavor::Generator));
+            } else if let Some(next) = self.tokens.get(self.offset + 1).filter(|next| {
                 matches!(
                     next.token,
                     Token::Name(..) | Token::String(_) | Token::Number(_) | Token::Punct("[" | "*")
                 )
             }) {
-                if self.is("get") {
-                    prefix = Some((MethodKind::Getter, false));
+                let modifier = if self.is("get") {
+                    Some((MethodKind::Getter, FunctionFlavor::Ordinary))
                 } else if self.is("set") {
-                    prefix = Some((MethodKind::Setter, false));
+                    Some((MethodKind::Setter, FunctionFlavor::Ordinary))
                 } else if self.is("async") {
                     if next.line_break {
                         return Err(ObjectMethodSyntax);
@@ -2803,11 +2913,14 @@ impl Parser {
                     if matches!(next.token, Token::Punct("*")) {
                         return Err(Unsupported);
                     }
-                    prefix = Some((MethodKind::Ordinary, true));
+                    Some((MethodKind::Ordinary, FunctionFlavor::Async))
+                } else {
+                    None
+                };
+                if modifier.is_some() {
+                    self.next();
+                    prefix = modifier;
                 }
-            }
-            if prefix.is_some() {
-                self.next();
             }
         }
         let key_token = self.offset;
@@ -2835,9 +2948,10 @@ impl Parser {
         };
 
         if has_methods && (prefix.is_some() || self.is("(")) {
-            let (method, is_async) = prefix.unwrap_or((MethodKind::Ordinary, false));
+            let (method, flavor) =
+                prefix.unwrap_or((MethodKind::Ordinary, FunctionFlavor::Ordinary));
             self.expect("(")?;
-            let index = self.nested(|parser| parser.object_method(method, is_async))?;
+            let index = self.nested(|parser| parser.object_method(method, flavor))?;
             return Ok(ObjectProperty::Method(key.key_expression()?, index));
         }
         if self.eat(":") {
@@ -2888,7 +3002,12 @@ impl Parser {
         Err(Syntax)
     }
 
-    fn object_method(&mut self, method: MethodKind, is_async: bool) -> Parsed<u32> {
+    fn object_method(&mut self, method: MethodKind, flavor: FunctionFlavor) -> Parsed<u32> {
+        let is_async = flavor == FunctionFlavor::Async;
+        let enclosing_yield =
+            mem::replace(&mut self.yield_allowed, flavor == FunctionFlavor::Generator);
+        let enclosing_formal_yield =
+            mem::replace(&mut self.formal_yield_forbidden, self.yield_allowed);
         let enclosing_super = mem::replace(&mut self.super_allowed, true);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         let enclosing_formal_await = mem::replace(&mut self.formal_await_forbidden, is_async);
@@ -2897,10 +3016,12 @@ impl Parser {
         self.super_allowed = enclosing_super;
         self.await_allowed = enclosing_await;
         self.formal_await_forbidden = enclosing_formal_await;
+        self.yield_allowed = enclosing_yield;
+        self.formal_yield_forbidden = enclosing_formal_yield;
         self.new_target_allowed = enclosing_new_target;
         let formals = formals?;
         self.expect("{")?;
-        self.patterned_function(formals, is_async, false, false, Some(method))
+        self.patterned_function(formals, flavor, false, false, Some(method))
     }
 
     fn jump(&mut self, op: Op) -> usize {
@@ -2969,6 +3090,18 @@ impl Parser {
             Form::Construct(target, arguments) => {
                 self.lower(*target);
                 self.lower_list(SpreadKind::Construct, arguments);
+            }
+            Form::Yield(operand, delegate) => {
+                if let Some(operand) = operand {
+                    self.lower(*operand);
+                } else {
+                    self.ops.push(Op::Undefined);
+                }
+                self.ops.push(if delegate {
+                    Op::YieldDelegate
+                } else {
+                    Op::Yield
+                });
             }
             Form::Await(operand) => {
                 self.lower(*operand);

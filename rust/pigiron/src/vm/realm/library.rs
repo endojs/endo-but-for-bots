@@ -3,6 +3,7 @@
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
 use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
+use crate::vm::generators::GeneratorMethod;
 use crate::vm::native::argument;
 
 const MAX_ARRAY_WORK: u32 = 65_536;
@@ -106,6 +107,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Set.prototype.union" => self.compose_set(receiver, input, SetComposition::Union),
             "SetIteratorPrototype.next" => self.set_iterator_next(receiver),
+            "Generator.prototype.next" => {
+                self.generator_resume(receiver, args, GeneratorMethod::Next)
+            }
+            "Generator.prototype.return" => {
+                self.generator_resume(receiver, args, GeneratorMethod::Return)
+            }
+            "Generator.prototype.throw" => {
+                self.generator_resume(receiver, args, GeneratorMethod::Throw)
+            }
             "Boolean.prototype.valueOf" | "Boolean.prototype.toString" => {
                 let boolean = self.this_boolean_value(receiver)?;
                 if id.name() == "Boolean.prototype.valueOf" {

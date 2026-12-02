@@ -177,7 +177,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                         value => value,
                     });
                 }
-                self.default_binding_prototype(*id)
+                let default = self.default_binding_prototype(*id)?;
+                if self.profile.supports_generators()
+                    && (default == self.realm_intrinsic("Generator.prototype")
+                        || default == self.realm_intrinsic("GeneratorFunction.prototype"))
+                {
+                    return Err(invalid_code("missing explicit generator prototype"));
+                }
+                Ok(default)
             }
             Value::Native(Native::ByteOut { identity, tag }) => {
                 self.endowment_home(*identity, *tag)?;
@@ -201,6 +208,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.realm_intrinsic("Compartment.prototype")
             }
             ObjectKind::Ordinary => self.realm_intrinsic("Object.prototype"),
+            ObjectKind::Generator => self.realm_intrinsic("Generator.prototype"),
             ObjectKind::Array => self.realm_intrinsic("Array.prototype"),
             ObjectKind::ArrayIterator => self.realm_intrinsic("ArrayIteratorPrototype"),
             ObjectKind::MapIterator => self.realm_intrinsic("MapIteratorPrototype"),
@@ -222,27 +230,29 @@ impl<G: StoreGroup> Vm<'_, G> {
                 {
                     return Err(invalid_code("missing explicit bound function prototype"));
                 }
-                let is_async = if (self.profile.has_promise_methods()
+                let name = if (self.profile.has_promise_methods()
                     && self.heap.is_finally_function(id)?)
                     || self.heap.is_compartment_constructor(id)?
                     || self.heap.resolver_slots(id)?.is_some()
                     || self.heap.promise_callback(id)?.is_some()
                 {
-                    false
+                    "Function.prototype"
                 } else {
                     let closure = self.read_closure(id)?;
                     let program = self.load_closure_program(closure.code)?;
-                    program
+                    let entry = program
                         .functions()
                         .get((closure.function - 1) as usize)
-                        .ok_or_else(|| invalid_code("missing function for prototype"))?
-                        .is_async
+                        .ok_or_else(|| invalid_code("missing function for prototype"))?;
+                    if entry.is_async {
+                        "AsyncFunction.prototype"
+                    } else if entry.is_generator {
+                        "GeneratorFunction.prototype"
+                    } else {
+                        "Function.prototype"
+                    }
                 };
-                self.realm_intrinsic(if is_async {
-                    "AsyncFunction.prototype"
-                } else {
-                    "Function.prototype"
-                })
+                self.realm_intrinsic(name)
             }
         })
     }
@@ -254,11 +264,17 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<()> {
         let bound =
             self.profile.has_bound_functions() && self.heap.bound_constructible(id)?.is_some();
-        if !bound && self.default_binding_prototype(id)? == *prototype {
-            if self.heap.prototype_override(id)?.is_some() {
-                self.heap.clear_prototype_override(id)?;
+        if !bound {
+            let default = self.default_binding_prototype(id)?;
+            let requires_explicit = self.profile.supports_generators()
+                && (default == self.realm_intrinsic("Generator.prototype")
+                    || default == self.realm_intrinsic("GeneratorFunction.prototype"));
+            if !requires_explicit && default == *prototype {
+                if self.heap.prototype_override(id)?.is_some() {
+                    self.heap.clear_prototype_override(id)?;
+                }
+                return Ok(());
             }
-            return Ok(());
         }
         if let Value::Native(Native::ByteOut { identity, tag }) = prototype {
             self.endowment_home(*identity, *tag)?;

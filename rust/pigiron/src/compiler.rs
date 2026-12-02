@@ -44,6 +44,7 @@ pub enum ScriptProfile {
     SetComposition = 25,
     NativeErrors = 26,
     AggregateError = 27,
+    Generators = 28,
 }
 
 impl ScriptProfile {
@@ -152,9 +153,14 @@ impl ScriptProfile {
     pub const fn supports_aggregate_error(self) -> bool {
         self.includes(Self::AggregateError)
     }
+    pub const fn supports_generators(self) -> bool {
+        self.includes(Self::Generators)
+    }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_set_composition() {
+        if self.supports_generators() {
+            crate::realm_manifest::RealmManifest::V13
+        } else if self.supports_set_composition() {
             crate::realm_manifest::RealmManifest::V12
         } else if self.supports_durable_set() {
             crate::realm_manifest::RealmManifest::V11
@@ -210,6 +216,7 @@ impl ScriptProfile {
             Self::SetComposition => "pigiron-script-work-25",
             Self::NativeErrors => "pigiron-script-work-26",
             Self::AggregateError => "pigiron-script-work-27",
+            Self::Generators => "pigiron-script-work-28",
         }
     }
 }
@@ -242,6 +249,7 @@ pub enum CompileError {
     },
     /// An early error in a recognized method or Super production.
     ObjectMethodSyntax,
+    GeneratorSyntax,
     Unsupported,
     SourceLimit,
 }
@@ -398,6 +406,9 @@ pub enum Op {
     ReturnFunction,
     Throw,
     Await,
+    GeneratorStart,
+    Yield,
+    YieldDelegate,
     EnterTry(u32),
     CatchEntry(u32),
     FinallyEntry(u32),
@@ -457,6 +468,7 @@ pub struct Function {
     pub parameters: Vec<String>,
     pub formals: Option<FormalLayout>,
     pub is_async: bool,
+    pub is_generator: bool,
     /// Whether calls use the lexical receiver and omit an implicit arguments binding.
     pub is_arrow: bool,
     /// Whether the name creates an immutable binding in the closure's capture.
@@ -466,10 +478,12 @@ pub struct Function {
     pub ops: Vec<Op>,
 }
 
-/// Verified layout of an activation suspended just after consuming Await's operand.
+/// Verified layout of an activation at a suspension instruction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AwaitSite {
     pub op_index: usize,
+    /// The body has not begun and the current statement completion must be Empty.
+    pub requires_empty_completion: bool,
     pub byte_offset: u32,
     pub operand_count: usize,
     pub saved_completion_count: usize,
@@ -493,6 +507,7 @@ pub struct AwaitSite {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Suspension {
     pub(crate) op_index: usize,
+    pub(crate) requires_empty_completion: bool,
     pub(crate) byte_offset: u32,
     pub(crate) operand_count: usize,
     pub(crate) saved_completion_count: usize,
@@ -543,6 +558,7 @@ impl SuspensionMap {
         let binding = self.binding_layouts.get(&site.op_index);
         AwaitSite {
             op_index: site.op_index,
+            requires_empty_completion: site.requires_empty_completion,
             byte_offset: site.byte_offset,
             operand_count: site.operand_count,
             saved_completion_count: site.saved_completion_count,
@@ -621,6 +637,14 @@ impl ScriptProgram {
     /// Find a suspension in a verified artifact by its one-based function index and
     /// instruction index.
     pub fn await_site(&self, function: usize, op_index: usize) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_async {
+            return None;
+        }
+        self.suspension_site(function, op_index)
+    }
+
+    fn suspension_site(&self, function: usize, op_index: usize) -> Option<AwaitSite> {
         let suspensions = self.suspensions.get(&function)?;
         let index = suspensions
             .sites
@@ -631,6 +655,32 @@ impl ScriptProgram {
 
     /// Find a suspension in a verified artifact by its function-relative wire offset.
     pub fn await_site_at_offset(&self, function: usize, byte_offset: u32) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_async {
+            return None;
+        }
+        self.suspension_site_at_offset(function, byte_offset)
+    }
+
+    /// Find a verified generator suspension by its one-based function index and instruction index.
+    pub fn generator_site(&self, function: usize, op_index: usize) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_generator {
+            return None;
+        }
+        self.suspension_site(function, op_index)
+    }
+
+    /// Find a verified generator suspension by its function-relative wire offset.
+    pub fn generator_site_at_offset(&self, function: usize, byte_offset: u32) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_generator {
+            return None;
+        }
+        self.suspension_site_at_offset(function, byte_offset)
+    }
+
+    fn suspension_site_at_offset(&self, function: usize, byte_offset: u32) -> Option<AwaitSite> {
         let suspensions = self.suspensions.get(&function)?;
         let index = suspensions
             .sites

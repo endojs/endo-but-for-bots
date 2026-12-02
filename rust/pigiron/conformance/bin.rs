@@ -16,7 +16,7 @@ use pigiron::{
         create_bound_functions_compartment, create_boxed_scalars_compartment,
         create_coalescing_compartment, create_durable_set_compartment,
         create_exact_math_compartment, create_exponentiation_compartment,
-        create_for_in_compartment, create_guest_symbols_compartment,
+        create_for_in_compartment, create_generators_compartment, create_guest_symbols_compartment,
         create_native_errors_compartment, create_object_methods_compartment,
         create_object_rest_spread_compartment, create_promise_methods_compartment,
         create_reflection_keys_compartment, create_set_composition_compartment,
@@ -47,6 +47,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             | CompileError::ExponentiationSyntax
             | CompileError::ForInSyntax { .. }
             | CompileError::ObjectMethodSyntax
+            | CompileError::GeneratorSyntax
             | CompileError::DuplicateProtoSetter { .. },
         ) => early_error(),
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
@@ -226,6 +227,7 @@ fn create_compartment(
         ScriptProfile::AggregateError => {
             create_aggregate_error_compartment(group, compartment, &[])
         }
+        ScriptProfile::Generators => create_generators_compartment(group, compartment, &[]),
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -266,6 +268,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(25) => ScriptProfile::SetComposition,
         Some(value) if value.as_u64() == Some(26) => ScriptProfile::NativeErrors,
         Some(value) if value.as_u64() == Some(27) => ScriptProfile::AggregateError,
+        Some(value) if value.as_u64() == Some(28) => ScriptProfile::Generators,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

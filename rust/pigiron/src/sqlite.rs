@@ -26,7 +26,8 @@ use crate::store::{
     BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
     CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
-    FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    FOR_IN_FORMAT, GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT,
+    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT,
     OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
@@ -429,6 +430,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | SET_COMPOSITION_FORMAT
         | NATIVE_ERRORS_FORMAT
         | AGGREGATE_ERROR_FORMAT
+        | GENERATORS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1321,6 +1323,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_generators_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1343,6 +1352,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_aggregate_error_format(&mut self) -> Result<(), StoreError> {
         self.select_format(AGGREGATE_ERROR_FORMAT)
+    }
+    fn enable_generators_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(GENERATORS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

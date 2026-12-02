@@ -10,8 +10,8 @@ use crate::{
 
 use super::{
     array_index, corrupt, decode_value_for_profile, encode_value, is_length,
-    promise::MAX_VALUE_BYTES, string_index, u32_record, u64_record, Heap, Native, Object, OwnKey,
-    Value, MAX_STRING_UNITS,
+    promise::MAX_VALUE_BYTES, string_index, u32_record, u64_record, Heap, Native, Object, ObjectId,
+    OwnKey, Value, MAX_STRING_UNITS,
 };
 
 const ALLOCATION: &[u8] = b"script-for-in";
@@ -44,6 +44,7 @@ impl From<StoreError> for ForInError {
 pub(crate) enum ForInOwner {
     Active,
     Suspended(ContinuationId, u32),
+    Generator(ObjectId, u32),
 }
 
 #[derive(Debug)]
@@ -83,6 +84,11 @@ impl ForInCursor {
                 record.extend(id.0.to_be_bytes());
                 record.extend(slot.to_be_bytes());
             }
+            ForInOwner::Generator(id, slot) => {
+                record.push(2);
+                record.extend(id.to_bytes());
+                record.extend(slot.to_be_bytes());
+            }
         }
         for field in [
             self.levels,
@@ -112,7 +118,7 @@ impl ForInCursor {
         let acquire_offset = u32_record(&offset[..4])?;
         let (owner, body) = match offset[4] {
             0 => (ForInOwner::Active, body),
-            1 => {
+            tag if tag == 1 || tag == 2 && profile.supports_generators() => {
                 let (owner, body) = body
                     .split_at_checked(12)
                     .ok_or_else(|| corrupt("short for-in cursor owner"))?;
@@ -121,7 +127,14 @@ impl ForInCursor {
                     return Err(corrupt("zero for-in frame owner"));
                 }
                 (
-                    ForInOwner::Suspended(ContinuationId(id), u32_record(&owner[8..])?),
+                    if tag == 1 {
+                        ForInOwner::Suspended(ContinuationId(id), u32_record(&owner[8..])?)
+                    } else {
+                        ForInOwner::Generator(
+                            ObjectId::from_bytes(id.to_be_bytes()),
+                            u32_record(&owner[8..])?,
+                        )
+                    },
                     body,
                 )
             }
@@ -159,7 +172,7 @@ impl ForInCursor {
             || u64::from(cursor.snapshot_bytes) + u64::from(cursor.visited_bytes)
                 > MAX_ACTIVATION_NAME_BYTES as u64
             || (cursor.levels == 0 && (cursor.snapshot_count != 0 || cursor.visited_count != 0))
-            || (matches!(owner, ForInOwner::Suspended(..))
+            || (!matches!(owner, ForInOwner::Active)
                 && (cursor.levels == 0
                     || cursor.next == 0
                     || cursor.visited_count == 0
@@ -294,10 +307,20 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(cursor)
     }
 
+    #[cfg(test)]
     pub(crate) fn for_in_read_suspended(
         &mut self,
         frame: ContinuationId,
         slot: u32,
+        acquire: u32,
+        id: u64,
+    ) -> Result<ForInCursor, StoreError> {
+        self.for_in_read_owned(ForInOwner::Suspended(frame, slot), acquire, id)
+    }
+
+    pub(crate) fn for_in_read_owned(
+        &mut self,
+        expected_owner: ForInOwner,
         acquire: u32,
         id: u64,
     ) -> Result<ForInCursor, StoreError> {
@@ -306,7 +329,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             .read_bounded(&execution_key(CURSOR, id, &[]), MAX_CURSOR_BYTES)?
             .ok_or_else(|| corrupt("missing suspended for-in cursor"))?;
         let (cursor, owner) = ForInCursor::decode(id, &record, self.script_profile())?;
-        if owner != ForInOwner::Suspended(frame, slot) || cursor.acquire_offset != acquire {
+        if owner != expected_owner || cursor.acquire_offset != acquire {
             return Err(corrupt("for-in cursor owner or acquisition mismatch"));
         }
         self.check_for_in_object(&cursor.object)?;
@@ -656,16 +679,26 @@ pub(crate) fn validate_transfer(
 ) -> Result<(), StoreError> {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::continuation::{for_in_key, SuspendedForIn, SuspendedHeader};
+    use super::continuation::{
+        for_in_key, GeneratorHeader, SuspendedForIn, SuspendedHeader, SuspensionId,
+    };
     use crate::{
         compiler::{LoopKind, Phase, ScriptProgram},
         program_wire::load_artifact,
     };
 
     const FRAME: &[u8] = b"script-async-frame/";
+    const GENERATOR_FRAME: &[u8] = b"script-generator-frame/";
     const ROOT: &[u8] = b"script-async/";
     const SLOT: &[u8] = b"script-async-for-in/";
-    const FAMILIES: [&[u8]; 5] = [CURSOR, SNAPSHOT, SEEN, VISIT, SLOT];
+    const FAMILIES: [&[u8]; 6] = [
+        CURSOR,
+        SNAPSHOT,
+        SEEN,
+        VISIT,
+        SLOT,
+        b"script-generator-for-in/",
+    ];
 
     super::property::validate_enumerable_transfer(points, profile)?;
 
@@ -694,51 +727,79 @@ pub(crate) fn validate_transfer(
             }
             private_points += 1;
         }
-        let Some(frame_key) = key.key.strip_prefix(FRAME) else {
-            continue;
-        };
         if key.space != Space::Execution {
             continue;
         }
-        if record.len() == 129 && !profile.has_object_rest_spread() {
-            return Err(corrupt("literal frame requires checkpoint format 15"));
-        }
-        if record.len() == 125 && !profile.has_spread() {
-            return Err(corrupt("spread frame requires checkpoint format 14"));
-        }
-        if !enabled && record.len() != 121 {
-            continue;
-        }
-        if !enabled {
-            return Err(corrupt("for-in frame requires checkpoint format 11"));
-        }
-        let frame = u64_record(frame_key)?;
-        if frame == 0 {
-            return Err(corrupt("zero for-in frame identity in transfer"));
-        }
-        let header = SuspendedHeader::decode(record)?;
-        let program = match programs.entry(header.artifact) {
+        let (owner, generator, async_header) =
+            if let Some(id) = key.key.strip_prefix(GENERATOR_FRAME) {
+                if !profile.supports_generators() {
+                    return Err(corrupt("unavailable generator frame in transfer"));
+                }
+                (
+                    SuspensionId::Generator(super::ObjectId::read(id)?),
+                    Some(GeneratorHeader::decode(record)?),
+                    None,
+                )
+            } else if let Some(frame_key) = key.key.strip_prefix(FRAME) {
+                if record.len() == 129 && !profile.has_object_rest_spread() {
+                    return Err(corrupt("literal frame requires checkpoint format 15"));
+                }
+                if record.len() == 125 && !profile.has_spread() {
+                    return Err(corrupt("spread frame requires checkpoint format 14"));
+                }
+                if !enabled && record.len() != 121 {
+                    continue;
+                }
+                if !enabled {
+                    return Err(corrupt("for-in frame requires checkpoint format 11"));
+                }
+                let frame = u64_record(frame_key)?;
+                if frame == 0 {
+                    return Err(corrupt("zero for-in frame identity in transfer"));
+                }
+                (
+                    SuspensionId::Async(ContinuationId(frame)),
+                    None,
+                    Some(SuspendedHeader::decode(record)?),
+                )
+            } else {
+                continue;
+            };
+        let (artifact, function, offset) = match (generator, async_header) {
+            (Some(frame), _) => (frame.artifact, frame.function, frame.offset),
+            (_, Some(frame)) => (frame.artifact, frame.function, frame.await_offset),
+            _ => unreachable!("transfer frame must have one header"),
+        };
+        let program = match programs.entry(artifact) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {
                 let key = PointKey {
                     space: Space::Code,
-                    key: header.artifact.to_vec(),
+                    key: artifact.to_vec(),
                 };
                 let bytes = points
                     .get(&key)
-                    .ok_or_else(|| corrupt("missing for-in frame artifact in transfer"))?;
+                    .ok_or_else(|| corrupt("missing suspended frame artifact in transfer"))?;
                 let program = load_artifact(bytes)
-                    .map_err(|_| corrupt("invalid for-in frame artifact in transfer"))?;
-                if program.profile() != profile || program.identity() != Some(header.artifact) {
-                    return Err(corrupt("incompatible for-in frame artifact in transfer"));
+                    .map_err(|_| corrupt("invalid suspended frame artifact in transfer"))?;
+                if program.profile() != profile || program.identity() != Some(artifact) {
+                    return Err(corrupt("incompatible suspended frame artifact in transfer"));
                 }
                 entry.insert(program)
             }
         };
-        let site = program
-            .await_site_at_offset(header.function as usize, header.await_offset)
-            .ok_or_else(|| corrupt("missing verified Await for for-in frame in transfer"))?;
-        expressions.validate_frame(frame, &header, &site)?;
+        let site = if generator.is_some() {
+            program.generator_site_at_offset(function as usize, offset)
+        } else {
+            program.await_site_at_offset(function as usize, offset)
+        }
+        .ok_or_else(|| corrupt("missing verified suspension site in transfer"))?;
+        let header = match (generator, async_header) {
+            (Some(frame), _) => frame.layout(site.operand_count, site.saved_completion_count)?,
+            (_, Some(frame)) => frame.into(),
+            _ => unreachable!("transfer frame must have one header"),
+        };
+        expressions.validate_frame(owner, &header, async_header.as_ref(), &site)?;
         let layouts: Vec<_> = site
             .active_loops
             .iter()
@@ -762,17 +823,19 @@ pub(crate) fn validate_transfer(
         if layouts.is_empty() {
             continue;
         }
-        let root = PointKey {
-            space: Space::Root,
-            key: [ROOT, &frame.to_be_bytes()].concat(),
-        };
-        if points.get(&root).map(Vec::as_slice) != Some(&[1]) {
-            return Err(corrupt("missing for-in frame root in transfer"));
+        if let SuspensionId::Async(frame) = owner {
+            let root = PointKey {
+                space: Space::Root,
+                key: [ROOT, &frame.0.to_be_bytes()].concat(),
+            };
+            if points.get(&root).map(Vec::as_slice) != Some(&[1]) {
+                return Err(corrupt("missing for-in frame root in transfer"));
+            }
         }
         let mut total_bytes = 0;
         for (slot, layout) in (0..).zip(layouts) {
             let record = points
-                .get(&for_in_key(ContinuationId(frame), slot))
+                .get(&for_in_key(owner, slot))
                 .ok_or_else(|| corrupt("missing for-in frame slot in transfer"))?;
             let link = SuspendedForIn::decode(record)?;
             let id = link.enumeration;
@@ -782,10 +845,12 @@ pub(crate) fn validate_transfer(
             let record = points
                 .get(&execution_key(CURSOR, id, &[]))
                 .ok_or_else(|| corrupt("missing for-in cursor in transfer"))?;
-            let (cursor, owner) = ForInCursor::decode(id, record, profile)?;
-            if owner != ForInOwner::Suspended(ContinuationId(frame), slot)
-                || cursor.acquire_offset != link.acquire_offset
-            {
+            let (cursor, actual_owner) = ForInCursor::decode(id, record, profile)?;
+            let expected_owner = match owner {
+                SuspensionId::Async(frame) => ForInOwner::Suspended(frame, slot),
+                SuspensionId::Generator(generator) => ForInOwner::Generator(generator, slot),
+            };
+            if actual_owner != expected_owner || cursor.acquire_offset != link.acquire_offset {
                 return Err(corrupt("inconsistent for-in cursor owner in transfer"));
             }
             total_bytes += cursor.name_bytes();

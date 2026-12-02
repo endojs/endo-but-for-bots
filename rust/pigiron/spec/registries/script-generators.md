@@ -55,9 +55,11 @@ boundaries. Treat an object method named `__proto__` as a normal method definiti
 Use the existing declaration instantiation and named-expression self environment.
 An anonymous generator expression follows inherited NamedEvaluation, including
 computed names, without introducing a self binding. Each closure is callable and
-nonconstructible. It inherits GeneratorFunction.prototype, materializes its own
-length and name in inherited order and descriptor form, and then adds one own
-`prototype` property, writable, nonenumerable and nonconfigurable.
+nonconstructible. It inherits GeneratorFunction.prototype. Following the pinned
+ECMAScript generator creation steps, it defines its own `length`, then `name`,
+then `prototype` in that order. The `length` and `name` use the inherited
+descriptor form. The `prototype` property is writable, nonenumerable and
+nonconfigurable.
 The value is a fresh extensible ordinary object inheriting the shared
 Generator.prototype, initially with no own keys. A method has the same property
 and retains its exact defining object as its home. The home is independent of

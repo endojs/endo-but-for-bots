@@ -26,6 +26,7 @@ pub(crate) const MAX_SPREAD_VALUE_BYTES: usize = MAX_VALUE_BYTES;
 pub(crate) enum SpreadOwner {
     Active,
     Suspended { frame: u64, slot: u32 },
+    Generator { frame: u64, slot: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,7 @@ impl SpreadHeader {
         let (tag, frame, slot) = match self.owner {
             SpreadOwner::Active => (0, 0, 0),
             SpreadOwner::Suspended { frame, slot } => (1, frame, slot),
+            SpreadOwner::Generator { frame, slot } => (2, frame, slot),
         };
         record.push(tag);
         record.extend(frame.to_be_bytes());
@@ -76,6 +78,7 @@ impl SpreadHeader {
         let owner = match record[5] {
             0 if frame == 0 && slot == 0 => SpreadOwner::Active,
             1 if frame != 0 && slot < 256 => SpreadOwner::Suspended { frame, slot },
+            2 if frame != 0 && slot < 256 => SpreadOwner::Generator { frame, slot },
             _ => return Err(corrupt("invalid spread owner")),
         };
         let next = u32_record(&record[18..22])?;
@@ -225,7 +228,13 @@ impl<G: StoreGroup> Heap<'_, G> {
                 SPREAD_HEADER_BYTES,
             )?
             .ok_or_else(|| corrupt("missing spread header"))?;
-        SpreadHeader::decode(&record)
+        let header = SpreadHeader::decode(&record)?;
+        if matches!(header.owner, SpreadOwner::Generator { .. })
+            && !self.script_profile().supports_generators()
+        {
+            return Err(corrupt("generator spread owner requires profile 28"));
+        }
+        Ok(header)
     }
 
     pub(crate) fn read_spread_point(

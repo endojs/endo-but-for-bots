@@ -694,6 +694,7 @@ mod tests {
             frame: Frame::new(1, global, Value::Object(global), None, Vec::new()),
             call_depth: 0,
             active_array_iterators: Vec::new(),
+            executing_generators: Vec::new(),
             aggregate_error_list: Default::default(),
             code_cache: Default::default(),
             meter_artifact_loads: false,

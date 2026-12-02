@@ -470,7 +470,7 @@ fn cold_child() {
     }
     if matches!(
         mode.as_str(),
-        "bitwise" | "boxed" | "set" | "composition" | "errors" | "aggregate"
+        "bitwise" | "boxed" | "set" | "composition" | "errors" | "aggregate" | "generator"
     ) {
         let store = SqliteStore::open(path).unwrap();
         println!("PROFILE_FUEL {}", publish_profile_reply(&store, &mode));
@@ -737,6 +737,40 @@ fn aggregate_error_survives_resolver_delivery_and_preserves_shared_entries() {
     cold_profile_reply(ScriptProfile::AggregateError, "aggregate", SETUP, 45);
 }
 
+#[test]
+fn generator_pending_return_survives_native_restart_inside_finally() {
+    const SETUP: &str = r#"
+        const gate = new Promise(resolve => { globalThis.reply = resolve; });
+        const first = { value: 'first', done: false }, end = {}, sentinel = {};
+        let calls = 0, caught = 0;
+        const iterable = { [Symbol.iterator]() { return this; },
+            next(x) { calls++; return first; } };
+        function* sequence() {
+            try { yield* iterable; }
+            finally {
+                try { yield 'closing'; }
+                catch (e) { if (e === sentinel) caught++; }
+                yield end;
+            }
+        }
+        const g = Object.freeze(sequence());
+        const alias = g;
+        const initial = g.next('ignored');
+        const closing = g.return(end);
+        (async function () {
+            const amount = await gate;
+            const middle = alias.throw(sentinel);
+            const last = g.next();
+            const ok = alias === g && Object.isFrozen(g) && initial === first
+                && closing.value === 'closing' && !closing.done && calls === 1
+                && caught === 1 && !middle.done && middle.value === end
+                && last.done && last.value === end && g.next().done;
+            out(new Uint8Array([ok ? amount + calls + caught : 0]));
+        })();
+    "#;
+    cold_profile_reply(ScriptProfile::Generators, "generator", SETUP, 44);
+}
+
 fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
     let warm_fixture = Fixture::new();
     let warm = SqliteStore::open(warm_fixture.path()).unwrap();
@@ -848,6 +882,13 @@ fn provision_profile_reply(
                 "pigiron-script-work-27",
             )
         }
+        ScriptProfile::Generators => {
+            pigiron::vm::create_generators_compartment(&mut group, 1, &globals).unwrap();
+            (
+                pigiron::store::GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-28",
+            )
+        }
         _ => panic!("unexpected fixture profile"),
     };
 
@@ -911,6 +952,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
         "composition" => "pigiron-script-work-25+consumer-invoke-1",
         "errors" => "pigiron-script-work-26+consumer-invoke-1",
         "aggregate" => "pigiron-script-work-27+consumer-invoke-1",
+        "generator" => "pigiron-script-work-28+consumer-invoke-1",
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);
