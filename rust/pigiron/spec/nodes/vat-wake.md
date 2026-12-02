@@ -155,6 +155,14 @@ collection data counts against the collection budget. Any collection-dependent m
 acquisition, decode or traversal remains in the collection budget. A checked trace-bound
 substitute must establish the same maxima and show which data each access can touch.
 
+For SQLite, distinguish pager acquisitions from B-tree comparisons, cursor advances,
+and VDBE reads of rows already held by a cursor.
+Correlate the latter operations with the source data even when they cause no acquisition.
+Distinguish WAL frame processing and WAL-index maintenance from ordinary pager work.
+Observe connection teardown after output release, since SQLite can checkpoint at last close.
+Unclassified work must remain visible in the trace until its independence from collection
+size is established.
+
 ## Decisions
 
 [Cold Map lookup](../decisions/cold-map-lookup.md) establishes the acceptance case.

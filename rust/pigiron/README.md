@@ -125,12 +125,16 @@ million distinct mapped objects in fresh processes.
 Guest scripts look up numeric or object identity keys and stage an observable syscall.
 The checks count adapter reads, bytes, and SQLite statement work through publication.
 They detect enumeration and unrelated value reads.
-The [SQLite page probe](tests/support/README.md) counted 10 page acquisitions attributable
-to the Map point and its metadata at 1,024 keys and 20 at one million keys.
+The [SQLite page probe](tests/support/README.md) counted 10 page acquisitions in the direct
+Map lookup and metadata statements at 1,024 numeric keys and 20 at one million.
+Other heap lookups also compared Map keys in SQLite's shared B-tree.
+Including those acquisitions, numeric hits took 81–83 visits at 1,024 and 118–124 at one
+million, exceeding the respective provisional ceilings of 48 and 84.
 Repeated point lookups over the full million instead incurred eight million acquisitions.
-Separate format 6 and format 7 fixtures with one million object keys each charged 32 Map
-page acquisitions for a cold hit or miss, including Map metadata.
-They read no order points or index masks, and neither loaded unrelated object bodies.
+Separate format 6 and format 7 fixtures with one million object keys each used 32 direct
+Map page acquisitions for a cold hit or miss. Including mixed comparisons, format 7 used
+273 acquisitions for a hit and 170 for a miss. These point lookups read no order records,
+index masks or unrelated object bodies.
 Accounting for repeated processing of retained pages and attributing remaining SQLite
 work are still needed to certify the full wake budget.
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)

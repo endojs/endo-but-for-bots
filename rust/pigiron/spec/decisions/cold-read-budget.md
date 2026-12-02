@@ -32,6 +32,17 @@ The general point-search contract also requires structural evidence for each sup
 and key representation. The native fixture ceilings can be revised in light of traces while
 preserving that contract.
 
+The [pinned native probe](../../tests/support/README.md) found that searches for other
+heap records read measured Map keys while navigating the shared SQLite B-tree.
+At 1,024 keys a numeric hit records 10 acquisitions for the Map lookup and its metadata,
+plus 71 to 73 acquisitions associated with those mixed comparisons.
+A miss records 10 plus 42.
+At 1,000,000 keys a hit records 20 direct acquisitions plus 98 to 104 mixed acquisitions.
+Hits exceed the ceiling at either size and misses exceed it at 1,024 keys before counting
+WAL pages that might contain collection data.
+The direct-statement count isolates the Map search itself.
+The trace also shows SQLite checkpoints frames on last close after the syscall is released.
+
 ## Alternatives
 
 An adapter can prove a tighter page or byte bound from its chosen index format and geometry.

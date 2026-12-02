@@ -22,24 +22,55 @@ COUNTERS = r"""
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { PROBE_OTHER, PROBE_MAP_POINT, PROBE_MAP_METADATA, PROBE_RANGE, PROBE_BUCKETS };
+enum {
+  PROBE_OTHER, PROBE_MAP_POINT, PROBE_MAP_METADATA, PROBE_RANGE,
+  PROBE_RECORD, PROBE_BUCKETS
+};
+enum {
+  PROBE_COMPARE, PROBE_MAP_CANDIDATE, PROBE_MIXED_ACQUISITION, PROBE_ADVANCE, PROBE_PAYLOAD,
+  PROBE_VM_HEADER, PROBE_VM_COLUMN, PROBE_VM_HEX,
+  PROBE_READ, PROBE_WRITE, PROBE_FETCH, PROBE_WAL_HASH, PROBE_WAL_RECOVER,
+  PROBE_WAL_CHECKPOINT, PROBE_WAL_ITERATE, PROBE_WAL_SORT, PROBE_WORK_KINDS
+};
 static int probeBucket;
 static int probeEnabled = -1;
 static unsigned char probeMapId[8];
 static int probeHasMapId;
 static int probeInGet;
 static int probeEvents;
-static const char *const probeNames[] = {"other", "map-point", "map-metadata", "range"};
+static const char *const probeNames[] = {
+  "other", "map-point", "map-metadata", "range", "record-other"
+};
+static const char *const probeWorkNames[] = {
+  "index-compare", "map-candidate", "mixed-acquisition", "cursor-advance", "btree-payload",
+  "vm-header", "vm-column", "vm-hex",
+  "vfs-read", "vfs-write", "vfs-fetch", "wal-hash", "wal-recover",
+  "wal-checkpoint", "wal-iterate", "wal-sort"
+};
 static struct {
   unsigned long long visits[3], bytes;
 } probeCounts[PROBE_BUCKETS];
+static struct {
+  unsigned long long calls, bytes;
+} probeWorkCounts[PROBE_BUCKETS][PROBE_WORK_KINDS];
 
 static void probeReport(void){
-  int i;
+  int i, j;
+  const char *mode = getenv("PIGIRON_VAT_MODE");
+  const char *size = getenv("PIGIRON_VAT_COUNT");
+  const char *revision = getenv("PIGIRON_VAT_REVISION");
+  printf("sqlite-probe %s %s %s\n", mode ? mode : "-", size ? size : "-",
+    revision ? revision : "-");
   for(i = 0; i < PROBE_BUCKETS; ++i){
     printf("sqlite-pages %s %llu %llu %llu %llu\n", probeNames[i],
       probeCounts[i].visits[0], probeCounts[i].visits[1],
       probeCounts[i].visits[2], probeCounts[i].bytes);
+    for(j = 0; j < PROBE_WORK_KINDS; ++j){
+      if( probeWorkCounts[i][j].calls ){
+        printf("sqlite-work %s %s %llu %llu\n", probeNames[i], probeWorkNames[j],
+          probeWorkCounts[i][j].calls, probeWorkCounts[i][j].bytes);
+      }
+    }
   }
 }
 
@@ -60,10 +91,25 @@ static void probeInit(void){
   }
 }
 
-static void probePage(int method, Pager *pager, Pgno page){
+static void probeWork(int kind, unsigned long long bytes, unsigned root, unsigned page){
+  if( probeEnabled<0 ) probeInit();
+  if( !probeEnabled ) return;
+  probeWorkCounts[probeBucket][kind].calls++;
+  probeWorkCounts[probeBucket][kind].bytes += bytes;
+  if( probeEvents ){
+    printf("sqlite-inspect %s %s root=%u page=%u bytes=%llu\n",
+      probeNames[probeBucket], probeWorkNames[kind], root, page, bytes);
+    fflush(stdout);
+  }
+}
+"""
+
+PAGE_COUNTER = r"""
+static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   int bytes = pager->pageSize;
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return;
+  if( header ) header->probeNeedsAttribution = probeBucket==PROBE_RECORD;
   probeCounts[probeBucket].visits[method]++;
   probeCounts[probeBucket].bytes += bytes;
   if( probeEvents ){
@@ -71,6 +117,66 @@ static void probePage(int method, Pager *pager, Pgno page){
     printf("sqlite-page %s %s %p %u %d\n",
       probeNames[probeBucket], methods[method], (void*)pager, page, bytes);
     fflush(stdout);
+  }
+}
+"""
+
+BTREE_COUNTER = r"""
+static void probeCursor(int kind, BtCursor *cursor, unsigned bytes){
+  probeWork(kind, bytes, cursor->pgnoRoot, cursor->pPage ? cursor->pPage->pgno : 0);
+}
+
+static int probeVarint(const u8 *record, unsigned limit, unsigned *pos, u32 *value){
+  unsigned i;
+  *value = 0;
+  for(i = 0; i<5 && *pos<limit; ++i){
+    u8 byte = record[(*pos)++];
+    *value = (*value<<7) | (byte&0x7f);
+    if( (byte&0x80)==0 ) return 1;
+  }
+  return 0;
+}
+
+/* Diagnostic decoding of a valid three-column WITHOUT ROWID fixture record.
+** This tags search candidates that belong to the measured Map even when
+** the statement is accessing a different record. It does not charge the
+** payload column as consumed just because it resides in the same record. */
+static void probeIndex(
+  BtCursor *cursor, UnpackedRecord *search, const u8 *record,
+  unsigned bytes, unsigned envelope
+){
+  u32 header, space, type, keyBytes;
+  unsigned pos = 0;
+  const u8 *key;
+  int prefix;
+  probeCursor(PROBE_COMPARE, cursor, bytes+envelope);
+  if( !probeHasMapId || probeBucket==PROBE_OTHER || bytes<9 || search->nField<2
+    || !(search->aMem[0].flags & MEM_Int) || search->aMem[0].u.i!=1
+    || !(search->aMem[1].flags & MEM_Blob) || search->aMem[1].n<=0
+  ) return;
+  if( !probeVarint(record, bytes, &pos, &header) || header<pos+2 || header>bytes ) return;
+  if( !probeVarint(record, header, &pos, &space) || (space!=9 && space!=1) ) return;
+  if( !probeVarint(record, header, &pos, &type) || pos>=header || type<12 || (type&1)!=0 ){
+    return;
+  }
+  key = record+header;
+  if( space==1 ){
+    if( header==bytes || *key!=1 ) return;
+    ++key;
+    ++header;
+  }
+  keyBytes = (type-12)/2;
+  if( keyBytes<9 || keyBytes>bytes-header ) return;
+  prefix = key[0];
+  if( (prefix==1 || prefix==2 || prefix==3 || prefix==4 || prefix==0x12)
+    && memcmp(key+1, probeMapId, sizeof(probeMapId))==0
+  ){
+    PgHdr *page = cursor->pPage->pDbPage;
+    probeCursor(PROBE_MAP_CANDIDATE, cursor, header+keyBytes+envelope);
+    if( page->probeNeedsAttribution ){
+      probeCursor(PROBE_MIXED_ACQUISITION, cursor, cursor->pBt->pageSize);
+      page->probeNeedsAttribution = 0;
+    }
   }
 }
 """
@@ -84,18 +190,19 @@ static int sqlite3Step(Vdbe *p){
   const char *sql = p->zSql;
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return probeOriginalStep(p);
-  if( probeHasMapId && sql && strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key = ?2")
-    && p->nVar>=2 && (p->aVar[0].flags & MEM_Int) && p->aVar[0].u.i==1
-    && (p->aVar[1].flags & MEM_Blob) && p->aVar[1].n>=9
-    && memcmp(p->aVar[1].z+1, probeMapId, sizeof(probeMapId))==0
-  ){
-    int prefix = p->aVar[1].z[0];
-    if( prefix==3 || prefix==4 || prefix==0x12 ) probeBucket = PROBE_MAP_POINT;
-    if( prefix==1 || prefix==2 ) probeBucket = PROBE_MAP_METADATA;
-  }else if( sql &&
-    strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key >= ?2 AND key < ?3")
-  ){
-    probeBucket = PROBE_RANGE;
+  if( sql && strstr(sql, "pigiron_record") ){
+    probeBucket = PROBE_RECORD;
+    if( probeHasMapId && strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key = ?2")
+      && p->nVar>=2 && (p->aVar[0].flags & MEM_Int) && p->aVar[0].u.i==1
+      && (p->aVar[1].flags & MEM_Blob) && p->aVar[1].n>=9
+      && memcmp(p->aVar[1].z+1, probeMapId, sizeof(probeMapId))==0
+    ){
+      int prefix = p->aVar[1].z[0];
+      if( prefix==3 || prefix==4 || prefix==0x12 ) probeBucket = PROBE_MAP_POINT;
+      if( prefix==1 || prefix==2 ) probeBucket = PROBE_MAP_METADATA;
+    }else if( strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key >= ?2 AND key < ?3") ){
+      probeBucket = PROBE_RANGE;
+    }
   }
   result = probeOriginalStep(p);
   probeBucket = previous;
@@ -111,35 +218,104 @@ def instrument(source):
         raise SystemExit("SQLite page probe requires the reviewed libsqlite3-sys 0.28.0 amalgamation")
     sql = source.decode()
     edits = [
+        ("  u16 flags;                     /* PGHDR flags defined below */",
+         "  u16 flags;                     /* PGHDR flags defined below */\n"
+         "  u8 probeNeedsAttribution;"),
+        (
+            "SQLITE_PRIVATE int sqlite3OsRead(sqlite3_file *id, void *pBuf, int amt, i64 offset){",
+            COUNTERS + "\nSQLITE_PRIVATE int sqlite3OsRead(sqlite3_file *id, void *pBuf, int amt, i64 offset){",
+        ),
         (
             "/* Dispatch all page fetch requests to the appropriate getter method.",
-            COUNTERS + "\n/* Dispatch all page fetch requests to the appropriate getter method.",
+            PAGE_COUNTER + "\n/* Dispatch all page fetch requests to the appropriate getter method.",
         ),
+        ("  return id->pMethods->xRead(id, pBuf, amt, offset);",
+         "  probeWork(PROBE_READ, amt, 0, 0);\n  return id->pMethods->xRead(id, pBuf, amt, offset);"),
+        ("  return id->pMethods->xWrite(id, pBuf, amt, offset);",
+         "  probeWork(PROBE_WRITE, amt, 0, 0);\n  return id->pMethods->xWrite(id, pBuf, amt, offset);"),
+        ("  return id->pMethods->xFetch(id, iOff, iAmt, pp);",
+         "  int rc = id->pMethods->xFetch(id, iOff, iAmt, pp);\n"
+         "  if( rc==SQLITE_OK && *pp ) probeWork(PROBE_FETCH, iAmt, 0, 0);\n  return rc;"),
+        ("static int accessPayload(", BTREE_COUNTER + "\nstatic int accessPayload("),
+        ("  getCellInfo(pCur);\n  aPayload = pCur->info.pPayload;",
+         "  probeCursor(PROBE_PAYLOAD, pCur, amt);\n"
+         "  getCellInfo(pCur);\n  aPayload = pCur->info.pPayload;"),
+        ("c = xRecordCompare(nCell, (void*)&pCell[1], pIdxKey);",
+         "probeIndex(pCur, pIdxKey, &pCell[1], nCell, 3);\n"
+         "        c = xRecordCompare(nCell, (void*)&pCell[1], pIdxKey);", 2),
+        ("c = xRecordCompare(nCell, (void*)&pCell[2], pIdxKey);",
+         "probeIndex(pCur, pIdxKey, &pCell[2], nCell, 4);\n"
+         "        c = xRecordCompare(nCell, (void*)&pCell[2], pIdxKey);", 2),
+        ("        c = sqlite3VdbeRecordCompare(nCell, pCellKey, pIdxKey);",
+         "        probeIndex(pCur, pIdxKey, pCellKey, nCell, 11);\n"
+         "        c = sqlite3VdbeRecordCompare(nCell, pCellKey, pIdxKey);"),
+        ("SQLITE_PRIVATE int sqlite3BtreeNext(BtCursor *pCur, int flags){",
+         "SQLITE_PRIVATE int sqlite3BtreeNext(BtCursor *pCur, int flags){\n"
+         "  probeCursor(PROBE_ADVANCE, pCur, 0);"),
+        ("SQLITE_PRIVATE int sqlite3BtreePrevious(BtCursor *pCur, int flags){",
+         "SQLITE_PRIVATE int sqlite3BtreePrevious(BtCursor *pCur, int flags){\n"
+         "  probeCursor(PROBE_ADVANCE, pCur, 0);"),
+        ("    pC->cacheStatus = p->cacheCtr;\n    if( (aOffset[0] = pC->aRow[0])<0x80 ){",
+         "    pC->cacheStatus = p->cacheCtr;\n"
+         "    probeWork(PROBE_VM_HEADER, 5, 0, 0);\n"
+         "    if( (aOffset[0] = pC->aRow[0])<0x80 ){"),
+        ("      pC->nHdrParsed = i;\n      pC->iHdrOffset = (u32)(zHdr - zData);",
+         "      probeWork(PROBE_VM_HEADER, (u32)(zHdr-zData)-pC->iHdrOffset, 0, 0);\n"
+         "      pC->nHdrParsed = i;\n      pC->iHdrOffset = (u32)(zHdr - zData);"),
+        ("    zData = pC->aRow + aOffset[p2];",
+         "    probeWork(PROBE_VM_COLUMN, aOffset[p2+1]-aOffset[p2], 0, 0);\n"
+         "    zData = pC->aRow + aOffset[p2];"),
+        ("      rc = vdbeColumnFromOverflow(pC, p2, t, aOffset[p2],",
+         "      probeWork(PROBE_VM_COLUMN, aOffset[p2+1]-aOffset[p2], 0, 0);\n"
+         "      rc = vdbeColumnFromOverflow(pC, p2, t, aOffset[p2],"),
+        ("  z = zHex = contextMalloc(context, ((i64)n)*2 + 1);",
+         "  probeWork(PROBE_VM_HEX, 3*(unsigned long long)n+1, 0, 0);\n"
+         "  z = zHex = contextMalloc(context, ((i64)n)*2 + 1);"),
+        ("    while( (iH = AtomicLoad(&sLoc.aHash[iKey]))!=0 ){",
+         "    probeWork(PROBE_WAL_HASH, sizeof(sLoc.aHash[0]), 0, pgno);\n"
+         "    while( (iH = AtomicLoad(&sLoc.aHash[iKey]))!=0 ){\n"
+         "      probeWork(PROBE_WAL_HASH, sizeof(sLoc.aHash[0])+sizeof(sLoc.aPgno[0]), 0, pgno);"),
+        ("        rc = sqlite3OsRead(pWal->pWalFd, aFrame, szFrame, iOffset);",
+         "        probeWork(PROBE_WAL_RECOVER, szFrame, 0, 0);\n"
+         "        rc = sqlite3OsRead(pWal->pWalFd, aFrame, szFrame, iOffset);"),
+        ("\n    rc = sqlite3OsRead(pWal->pWalFd, aFrame, szFrame, iOffset);",
+         "\n    probeWork(PROBE_WAL_RECOVER, szFrame, 0, 0);\n"
+         "    rc = sqlite3OsRead(pWal->pWalFd, aFrame, szFrame, iOffset);"),
+        ("        rc = sqlite3OsRead(pWal->pWalFd, zBuf, szPage, iOffset);",
+         "        probeWork(PROBE_WAL_CHECKPOINT, 2*szPage, 0, iDbpage);\n"
+         "        rc = sqlite3OsRead(pWal->pWalFd, zBuf, szPage, iOffset);"),
+        ("      u32 iPg = pSegment->aPgno[pSegment->aIndex[pSegment->iNext]];",
+         "      u32 iPg = pSegment->aPgno[pSegment->aIndex[pSegment->iNext]];\n"
+         "      probeWork(PROBE_WAL_ITERATE, 2*sizeof(ht_slot)+sizeof(u32), 0, iPg);"),
+        ("    aTmp[iOut++] = logpage;",
+         "    probeWork(PROBE_WAL_SORT, 4*sizeof(ht_slot)+4*sizeof(u32), 0, dbpage);\n"
+         "    aTmp[iOut++] = logpage;"),
         (
             "  return pPager->xGet(pPager, pgno, ppPage, flags);",
             "  int rc;\n"
             "  ++probeInGet;\n"
             "  rc = pPager->xGet(pPager, pgno, ppPage, flags);\n"
             "  --probeInGet;\n"
-            "  if( rc==SQLITE_OK && *ppPage ) probePage(0, pPager, pgno);\n"
+            "  if( rc==SQLITE_OK && *ppPage ) probePage(0, pPager, pgno, *ppPage);\n"
             "  return rc;",
         ),
         (
             "  if( pPage==0 ) return 0;\n"
             "  return sqlite3PcacheFetchFinish(pPager->pPCache, pgno, pPage);",
             "  if( pPage==0 ) return 0;\n"
-            "  if( !probeInGet ) probePage(1, pPager, pgno);\n"
-            "  return sqlite3PcacheFetchFinish(pPager->pPCache, pgno, pPage);",
+            "  PgHdr *header = sqlite3PcacheFetchFinish(pPager->pPCache, pgno, pPage);\n"
+            "  if( !probeInGet ) probePage(1, pPager, pgno, header);\n"
+            "  return header;",
         ),
         (
             "          rc = sqlite3OsRead(fd, aWrite, a+4, (i64)pBt->pageSize*(nextPage-1));",
             "          rc = sqlite3OsRead(fd, aWrite, a+4, (i64)pBt->pageSize*(nextPage-1));\n"
-            "          if( rc==SQLITE_OK ) probePage(2, pBt->pPager, nextPage);",
+            "          if( rc==SQLITE_OK ) probePage(2, pBt->pPager, nextPage, 0);",
         ),
         ("static int sqlite3Step(Vdbe *p){", STEP_WRAPPER),
     ]
-    for before, after in edits:
-        if sql.count(before) != 1:
+    for before, after, *multiplicity in edits:
+        if sql.count(before) != (multiplicity[0] if multiplicity else 1):
             raise SystemExit(f"unexpected SQLite hook location {before!r}")
         sql = sql.replace(before, after)
     return sql

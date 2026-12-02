@@ -1,4 +1,5 @@
 //! Cold Map wake integration vectors (WAKE-FIXTURE-1, WAKE-HIT-1, WAKE-MISS-1).
+//! WAKE-ACCOUNTING-1 defines the complete wake budget.
 //!
 //! The StoreGroup wrapper observes engine-to-store point keys, transferred payloads,
 //! fixed record classes and staged outputs. SqliteWork independently counts returned
@@ -7,7 +8,8 @@
 //! internal SQLite payload inspection or all open-time work. They cannot certify the
 //! SQLite page-visit ceilings. The negative controls show why even zero SQLite
 //! full-scan steps alone cannot certify a bounded wake. The optional
-//! support/sqlite-page-probe.py run independently checks pager acquisitions.
+//! support/sqlite-page-probe.py run independently checks pager acquisitions and
+//! samples work below the Rust adapter, including connection teardown.
 
 #![forbid(unsafe_code)]
 #![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
@@ -94,7 +96,7 @@ impl Fixture {
     ) -> String {
         let mut command = Command::new(env::current_exe().unwrap());
         let probe = env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some();
-        let seed = matches!(mode, "seed" | "seed-objects");
+        let seed = matches!(mode, "seed" | "seed-objects" | "leave-wal");
         let measured = !seed && !mode.starts_with("prepare-");
         if probe && measured {
             let filename = mode.strip_prefix("step-").map_or_else(
@@ -104,7 +106,7 @@ impl Fixture {
             let map = fs::read_to_string(self.0.join(filename)).unwrap();
             command.env("PIGIRON_SQLITE_PROBE_MAP", map);
         }
-        if seed || matches!(mode, "indexed-range" | "repeated-points") {
+        if seed || matches!(mode, "indexed-range" | "repeated-points" | "retained-row") {
             // Per-page events are intended for bounded wakes only.
             command.env_remove("PIGIRON_SQLITE_PAGE_EVENTS");
         }
@@ -334,6 +336,15 @@ fn page_bucket(child: &str, bucket: &str) -> (u64, u64) {
     (get + lookup + direct, bytes)
 }
 
+fn work_bucket(child: &str, bucket: &str, operation: &str) -> (u64, u64) {
+    let prefix = format!("sqlite-work {bucket} {operation} ");
+    let Some(fields) = child.lines().find_map(|line| line.strip_prefix(&prefix)) else {
+        return (0, 0);
+    };
+    let (calls, bytes) = fields.split_once(' ').unwrap();
+    (calls.parse().unwrap(), bytes.parse().unwrap())
+}
+
 fn check_page_probe(child: &str, mode: &str, size: u32) {
     let (points, point_bytes) = page_bucket(child, "map-point");
     let (metadata, metadata_bytes) = page_bucket(child, "map-metadata");
@@ -349,8 +360,40 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
         "repeated-points" => {
             assert!(points >= u64::from(size), "{child}");
             assert!(point_bytes > limit * PAGE_BYTES, "{child}");
+            assert!(work_bucket(child, "map-point", "index-compare").0 >= u64::from(size));
         }
-        "indexed-range" => assert!(range > 0, "{child}"),
+        "indexed-range" => {
+            assert!(range > 0, "{child}");
+            assert!(work_bucket(child, "range", "cursor-advance").0 >= u64::from(size));
+        }
+        "retained-row" => {
+            let (record, _) = page_bucket(child, "record-other");
+            let visits = other + points + metadata + range + record;
+            let (functions, bytes) = work_bucket(child, "other", "vm-hex");
+            assert!(
+                visits < limit && functions == 4096 && bytes > limit * PAGE_BYTES,
+                "{child}"
+            );
+        }
+        "recover-wal" => {
+            for operation in ["wal-recover", "wal-checkpoint"] {
+                let (_, bytes) = work_bucket(child, "other", operation);
+                assert!(bytes > limit * PAGE_BYTES, "{child}");
+            }
+            if env::var_os("PIGIRON_SQLITE_PAGE_EVENTS").is_some() {
+                let (open, after_open) = child.split_once("adapter open SqliteWork").unwrap();
+                let (_, close) = after_open.split_once("adapter deferred start").unwrap();
+                let (deferred, _) = close.split_once("adapter deferred complete").unwrap();
+                assert!(
+                    open.contains("sqlite-inspect other wal-recover "),
+                    "{child}"
+                );
+                assert!(
+                    deferred.contains("sqlite-inspect other wal-checkpoint "),
+                    "{child}"
+                );
+            }
+        }
         "giant-record" | "publish-traversal" | "size" => {}
         _ if mode.starts_with("step-") => {
             assert!(points > 0 && metadata > 0, "{child}");
@@ -361,9 +404,27 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
             assert_eq!(range, 0, "{child}");
             assert_eq!(metadata > 0, mode != "follow-pin", "{child}");
             assert!(points + metadata <= limit, "{child}");
-            assert!(
-                point_bytes + metadata_bytes <= limit * PAGE_BYTES,
-                "{child}"
+            let mut charged = point_bytes + metadata_bytes;
+            for bucket in ["map-point", "map-metadata"] {
+                // Sum these charges even when the bytes fit on an already
+                // charged page. This only bounds the operations with hooks.
+                for operation in [
+                    "index-compare",
+                    "btree-payload",
+                    "vm-header",
+                    "vm-column",
+                    "wal-hash",
+                ] {
+                    charged += work_bucket(child, bucket, operation).1;
+                }
+            }
+            charged += work_bucket(child, "record-other", "map-candidate").1;
+            assert!(charged <= limit * PAGE_BYTES, "{child}");
+            let (mixed, mixed_bytes) = work_bucket(child, "record-other", "mixed-acquisition");
+            assert_eq!(mixed_bytes, mixed * PAGE_BYTES);
+            let visits = points + metadata + mixed;
+            println!(
+                "sqlite-observed-collection {mode} {size} {visits}/{limit} acquisitions (including {mixed} mixed); scoped byte charge {charged}"
             );
         }
     }
@@ -412,6 +473,16 @@ fn cold_guest_map_at_two_scales() {
             "publish-traversal",
         ] {
             println!("{}", fixture.child(mode, size, 0, "control"));
+        }
+        if env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some() {
+            println!("{}", fixture.child("retained-row", size, 0, "control"));
+            fixture.child("leave-wal", size, 0, "control");
+            fs::remove_file(fixture.0.join("vat.sqlite-shm")).unwrap();
+            let (.., marker) = fixture.expected(0);
+            check_output(
+                &fixture.child("recover-wal", size, 0, "recovered"),
+                &marker.to_le_bytes(),
+            );
         }
     }
 }
@@ -912,6 +983,33 @@ fn cold_guest_child() {
         seed(&path, size, mode == "seed-objects", &format);
         return;
     }
+    if mode == "leave-wal" {
+        let connection = rusqlite::Connection::open(path.join("vat.sqlite")).unwrap();
+        connection
+            .execute_batch(
+                "PRAGMA wal_autocheckpoint=0;
+             WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM n WHERE i < 128)
+             INSERT INTO pigiron_record(space, key, value)
+             SELECT 0, CAST('wal-control:' || i AS BLOB), zeroblob(4096) FROM n;",
+            )
+            .unwrap();
+        // The committed frames are recovery input. Abrupt exit skips last-close checkpoint.
+        std::process::exit(0);
+    }
+    if mode == "retained-row" {
+        let connection = rusqlite::Connection::open(path.join("vat.sqlite")).unwrap();
+        let bytes: u64 = connection
+            .query_row(
+                "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM n WHERE i < 4096),
+             retained(v) AS MATERIALIZED (SELECT zeroblob(128))
+             SELECT sum(length(hex(v))) FROM n CROSS JOIN retained",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(bytes, 4096 * 256);
+        return;
+    }
     let start = std::time::Instant::now();
     println!("adapter open start");
     let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
@@ -1060,14 +1158,17 @@ fn cold_guest_child() {
         return;
     }
     let (source, search, hit) = match mode.as_str() {
-        "hit" | "object-hit" | "publish-traversal" => (LOOKUP, true, true),
+        "hit" | "object-hit" | "publish-traversal" | "recover-wal" => (LOOKUP, true, true),
         "miss" => (LOOKUP, true, false),
         "pin" => (PIN, true, true),
         "follow-pin" => (FOLLOW_PIN, false, true),
         "fresh-object-miss" => (FRESH_KEY, true, false),
         _ => panic!("unknown mode {mode}"),
     };
-    if matches!(mode.as_str(), "hit" | "miss" | "pin" | "publish-traversal") {
+    if matches!(
+        mode.as_str(),
+        "hit" | "miss" | "pin" | "publish-traversal" | "recover-wal"
+    ) {
         group.trace.phase = "input";
         Heap::for_initialization(&mut group)
             .set_property(global, &units("input"), &Value::Number(f64::from(input)))
@@ -1144,7 +1245,9 @@ fn cold_guest_child() {
     assert_eq!(batch[0].payload.len(), if hit { 4 } else { 1 });
     println!("adapter publish released syscall {:?}", store.work());
     let work = store.work();
+    println!("adapter deferred start");
     drop(store);
+    println!("adapter deferred complete");
     check_accounting(&trace, size, search, hit);
     assert_eq!(work.fullscan_steps, 0, "{work:?}");
     assert!(work.vm_steps <= 16_384, "{work:?}");
