@@ -165,6 +165,8 @@ pub const GENERATORS_FORMAT: &str = "28";
 pub const PROMISE_COMBINATORS_FORMAT: &str = "29";
 /// Checkpoint format for template literals.
 pub const TEMPLATE_LITERALS_FORMAT: &str = "30";
+/// Checkpoint format for Uint8Array iteration.
+pub const UINT8ARRAY_ITERATION_FORMAT: &str = "31";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -185,6 +187,8 @@ pub const GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "28+consumer-invok
 pub const PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "29+consumer-invoke-1";
 /// template literals with retained consumer invocation.
 pub const TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "30+consumer-invoke-1";
+/// Uint8Array iteration with retained consumer invocation.
+pub const UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "31+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -205,6 +209,8 @@ pub(crate) const PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-29+consumer-invoke-1";
 pub(crate) const TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-30+consumer-invoke-1";
+pub(crate) const UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-31+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -264,6 +270,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: TEMPLATE_LITERALS_FORMAT,
             schedule: TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
         },
+        UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: UINT8ARRAY_ITERATION_FORMAT,
+            schedule: UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -309,6 +320,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(GENERATORS_FORMAT) => GENERATORS_FORMAT,
         Some(PROMISE_COMBINATORS_FORMAT) => PROMISE_COMBINATORS_FORMAT,
         Some(TEMPLATE_LITERALS_FORMAT) => TEMPLATE_LITERALS_FORMAT,
+        Some(UINT8ARRAY_ITERATION_FORMAT) => UINT8ARRAY_ITERATION_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -540,6 +552,10 @@ pub trait StoreGroup {
     fn enable_template_literals_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select Uint8Array iteration at a fresh administrative safe point.
+    fn enable_uint8array_iteration_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -613,6 +629,12 @@ pub trait StoreGroup {
     }
     /// Select template literals and retained consumer invocation on a fresh group.
     fn enable_template_literals_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select Uint8Array iteration and retained consumer invocation on a fresh group.
+    fn enable_uint8array_iteration_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())

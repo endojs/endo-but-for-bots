@@ -63,16 +63,19 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn uint8_view(&mut self, id: ObjectId) -> Result<Uint8View, StoreError> {
-        match self.object(id)? {
-            Object::Uint8Array(view) => {
-                self.validate_uint8_view(view)?;
-                Ok(view)
-            }
-            _ => Err(problem(
-                StoreErrorKind::Storage,
-                "receiver is not a Uint8Array",
-            )),
-        }
+        self.uint8_view_if_branded(id)?
+            .ok_or_else(|| problem(StoreErrorKind::Storage, "receiver is not a Uint8Array"))
+    }
+
+    pub(crate) fn uint8_view_if_branded(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<Option<Uint8View>, StoreError> {
+        let Object::Uint8Array(view) = self.object(id)? else {
+            return Ok(None);
+        };
+        self.validate_uint8_view(view)?;
+        Ok(Some(view))
     }
 
     pub(super) fn validate_uint8_view(&mut self, view: Uint8View) -> Result<(), StoreError> {
@@ -99,11 +102,22 @@ impl<G: StoreGroup> Heap<'_, G> {
         if index >= view.length {
             return Ok(None);
         }
-        let address = view.offset + index;
+        self.uint8_view_byte(view, index).map(Some)
+    }
+
+    /// Read one byte using an in-range index and an already validated view.
+    pub(crate) fn uint8_view_byte(
+        &mut self,
+        view: Uint8View,
+        index: u32,
+    ) -> Result<u8, StoreError> {
+        let address = view
+            .offset
+            .checked_add(index)
+            .filter(|_| index < view.length)
+            .ok_or_else(|| corrupt("byte index extends beyond its view"))?;
         let page = self.read_page(view.buffer, address / PAGE_BYTES)?;
-        Ok(Some(
-            page.map_or(0, |page| page[(address % PAGE_BYTES) as usize]),
-        ))
+        Ok(page.map_or(0, |page| page[(address % PAGE_BYTES) as usize]))
     }
 
     pub fn uint8_set(&mut self, id: ObjectId, index: u32, byte: u8) -> Result<(), StoreError> {

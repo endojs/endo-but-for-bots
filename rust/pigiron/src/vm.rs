@@ -19,7 +19,7 @@ pub use consumer_delivery::{
     CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
     GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
     PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
-    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
+    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -381,6 +381,19 @@ pub fn create_template_literals_compartment(
         compartment,
         endowments,
         ScriptProfile::TemplateLiterals,
+    )
+}
+/// Provision a compartment with Uint8Array iteration.
+pub fn create_uint8array_iteration_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::Uint8ArrayIteration,
     )
 }
 

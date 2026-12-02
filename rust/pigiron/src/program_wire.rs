@@ -132,7 +132,7 @@ use crate::store::{
     ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT,
     OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
-    TEMPLATE_LITERALS_FORMAT,
+    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -164,6 +164,7 @@ const AGGREGATE_ERROR_HEADER: [u8; 12] = [1, 0, 27, 0, 1, 0, 0, 0, 255, 255, 255
 const GENERATORS_HEADER: [u8; 12] = [1, 0, 28, 0, 1, 0, 0, 0, 255, 255, 255, 15];
 const PROMISE_COMBINATORS_HEADER: [u8; 12] = [1, 0, 29, 0, 1, 0, 0, 0, 255, 255, 255, 31];
 const TEMPLATE_LITERALS_HEADER: [u8; 12] = [1, 0, 30, 0, 1, 0, 0, 0, 255, 255, 255, 63];
+const UINT8ARRAY_ITERATION_HEADER: [u8; 12] = [1, 0, 31, 0, 1, 0, 0, 0, 255, 255, 255, 127];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -300,6 +301,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         GENERATORS_FORMAT => ScriptProfile::Generators,
         PROMISE_COMBINATORS_FORMAT => ScriptProfile::PromiseCombinators,
         TEMPLATE_LITERALS_FORMAT => ScriptProfile::TemplateLiterals,
+        UINT8ARRAY_ITERATION_FORMAT => ScriptProfile::Uint8ArrayIteration,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -351,6 +353,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::TemplateLiterals) => {
             group.enable_template_literals_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::Uint8ArrayIteration) => {
+            group.enable_uint8array_iteration_format()
         }
         (ScriptProfile::Core, ScriptProfile::GuestSymbols) => group.enable_guest_symbols_format(),
         (ScriptProfile::Core, ScriptProfile::ExactMath) => group.enable_exact_math_format(),
@@ -407,6 +412,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Generators => &GENERATORS_HEADER,
         ScriptProfile::PromiseCombinators => &PROMISE_COMBINATORS_HEADER,
         ScriptProfile::TemplateLiterals => &TEMPLATE_LITERALS_HEADER,
+        ScriptProfile::Uint8ArrayIteration => &UINT8ARRAY_ITERATION_HEADER,
     }
 }
 
@@ -894,6 +900,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == GENERATORS_HEADER => ScriptProfile::Generators,
         header if header == PROMISE_COMBINATORS_HEADER => ScriptProfile::PromiseCombinators,
         header if header == TEMPLATE_LITERALS_HEADER => ScriptProfile::TemplateLiterals,
+        header if header == UINT8ARRAY_ITERATION_HEADER => ScriptProfile::Uint8ArrayIteration,
         header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
         header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
         header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,

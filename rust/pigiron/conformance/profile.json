@@ -1445,6 +1445,9 @@
     }
   },
   "shards": {
+    "uint8array-iteration-development": [
+      "test/built-ins/ArrayIteratorPrototype/next/Uint8Array.js#strict"
+    ],
     "template-literals-development": [
       "test/annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js#strict",
       "test/language/expressions/assignmenttargettype/direct-callexpression-templateliteral.js#strict",

@@ -51,6 +51,7 @@ pub enum ScriptProfile {
     Generators = 28,
     PromiseCombinators = 29,
     TemplateLiterals = 30,
+    Uint8ArrayIteration = 31,
 }
 
 impl ScriptProfile {
@@ -170,9 +171,14 @@ impl ScriptProfile {
     pub const fn supports_template_literals(self) -> bool {
         self.includes(Self::TemplateLiterals)
     }
+    pub const fn supports_uint8array_iteration(self) -> bool {
+        self.includes(Self::Uint8ArrayIteration)
+    }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_promise_combinators() {
+        if self.supports_uint8array_iteration() {
+            crate::realm_manifest::RealmManifest::V15
+        } else if self.has_promise_combinators() {
             crate::realm_manifest::RealmManifest::V14
         } else if self.supports_generators() {
             crate::realm_manifest::RealmManifest::V13
@@ -235,6 +241,7 @@ impl ScriptProfile {
             Self::Generators => "pigiron-script-work-28",
             Self::PromiseCombinators => "pigiron-script-work-29",
             Self::TemplateLiterals => "pigiron-script-work-30",
+            Self::Uint8ArrayIteration => "pigiron-script-work-31",
         }
     }
 }

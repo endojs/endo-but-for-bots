@@ -156,6 +156,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Array.prototype.entries" => {
                 self.create_array_iterator(receiver, ArrayIterationKind::Entry)
             }
+            "TypedArray.prototype.keys" => {
+                self.create_uint8_array_iterator(receiver, ArrayIterationKind::Key)
+            }
+            "TypedArray.prototype.values" => {
+                self.create_uint8_array_iterator(receiver, ArrayIterationKind::Value)
+            }
+            "TypedArray.prototype.entries" => {
+                self.create_uint8_array_iterator(receiver, ArrayIterationKind::Entry)
+            }
             "ArrayIteratorPrototype.next" => self.array_iterator_next(receiver),
             "Iterator.prototype[@@iterator]" => self.copy_library_value(receiver),
             "Iterator.prototype.get constructor" => Ok(self.realm_intrinsic("Iterator")),

@@ -228,6 +228,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::TemplateLiterals => {
             group.enable_template_literals_consumer_message_delivery_format()?
         }
+        ScriptProfile::Uint8ArrayIteration => {
+            group.enable_uint8array_iteration_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

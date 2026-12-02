@@ -545,6 +545,7 @@ const main = async () => {
     '28',
     '29',
     '30',
+    '31',
   ];
   const { values } = parseArgs({
     options: {

@@ -704,6 +704,31 @@ mod tests {
     }
 
     #[test]
+    fn typed_iterator_checkpoint_names_follow_the_selected_manifest() {
+        let old = ScriptProfile::TemplateLiterals;
+        let current = ScriptProfile::Uint8ArrayIteration;
+        for name in [
+            "TypedArray.prototype.entries",
+            "TypedArray.prototype.keys",
+            "TypedArray.prototype.values",
+        ] {
+            let encoded = [b"\x07\x11".as_slice(), name.as_bytes()].concat();
+            let id = current.manifest().intrinsic(name).unwrap();
+            let method = Value::Native(Native::from_manifest_id(id));
+            assert_eq!(encode_value(&method), encoded);
+            assert_eq!(decode_value_for_profile(&encoded, current).unwrap(), method);
+            assert!(decode_value_for_profile(&encoded, old).is_err());
+        }
+        let alias = b"\x07\x11TypedArray.prototype.Symbol.iterator";
+        assert!(decode_value_for_profile(alias, current).is_err());
+        let inherited = b"\x07\x11Array.prototype.values";
+        assert_eq!(
+            decode_value_for_profile(inherited, current).unwrap(),
+            decode_value_for_profile(inherited, old).unwrap()
+        );
+    }
+
+    #[test]
     fn array_method_names_use_only_the_v8_manifest() {
         let profile = ScriptProfile::ArrayMethods;
         let predecessor = ScriptProfile::ExactMath;
