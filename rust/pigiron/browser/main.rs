@@ -7,7 +7,8 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
-        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
         BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
         CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -25,11 +26,12 @@ use pigiron::{
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
         create_array_methods_compartment, create_async_compartment,
-        create_binding_pattern_compartment, create_bindings_compartment,
-        create_bitwise_compartment, create_bound_functions_compartment,
-        create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_durable_set_compartment, create_exact_math_compartment,
-        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
+        create_base_classes_compartment, create_binding_pattern_compartment,
+        create_bindings_compartment, create_bitwise_compartment,
+        create_bound_functions_compartment, create_boxed_scalars_compartment,
+        create_coalescing_compartment, create_durable_set_compartment,
+        create_exact_math_compartment, create_exception_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_object_methods_compartment,
@@ -396,6 +398,40 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const BASE_CLASSES: Fixture = Fixture {
+    profile: ScriptProfile::BaseClasses,
+    format: BASE_CLASSES_FORMAT,
+    setup: "
+        let finish, escaped, defined;
+        const gate = new Promise(resolve => { finish = resolve; });
+        class Ready { method() { return 17; } }
+        let abandoned;
+        try {
+            class Unfinished {
+                [(abandoned = () => Unfinished, 'first')]() {}
+                static ['prototype']() {}
+            }
+        } catch (error) { if (!(error instanceof TypeError)) throw error; }
+        (async function () {
+            class Saved {
+                [(escaped = () => Saved, 'first')]() { return Ready; }
+                [await gate]() { return this.first(); }
+            }
+            defined = Saved;
+            out(Saved === escaped() && new Saved().last() === Ready ? 53 : 99);
+        })();
+        out(52);
+    ",
+    settle: "finish('last');",
+    verify: "
+        let tdz = false;
+        try { abandoned(); } catch (e) { tdz = e instanceof ReferenceError; }
+        const value = new defined();
+        const pick = value.last();
+        out(tdz && defined === escaped() && pick === Ready && new pick().method() === 17 ? 54 : 99);
+    ",
+};
+
 const UINT8ARRAY_ITERATION: Fixture = Fixture {
     profile: ScriptProfile::Uint8ArrayIteration,
     format: UINT8ARRAY_ITERATION_FORMAT,
@@ -673,6 +709,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::TemplateLiterals => {
             create_template_literals_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::BaseClasses => {
+            create_base_classes_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::Uint8ArrayIteration => {
             create_uint8array_iteration_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -926,6 +965,21 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_BASE_CLASSES_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        let name;
+        (async function () {
+            class Retained {
+                [(name = () => Retained, 'first')]() { return this; }
+                [await gate]() { return this.first(); }
+            }
+            const value = new Retained();
+            emit(new Uint8Array([name() === Retained && value[42]() === value ? 55 : 99]));
+        })();
+    }
+";
 const CONSUMER_UINT8_ITERATION_SETUP: &str = "
     var reply;
     {
@@ -987,6 +1041,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_TEMPLATE_SETUP,
             TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_template_literals_compartment,
+        ),
+        ScriptProfile::BaseClasses => (
+            CONSUMER_BASE_CLASSES_SETUP,
+            BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_base_classes_compartment,
         ),
         ScriptProfile::Uint8ArrayIteration => (
             CONSUMER_UINT8_ITERATION_SETUP,
@@ -1177,6 +1236,7 @@ fn main() {
         Some("generators") => &GENERATORS,
         Some("template-literals") => &TEMPLATE_LITERALS,
         Some("uint8array-iteration") => &UINT8ARRAY_ITERATION,
+        Some("base-classes") => &BASE_CLASSES,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
@@ -1191,7 +1251,8 @@ fn main() {
         | ScriptProfile::Generators
         | ScriptProfile::PromiseCombinators
         | ScriptProfile::TemplateLiterals
-        | ScriptProfile::Uint8ArrayIteration => fixture.profile,
+        | ScriptProfile::Uint8ArrayIteration
+        | ScriptProfile::BaseClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -1254,6 +1315,7 @@ fn main() {
                             | ScriptProfile::PromiseCombinators
                             | ScriptProfile::TemplateLiterals
                             | ScriptProfile::Uint8ArrayIteration
+                            | ScriptProfile::BaseClasses
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -1364,6 +1426,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn base_classes_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &BASE_CLASSES,
+            "base-classes",
+            &[&[&[52]], &[&[8], &[53]], &[&[54]]],
         );
     }
 

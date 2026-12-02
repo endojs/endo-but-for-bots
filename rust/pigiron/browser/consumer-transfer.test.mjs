@@ -22,6 +22,7 @@ const profiles = {
   'consumer-invoke-promise-combinators': ['29', 'promise-combinators', 49],
   'consumer-invoke-template-literals': ['30', 'template-literals', 50],
   'consumer-invoke-uint8array-iteration': ['31', 'uint8array-iteration', 51],
+  'consumer-invoke-base-classes': ['32', 'base-classes', 55],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];

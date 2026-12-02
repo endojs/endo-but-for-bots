@@ -61,6 +61,7 @@ const coldReadPrefix = {
   'promise-combinators': framePrefix,
   'template-literals': framePrefix,
   'uint8array-iteration': framePrefix,
+  'base-classes': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -632,6 +633,7 @@ try {
                 'promise-combinators',
                 'template-literals',
                 'uint8array-iteration',
+                'base-classes',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -778,6 +780,7 @@ try {
           'promise-combinators',
           'template-literals',
           'uint8array-iteration',
+          'base-classes',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -830,6 +833,7 @@ try {
           'promise-combinators',
           'template-literals',
           'uint8array-iteration',
+          'base-classes',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1147,6 +1151,7 @@ try {
                   'promise-combinators',
                   'template-literals',
                   'uint8array-iteration',
+                  'base-classes',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1170,6 +1175,7 @@ try {
           'promise-combinators': 1,
           'template-literals': 1,
           'uint8array-iteration': 1,
+          'base-classes': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1215,6 +1221,7 @@ try {
             'promise-combinators',
             'template-literals',
             'uint8array-iteration',
+            'base-classes',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
