@@ -75,7 +75,8 @@ const supported = value =>
   value === '13' ||
   value === '14' ||
   value === '15' ||
-  value === '16';
+  value === '16' ||
+  value === '17';
 
 /** @param {unknown} value @returns {value is Head} */
 const isHead = value =>

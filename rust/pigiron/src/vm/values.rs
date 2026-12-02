@@ -150,6 +150,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             let key = self.well_known_key("toPrimitive")?;
             let method = self.get_binding_property(value, &key, false)?;
             if !matches!(method, Value::Undefined | Value::Null) {
+                if self.profile.has_exact_math() && !self.is_callable(&method)? {
+                    return Err(Stop::TYPE_ERROR);
+                }
                 let hint = Value::from(if string_hint { "string" } else { "number" });
                 let result = self.call(value, &method, &[hint])?;
                 if matches!(result, Value::Object(_) | Value::Native(_)) {

@@ -9,7 +9,7 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT, EXCEPTION_FORMAT,
-    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
+    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, EXACT_MATH_FORMAT, OBJECT_METHODS_FORMAT,
     OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
     STRING_ITERATORS_FORMAT,
 };
@@ -161,6 +161,7 @@ impl LogicalCheckpoint {
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
             BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
             SPREAD_FORMAT => ScriptProfile::IterableSpread,
+            EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
             OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
             OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
             REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
@@ -341,6 +342,7 @@ mod tests {
                 (SPREAD_FORMAT, ScriptProfile::IterableSpread),
                 (OBJECT_REST_SPREAD_FORMAT, ScriptProfile::ObjectRestSpread),
                 (OBJECT_METHODS_FORMAT, ScriptProfile::ObjectMethods),
+                (EXACT_MATH_FORMAT, ScriptProfile::ExactMath),
             ] {
                 let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());

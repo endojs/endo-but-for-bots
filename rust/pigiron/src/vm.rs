@@ -13,6 +13,7 @@ pub(crate) use compartment::is_guest_compartment;
 mod for_in;
 mod for_of;
 mod iterators;
+mod math;
 mod native;
 mod object_literal;
 mod patterns;
@@ -239,6 +240,15 @@ pub fn create_spread_compartment(
         endowments,
         ScriptProfile::IterableSpread,
     )
+}
+
+/// Provision a compartment with the deterministic Math namespace.
+pub fn create_exact_math_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::ExactMath)
 }
 
 /// Provision a compartment with computed definitions and lexically homed object methods.

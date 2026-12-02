@@ -572,11 +572,18 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.check_native(*native)?;
         self.charge(1)?;
         match native {
-            Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => self.call_manifest(
-                native.manifest_id().expect("manifest intrinsic"),
-                receiver,
-                args,
-            ),
+            Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
+                let id = native.manifest_id().expect("manifest intrinsic");
+                if self.profile.has_exact_math() {
+                    if let Some(operation) = super::math::MathOperation::from_name(id.name()) {
+                        if self.manifest_descriptor(id)?.call != manifest::Dispatch::Native {
+                            return Err(Stop::TYPE_ERROR);
+                        }
+                        return self.call_exact_math(operation, args);
+                    }
+                }
+                self.call_manifest(id, receiver, args)
+            }
             Native::ObjectToString => self.object_to_string(receiver),
             Native::ObjectValueOf => match receiver {
                 Value::Object(_) | Value::Native(_) => Ok(receiver.clone()),

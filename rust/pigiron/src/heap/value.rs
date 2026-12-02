@@ -465,6 +465,43 @@ mod tests {
     }
 
     #[test]
+    fn exact_math_names_use_only_the_v7_manifest() {
+        let profile = ScriptProfile::ExactMath;
+        let predecessor = ScriptProfile::ObjectMethods;
+        for id in pigiron_intrinsic_manifest_v7::objects()
+            .iter()
+            .filter(|id| id.as_v6().is_none())
+        {
+            let name = id.name();
+            let canonical = profile.manifest().intrinsic(name).unwrap();
+            let encoded = encode_intrinsic_reference(canonical);
+            assert_eq!(encoded, [b"\x07\x11".as_slice(), name.as_bytes()].concat());
+            let restored = decode_value_for_profile(&encoded, profile).unwrap();
+            let Value::Native(native) = restored else {
+                panic!("Math reference did not restore a native identity");
+            };
+            assert_eq!(native.intrinsic_identity(), Some(canonical));
+            assert_eq!(native.is_callable(profile), name != "Math");
+            assert_eq!(encode_value(&Value::Native(native)), encoded);
+            assert!(predecessor.manifest().intrinsic(name).is_none());
+            assert!(predecessor.manifest().object(canonical).is_none());
+            assert!(decode_value_for_profile(&encoded, predecessor).is_err());
+        }
+        for reserved_or_unknown in [
+            b"\x07\x11Math.random".as_slice(),
+            b"\x07\x11Math.hypot",
+            b"\x07\x11Math.max\0",
+        ] {
+            assert!(decode_value_for_profile(reserved_or_unknown, profile).is_err());
+        }
+        let predecessor_intrinsic = b"\x07\x11Object.getOwnPropertyNames";
+        assert_eq!(
+            decode_value_for_profile(predecessor_intrinsic, predecessor).unwrap(),
+            decode_value_for_profile(predecessor_intrinsic, profile).unwrap()
+        );
+    }
+
+    #[test]
     fn canonical_manifest_keys_are_bounded_and_distinct() {
         for id in manifest::objects() {
             let value = Value::Native(Native::Intrinsic(*id));

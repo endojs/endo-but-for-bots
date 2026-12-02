@@ -5,6 +5,7 @@ use pigiron_intrinsic_manifest_v3 as v3;
 use pigiron_intrinsic_manifest_v4 as v4;
 use pigiron_intrinsic_manifest_v5 as v5;
 use pigiron_intrinsic_manifest_v6 as v6;
+use pigiron_intrinsic_manifest_v7 as v7;
 
 pub(crate) use v1::{Dispatch, Key, SymbolId};
 
@@ -27,6 +28,7 @@ pub(crate) enum RealmManifest {
     V4,
     V5,
     V6,
+    V7,
 }
 
 // Each generated version owns its edge types. Convert only the requested row into the
@@ -170,6 +172,7 @@ metadata_types!(v3);
 metadata_types!(v4);
 metadata_types!(v5);
 metadata_types!(v6);
+metadata_types!(v7);
 
 macro_rules! selected_view {
     ($manifest:expr, |$view:ident| $query:expr) => {
@@ -192,6 +195,10 @@ macro_rules! selected_view {
             }
             RealmManifest::V6 => {
                 use v6 as $view;
+                $query
+            }
+            RealmManifest::V7 => {
+                use v7 as $view;
                 $query
             }
             RealmManifest::V5 => {

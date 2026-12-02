@@ -12,7 +12,7 @@ use super::{
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     BOUND_FUNCTIONS_FORMAT, EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
+    MAP_ITERATION_FORMAT, EXACT_MATH_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
     PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
@@ -101,6 +101,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | SPREAD_FORMAT
             | OBJECT_REST_SPREAD_FORMAT
             | OBJECT_METHODS_FORMAT
+            | EXACT_MATH_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
             | PROMISE_METHODS_FORMAT
@@ -417,6 +418,10 @@ impl StoreGroup for BrowserGroup<'_> {
 
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
         self.select_format(SPREAD_FORMAT)
+    }
+
+    fn enable_exact_math_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(EXACT_MATH_FORMAT)
     }
 
     fn enable_object_methods_format(&mut self) -> Result<(), StoreError> {
