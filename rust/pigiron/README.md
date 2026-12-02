@@ -173,6 +173,10 @@ pass a typed reply to a retained resolver and resume the child's suspended await
 Fulfillment uses 1,028 fuel, rejection uses 1,040 and a previously claimed resolver uses 9.
 A 1,014-fuel attempt rolls back after its first staged output.
 The retry at 1,028 produces the same published records as uninterrupted execution.
+At 1,024 and 1,000,000 unrelated Map entries the selected reply read 154 records
+(13,668 bytes), staged 51 records (9,450 bytes) and used 4,675 SQLite VM steps
+with zero full-scan steps. These adapter counters cover invocation in the cold process.
+The separate cold Map lookup trace above measures collection page reads.
 The [consumer delivery registry](spec/registries/consumer-message-delivery.md)
 defines the opt-in checkpoint format, authority and publication rules.
 

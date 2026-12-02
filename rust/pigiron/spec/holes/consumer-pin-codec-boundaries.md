@@ -6,7 +6,7 @@ class: check-gap
 status: resolved
 applied: [consumer-pin-codec]
 found-by: adversary-checks
-evidence: [spec/holes/evidence/consumer-pin-codec/before-port.json, spec/holes/evidence/consumer-pin-codec/semantic-mutants.json, spec/holes/evidence/consumer-pin-codec/witnesses.rs, spec/holes/evidence/consumer-pin-codec/witnesses.log, spec/holes/evidence/consumer-pin-codec/independent-probe.rs, gen/consumer-pin-codec/mutation.json]
+evidence: [spec/holes/evidence/consumer-pin-codec/before-port.json, spec/holes/evidence/consumer-pin-codec/semantic-mutants.json, spec/holes/evidence/consumer-pin-codec/witnesses.rs, spec/holes/evidence/consumer-pin-codec/witnesses.txt, spec/holes/evidence/consumer-pin-codec/independent-probe.rs, gen/consumer-pin-codec/mutation.json]
 ---
 
 # Exact pin formats at sparse field boundaries
