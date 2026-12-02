@@ -9,7 +9,7 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, STRING_ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use crate::{
     heap::validate_string_iterator_transfer_point,
@@ -153,6 +153,7 @@ impl LogicalCheckpoint {
             BINDINGS_FORMAT => ScriptProfile::Bindings,
             ITERATORS_FORMAT => ScriptProfile::Iterators,
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
+            PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
             STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
             BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
             _ => {
@@ -199,11 +200,25 @@ impl LogicalCheckpoint {
                 key: bytes(point)?,
             };
             let record = bytes(data)?;
+            if key.space == Space::Heap
+                && matches!(key.key.as_slice(), [1, _, _, _, _, _, _, _, _])
+                && record.first() == Some(&crate::heap::CONSTRUCTIBLE_CLOSURE_TAG)
+            {
+                if !profile.has_promise_methods()
+                    || record != [crate::heap::CONSTRUCTIBLE_CLOSURE_TAG]
+                {
+                    return Err(corrupt(
+                        "invalid constructible closure metadata in transfer",
+                    ));
+                }
+                crate::heap::ObjectId::read(&key.key[1..])?;
+            }
             validate_string_iterator_transfer_point(&key, &record, profile)?;
             if points.insert(key, record).is_some() {
                 return Err(corrupt("duplicate transfer point"));
             }
         }
+        crate::heap::promise_finally::validate_transfer(&points, profile)?;
         check_artifacts(&points, profile)?;
         let mut batches = BTreeMap::new();
         for entry in list(&image["batches"])? {
@@ -284,6 +299,35 @@ mod tests {
             "history": [{ "head": head, "parent": null }],
             "points": points, "batches": [],
         })
+    }
+
+    #[test]
+    fn promise_capture_references_follow_the_transferred_profile() {
+        let mut key = b"script-promise-value/".to_vec();
+        key.extend(1u64.to_be_bytes());
+        for (name, available_in_nine) in [
+            ("Promise.prototype.catch", false),
+            ("Promise.prototype.finally", false),
+            ("Promise.prototype.then", true),
+        ] {
+            let mut value = vec![7, 17];
+            value.extend(name.as_bytes());
+            let points = json!([[[3, key], value]]);
+            for (format, available) in [
+                (STRING_ITERATORS_FORMAT, available_in_nine),
+                (PROMISE_METHODS_FORMAT, true),
+            ] {
+                let checkpoint = image(format, points.clone());
+                let imported = LogicalCheckpoint::from_json(&checkpoint, "test");
+                if available {
+                    assert_eq!(imported.unwrap().to_json(), checkpoint);
+                } else {
+                    assert!(
+                        matches!(imported, Err(error) if error.kind == StoreErrorKind::Corrupt)
+                    );
+                }
+            }
+        }
     }
 
     #[test]

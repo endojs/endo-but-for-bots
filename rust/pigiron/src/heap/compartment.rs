@@ -1,11 +1,18 @@
 //! Bindings-profile brands for guest Compartment instances and constructors.
 
 use super::{corrupt, object_key, u64_record, Heap, ObjectId, ObjectKind};
-use crate::store::{Change, StoreError, StoreGroup};
+use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
 const RECEIVER: u8 = 14;
-const CONSTRUCTOR: u8 = 15;
+pub(super) const CONSTRUCTOR: u8 = 15;
 const VERSION: u8 = 1;
+
+pub(crate) fn compartment_key(compartment: u64) -> PointKey {
+    PointKey {
+        space: Space::Root,
+        key: [b"script-global/".as_slice(), &compartment.to_be_bytes()].concat(),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct GuestCompartment {

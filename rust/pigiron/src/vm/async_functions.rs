@@ -323,6 +323,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let site = program
             .await_site_at_offset(header.function as usize, header.await_offset)
             .ok_or_else(|| invalid_code("continuation site is not a reachable Await"))?;
+        self.check_guest_function_kind(header.callee, function)?;
         if self.checked_kind(header.callee)? != ObjectKind::Function {
             return Err(invalid_code("continuation callee is not a closure"));
         }

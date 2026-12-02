@@ -108,8 +108,9 @@ A history has one format and no implicit upgrade path.
   without a handler), reject for a guest throw (or rejection without a handler).
   Call that function with undefined receiver and one argument. An abrupt guest
   return from a custom resolver is the reaction job's completion. It does not
-  trigger a second resolver call or publish an endowment output; continue draining
-  the FIFO. Engine, storage or resource failures from any nested work leave through
+  trigger a second resolver call or an automatic notification. Explicit syscalls staged by
+  that resolver retain their original order until the consumer publishes or rolls back.
+  Continue draining the FIFO. Engine, storage or resource failures from any nested work leave through
   the existing failure channel. Preserve existing FIFO jobs for thenable adoption,
   including lookup before enqueue and call of the captured method with a fresh
   resolver pair on pop. Thus a cleanup that rejects can replace either prior
@@ -123,6 +124,18 @@ All existing layouts, including Promise reaction and job encodings and async
 continuations, are inherited. Add the following format-10 encodings.
 Every integer field is unsigned u64 big-endian and every listed reference ID
 except the compartment ID is nonzero. Concatenation has no padding.
+
+The exact single-byte object metadata `0e` designates a constructible guest Script
+closure. It exposes the same Function kind, descriptors and closure point as before.
+Derive the tag at closure creation from verified ordinary non-async, non-arrow function
+code. Use `04` for the other Script functions. A guest-defined `prototype` property
+cannot change a function's constructor status. Existing native constructor tests
+including the compartment constructor retain their own rules. Checking the saved
+constructor type reads object metadata without loading a Script artifact. When a call,
+construction or async resumption already loads verified function code, require agreement
+with its stored tag before running guest code. Missing, malformed and incompatible tags
+fail through the storage channel. This fixed metadata is covered by the ordinary function
+allocation or constructor check debit. Formats through 9 retain their original tags.
 
 Use kind byte `0d` at the existing object metadata key to distinguish this native
 closure from ordinary functions, with the same guest Function kind and prototype

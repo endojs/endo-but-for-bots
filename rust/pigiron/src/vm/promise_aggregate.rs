@@ -15,14 +15,17 @@ use super::{
     invalid_code, key_units, native::argument, promises::promise_object, Frame, Stop, Vm, VmResult,
 };
 
-struct Capability {
-    result: Value,
-    resolve: Value,
-    reject: Value,
+pub(super) struct Capability {
+    pub result: Value,
+    pub resolve: Value,
+    pub reject: Value,
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    fn static_promise_capability(&mut self, constructor: &Value) -> VmResult<Capability> {
+    pub(super) fn static_promise_capability(
+        &mut self,
+        constructor: &Value,
+    ) -> VmResult<Capability> {
         let home = CompartmentId(self.frame.compartment);
         if *constructor == Value::Native(Native::Promise) {
             let pair = self.new_promise(home)?;
@@ -64,12 +67,18 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
-    fn is_promise_capability_constructor(&mut self, constructor: &Value) -> VmResult<bool> {
+    pub(super) fn is_promise_capability_constructor(
+        &mut self,
+        constructor: &Value,
+    ) -> VmResult<bool> {
         match constructor {
             Value::Native(native) => {
                 self.check_native(*native)?;
                 Ok(match native {
-                    Native::Map | Native::Uint8Array | Native::ErrorConstructor(_) => true,
+                    Native::Promise
+                    | Native::Map
+                    | Native::Uint8Array
+                    | Native::ErrorConstructor(_) => true,
                     Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
                         self.manifest_descriptor(native.manifest_id().expect("manifest intrinsic"))?
                             .construct
@@ -79,8 +88,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 })
             }
             Value::Object(id) => {
-                if self.checked_kind(*id)? != ObjectKind::Function
-                    || self.heap.resolver_slots(*id)?.is_some()
+                if self.checked_kind(*id)? != ObjectKind::Function {
+                    return Ok(false);
+                }
+                if self.profile.has_promise_methods() {
+                    return Ok(self.heap.is_compartment_constructor(*id)?
+                        || self.heap.is_constructible_guest_function(*id)?);
+                }
+                if self.heap.resolver_slots(*id)?.is_some()
                     || self.heap.promise_callback(*id)?.is_some()
                 {
                     return Ok(false);

@@ -148,7 +148,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.profile.has_bindings() {
             self.charge(1)?;
         }
-        let id = self.heap.allocate(ObjectKind::Function)?;
+        let id = self
+            .heap
+            .allocate_guest_function(entry.is_some_and(|f| !f.is_async && !f.is_arrow))?;
         let mut changes = Vec::with_capacity(2);
         if let Some(entry) = entry {
             if has_self {
@@ -220,6 +222,24 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::Object(id))
     }
 
+    // The fixed kind supports IsConstructor without fetching code. When execution
+    // already has the verified function, check both representations before entry.
+    pub(super) fn check_guest_function_kind(
+        &mut self,
+        id: ObjectId,
+        function: &crate::compiler::Function,
+    ) -> VmResult<()> {
+        if self.profile.has_promise_methods()
+            && self.heap.is_constructible_guest_function(id)?
+                != (!function.is_async && !function.is_arrow)
+        {
+            return Err(invalid_code(
+                "closure metadata disagrees with verified constructor kind",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn call_function(
         &mut self,
         id: ObjectId,
@@ -242,6 +262,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .functions()
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing function body"))?;
+        self.check_guest_function_kind(id, function)?;
         if self.profile.has_bindings() {
             self.charge(closure.scopes.len() as u64)?;
             self.validate_closure_scopes(id, &closure, function)?;
@@ -357,6 +378,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .functions()
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing constructor body"))?;
+        self.check_guest_function_kind(id, function)?;
         if function.is_async || function.is_arrow {
             return Err(Stop::TYPE_ERROR);
         }

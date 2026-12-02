@@ -12,6 +12,7 @@ mod iterators;
 mod native;
 mod patterns;
 mod promise_aggregate;
+mod promise_methods;
 mod promises;
 mod protected;
 mod realm;
@@ -25,8 +26,9 @@ use std::{
 use crate::{
     compiler::{Binding, Op, ScriptProgram},
     heap::{
-        continuation::PendingKind, decode_value_for_profile, encode_value, ErrorKind, Heap, Native,
-        ObjectId, ObjectKind, Value, MAX_STRING_UNITS,
+        compartment_key, continuation::PendingKind, decode_value_for_profile, encode_value,
+        promise::endowment_home_key, ErrorKind, Heap, Native, ObjectId, ObjectKind, Value,
+        MAX_STRING_UNITS,
     },
     program_wire::{
         execution_profile, initialize_profile, resolve_for_profile, ProgramError, ScriptProfile,
@@ -167,6 +169,20 @@ pub fn create_string_iterator_compartment(
     )
 }
 
+/// Provision a compartment with generic Promise methods.
+pub fn create_promise_methods_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::PromiseMethods,
+    )
+}
+
 fn provision_compartment(
     group: &mut impl StoreGroup,
     compartment: u64,
@@ -245,7 +261,7 @@ fn provision_compartment(
         heap.set_property(global, &key_units(&endowment.name), &value)?;
         if promises {
             heap.group().stage_group(&[Change::Put(
-                promises::endowment_home_key(identity, endowment.tag),
+                endowment_home_key(identity, endowment.tag),
                 compartment.to_be_bytes().to_vec(),
             )])?;
         }
@@ -511,13 +527,6 @@ struct Vm<'a, G: StoreGroup> {
     script_association: promises::ActiveScript,
     output_records: u32,
     output_bytes: u32,
-}
-
-fn compartment_key(compartment: u64) -> PointKey {
-    PointKey {
-        space: Space::Root,
-        key: [b"script-global/".as_slice(), &compartment.to_be_bytes()].concat(),
-    }
 }
 
 fn global_identity_key(global: ObjectId) -> PointKey {

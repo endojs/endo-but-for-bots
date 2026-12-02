@@ -10,34 +10,20 @@ use crate::{
     compiler::ScriptProgram,
     heap::{
         promise::{
-            IntrinsicCapability, ResolverKind, ResolverSlots, ScriptAssociation, MAX_PROMISE_JOBS,
-            MAX_PROMISE_REACTIONS,
+            IntrinsicCapability, ReactionCapability, ResolverKind, ResolverSlots,
+            ScriptAssociation, MAX_PROMISE_JOBS, MAX_PROMISE_REACTIONS,
         },
         Native, ObjectId, ObjectKind, OwnProperty, Value,
     },
-    store::{PointKey, Space, StoreGroup},
+    store::StoreGroup,
 };
 
-use super::{
-    compartment_global, invalid_code, key_units, read_point, Frame, GuestError, Stop, Vm, VmResult,
-};
+use super::{compartment_global, invalid_code, key_units, Frame, GuestError, Stop, Vm, VmResult};
 
 #[derive(Clone, Copy)]
 pub(super) enum ActiveScript {
     Unbound { code: [u8; 32], compartment: u64 },
     Bound(Option<ScriptId>),
-}
-
-pub(super) fn endowment_home_key(identity: ObjectId, tag: u32) -> PointKey {
-    PointKey {
-        space: Space::Execution,
-        key: [
-            b"script-endowment-home/".as_slice(),
-            &identity.to_bytes(),
-            &tag.to_be_bytes(),
-        ]
-        .concat(),
-    }
 }
 
 pub(super) fn promise_object(promise: PromiseId) -> Value {
@@ -107,6 +93,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn callable_home(&mut self, value: &Value, fallback: CompartmentId) -> VmResult<CompartmentId> {
         match value {
             Value::Object(id) if self.checked_kind(*id)? == ObjectKind::Function => {
+                if self.profile.has_promise_methods() {
+                    if let Some(slots) = self.heap.finally_slots(*id)? {
+                        return Ok(slots.home());
+                    }
+                }
                 if let Some(slots) = self.heap.resolver_slots(*id)? {
                     Ok(slots.home)
                 } else if let Some(callback) = self.heap.promise_callback(*id)? {
@@ -132,17 +123,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         identity: ObjectId,
         tag: u32,
     ) -> VmResult<CompartmentId> {
-        if self.checked_kind(identity)? != ObjectKind::Function {
-            return Err(invalid_code("endowment identity is not a function"));
-        }
-        let home = read_point(self.heap.group(), endowment_home_key(identity, tag), 8)?
-            .ok_or_else(|| invalid_code("missing endowment authority"))?;
-        let home = home
-            .try_into()
-            .map_err(|_| invalid_code("invalid endowment home"))?;
-        let home = CompartmentId(u64::from_be_bytes(home));
-        self.promise_job_global(home)?;
-        Ok(home)
+        Ok(self.heap.promise_endowment_home(identity, tag)?)
     }
 
     pub(super) fn fresh_promise_identity(&mut self) -> VmResult<u64> {
@@ -408,16 +389,27 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let promise = PromiseId(u64::from_be_bytes(object.to_bytes()));
         let species = self.promise_species_constructor(receiver)?;
-        if species != Value::Native(Native::Promise) {
+        let home = CompartmentId(self.frame.compartment);
+        let (capability, result) = if species == Value::Native(Native::Promise) {
+            let pair = self.new_promise(home)?;
+            self.charge(1)?;
+            let capability = CapabilityId(self.fresh_promise_identity()?);
+            self.heap.write_promise_capability(capability, pair)?;
+            (capability, promise_object(pair.promise))
+        } else if self.profile.has_promise_methods() {
+            let constructed = self.static_promise_capability(&species)?;
+            self.charge(1)?;
+            let capability = CapabilityId(self.fresh_promise_identity()?);
+            let result = self.preserve_promise_value(&constructed.result)?;
+            let resolve = self.preserve_promise_value(&constructed.resolve)?;
+            let reject = self.preserve_promise_value(&constructed.reject)?;
+            self.heap
+                .write_generic_promise_capability(capability, result, resolve, reject)?;
+            (capability, constructed.result)
+        } else {
             self.run_non_intrinsic_species(&species)?;
             return Err(Stop::TYPE_ERROR);
-        }
-
-        let home = CompartmentId(self.frame.compartment);
-        let pair = self.new_promise(home)?;
-        self.charge(1)?;
-        let capability = CapabilityId(self.fresh_promise_identity()?);
-        self.heap.write_promise_capability(capability, pair)?;
+        };
 
         self.charge(1)?;
         let mut state = self.heap.promise_state(promise)?;
@@ -467,10 +459,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.enqueue(queue, job, None)?;
             }
         }
-        Ok(promise_object(pair.promise))
+        Ok(result)
     }
 
-    fn promise_species_constructor(&mut self, receiver: &Value) -> VmResult<Value> {
+    pub(super) fn promise_species_constructor(&mut self, receiver: &Value) -> VmResult<Value> {
         let default = Value::Native(Native::Promise);
         let constructor = self.promise_get(receiver, "constructor")?;
         match constructor {
@@ -515,6 +507,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             species @ Value::Native(
                 Native::Promise | Native::Map | Native::Uint8Array | Native::ErrorConstructor(_),
             ) => Ok(species),
+            species
+                if self.profile.has_promise_methods()
+                    && self.is_promise_capability_constructor(&species)? =>
+            {
+                Ok(species)
+            }
             _ => Err(Stop::TYPE_ERROR),
         }
     }
@@ -551,10 +549,29 @@ impl<G: StoreGroup> Vm<'_, G> {
                 action: ReactionAction::Then { handler, result },
                 completion,
             } => {
-                let pair = self.heap.promise_capability(result)?;
+                let capability = self.heap.reaction_promise_capability(result)?;
                 let (value, fulfilled) = match completion {
                     Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
                     Completion::Reject(id) => (self.heap.promise_value(id)?, false),
+                };
+                let (resolve, reject, generic) = match capability {
+                    ReactionCapability::Intrinsic(pair) => {
+                        if handler.is_none() {
+                            let slots =
+                                self.heap.resolver_slots(pair.resolve)?.ok_or_else(|| {
+                                    invalid_code("missing propagated Promise resolver")
+                                })?;
+                            if slots.home != job.compartment {
+                                return Err(invalid_code("Promise propagation home mismatch"));
+                            }
+                        }
+                        (
+                            Value::Object(pair.resolve),
+                            Value::Object(pair.reject),
+                            false,
+                        )
+                    }
+                    ReactionCapability::Generic { resolve, reject } => (resolve, reject, true),
                 };
                 let (resolver, value) = if let Some(handler) = handler {
                     let handler = self.heap.promise_callable(handler)?;
@@ -562,21 +579,25 @@ impl<G: StoreGroup> Vm<'_, G> {
                         return Err(invalid_code("Promise handler home mismatch"));
                     }
                     match self.call(&Value::Undefined, &handler, &[value]) {
-                        Ok(value) => (pair.resolve, value),
-                        Err(stop) => (pair.reject, self.guest_throw(stop)?),
+                        Ok(value) => (resolve, value),
+                        Err(stop) => (reject, self.guest_throw(stop)?),
                     }
                 } else {
-                    let slots = self
-                        .heap
-                        .resolver_slots(pair.resolve)?
-                        .ok_or_else(|| invalid_code("missing propagated Promise resolver"))?;
-                    if slots.home != job.compartment {
-                        return Err(invalid_code("Promise propagation home mismatch"));
-                    }
-                    (if fulfilled { pair.resolve } else { pair.reject }, value)
+                    (if fulfilled { resolve } else { reject }, value)
                 };
-                self.call(&Value::Undefined, &Value::Object(resolver), &[value])?;
-                Ok(())
+                match self.call(&Value::Undefined, &resolver, &[value]) {
+                    Ok(_) => Ok(()),
+                    Err(
+                        Stop::Throw(_)
+                        | Stop::Abrupt(
+                            GuestError::TypeError
+                            | GuestError::ReferenceError
+                            | GuestError::RangeError
+                            | GuestError::SyntaxError,
+                        ),
+                    ) if generic => Ok(()),
+                    Err(stop) => Err(stop),
+                }
             }
             JobKind::Reaction {
                 action: ReactionAction::Resume(_),
@@ -612,5 +633,72 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn promise_get(&mut self, receiver: &Value, name: &str) -> VmResult<Value> {
         self.charge(1)?;
         self.get_property_with_edges(receiver, &key_units(name), true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        compiler::ScriptProfile,
+        heap::Heap,
+        program_wire::{compile_artifact_for_profile, install_for_profile},
+        store::{MemoryStore, Store},
+        vm::{create_promise_methods_compartment, run_delivery, DeliveryProgress, FuelAccounting},
+    };
+
+    #[test]
+    fn generic_then_capability_charges_nine_credits_before_registration() {
+        const PROFILE: ScriptProfile = ScriptProfile::PromiseMethods;
+        const BUDGET: u64 = 10_000;
+        let source = "
+            function resolve() {}
+            function reject() {}
+            function C(executor) { executor(resolve, reject); }
+            var p = new Promise(function () {});
+            var settings = {};
+            settings[Symbol.species] = C;
+            Object.defineProperty(p, 'constructor', { value: settings });
+        ";
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        create_promise_methods_compartment(&mut group, 1, &[]).unwrap();
+        let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
+        install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
+        assert!(matches!(
+            run_delivery(&mut group, 1, source, BUDGET).unwrap(),
+            DeliveryProgress::Quiescent { .. }
+        ));
+        let global = compartment_global(&mut group, 1).unwrap().unwrap();
+        group.begin_delivery().unwrap();
+        let mut vm = Vm {
+            heap: Heap::new(&mut group),
+            frame: Frame::new(1, global, Value::Object(global), None, Vec::new()),
+            call_depth: 0,
+            active_array_iterators: Vec::new(),
+            code_cache: Default::default(),
+            fuel: FuelAccounting {
+                schedule: PROFILE.schedule(),
+                initial: BUDGET,
+                consumed: 0,
+                remaining: BUDGET,
+            },
+            profile: PROFILE,
+            script_association: ActiveScript::Bound(None),
+            output_records: 0,
+            output_bytes: 0,
+        };
+        let promise = vm.heap.get_property(global, &key_units("p")).unwrap();
+        let constructor = vm.heap.get_property(global, &key_units("C")).unwrap();
+        // Function.prototype supplies the same ordinary executor call entry
+        // and has no additional work in its body.
+        let noop = vm.realm_intrinsic("Function.prototype");
+        vm.construct(&constructor, &[noop]).unwrap();
+        let construction_work = vm.fuel.consumed;
+        vm.promise_then(&promise, &[]).unwrap();
+        let then_work = vm.fuel.consumed - construction_work;
+        // The two own-data lookups and registration debit are outside the
+        // capability construction and persistence sequence.
+        assert_eq!(then_work - construction_work - 3, 9);
     }
 }

@@ -28,6 +28,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let input = argument(args, 0);
         match id.name() {
+            "Promise.prototype.catch" => self.promise_catch(receiver, input),
+            "Promise.prototype.finally" => self.promise_finally(receiver, input),
             "Promise.resolve" => self.promise_static_resolve(receiver, input),
             "Promise.reject" => self.promise_static_reject(receiver, input),
             "Promise.all" => self.promise_static_all(receiver, input),

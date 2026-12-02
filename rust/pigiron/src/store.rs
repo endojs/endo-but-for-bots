@@ -123,9 +123,12 @@ pub const MAP_ITERATION_FORMAT: &str = "7";
 pub const BINDING_PATTERNS_FORMAT: &str = "8";
 /// Checkpoint format for persistent String iterators.
 pub const STRING_ITERATORS_FORMAT: &str = "9";
+/// Checkpoint format for Promise methods and generic reaction capabilities.
+pub const PROMISE_METHODS_FORMAT: &str = "10";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(PROMISE_METHODS_FORMAT) => PROMISE_METHODS_FORMAT,
         Some(STRING_ITERATORS_FORMAT) => STRING_ITERATORS_FORMAT,
         Some(BINDING_PATTERNS_FORMAT) => BINDING_PATTERNS_FORMAT,
         Some(MAP_ITERATION_FORMAT) => MAP_ITERATION_FORMAT,
@@ -270,6 +273,11 @@ pub trait StoreGroup {
 
     /// Select the String iterator format at a fresh administrative safe point.
     fn enable_string_iterators_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select Promise methods on a fresh administrative group.
+    fn enable_promise_methods_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

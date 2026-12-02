@@ -1,11 +1,22 @@
-//! Profile-specific admission and descriptor access for immutable intrinsic manifests.
+//! Admission and descriptor access through the manifest selected by the Script profile.
 
-use pigiron_intrinsic_manifest::{self as legacy, v2};
-use pigiron_intrinsic_manifest_v3::{
-    self as v3, Dispatch, Id, Key, OwnProperty, Property, SymbolId, Value,
-};
-
+use pigiron_intrinsic_manifest::{self as v1, v2};
+use pigiron_intrinsic_manifest_v3 as v3;
 use pigiron_intrinsic_manifest_v4 as v4;
+use pigiron_intrinsic_manifest_v5 as v5;
+
+pub(crate) use v1::{Dispatch, Key, SymbolId};
+
+/// The published wire name is the stable identity across manifest versions.
+/// Construct it only from an ID admitted by a generated manifest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Id(&'static str);
+
+impl Id {
+    pub(crate) fn name(self) -> &'static str {
+        self.0
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum RealmManifest {
@@ -13,215 +24,209 @@ pub(crate) enum RealmManifest {
     V2,
     V3,
     V4,
+    V5,
 }
 
-fn lift_value(value: legacy::Value) -> Value {
-    match value {
-        legacy::Value::Undefined => Value::Undefined,
-        legacy::Value::NumberBits(bits) => Value::NumberBits(bits),
-        legacy::Value::String(text) => Value::String(text),
-        legacy::Value::Object(id) => Value::Object(Id::from_v2(id)),
-        legacy::Value::Symbol(id) => Value::Symbol(id),
-    }
+// Each generated version owns its edge types. Convert only the requested row into the
+// engine representation. Descriptor iteration keeps the immutable table in its original view.
+pub(crate) enum Value {
+    Undefined,
+    NumberBits(u64),
+    String(&'static str),
+    Object(Id),
+    Symbol(SymbolId),
 }
 
-fn lift_own(own: &legacy::OwnProperty) -> OwnProperty {
-    let property = match own.property {
-        legacy::Property::Data { value, writable } => Property::Data {
-            value: lift_value(value),
-            writable,
-        },
-        legacy::Property::Accessor { get, set } => Property::Accessor {
-            get: get.map(Id::from_v2),
-            set: set.map(Id::from_v2),
-        },
-    };
-    OwnProperty {
-        key: own.key,
-        enumerable: own.enumerable,
-        configurable: own.configurable,
-        property,
-    }
+pub(crate) enum Property {
+    Data { value: Value, writable: bool },
+    Accessor { get: Option<Id>, set: Option<Id> },
 }
 
-fn current_value(value: Value) -> v4::Value {
-    match value {
-        Value::Undefined => v4::Value::Undefined,
-        Value::NumberBits(bits) => v4::Value::NumberBits(bits),
-        Value::String(text) => v4::Value::String(text),
-        Value::Object(id) => v4::Value::Object(v4::Id::from_v3(id)),
-        Value::Symbol(id) => v4::Value::Symbol(id),
-    }
+pub(crate) struct OwnProperty {
+    pub property: Property,
+    pub configurable: bool,
+    pub enumerable: bool,
 }
 
-fn current_own(own: OwnProperty) -> v4::OwnProperty {
-    v4::OwnProperty {
-        key: own.key,
-        enumerable: own.enumerable,
-        configurable: own.configurable,
-        property: match own.property {
-            Property::Data { value, writable } => v4::Property::Data {
-                value: current_value(value),
-                writable,
-            },
-            Property::Accessor { get, set } => v4::Property::Accessor {
-                get: get.map(v4::Id::from_v3),
-                set: set.map(v4::Id::from_v3),
-            },
-        },
-    }
+pub(crate) enum GlobalValue {
+    Static(Value),
+    CompartmentGlobal,
+    CompartmentConstructor,
 }
 
-/// Project metadata without copying a descriptor table when walking the prototype chain.
+pub(crate) struct Global {
+    pub name: &'static str,
+    pub value: GlobalValue,
+    pub writable: bool,
+    pub enumerable: bool,
+    pub configurable: bool,
+}
+
 pub(crate) struct ObjectShape {
-    pub prototype: Option<v4::Id>,
+    pub prototype: Option<Id>,
     pub call: Dispatch,
     pub construct: Dispatch,
     pub extensible: bool,
-    own: Properties,
+    own: &'static dyn OwnKeys,
 }
 
-enum Properties {
-    Legacy(&'static [legacy::OwnProperty]),
-    V3(&'static [OwnProperty]),
-    V4(&'static [v4::OwnProperty]),
+trait OwnKeys {
+    fn len(&self) -> usize;
+    fn key(&self, index: usize) -> (Key, bool);
 }
 
 impl ObjectShape {
     pub(crate) fn own_keys(&self) -> impl Iterator<Item = (Key, bool)> + '_ {
-        let len = match self.own {
-            Properties::Legacy(rows) => rows.len(),
-            Properties::V3(rows) => rows.len(),
-            Properties::V4(rows) => rows.len(),
-        };
-        (0..len).map(|index| match self.own {
-            Properties::Legacy(rows) => (rows[index].key, rows[index].enumerable),
-            Properties::V3(rows) => (rows[index].key, rows[index].enumerable),
-            Properties::V4(rows) => (rows[index].key, rows[index].enumerable),
-        })
+        (0..self.own.len()).map(|index| self.own.key(index))
     }
 }
 
+macro_rules! metadata_types {
+    ($view:ident) => {
+        impl From<$view::Id> for Id {
+            fn from(id: $view::Id) -> Self {
+                Self(id.name())
+            }
+        }
+
+        impl From<$view::Value> for Value {
+            fn from(value: $view::Value) -> Self {
+                match value {
+                    $view::Value::Undefined => Self::Undefined,
+                    $view::Value::NumberBits(bits) => Self::NumberBits(bits),
+                    $view::Value::String(text) => Self::String(text),
+                    $view::Value::Symbol(symbol) => Self::Symbol(symbol),
+                    $view::Value::Object(id) => Self::Object(id.into()),
+                }
+            }
+        }
+
+        impl From<&$view::OwnProperty> for OwnProperty {
+            fn from(row: &$view::OwnProperty) -> Self {
+                Self {
+                    configurable: row.configurable,
+                    enumerable: row.enumerable,
+                    property: match row.property {
+                        $view::Property::Data { value, writable } => Property::Data {
+                            value: value.into(),
+                            writable,
+                        },
+                        $view::Property::Accessor { get, set } => Property::Accessor {
+                            get: get.map(Id::from),
+                            set: set.map(Id::from),
+                        },
+                    },
+                }
+            }
+        }
+
+        impl OwnKeys for $view::Object {
+            fn len(&self) -> usize {
+                self.own.len()
+            }
+            fn key(&self, index: usize) -> (Key, bool) {
+                let row = &self.own[index];
+                (row.key, row.enumerable)
+            }
+        }
+
+        impl From<&'static $view::Object> for ObjectShape {
+            fn from(row: &'static $view::Object) -> Self {
+                Self {
+                    prototype: row.prototype.map(Id::from),
+                    call: row.call,
+                    construct: row.construct,
+                    extensible: row.extensible,
+                    own: row,
+                }
+            }
+        }
+
+        impl From<&$view::Global> for Global {
+            fn from(row: &$view::Global) -> Self {
+                Self {
+                    name: row.name,
+                    value: match row.value {
+                        $view::GlobalValue::Static(value) => GlobalValue::Static(value.into()),
+                        $view::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,
+                        $view::GlobalValue::CompartmentConstructor => {
+                            GlobalValue::CompartmentConstructor
+                        }
+                    },
+                    writable: row.writable,
+                    enumerable: row.enumerable,
+                    configurable: row.configurable,
+                }
+            }
+        }
+    };
+}
+
+// V1 and V2 expose the same Rust types through different admission tables.
+metadata_types!(v1);
+metadata_types!(v3);
+metadata_types!(v4);
+metadata_types!(v5);
+
+macro_rules! selected_view {
+    ($manifest:expr, |$view:ident| $query:expr) => {
+        match $manifest {
+            RealmManifest::V1 => {
+                use v1 as $view;
+                $query
+            }
+            RealmManifest::V2 => {
+                use v2 as $view;
+                $query
+            }
+            RealmManifest::V3 => {
+                use v3 as $view;
+                $query
+            }
+            RealmManifest::V4 => {
+                use v4 as $view;
+                $query
+            }
+            RealmManifest::V5 => {
+                use v5 as $view;
+                $query
+            }
+        }
+    };
+}
+
 impl RealmManifest {
-    pub(crate) fn intrinsic(self, name: &str) -> Option<v4::Id> {
-        match self {
-            Self::V1 => legacy::intrinsic(name)
-                .map(Id::from_v2)
-                .map(v4::Id::from_v3),
-            Self::V2 => v2::intrinsic(name).map(Id::from_v2).map(v4::Id::from_v3),
-            Self::V3 => v3::intrinsic(name).map(v4::Id::from_v3),
-            Self::V4 => v4::intrinsic(name),
-        }
+    pub(crate) fn intrinsic(self, name: &str) -> Option<Id> {
+        selected_view!(self, |view| view::intrinsic(name).map(Id::from))
     }
-
     pub(crate) fn symbol(self, name: &str) -> Option<SymbolId> {
-        match self {
-            Self::V1 => legacy::symbol(name),
-            Self::V2 => v2::symbol(name),
-            Self::V3 => v3::symbol(name),
-            Self::V4 => v4::symbol(name),
-        }
+        selected_view!(self, |view| view::symbol(name))
     }
-
-    pub(crate) fn object(self, id: v4::Id) -> Option<ObjectShape> {
-        let id = self.intrinsic(id.name())?;
-        let old = match self {
-            Self::V1 => legacy::object(id.as_v3()?.as_v2()?),
-            Self::V2 => v2::object(id.as_v3()?.as_v2()?),
-            Self::V3 => {
-                let row = v3::object(id.as_v3()?);
-                return Some(ObjectShape {
-                    prototype: row.prototype.map(v4::Id::from_v3),
-                    call: row.call,
-                    construct: row.construct,
-                    extensible: row.extensible,
-                    own: Properties::V3(row.own),
-                });
-            }
-            Self::V4 => {
-                let row = v4::object(id);
-                return Some(ObjectShape {
-                    prototype: row.prototype,
-                    call: row.call,
-                    construct: row.construct,
-                    extensible: row.extensible,
-                    own: Properties::V4(row.own),
-                });
-            }
-        };
-        Some(ObjectShape {
-            prototype: old.prototype.map(Id::from_v2).map(v4::Id::from_v3),
-            call: old.call,
-            construct: old.construct,
-            extensible: old.extensible,
-            own: Properties::Legacy(old.own),
-        })
+    pub(crate) fn object(self, id: Id) -> Option<ObjectShape> {
+        selected_view!(self, |view| Some(
+            view::object(view::intrinsic(id.name())?).into()
+        ))
     }
-
-    pub(crate) fn own_string(self, id: v4::Id, key: &[u16]) -> Option<v4::OwnProperty> {
-        match self {
-            Self::V1 => legacy::own_string(id.as_v3()?.as_v2()?, key)
-                .map(lift_own)
-                .map(current_own),
-            Self::V2 => v2::own_string(id.as_v3()?.as_v2()?, key)
-                .map(lift_own)
-                .map(current_own),
-            Self::V3 => v3::own_string(id.as_v3()?, key).copied().map(current_own),
-            Self::V4 => v4::own_string(id, key).copied(),
-        }
+    pub(crate) fn own_string(self, id: Id, key: &[u16]) -> Option<OwnProperty> {
+        selected_view!(self, |view| view::own_string(
+            view::intrinsic(id.name())?,
+            key
+        )
+        .map(OwnProperty::from))
     }
-
-    pub(crate) fn own_symbol(self, id: v4::Id, key: SymbolId) -> Option<v4::OwnProperty> {
-        match self {
-            Self::V1 => legacy::own_symbol(id.as_v3()?.as_v2()?, key)
-                .map(lift_own)
-                .map(current_own),
-            Self::V2 => v2::own_symbol(id.as_v3()?.as_v2()?, key)
-                .map(lift_own)
-                .map(current_own),
-            Self::V3 => v3::own_symbol(id.as_v3()?, key).copied().map(current_own),
-            Self::V4 => v4::own_symbol(id, key).copied(),
-        }
+    pub(crate) fn own_symbol(self, id: Id, key: SymbolId) -> Option<OwnProperty> {
+        selected_view!(self, |view| view::own_symbol(
+            view::intrinsic(id.name())?,
+            key
+        )
+        .map(OwnProperty::from))
     }
-
-    pub(crate) fn initial_globals(self) -> impl ExactSizeIterator<Item = v4::Global> {
-        let legacy = match self {
-            Self::V1 => Some(legacy::initial_globals()),
-            Self::V2 => Some(v2::initial_globals()),
-            Self::V3 | Self::V4 => None,
-        };
-        let len = legacy.map_or_else(|| v4::initial_globals().len(), <[_]>::len);
-        (0..len).map(move |index| {
-            let Some(rows) = legacy else {
-                // V4 inherits every V3 global recipe and its ordering.
-                return v4::initial_globals()[index];
-            };
-            let global = &rows[index];
-            let value = match global.value {
-                legacy::GlobalValue::Static(value) => {
-                    v4::GlobalValue::Static(current_value(lift_value(value)))
-                }
-                legacy::GlobalValue::CompartmentGlobal => v4::GlobalValue::CompartmentGlobal,
-                legacy::GlobalValue::CompartmentConstructor => {
-                    v4::GlobalValue::CompartmentConstructor
-                }
-            };
-            v4::Global {
-                name: global.name,
-                value,
-                writable: global.writable,
-                enumerable: global.enumerable,
-                configurable: global.configurable,
-            }
-        })
+    pub(crate) fn initial_globals(self) -> impl ExactSizeIterator<Item = Global> {
+        let len = selected_view!(self, |view| view::initial_globals().len());
+        (0..len)
+            .map(move |i| selected_view!(self, |view| Global::from(&view::initial_globals()[i])))
     }
-
     pub(crate) fn is_protected(self, name: &[u16]) -> bool {
-        match self {
-            Self::V1 => legacy::is_protected(name),
-            Self::V2 => v2::is_protected(name),
-            Self::V3 => v3::is_protected(name),
-            Self::V4 => v4::is_protected(name),
-        }
+        selected_view!(self, |view| view::is_protected(name))
     }
 }

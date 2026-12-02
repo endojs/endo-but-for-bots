@@ -8,7 +8,8 @@ use pigiron_promise_jobs::{
 };
 
 use super::{
-    corrupt, decode_value_for_profile, encode_value, u64_record, Heap, ObjectId, ObjectKind, Value,
+    compartment::compartment_key, corrupt, decode_value_for_profile, encode_value, u64_record,
+    Heap, Native, Object, ObjectId, ObjectKind, Value,
 };
 use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
@@ -20,6 +21,7 @@ const MAX_REACTION_BYTES: usize = 2 * (8 + MAX_THEN_ACTION_BYTES);
 const MAX_JOB_BYTES: usize = 1 + 8 + (1 + 8) + MAX_THEN_ACTION_BYTES + (1 + 8);
 const QUEUE_BYTES: usize = 16;
 pub(super) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
+pub(super) const VALUE_PREFIX: &[u8] = b"script-promise-value/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResolverKind {
@@ -41,6 +43,11 @@ pub(crate) struct IntrinsicCapability {
     pub promise: PromiseId,
     pub resolve: ObjectId,
     pub reject: ObjectId,
+}
+
+pub(crate) enum ReactionCapability {
+    Intrinsic(IntrinsicCapability),
+    Generic { resolve: Value, reject: Value },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,10 +289,56 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.stage(&[Change::Put(capability_key(id), record)])
     }
 
-    pub(crate) fn promise_capability(
+    pub(crate) fn write_generic_promise_capability(
         &mut self,
         id: CapabilityId,
-    ) -> Result<IntrinsicCapability, StoreError> {
+        result: ValueId,
+        resolve: ValueId,
+        reject: ValueId,
+    ) -> Result<(), StoreError> {
+        if !self.script_profile().has_promise_methods() {
+            return Err(corrupt("generic Promise capability requires format 10"));
+        }
+        require_nonzero(id.0)?;
+        let mut record = Vec::with_capacity(25);
+        record.push(1);
+        for reference in [result, resolve, reject] {
+            require_nonzero(reference.0)?;
+            record.extend_from_slice(&reference.0.to_be_bytes());
+        }
+        self.stage(&[Change::Put(capability_key(id), record)])
+    }
+
+    pub(crate) fn reaction_promise_capability(
+        &mut self,
+        id: CapabilityId,
+    ) -> Result<ReactionCapability, StoreError> {
+        let generic_allowed = self.script_profile().has_promise_methods();
+        let record = self.read_capability_record(id)?;
+        if generic_allowed && record.len() == 25 {
+            if record[0] != 1 {
+                return Err(corrupt("invalid generic Promise capability tag"));
+            }
+            let result = ValueId(nonzero_word(&record[1..9])?);
+            let resolve = CallableId(nonzero_word(&record[9..17])?);
+            let reject = CallableId(nonzero_word(&record[17..25])?);
+            if !matches!(
+                self.promise_value(result)?,
+                Value::Object(_) | Value::Native(_)
+            ) {
+                return Err(corrupt("invalid generic Promise capability result"));
+            }
+            return Ok(ReactionCapability::Generic {
+                resolve: self.promise_callable(resolve)?,
+                reject: self.promise_callable(reject)?,
+            });
+        }
+        self.decode_capability_pair(&record)
+            .map(|(capability, _)| ReactionCapability::Intrinsic(capability))
+    }
+
+    #[cfg(test)]
+    fn promise_capability(&mut self, id: CapabilityId) -> Result<IntrinsicCapability, StoreError> {
         self.capability_pair(id).map(|(capability, _)| capability)
     }
 
@@ -293,8 +346,24 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         id: CapabilityId,
     ) -> Result<(IntrinsicCapability, ResolverSlots), StoreError> {
+        let record = self.read_capability_record(id)?;
+        self.decode_capability_pair(&record)
+    }
+
+    fn read_capability_record(&mut self, id: CapabilityId) -> Result<Vec<u8>, StoreError> {
         require_nonzero(id.0)?;
-        let record = self.required_promise_record(capability_key(id), 24)?;
+        let max = if self.script_profile().has_promise_methods() {
+            25
+        } else {
+            24
+        };
+        self.required_promise_record(capability_key(id), max)
+    }
+
+    fn decode_capability_pair(
+        &mut self,
+        record: &[u8],
+    ) -> Result<(IntrinsicCapability, ResolverSlots), StoreError> {
         if record.len() != 24 {
             return Err(corrupt("invalid Promise capability length"));
         }
@@ -370,11 +439,47 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_value(&mut self, id: ValueId) -> Result<Value, StoreError> {
         require_nonzero(id.0)?;
         let record = self.required_promise_record(value_key(id), MAX_VALUE_BYTES)?;
-        let value = decode_value_for_profile(&record, self.script_profile())?;
-        if let Value::Object(object) = value {
-            self.kind(object)?;
+        let profile = self.script_profile();
+        let value = decode_value_for_profile(&record, profile)?;
+        match value {
+            Value::Object(object) => {
+                self.kind(object)?;
+            }
+            Value::Native(Native::ByteOut { identity, tag }) if profile.has_promise_methods() => {
+                self.promise_endowment_home(identity, tag)?;
+            }
+            _ => {}
         }
         Ok(value)
+    }
+
+    pub(crate) fn promise_endowment_home(
+        &mut self,
+        identity: ObjectId,
+        tag: u32,
+    ) -> Result<CompartmentId, StoreError> {
+        let object = self.object(identity)?;
+        let valid = if self.script_profile().has_promise_methods() {
+            matches!(object, Object::Function)
+        } else {
+            object.kind() == ObjectKind::Function
+        };
+        if !valid {
+            return Err(corrupt("endowment identity is not a function"));
+        }
+        let home = self
+            .group
+            .read_bounded(&endowment_home_key(identity, tag), 8)?
+            .ok_or_else(|| corrupt("missing endowment authority"))?;
+        let home = CompartmentId(u64_record(&home).map_err(|_| corrupt("invalid endowment home"))?);
+        let global = self
+            .group
+            .read_bounded(&compartment_key(home.0), 8)?
+            .ok_or_else(|| corrupt("missing Promise job compartment"))?;
+        if self.kind(ObjectId::read(&global)?)? != ObjectKind::Ordinary {
+            return Err(corrupt("invalid Promise job compartment global"));
+        }
+        Ok(home)
     }
 
     pub(crate) fn promise_callable(&mut self, id: CallableId) -> Result<Value, StoreError> {
@@ -551,6 +656,17 @@ fn execution(key: impl Into<Vec<u8>>) -> PointKey {
     }
 }
 
+pub(crate) fn endowment_home_key(identity: ObjectId, tag: u32) -> PointKey {
+    execution(
+        [
+            b"script-endowment-home/".as_slice(),
+            &identity.to_bytes(),
+            &tag.to_be_bytes(),
+        ]
+        .concat(),
+    )
+}
+
 fn script_point(prefix: &[u8], identity: [u8; 8]) -> PointKey {
     execution([prefix, &identity].concat())
 }
@@ -570,8 +686,8 @@ fn capability_key(id: CapabilityId) -> PointKey {
     script_point(b"script-promise-capability/", id.0.to_be_bytes())
 }
 
-fn value_key(id: ValueId) -> PointKey {
-    script_point(b"script-promise-value/", id.0.to_be_bytes())
+pub(super) fn value_key(id: ValueId) -> PointKey {
+    script_point(VALUE_PREFIX, id.0.to_be_bytes())
 }
 
 fn script_key(id: ScriptId) -> PointKey {
@@ -601,6 +717,80 @@ mod tests {
         store::{MemoryStore, NextHead, Publication, Store, StoreErrorKind},
     };
     use pigiron_promise_jobs::{Completion, JobKind, ReactionAction, ReactionBranch, Registration};
+
+    #[test]
+    fn generic_reaction_capability_requires_format_10_and_exact_well_typed_references() {
+        let id = CapabilityId(15);
+        let result = ValueId(1);
+        let resolver = ValueId(2);
+        let native = Value::Native(Native::from_manifest_id(
+            crate::compiler::ScriptProfile::PromiseMethods
+                .manifest()
+                .intrinsic("Promise.prototype.catch")
+                .unwrap(),
+        ));
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_promise_methods_format().unwrap();
+        let mut heap = Heap::for_initialization(&mut group);
+        let object = heap.allocate(ObjectKind::Ordinary).unwrap();
+        heap.write_promise_value(result, &Value::Object(object))
+            .unwrap();
+        heap.write_promise_value(resolver, &native).unwrap();
+        heap.write_generic_promise_capability(id, result, resolver, resolver)
+            .unwrap();
+        assert!(matches!(
+            heap.reaction_promise_capability(id).unwrap(),
+            ReactionCapability::Generic { resolve, reject } if resolve == native && reject == native
+        ));
+        assert!(heap.open_promise_capability(id, CompartmentId(0)).is_err());
+
+        let key = capability_key(id);
+        let canonical = heap.required_promise_record(key.clone(), 25).unwrap();
+        assert_eq!(canonical.len(), 25);
+        assert_eq!(canonical[0], 1);
+        assert_eq!(&canonical[1..9], &result.0.to_be_bytes());
+        assert_eq!(&canonical[9..17], &resolver.0.to_be_bytes());
+        assert_eq!(&canonical[17..25], &resolver.0.to_be_bytes());
+
+        let mut malformed = vec![canonical[..23].to_vec(), canonical[..24].to_vec()];
+        let mut wrong_tag = canonical.clone();
+        wrong_tag[0] = 0;
+        malformed.push(wrong_tag);
+        for start in [1, 9, 17] {
+            for bad_reference in [0, 77u64] {
+                let mut missing = canonical.clone();
+                missing[start..start + 8].copy_from_slice(&bad_reference.to_be_bytes());
+                malformed.push(missing);
+            }
+        }
+        for record in malformed {
+            heap.stage(&[Change::Put(key.clone(), record)]).unwrap();
+            assert!(heap.reaction_promise_capability(id).is_err());
+        }
+
+        heap.stage(&[Change::Put(key.clone(), canonical.clone())])
+            .unwrap();
+        heap.write_promise_value(resolver, &Value::Object(object))
+            .unwrap();
+        assert!(heap.reaction_promise_capability(id).is_err());
+        heap.write_promise_value(resolver, &native).unwrap();
+        heap.write_promise_value(result, &Value::Undefined).unwrap();
+        assert!(heap.reaction_promise_capability(id).is_err());
+        let oversized = [canonical.clone(), vec![0]].concat();
+        heap.stage(&[Change::Put(key.clone(), oversized)]).unwrap();
+        assert!(heap.reaction_promise_capability(id).is_err());
+
+        let predecessor = MemoryStore::new();
+        let mut group = predecessor.begin(None).unwrap();
+        group.enable_string_iterators_format().unwrap();
+        let mut heap = Heap::for_initialization(&mut group);
+        assert!(heap
+            .write_generic_promise_capability(id, result, resolver, resolver)
+            .is_err());
+        heap.stage(&[Change::Put(key, canonical)]).unwrap();
+        assert!(heap.reaction_promise_capability(id).is_err());
+    }
 
     #[test]
     fn queue_reaction_and_gate_survive_rollback_and_reopen() {

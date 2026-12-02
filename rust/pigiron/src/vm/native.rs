@@ -512,6 +512,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
             if self.checked_kind(*id)? == ObjectKind::Function {
+                if self.profile.has_promise_methods() && self.heap.is_finally_function(*id)? {
+                    return self.with_call_depth(|vm| {
+                        vm.charge(1)?;
+                        vm.call_promise_finally_function(*id, argument(args, 0))
+                    });
+                }
                 if self.profile.has_bindings() && self.heap.is_compartment_constructor(*id)? {
                     return self.with_call_depth(|vm| {
                         vm.charge(1)?;
@@ -704,6 +710,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             match callee {
                 Value::Object(id) => {
                     if self.checked_kind(*id)? != ObjectKind::Function
+                        || (self.profile.has_promise_methods()
+                            && self.heap.is_finally_function(*id)?)
                         || self.heap.resolver_slots(*id)?.is_some()
                         || self.heap.promise_callback(*id)?.is_some()
                     {

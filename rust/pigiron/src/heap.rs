@@ -9,6 +9,7 @@ mod map;
 mod map_iterator;
 pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
+pub(crate) mod promise_finally;
 mod property;
 mod property_index;
 mod string_iterator;
@@ -19,7 +20,7 @@ mod value;
 
 pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
 pub use bytes::Uint8View;
-pub(crate) use compartment::GuestCompartment;
+pub(crate) use compartment::{compartment_key, GuestCompartment};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::OwnProperty;
 pub(crate) use property_index::OwnKey;
@@ -49,6 +50,8 @@ pub enum ObjectKind {
     StringIterator,
 }
 
+pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
+
 #[derive(Clone, Copy)]
 enum Object {
     Ordinary,
@@ -56,6 +59,8 @@ enum Object {
     IndexedMap(indexed_map::MapMetadata),
     Array(u32),
     Function,
+    PromiseFinallyFunction,
+    ConstructibleClosure,
     Uint8Array(Uint8View),
     ArrayBuffer(u32),
     Promise,
@@ -72,7 +77,9 @@ impl Object {
             Self::Ordinary => ObjectKind::Ordinary,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
             Self::Array(_) => ObjectKind::Array,
-            Self::Function => ObjectKind::Function,
+            Self::Function | Self::PromiseFinallyFunction | Self::ConstructibleClosure => {
+                ObjectKind::Function
+            }
             Self::Uint8Array(_) => ObjectKind::Uint8Array,
             Self::ArrayBuffer(_) => ObjectKind::ArrayBuffer,
             Self::Promise => ObjectKind::Promise,
@@ -96,6 +103,8 @@ impl Object {
             Self::IndexedMap(metadata) => metadata.encode(),
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
+            Self::ConstructibleClosure => vec![CONSTRUCTIBLE_CLOSURE_TAG],
+            Self::PromiseFinallyFunction => vec![promise_finally::OBJECT_TAG],
             Self::Uint8Array(view) => {
                 let mut record = tagged(5, view.buffer.to_bytes());
                 record.extend(view.offset.to_be_bytes());
@@ -128,6 +137,8 @@ impl Object {
             }
             [3, rest @ ..] => Ok(Self::Array(u32_record(rest)?)),
             [4] => Ok(Self::Function),
+            [CONSTRUCTIBLE_CLOSURE_TAG] => Ok(Self::ConstructibleClosure),
+            [promise_finally::OBJECT_TAG] => Ok(Self::PromiseFinallyFunction),
             [5, rest @ ..] if rest.len() == 16 => {
                 let buffer = ObjectId::read(&rest[..8])?;
                 let offset = u32_record(&rest[8..12])?;
@@ -213,6 +224,25 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::StringIterator => return Err(corrupt("missing String Iterator slots")),
         };
         self.allocate_object(object)
+    }
+
+    pub(crate) fn allocate_guest_function(
+        &mut self,
+        constructible: bool,
+    ) -> Result<ObjectId, StoreError> {
+        let object = if constructible && self.script_profile().has_promise_methods() {
+            Object::ConstructibleClosure
+        } else {
+            Object::Function
+        };
+        self.allocate_object(object)
+    }
+
+    pub(crate) fn is_constructible_guest_function(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<bool, StoreError> {
+        Ok(matches!(self.object(id)?, Object::ConstructibleClosure))
     }
 
     pub fn allocate_array(&mut self, length: u32) -> Result<ObjectId, StoreError> {
@@ -394,6 +424,13 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         if matches!(object, Object::StringIterator) && !self.script_profile().has_string_iterators()
         {
             return Err(corrupt("String Iterator requires checkpoint format 9"));
+        }
+        if matches!(
+            object,
+            Object::PromiseFinallyFunction | Object::ConstructibleClosure
+        ) && !self.script_profile().has_promise_methods()
+        {
+            return Err(corrupt("function metadata requires checkpoint format 10"));
         }
         Ok(object)
     }

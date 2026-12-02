@@ -26,6 +26,7 @@ pub enum ScriptProfile {
     MapIteration = 7,
     BindingPatterns = 8,
     StringIterators = 9,
+    PromiseMethods = 10,
 }
 
 impl ScriptProfile {
@@ -66,8 +67,14 @@ impl ScriptProfile {
         self.includes(Self::StringIterators)
     }
 
+    pub const fn has_promise_methods(self) -> bool {
+        self.includes(Self::PromiseMethods)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_string_iterators() {
+        if self.has_promise_methods() {
+            crate::realm_manifest::RealmManifest::V5
+        } else if self.has_string_iterators() {
             crate::realm_manifest::RealmManifest::V4
         } else if self.has_indexed_maps() {
             crate::realm_manifest::RealmManifest::V3
@@ -89,6 +96,7 @@ impl ScriptProfile {
             Self::MapIteration => "pigiron-script-work-7",
             Self::BindingPatterns => "pigiron-script-work-8",
             Self::StringIterators => "pigiron-script-work-9",
+            Self::PromiseMethods => "pigiron-script-work-10",
         }
     }
 }

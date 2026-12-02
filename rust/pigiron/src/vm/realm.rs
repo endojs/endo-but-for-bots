@@ -11,7 +11,7 @@ mod string_objects;
 
 use std::borrow::Cow;
 
-use pigiron_intrinsic_manifest_v4::{self as manifest, Id, SymbolId};
+use crate::realm_manifest::{self as manifest, Id, SymbolId};
 
 use crate::{
     compiler::ScriptProfile,
@@ -156,7 +156,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Promise => self.realm_intrinsic("Promise.prototype"),
             ObjectKind::Error(kind) => Value::Native(Native::ErrorPrototype(kind)),
             ObjectKind::Function => {
-                let is_async = if self.heap.is_compartment_constructor(id)?
+                let is_async = if (self.profile.has_promise_methods()
+                    && self.heap.is_finally_function(id)?)
+                    || self.heap.is_compartment_constructor(id)?
                     || self.heap.resolver_slots(id)?.is_some()
                     || self.heap.promise_callback(id)?.is_some()
                 {
