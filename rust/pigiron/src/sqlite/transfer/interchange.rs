@@ -22,7 +22,7 @@ fn read_points(
 ) -> Result<BTreeMap<PointKey, Vec<u8>>, StoreError> {
     let sql = match layout {
         Layout::Shared => "SELECT space, key, value FROM pigiron_record",
-        Layout::Split => {
+        Layout::Map | Layout::MapAndSet => {
             "SELECT space, key, value FROM pigiron_record
                 UNION ALL SELECT space, key, value FROM pigiron_collection"
         }

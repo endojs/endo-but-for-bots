@@ -9,6 +9,8 @@ rust/pigiron/tests/support/sqlite-page-probe.py
 
 Pass `cold_guest_map` to include all million-entry object-key fixtures.
 Pass `cold_guest_map_profile` to target formats 6 and 7.
+Pass `--set` to run the Set live-scale, retired-generation and sparse-order vectors.
+An optional test-name filter after `--set` selects a narrower run.
 Set `PIGIRON_SQLITE_HISTORICAL_LAYOUT=1` to run the same fixtures with the original shared
 table schema, including the same logical formats, million-entry seeds, and controls.
 Set `PIGIRON_SQLITE_PAGE_EVENTS=1` for individual acquisition and inspection events.
@@ -21,14 +23,14 @@ The Cargo registry and the shipping build stay untouched.
 
 Each measured subprocess emits a `sqlite-probe` run identifier, five `sqlite-pages` rows,
 and a `sqlite-work` row for each observed operation and purpose.
-The rows classify the Map's entry, order and radix-mask point reads, its heap kind and
-property point reads, the indexed-range control, other statements opening a physical point
-table, and remaining SQLite work.
+The rows classify the selected collection's membership, order and radix-mask point reads,
+its heap kind and property point reads, the indexed-range control, other statements opening
+a physical point table, and remaining SQLite work.
 The probe classifies operations using compiled SQLite VM cursor opens and bound parameter values.
-The seeder supplies the measured Map identifier and both physical root page numbers.
+The seeder supplies the measured collection identifier and both physical root page numbers.
 Index comparisons verify the cursor's actual root and decode candidate keys so mixed metadata
 accesses can still be counted in either layout.
-The guest still resolves the Map through its persisted global.
+The guest still resolves the collection through its persisted global.
 
 Each page row reports successful pager get calls, successful cache-only pager lookups, overflow page
 reads that bypass the pager, and the sum of their full-page sizes.
@@ -65,7 +67,7 @@ The VFS and WAL measurements overlap with some pager and B-tree measurements.
 Interpret them independently.
 
 A `map-candidate` comparison reaches the key column of a heap record owned by the
-measured Map. Its byte charge includes the record header, key and cell envelope.
+measured collection. The probe uses the same label for Map and Set runs. Its byte charge includes the record header, key and cell envelope.
 A `mixed-acquisition` tags the latest acquisition of that page if it was charged to
 `record-other`. This tag occurs once per acquisition. Repeated comparisons still charge
 their candidate bytes even if the cursor keeps the page.

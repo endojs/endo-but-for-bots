@@ -366,6 +366,7 @@ impl LogicalCheckpoint {
         crate::heap::for_in::validate_transfer(&points, profile)?;
         crate::heap::symbol::validate_transfer(&points, profile)?;
         crate::heap::bound_function::validate_transfer(&points, profile)?;
+        crate::heap::validate_set_transfer(&points, profile)?;
         let mut batches = BTreeMap::new();
         for entry in list(&image["batches"])? {
             let (revision, outputs) = tuple(entry)?;
@@ -605,6 +606,64 @@ mod tests {
                 Err(error) if error.kind == StoreErrorKind::Corrupt
             ));
         }
+    }
+
+    #[test]
+    fn set_transfer_validation_follows_plain_and_consumer_formats() {
+        use crate::store::{
+            BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
+            DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT,
+        };
+        use pigiron_consumer_pin_codec::{encode_issued, encode_lineage};
+
+        let mut set_metadata = vec![0x14];
+        set_metadata.extend([0; 24]);
+        let points = json!([
+            [[1, [1, 0, 0, 0, 0, 0, 0, 0, 1]], set_metadata],
+            [[1, [1, 0, 0, 0, 0, 0, 0, 0, 2]], [0x15, 0]],
+            [
+                [1, [0x1b, 0, 0, 0, 0, 0, 0, 0, 2]],
+                [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+            ],
+        ]);
+        let check = |valid, predecessor, points: Value, lineage: &str| {
+            let make_image = |format| {
+                let mut value = image(format, points.clone());
+                value["lineage"] = json!(lineage);
+                value
+            };
+            let checkpoint = make_image(valid);
+            assert_eq!(
+                LogicalCheckpoint::from_json(&checkpoint, lineage)
+                    .unwrap()
+                    .to_json(),
+                checkpoint
+            );
+            assert!(matches!(
+                LogicalCheckpoint::from_json(&make_image(predecessor), lineage),
+                Err(error) if error.kind == StoreErrorKind::Corrupt
+            ));
+        };
+        check(
+            DURABLE_SET_FORMAT,
+            BOXED_SCALARS_FORMAT,
+            points.clone(),
+            "test",
+        );
+        let mut enabled_points = json!([
+            [[0, ISSUED_KEY], encode_issued(0)],
+            [[0, LINEAGE_KEY], encode_lineage(&[0xa7; 32]).as_slice()],
+        ]);
+        enabled_points
+            .as_array_mut()
+            .unwrap()
+            .extend(points.as_array().unwrap().iter().cloned());
+        check(
+            DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            enabled_points,
+            &"a7".repeat(32),
+        );
     }
 
     #[test]

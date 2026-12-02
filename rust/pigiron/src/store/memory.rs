@@ -15,10 +15,12 @@ use super::{
     StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
-    COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
-    PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -398,6 +400,16 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_durable_set_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -408,6 +420,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_boxed_scalars_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BOXED_SCALARS_FORMAT)
+    }
+    fn enable_durable_set_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(DURABLE_SET_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

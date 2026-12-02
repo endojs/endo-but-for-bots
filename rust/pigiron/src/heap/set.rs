@@ -1,0 +1,450 @@
+//! Point-addressed membership and iteration slots for native persistent Sets.
+
+use pigiron_map_order_index::{self as order_index, Mutation, Node, OrderError};
+
+use crate::compiler::ScriptProfile;
+use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreGroup};
+
+use super::indexed_map::IndexedValueRecord;
+use super::promise::MAX_VALUE_BYTES;
+use super::value::encode_map_key;
+use super::{corrupt, object_change, object_key, u64_record, Heap, Object, ObjectId, Value};
+
+pub(super) const SET_TAG: u8 = 0x14;
+pub(super) const ITERATOR_TAG: u8 = 0x15;
+const MEMBER: u8 = 0x18;
+const ORDER: u8 = 0x19;
+const MASK: u8 = 0x1a;
+const CURSOR: u8 = 0x1b;
+
+pub(super) fn check_profile(profile: ScriptProfile) -> Result<(), StoreError> {
+    if profile.supports_durable_set() {
+        Ok(())
+    } else {
+        Err(corrupt("Set requires checkpoint format 24"))
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct SetMetadata {
+    size: u64,
+    next: u64,
+    first: u64,
+}
+
+impl SetMetadata {
+    pub(super) fn encode(self) -> Vec<u8> {
+        let mut record = vec![SET_TAG];
+        record.extend(self.size.to_be_bytes());
+        record.extend(self.next.to_be_bytes());
+        record.extend(self.first.to_be_bytes());
+        record
+    }
+
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != 24 {
+            return Err(corrupt("invalid Set metadata width"));
+        }
+        let size = u64_record(&record[..8])?;
+        let next = u64_record(&record[8..16])?;
+        let first = u64_record(&record[16..])?;
+        if next.checked_sub(first).is_none_or(|width| size > width) {
+            return Err(corrupt("Set size exceeds allocated positions"));
+        }
+        Ok(Self { size, next, first })
+    }
+
+    fn validate_position(self, ordinal: u64) -> Result<(), StoreError> {
+        if self.size == 0 || !(self.first..self.next).contains(&ordinal) {
+            return Err(corrupt("invalid Set member position"));
+        }
+        Ok(())
+    }
+}
+
+/// A selection from one Set view. Read the order record before guest code runs again.
+#[derive(Clone, Copy)]
+pub(crate) struct SetPosition {
+    pub ordinal: u64,
+    id: ObjectId,
+    first: u64,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum SetIterationKind {
+    Value = 0,
+    Entry = 1,
+}
+
+impl SetIterationKind {
+    pub(super) fn decode(byte: u8) -> Result<Self, StoreError> {
+        match byte {
+            0 => Ok(Self::Value),
+            1 => Ok(Self::Entry),
+            _ => Err(corrupt("invalid Set Iterator kind")),
+        }
+    }
+}
+
+pub(crate) struct SetIteratorCursor {
+    pub next: u64,
+    pub set: ObjectId,
+}
+
+impl SetIteratorCursor {
+    fn encode(&self) -> Vec<u8> {
+        let mut record = vec![1];
+        record.extend(self.next.to_be_bytes());
+        record.extend(self.set.to_bytes());
+        record
+    }
+
+    fn decode(record: &[u8]) -> Result<Option<Self>, StoreError> {
+        match record {
+            [0] => Ok(None),
+            [1, rest @ ..] if rest.len() == 16 => Ok(Some(Self {
+                next: u64_record(&rest[..8])?,
+                set: ObjectId::read(&rest[8..])?,
+            })),
+            _ => Err(corrupt("invalid Set Iterator cursor")),
+        }
+    }
+}
+
+/// Brand-checked metadata for a single operation without intervening guest calls.
+pub(crate) struct SetData {
+    id: ObjectId,
+    metadata: SetMetadata,
+}
+
+impl SetData {
+    pub(crate) fn id(&self) -> ObjectId {
+        self.id
+    }
+
+    pub(crate) fn size(&self) -> u64 {
+        self.metadata.size
+    }
+}
+
+pub(crate) struct SetValueKey(Vec<u8>);
+
+impl SetValueKey {
+    pub(crate) fn encode(value: &Value) -> Self {
+        Self(encode_map_key(value))
+    }
+}
+
+impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn set_data(&mut self, id: ObjectId) -> Result<Option<SetData>, StoreError> {
+        Ok(match self.object(id)? {
+            Object::Set(metadata) => Some(SetData { id, metadata }),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn set_has_data(
+        &mut self,
+        SetData { id, metadata }: SetData,
+        canonical: &SetValueKey,
+    ) -> Result<bool, StoreError> {
+        let member = member_key(id, metadata.first, &canonical.0);
+        Ok(self.read_set_member(&member, metadata)?.is_some())
+    }
+
+    pub(crate) fn set_add_data(
+        &mut self,
+        SetData { id, mut metadata }: SetData,
+        SetValueKey(canonical): SetValueKey,
+    ) -> Result<(), StoreError> {
+        let member = member_key(id, metadata.first, &canonical);
+        if self.read_set_member(&member, metadata)?.is_some() {
+            return Ok(());
+        }
+
+        let ordinal = metadata.next;
+        let next = ordinal
+            .checked_add(1)
+            .ok_or_else(|| problem(StoreErrorKind::Storage, "Set positions exhausted"))?;
+        let mut changes = self.set_index_changes(id, metadata, ordinal, Mutation::Insert)?;
+        metadata.next = next;
+        metadata.size += 1;
+        changes.extend([
+            Change::Put(member, ordinal.to_be_bytes().to_vec()),
+            Change::Put(order_key(id, metadata.first, ordinal), canonical),
+            object_change(id, Object::Set(metadata)),
+        ]);
+        self.stage(&changes)
+    }
+
+    pub(crate) fn set_delete_data(
+        &mut self,
+        SetData { id, mut metadata }: SetData,
+        canonical: &SetValueKey,
+    ) -> Result<bool, StoreError> {
+        let member = member_key(id, metadata.first, &canonical.0);
+        let Some(ordinal) = self.read_set_member(&member, metadata)? else {
+            return Ok(false);
+        };
+        let order = order_key(id, metadata.first, ordinal);
+        if self.group.read_bounded(&order, MAX_VALUE_BYTES)?.as_deref()
+            != Some(canonical.0.as_slice())
+        {
+            return Err(corrupt("Set order record disagrees with membership"));
+        }
+
+        let mut changes = self.set_index_changes(id, metadata, ordinal, Mutation::Delete)?;
+        metadata.size -= 1;
+        changes.extend([
+            Change::Delete(member),
+            Change::Delete(order),
+            object_change(id, Object::Set(metadata)),
+        ]);
+        self.stage(&changes)?;
+        Ok(true)
+    }
+
+    pub(crate) fn set_clear_data(
+        &mut self,
+        SetData { id, mut metadata }: SetData,
+    ) -> Result<(), StoreError> {
+        if metadata.size == 0 {
+            return Ok(());
+        }
+        metadata.size = 0;
+        metadata.first = metadata.next;
+        self.stage(&[object_change(id, Object::Set(metadata))])
+    }
+
+    pub(crate) fn set_successor(
+        &mut self,
+        id: ObjectId,
+        next: u64,
+    ) -> Result<Option<SetPosition>, StoreError> {
+        let SetData { metadata, .. } = self.require_set_data(id)?;
+        if next > metadata.next {
+            return Err(corrupt("Set cursor exceeds allocated positions"));
+        }
+        // The shared index selects strictly after its argument. Clamp (or reset)
+        // the lower bound without reading a retired generation.
+        let after = next.max(metadata.first).checked_sub(1);
+        let ordinal = order_index::successor(metadata.size != 0, after, |node| {
+            self.read_set_mask(id, metadata.first, node)
+        })
+        .map_err(order_error)?;
+        let Some(ordinal) = ordinal else {
+            return Ok(None);
+        };
+        metadata.validate_position(ordinal)?;
+        Ok(Some(SetPosition {
+            ordinal,
+            id,
+            first: metadata.first,
+        }))
+    }
+
+    pub(crate) fn set_order_value(
+        &mut self,
+        position: SetPosition,
+    ) -> Result<IndexedValueRecord, StoreError> {
+        let key = order_key(position.id, position.first, position.ordinal);
+        let record = self
+            .group
+            .read_bounded(&key, MAX_VALUE_BYTES)?
+            .ok_or_else(|| corrupt("missing Set order record"))?;
+        IndexedValueRecord::new(record, 0, self.script_profile())
+    }
+
+    pub(crate) fn allocate_set_iterator(
+        &mut self,
+        kind: SetIterationKind,
+        set: ObjectId,
+    ) -> Result<ObjectId, StoreError> {
+        check_profile(self.script_profile())?;
+        let record = SetIteratorCursor { set, next: 0 }.encode();
+        self.allocate_object_with(Object::SetIterator(kind), |id| {
+            vec![Change::Put(object_key(id, CURSOR), record)]
+        })
+    }
+
+    pub(crate) fn set_iterator_kind(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<Option<SetIterationKind>, StoreError> {
+        Ok(match self.object(id)? {
+            Object::SetIterator(kind) => Some(kind),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn set_iterator_cursor(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<Option<SetIteratorCursor>, StoreError> {
+        let record = self
+            .group
+            .read_bounded(&object_key(id, CURSOR), 17)?
+            .ok_or_else(|| corrupt("missing Set Iterator cursor"))?;
+        SetIteratorCursor::decode(&record)
+    }
+
+    pub(crate) fn advance_set_iterator(
+        &mut self,
+        id: ObjectId,
+        cursor: Option<SetIteratorCursor>,
+    ) -> Result<(), StoreError> {
+        self.stage(&[Change::Put(
+            object_key(id, CURSOR),
+            cursor
+                .as_ref()
+                .map_or_else(|| vec![0], SetIteratorCursor::encode),
+        )])
+    }
+
+    fn require_set_data(&mut self, id: ObjectId) -> Result<SetData, StoreError> {
+        self.set_data(id)?
+            .ok_or_else(|| corrupt("Set state is owned by an object without SetData"))
+    }
+
+    fn read_set_member(
+        &mut self,
+        key: &PointKey,
+        metadata: SetMetadata,
+    ) -> Result<Option<u64>, StoreError> {
+        self.group
+            .read_bounded(key, 8)?
+            .as_deref()
+            .map(|record| {
+                let ordinal = u64_record(record)?;
+                metadata.validate_position(ordinal)?;
+                Ok(ordinal)
+            })
+            .transpose()
+    }
+
+    fn read_set_mask(
+        &mut self,
+        id: ObjectId,
+        first: u64,
+        node: Node,
+    ) -> Result<Option<u16>, StoreError> {
+        self.group
+            .read_bounded(&mask_key(id, first, node), 2)?
+            .as_deref()
+            .map(decode_mask)
+            .transpose()
+    }
+
+    fn set_index_changes(
+        &mut self,
+        id: ObjectId,
+        metadata: SetMetadata,
+        ordinal: u64,
+        mutation: Mutation,
+    ) -> Result<Vec<Change>, StoreError> {
+        let edits = order_index::update(metadata.size != 0, ordinal, mutation, |node| {
+            self.read_set_mask(id, metadata.first, node)
+        })
+        .map_err(order_error)?;
+        if mutation == Mutation::Delete {
+            let removes_root = edits
+                .first()
+                .is_some_and(|edit| edit.node.depth == 0 && edit.mask.is_none());
+            if removes_root != (metadata.size == 1) {
+                return Err(corrupt("Set live size disagrees with index after deletion"));
+            }
+        }
+        Ok(edits
+            .into_iter()
+            .map(|edit| {
+                let key = mask_key(id, metadata.first, edit.node);
+                match edit.mask {
+                    Some(mask) => Change::Put(key, mask.to_be_bytes().to_vec()),
+                    None => Change::Delete(key),
+                }
+            })
+            .collect())
+    }
+}
+
+fn decode_mask(record: &[u8]) -> Result<u16, StoreError> {
+    let mask = u16::from_be_bytes(
+        record
+            .try_into()
+            .map_err(|_| corrupt("invalid Set order mask width"))?,
+    );
+    if mask == 0 {
+        return Err(corrupt("empty Set order mask"));
+    }
+    Ok(mask)
+}
+
+fn order_error(error: OrderError<StoreError>) -> StoreError {
+    match error {
+        OrderError::Read(error) => error,
+        OrderError::Corrupt => corrupt("invalid Set order index"),
+        OrderError::AlreadyPresent => corrupt("Set order position already exists"),
+        OrderError::Absent => corrupt("missing Set order position"),
+    }
+}
+
+fn generation_key(id: ObjectId, kind: u8, first: u64) -> PointKey {
+    let mut point = object_key(id, kind);
+    point.key.extend(first.to_be_bytes());
+    point
+}
+
+fn member_key(id: ObjectId, first: u64, value: &[u8]) -> PointKey {
+    let mut point = generation_key(id, MEMBER, first);
+    point.key.extend(value);
+    point
+}
+
+fn order_key(id: ObjectId, first: u64, ordinal: u64) -> PointKey {
+    let mut point = generation_key(id, ORDER, first);
+    point.key.extend(ordinal.to_be_bytes());
+    point
+}
+
+fn mask_key(id: ObjectId, first: u64, node: Node) -> PointKey {
+    let mut point = generation_key(id, MASK, first);
+    point.key.push(node.depth);
+    point.key.extend(node.prefix.to_be_bytes());
+    point
+}
+
+#[cfg(any(feature = "browser-cli", test))]
+mod transfer;
+#[cfg(feature = "browser-cli")]
+pub(crate) use transfer::validate_transfer;
+
+#[cfg(test)]
+impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn set_size(&mut self, id: ObjectId) -> Result<u64, StoreError> {
+        Ok(self.require_set_data(id)?.size())
+    }
+
+    pub(crate) fn set_has(&mut self, id: ObjectId, value: &Value) -> Result<bool, StoreError> {
+        let set = self.require_set_data(id)?;
+        self.set_has_data(set, &SetValueKey::encode(value))
+    }
+
+    pub(crate) fn set_add(&mut self, id: ObjectId, value: &Value) -> Result<(), StoreError> {
+        let set = self.require_set_data(id)?;
+        self.set_add_data(set, SetValueKey::encode(value))
+    }
+
+    pub(crate) fn set_delete(&mut self, id: ObjectId, value: &Value) -> Result<bool, StoreError> {
+        let set = self.require_set_data(id)?;
+        self.set_delete_data(set, &SetValueKey::encode(value))
+    }
+
+    pub(crate) fn set_clear(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        let set = self.require_set_data(id)?;
+        self.set_clear_data(set)
+    }
+}
+
+#[cfg(test)]
+mod tests;

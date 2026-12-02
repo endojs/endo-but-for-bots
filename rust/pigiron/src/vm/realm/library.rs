@@ -1,7 +1,8 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
+use super::set_objects::SetPointOperation;
 use super::*;
-use crate::heap::{ArrayIterationKind, MapIterationKind};
+use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
 use crate::vm::native::argument;
 
 const MAX_ARRAY_WORK: u32 = 65_536;
@@ -74,6 +75,20 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Object" | "Array" => self.construct_manifest(id, &manifest_object(id), args),
             "Boolean" | "Number" => self.scalar_constructor_value(id, args),
+            "Set" => self.construct_set(None, input),
+            "Set.get [@@species]" => {
+                self.charge(1)?;
+                Ok(receiver.clone())
+            }
+            "Set.prototype.add" => self.set_point(receiver, input, SetPointOperation::Add),
+            "Set.prototype.has" => self.set_point(receiver, input, SetPointOperation::Has),
+            "Set.prototype.delete" => self.set_point(receiver, input, SetPointOperation::Delete),
+            "Set.prototype.clear" => self.clear_set(receiver),
+            "Set.prototype.get size" => self.set_size(receiver),
+            "Set.prototype.forEach" => self.set_for_each(receiver, input, argument(args, 1)),
+            "Set.prototype.values" => self.create_set_iterator(receiver, SetIterationKind::Value),
+            "Set.prototype.entries" => self.create_set_iterator(receiver, SetIterationKind::Entry),
+            "SetIteratorPrototype.next" => self.set_iterator_next(receiver),
             "Boolean.prototype.valueOf" | "Boolean.prototype.toString" => {
                 let boolean = self.this_boolean_value(receiver)?;
                 if id.name() == "Boolean.prototype.valueOf" {
@@ -374,6 +389,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         match id.name() {
             "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
+            "Set" => self.construct_set(Some(new_target), argument(args, 0)),
             "Object" => match argument(args, 0) {
                 value @ (Value::Number(_) | Value::Bool(_)) if self.profile.has_boxed_scalars() => {
                     self.box_scalar(value)

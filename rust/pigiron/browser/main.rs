@@ -9,18 +9,19 @@ use pigiron::{
         StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
         BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
-        CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-        EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
-        MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-        PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+        CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
+        FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, SPREAD_FORMAT,
+        STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_array_methods_compartment, create_async_compartment,
         create_binding_pattern_compartment, create_bindings_compartment,
         create_bitwise_compartment, create_bound_functions_compartment,
         create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_exact_math_compartment, create_exception_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_guest_symbols_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_object_methods_compartment,
         create_object_rest_spread_compartment, create_promise_methods_compartment,
@@ -274,6 +275,30 @@ const BITWISE: Fixture = Fixture {
     verify: bitwise::VERIFY,
 };
 
+const DURABLE_SET: Fixture = Fixture {
+    profile: ScriptProfile::DurableSet,
+    format: DURABLE_SET_FORMAT,
+    setup: "
+        let resumeSet;
+        const ready = new Promise(resolve => { resumeSet = resolve; });
+        const member = {};
+        const set = new Set([member]);
+        const cursor = set.entries();
+        const first = cursor.next();
+        (async function () {
+            await ready;
+            set.clear();
+            set.add(set);
+            const pair = cursor.next();
+            out(first.value[0] === member && !pair.done && pair.value[0] === set
+                && pair.value[1] === set && cursor.next().done ? 25 : 99);
+        })();
+        out(24);
+    ",
+    settle: "resumeSet();",
+    verify: "out(set.has(set) && !set.has(member) && cursor.next().done ? 26 : 99);",
+};
+
 const BOXED_SCALARS: Fixture = Fixture {
     profile: ScriptProfile::BoxedScalars,
     format: BOXED_SCALARS_FORMAT,
@@ -420,6 +445,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             create_exponentiation_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::Bitwise => create_bitwise_compartment(&mut group, COMPARTMENT, &endowments),
+        ScriptProfile::DurableSet => {
+            create_durable_set_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::BoxedScalars => {
             create_boxed_scalars_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -459,6 +487,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::Exponentiation
             | ScriptProfile::Bitwise
             | ScriptProfile::BoxedScalars
+            | ScriptProfile::DurableSet
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -582,10 +611,31 @@ const CONSUMER_BOXED_SCALARS_SETUP: &str = "
         })();
     }
 ";
+const CONSUMER_DURABLE_SET_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(resolve => { reply = resolve; });
+        const set = new Set([0]);
+        const iterator = set.entries();
+        iterator.next();
+        (async function () {
+            const value = await pending;
+            set.clear();
+            set.add(value);
+            const pair = iterator.next().value;
+            emit(new Uint8Array([set.has(value) && pair[0] === pair[1] ? value + 2 : 0]));
+        })();
+    }
+";
 const CONSUMER_CLEAR: &str = "reply = undefined;";
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::DurableSet => (
+            CONSUMER_DURABLE_SET_SETUP,
+            DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_durable_set_compartment,
+        ),
         ScriptProfile::BoxedScalars => (
             CONSUMER_BOXED_SCALARS_SETUP,
             BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -723,11 +773,14 @@ fn main() {
         Some("exponentiation") => &EXPONENTIATION,
         Some("bitwise") => &BITWISE,
         Some("boxed-scalars") => &BOXED_SCALARS,
+        Some("durable-set") => &DURABLE_SET,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
     let consumer_profile = match fixture.profile {
-        ScriptProfile::Bitwise | ScriptProfile::BoxedScalars => fixture.profile,
+        ScriptProfile::Bitwise | ScriptProfile::BoxedScalars | ScriptProfile::DurableSet => {
+            fixture.profile
+        }
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -780,6 +833,7 @@ fn main() {
                             | ScriptProfile::Exponentiation
                             | ScriptProfile::Bitwise
                             | ScriptProfile::BoxedScalars
+                            | ScriptProfile::DurableSet
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();

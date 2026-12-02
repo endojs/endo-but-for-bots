@@ -805,7 +805,7 @@ pub(crate) fn validate_transfer(
     expressions.finish()
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(any(feature = "browser-cli", test))]
 pub(super) fn validate_transfer_object(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     object: &Value,
@@ -818,21 +818,21 @@ pub(super) fn validate_transfer_object(
         Value::Object(id) => {
             let data = metadata(id)
                 .filter(|record| record.len() <= 25)
-                .ok_or_else(|| corrupt("missing or oversized for-in object in transfer"))?;
+                .ok_or_else(|| corrupt("missing or oversized object reference in transfer"))?;
             Object::decode(data, true)?;
         }
         Value::Native(Native::ByteOut { identity, tag }) => {
             if metadata(identity) != Some(&[4]) {
-                return Err(corrupt("invalid for-in endowment identity in transfer"));
+                return Err(corrupt("invalid endowment identity in transfer"));
             }
             let home = points
                 .get(&endowment_home_key(identity, tag))
-                .ok_or_else(|| corrupt("missing for-in endowment authority in transfer"))?;
+                .ok_or_else(|| corrupt("missing endowment authority in transfer"))?;
             let global = points
                 .get(&compartment_key(u64_record(home)?))
-                .ok_or_else(|| corrupt("missing for-in endowment compartment in transfer"))?;
+                .ok_or_else(|| corrupt("missing endowment compartment in transfer"))?;
             if metadata(ObjectId::read(global)?) != Some(&[1]) {
-                return Err(corrupt("invalid for-in endowment compartment in transfer"));
+                return Err(corrupt("invalid endowment compartment in transfer"));
             }
         }
         _ => {}

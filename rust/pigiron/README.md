@@ -160,6 +160,39 @@ Reproduce the trace from the repository root:
 PIGIRON_SQLITE_PAGE_EVENTS=1 python3 rust/pigiron/tests/support/sqlite-page-probe.py --include-ignored cold_guest_map_io
 ```
 
+The [cold guest Set tests](tests/set_wake.rs) use the native split collection table and
+durable ordinary objects as members.
+Each unbound `has` or `size` delivery starts from a fresh copy of the same published
+fixture, in a new process, and publishes its own output.
+A warm control runs the same delivery on the writer connection and rolls back its
+savepoint before measuring and publishing the second execution.
+The locality checks include SQLite open, delivery, publication and last close.
+The probe recorded the following scoped work on macOS.
+
+| Live Set members | Retired members | Scoped pager acquisitions (hit / miss / size) | Scoped byte charge (hit / miss / size) |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 0 | 37 / 37 / 29 | 154,173 / 154,067 / 120,793 |
+| 1,000,000 | 0 | 45 / 45 / 35 | 188,102 / 187,996 / 146,120 |
+| 1,024, with an aged cursor | 0 | 37 / 37 / 29 | 154,139 / 154,033 / 120,759 |
+| 1,024, with an aged cursor | 1,000,000 | 45 / 45 / 35 | 188,052 / 188,069 / 146,152 |
+
+A hit or miss attempts one membership record. Size reads wrapper metadata and issues
+no membership search.
+All three avoid order and mask records, element bodies, and collection writes.
+The sparse successor test increases both an interior deleted gap and a deleted suffix
+to one million ordinals.
+The next step uses 16 mask reads in the short case and 20 in the long case, plus one
+order read each. Both next-to-done steps use 16 mask reads and zero order reads.
+Hit, miss, size, next, and next-to-done use 40, 39, 62, 68, and 53 fuel respectively
+in the matching cold and warm runs.
+Scoped pager charges include cache-served acquisitions and annotated B-tree inspection.
+The VFS figures cover SQLite's file requests, including WAL checkpointing. The operating
+system can serve them from cache.
+
+```sh
+CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 python3 rust/pigiron/tests/support/sqlite-page-probe.py --set
+```
+
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
 before embedding this adapter.
 

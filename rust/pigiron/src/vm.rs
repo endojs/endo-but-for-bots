@@ -16,6 +16,7 @@ mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
+    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -295,6 +296,14 @@ pub fn create_boxed_scalars_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::BoxedScalars)
+}
+/// Provision a compartment with durable Set.
+pub fn create_durable_set_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::DurableSet)
 }
 
 /// Provision a compartment with durable guest Symbols.

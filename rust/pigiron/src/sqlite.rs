@@ -23,8 +23,9 @@ use crate::store::{
     ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
     BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
-    CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
-    FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
+    FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
@@ -33,7 +34,8 @@ mod transfer;
 
 const APPLICATION: i64 = 0x50494749; // PIGI
 const SHARED_LAYOUT: i64 = 0;
-const SPLIT_LAYOUT: i64 = 1;
+const MAP_LAYOUT: i64 = 1;
+const MAP_AND_SET_LAYOUT: i64 = 2;
 
 const META: &str = "CREATE TABLE pigiron_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -48,20 +50,37 @@ const RECORDS: &str = "CREATE TABLE pigiron_record (
     value BLOB NOT NULL,
     PRIMARY KEY (space, key)
 ) STRICT, WITHOUT ROWID";
-const SPLIT_RECORDS: &str = "CREATE TABLE pigiron_record (
+// SQLite records the exact DDL in its schema. Keep the version 1 spelling stable.
+macro_rules! split_tables {
+    ($families:literal) => {
+        (
+            concat!(
+                "CREATE TABLE pigiron_record (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL,
     value BLOB NOT NULL,
-    CHECK (space <> 1 OR substr(key, 1, 1) NOT IN (X'03', X'04', X'12')),
+    CHECK (space <> 1 OR substr(key, 1, 1) NOT IN (",
+                $families,
+                ")),
     PRIMARY KEY (space, key)
-) STRICT, WITHOUT ROWID";
-const COLLECTION: &str = "CREATE TABLE pigiron_collection (
+) STRICT, WITHOUT ROWID"
+            ),
+            concat!(
+                "CREATE TABLE pigiron_collection (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL,
     value BLOB NOT NULL,
-    CHECK (space = 1 AND substr(key, 1, 1) IN (X'03', X'04', X'12')),
+    CHECK (space = 1 AND substr(key, 1, 1) IN (",
+                $families,
+                ")),
     PRIMARY KEY (space, key)
-) STRICT, WITHOUT ROWID";
+) STRICT, WITHOUT ROWID"
+            ),
+        )
+    };
+}
+const MAP_TABLES: (&str, &str) = split_tables!("X'03', X'04', X'12'");
+const MAP_AND_SET_TABLES: (&str, &str) = split_tables!("X'03', X'04', X'12', X'18', X'19', X'1A'");
 const OUTBOX: &str = "CREATE TABLE pigiron_outbox (
     revision TEXT NOT NULL CHECK (revision <> ''),
     ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
@@ -82,7 +101,8 @@ const PENDING: &str = "CREATE TEMP TABLE pending_output (
 #[derive(Clone, Copy)]
 enum Layout {
     Shared,
-    Split,
+    Map,
+    MapAndSet,
 }
 
 #[derive(Clone, Copy)]
@@ -137,13 +157,13 @@ impl PointTable {
 
 impl Layout {
     fn table(self, key: &PointKey) -> PointTable {
-        if matches!(self, Self::Split)
-            && key.space == Space::Heap
-            && matches!(key.key.first(), Some(3 | 4 | 0x12))
-        {
-            PointTable::Collection
-        } else {
-            PointTable::Record
+        if key.space != Space::Heap {
+            return PointTable::Record;
+        }
+        match (self, key.key.first()) {
+            (Self::Map | Self::MapAndSet, Some(3 | 4 | 0x12))
+            | (Self::MapAndSet, Some(0x18..=0x1a)) => PointTable::Collection,
+            _ => PointTable::Record,
         }
     }
 
@@ -167,10 +187,15 @@ impl Layout {
                 }
                 Ok(Self::Shared)
             }
-            SPLIT_LAYOUT => {
-                check_schema(connection, "pigiron_record", SPLIT_RECORDS)?;
-                check_schema(connection, "pigiron_collection", COLLECTION)?;
-                Ok(Self::Split)
+            version @ (MAP_LAYOUT | MAP_AND_SET_LAYOUT) => {
+                let (layout, (records, collection)) = if version == MAP_LAYOUT {
+                    (Self::Map, MAP_TABLES)
+                } else {
+                    (Self::MapAndSet, MAP_AND_SET_TABLES)
+                };
+                check_schema(connection, "pigiron_record", records)?;
+                check_schema(connection, "pigiron_collection", collection)?;
+                Ok(layout)
             }
             version => Err(problem(
                 StoreErrorKind::UnsupportedFormat,
@@ -182,7 +207,7 @@ impl Layout {
     fn occupied(self, connection: &Connection) -> Result<bool, StoreError> {
         let sql = match self {
             Self::Shared => "SELECT EXISTS(SELECT 1 FROM pigiron_record)",
-            Self::Split => {
+            Self::Map | Self::MapAndSet => {
                 "SELECT EXISTS(SELECT 1 FROM pigiron_record)
                 OR EXISTS(SELECT 1 FROM pigiron_collection)"
             }
@@ -368,6 +393,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | EXPONENTIATION_FORMAT
         | BITWISE_FORMAT
         | BOXED_SCALARS_FORMAT
+        | DURABLE_SET_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -433,9 +459,10 @@ impl SqliteStore {
                     .pragma_update(None, "application_id", APPLICATION)
                     .map_err(database_error)?;
                 connection
-                    .pragma_update(None, "user_version", SPLIT_LAYOUT)
+                    .pragma_update(None, "user_version", MAP_AND_SET_LAYOUT)
                     .map_err(database_error)?;
-                for ddl in [META, SPLIT_RECORDS, COLLECTION, OUTBOX] {
+                let (records, collection) = MAP_AND_SET_TABLES;
+                for ddl in [META, records, collection, OUTBOX] {
                     connection.execute_batch(ddl).map_err(database_error)?;
                 }
                 connection
@@ -1176,6 +1203,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_durable_set_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1186,6 +1220,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_boxed_scalars_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BOXED_SCALARS_FORMAT)
+    }
+    fn enable_durable_set_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(DURABLE_SET_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

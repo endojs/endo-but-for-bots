@@ -211,6 +211,7 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::BoxedScalars => {
             group.enable_boxed_scalars_consumer_message_delivery_format()?
         }
+        ScriptProfile::DurableSet => group.enable_durable_set_consumer_message_delivery_format()?,
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

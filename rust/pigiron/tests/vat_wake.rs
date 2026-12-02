@@ -1357,7 +1357,7 @@ fn cold_guest_child() {
             .unwrap();
         let table = match layout {
             0 => "pigiron_record",
-            1 => "pigiron_collection",
+            1 | 2 => "pigiron_collection",
             _ => unreachable!(),
         };
         let sql =

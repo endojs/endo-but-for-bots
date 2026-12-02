@@ -20,6 +20,7 @@ pub(crate) mod promise_aggregate;
 pub(crate) mod promise_finally;
 mod property;
 mod property_index;
+mod set;
 pub(crate) mod spread;
 mod string_iterator;
 mod string_object;
@@ -38,6 +39,9 @@ pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::{OwnProperty, SymbolKey};
 pub(crate) use property_index::OwnKey;
 #[cfg(feature = "browser-cli")]
+pub(crate) use set::validate_transfer as validate_set_transfer;
+pub(crate) use set::{SetData, SetIterationKind, SetIteratorCursor, SetValueKey};
+#[cfg(feature = "browser-cli")]
 pub(crate) use string_iterator::validate_transfer_point as validate_string_iterator_transfer_point;
 pub(crate) use string_object::{
     string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
@@ -54,6 +58,7 @@ pub enum ObjectKind {
     BooleanWrapper,
     NumberWrapper,
     Map,
+    Set,
     Array,
     Function,
     Uint8Array,
@@ -63,6 +68,7 @@ pub enum ObjectKind {
     String,
     ArrayIterator,
     MapIterator,
+    SetIterator,
     StringIterator,
 }
 
@@ -75,6 +81,7 @@ enum Object {
     BoxedScalar(BoxedScalarData),
     Map { size: u64, next_ordinal: u64 },
     IndexedMap(indexed_map::MapMetadata),
+    Set(set::SetMetadata),
     Array(u32),
     Function,
     PromiseFinallyFunction,
@@ -88,6 +95,7 @@ enum Object {
     String(u32),
     ArrayIterator(ArrayIterationKind),
     MapIterator(MapIterationKind),
+    SetIterator(SetIterationKind),
     StringIterator,
 }
 
@@ -99,6 +107,7 @@ impl Object {
             Self::BoxedScalar(BoxedScalarData::Boolean(_)) => ObjectKind::BooleanWrapper,
             Self::BoxedScalar(BoxedScalarData::Number(_)) => ObjectKind::NumberWrapper,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
+            Self::Set(_) => ObjectKind::Set,
             Self::Array(_) => ObjectKind::Array,
             Self::Function
             | Self::PromiseFinallyFunction
@@ -113,6 +122,7 @@ impl Object {
             Self::ArrayIterator(_) => ObjectKind::ArrayIterator,
             Self::MapIterator(_) => ObjectKind::MapIterator,
             Self::StringIterator => ObjectKind::StringIterator,
+            Self::SetIterator(_) => ObjectKind::SetIterator,
         }
     }
 
@@ -128,6 +138,7 @@ impl Object {
                 record
             }
             Self::IndexedMap(metadata) => metadata.encode(),
+            Self::Set(metadata) => metadata.encode(),
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
             Self::ConstructibleClosure => vec![CONSTRUCTIBLE_CLOSURE_TAG],
@@ -149,6 +160,7 @@ impl Object {
             Self::ArrayIterator(kind) => vec![10, kind as u8],
             Self::MapIterator(kind) => vec![11, kind as u8],
             Self::StringIterator => vec![string_iterator::OBJECT_TAG],
+            Self::SetIterator(kind) => vec![set::ITERATOR_TAG, kind as u8],
         }
     }
 
@@ -204,6 +216,8 @@ impl Object {
             [10, kind] => Ok(Self::ArrayIterator(ArrayIterationKind::decode(*kind)?)),
             [11, kind] if indexed_maps => Ok(Self::MapIterator(MapIterationKind::decode(*kind)?)),
             [string_iterator::OBJECT_TAG] => Ok(Self::StringIterator),
+            [set::SET_TAG, rest @ ..] => set::SetMetadata::decode(rest).map(Self::Set),
+            [set::ITERATOR_TAG, kind] => Ok(Self::SetIterator(SetIterationKind::decode(*kind)?)),
             _ => Err(corrupt("invalid object metadata")),
         }
     }
@@ -226,6 +240,9 @@ fn transfer_object(
     }
     if matches!(object, Object::BoxedScalar(_)) {
         boxed_scalar::check_profile(profile)?;
+    }
+    if matches!(object, Object::Set(_) | Object::SetIterator(_)) {
+        set::check_profile(profile)?;
     }
     Ok(object)
 }
@@ -313,6 +330,10 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
                 size: 0,
                 next_ordinal: 0,
             },
+            ObjectKind::Set => {
+                set::check_profile(self.script_profile())?;
+                Object::Set(set::SetMetadata::default())
+            }
             ObjectKind::Array => Object::Array(0),
             ObjectKind::Function => Object::Function,
             ObjectKind::Uint8Array => return self.allocate_uint8_array(0),
@@ -322,6 +343,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::String => return self.allocate_string_object(&[]),
             ObjectKind::ArrayIterator => return Err(corrupt("missing Array Iterator slots")),
             ObjectKind::MapIterator => return Err(corrupt("missing Map Iterator slots")),
+            ObjectKind::SetIterator => return Err(corrupt("missing Set Iterator slots")),
             ObjectKind::StringIterator => return Err(corrupt("missing String Iterator slots")),
         };
         self.allocate_object(object)
@@ -546,6 +568,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         }
         if matches!(object, Object::BoxedScalar(_)) {
             boxed_scalar::check_profile(self.script_profile())?;
+        }
+        if matches!(object, Object::Set(_) | Object::SetIterator(_)) {
+            set::check_profile(self.script_profile())?;
         }
         Ok(object)
     }

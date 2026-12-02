@@ -40,6 +40,7 @@ pub enum ScriptProfile {
     Exponentiation = 21,
     Bitwise = 22,
     BoxedScalars = 23,
+    DurableSet = 24,
 }
 
 impl ScriptProfile {
@@ -136,8 +137,14 @@ impl ScriptProfile {
         self.includes(Self::BoxedScalars)
     }
 
+    pub const fn supports_durable_set(self) -> bool {
+        self.includes(Self::DurableSet)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_boxed_scalars() {
+        if self.supports_durable_set() {
+            crate::realm_manifest::RealmManifest::V11
+        } else if self.has_boxed_scalars() {
             crate::realm_manifest::RealmManifest::V10
         } else if self.has_exponentiation() {
             crate::realm_manifest::RealmManifest::V9
@@ -185,6 +192,7 @@ impl ScriptProfile {
             Self::Exponentiation => "pigiron-script-work-21",
             Self::Bitwise => "pigiron-script-work-22",
             Self::BoxedScalars => "pigiron-script-work-23",
+            Self::DurableSet => "pigiron-script-work-24",
         }
     }
 }

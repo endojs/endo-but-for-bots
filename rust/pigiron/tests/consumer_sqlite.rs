@@ -468,7 +468,7 @@ fn cold_child() {
         // Simulate loss of the issuance acknowledgement after the real COMMIT.
         process::exit(19);
     }
-    if matches!(mode.as_str(), "bitwise" | "boxed") {
+    if matches!(mode.as_str(), "bitwise" | "boxed" | "set") {
         let store = SqliteStore::open(path).unwrap();
         println!("PROFILE_FUEL {}", publish_profile_reply(&store, &mode));
         return;
@@ -626,6 +626,38 @@ fn cold_boxed_resolver_reply_keeps_ordinary_identity_and_internal_slots() {
     cold_profile_reply(ScriptProfile::BoxedScalars, "boxed", SETUP, 61);
 }
 
+#[test]
+fn cold_set_reply_sees_insertions_after_clear_and_preserves_completed_iterators() {
+    const SETUP: &str = "
+        const pending = new Promise(resolve => { globalThis.reply = resolve; });
+        (async function () {
+            const original = {};
+            const source = new Set([original]);
+            const cursor = harden(source.entries());
+            const alias = cursor;
+            const first = cursor.next();
+            const finished = source.keys();
+            finished.next();
+            finished.next();
+            const value = await pending;
+            const deleted = source.delete(original);
+            source.add(original);
+            source.clear();
+            source.add(value);
+            source.clear();
+            source.add(source);
+            const pair = alias.next();
+            const correct = original === first.value[0] && original === first.value[1]
+                && deleted && alias === cursor && Object.isFrozen(cursor)
+                && source.size === 1 && source.has(source) && !source.has(value)
+                && !pair.done && pair.value[0] === source && pair.value[1] === source
+                && finished.next().done && cursor.next().done;
+            out(new Uint8Array([correct ? value : 0]));
+        })();
+    ";
+    cold_profile_reply(ScriptProfile::DurableSet, "set", SETUP, 42);
+}
+
 fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
     let warm_fixture = Fixture::new();
     let warm = SqliteStore::open(warm_fixture.path()).unwrap();
@@ -673,8 +705,11 @@ fn provision_profile_reply(
     profile: ScriptProfile,
     setup: &str,
 ) -> &'static str {
-    use pigiron::store::BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT;
-    use pigiron::vm::create_boxed_scalars_compartment;
+    use pigiron::store::{
+        BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    };
+    use pigiron::vm::{create_boxed_scalars_compartment, create_durable_set_compartment};
 
     const CLEAR: &str = "globalThis.reply = undefined;";
     let mut group = store.begin(None).unwrap();
@@ -701,6 +736,13 @@ fn provision_profile_reply(
             (
                 BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
                 "pigiron-script-work-23",
+            )
+        }
+        ScriptProfile::DurableSet => {
+            create_durable_set_compartment(&mut group, 1, &globals).unwrap();
+            (
+                DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-24",
             )
         }
         _ => panic!("unexpected fixture profile"),
@@ -762,6 +804,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
     let schedule = match mode {
         "bitwise" => BITWISE_CONSUMER_INVOKE_SCHEDULE,
         "boxed" => "pigiron-script-work-23+consumer-invoke-1",
+        "set" => "pigiron-script-work-24+consumer-invoke-1",
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);

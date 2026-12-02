@@ -582,6 +582,7 @@ fn incompatible_sqlite_layouts_fail_before_point_access() {
             StoreErrorKind::UnsupportedFormat,
         ),
         (false, "PRAGMA user_version = 0", StoreErrorKind::Corrupt),
+        (false, "PRAGMA user_version = 1", StoreErrorKind::Corrupt),
         (true, "PRAGMA user_version = 1", StoreErrorKind::Corrupt),
         (
             false,
@@ -618,16 +619,20 @@ fn incompatible_sqlite_layouts_fail_before_point_access() {
 
 #[test]
 fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
-    for historical in [false, true] {
+    for version in [0, 1, 2] {
         let fixture = Fixture::new();
         let path = fixture.0.join("fixture.sqlite");
-        if historical {
+        if version < 2 {
             rusqlite::Connection::open(&path)
                 .unwrap()
-                .execute_batch(include_str!("support/sqlite-shared.sql"))
+                .execute_batch(if version == 0 {
+                    include_str!("support/sqlite-shared.sql")
+                } else {
+                    include_str!("support/sqlite-split-map.sql")
+                })
                 .unwrap();
         }
-        let keys = [
+        let mut keys = vec![
             PointKey {
                 space: Space::Heap,
                 key: vec![],
@@ -653,6 +658,10 @@ fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
                 key: vec![0x13],
             },
         ];
+        keys.extend((0x18..=0x1b).map(|prefix| PointKey {
+            space: Space::Heap,
+            key: vec![prefix],
+        }));
         let expected = keys
             .iter()
             .map(|key| Some(vec![key.space as u8, key.key.len() as u8]))
@@ -674,12 +683,14 @@ fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
                 &[
                     Change::Delete(keys[0].clone()),
                     Change::Delete(keys[2].clone()),
+                    Change::Delete(keys[6].clone()),
                 ],
                 &[output(5)],
             )
             .unwrap();
         assert_eq!(group.read(&keys).unwrap()[0], None);
         assert_eq!(group.read_bounded(&keys[2], 2).unwrap(), None);
+        assert_eq!(group.read_bounded(&keys[6], 2).unwrap(), None);
         group.discard_delivery().unwrap();
         assert_eq!(group.read(&keys).unwrap(), expected);
         assert_eq!(group.read_bounded(&keys[2], 2).unwrap(), expected[2]);
@@ -692,8 +703,8 @@ fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
         let marker: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(marker, i64::from(!historical));
-        if !historical {
+        assert_eq!(marker, version);
+        if version != 0 {
             assert!(connection
                 .execute("INSERT INTO pigiron_record VALUES (1, X'0300', X'')", [],)
                 .is_err());
@@ -708,7 +719,7 @@ fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
                     row.get(0)
                 })
                 .unwrap();
-            assert_eq!(collection_records, 3);
+            assert_eq!(collection_records, if version == 1 { 3 } else { 6 });
         }
         drop(connection);
         let backup = fixture.0.join("backup.sqlite");

@@ -16,9 +16,11 @@ The native ceilings are 48 and 84 page acquisitions respectively.
 
 ## Decision
 
-New databases use SQLite `user_version` 1.
+New databases use SQLite `user_version` 2.
 A dedicated pigiron_collection table stores Heap keys whose first byte is 3
-(entry), 4 (order) or 0x12 (mask).
+(Map entry), 4 (Map order), 0x12 (Map mask), 0x18 (Set membership),
+0x19 (Set order), or 0x1a (Set mask).
+Set wrappers and iterator cursors stay in pigiron_record.
 The primary key remains (space, key), preserving one indexed probe and raw
 record encodings.
 The pigiron_record table serves other keys.
@@ -28,6 +30,10 @@ Point reads, bounded reads, writes and deletes route to the same partition.
 Format selection verifies that both partitions are empty.
 
 SQLite `user_version` 0 selects the exact historical shared point-table schema.
+Version 1 selects the original split schema with only Map entries, order and masks
+in pigiron_collection. An existing store keeps its physical partition and constraints
+across open, rollback, publication and backup. Logical transfer routes each key
+according to the destination's physical version.
 The logical format discriminator stays independent.
 Open validates the required DDL for each supported physical marker and rejects an
 unknown version or mixed PigIron schema.
@@ -42,7 +48,7 @@ Opening the original table with a warmed cache still visits and processes mixed
 candidates.
 Moving existing records when a vat wakes would place a complete migration inside
 the measured operation.
-Both layouts retain their existing records when opened.
+Every layout retains its existing records when opened.
 
 ## Acceptance
 
@@ -55,8 +61,8 @@ Identify B-tree roots independently from sqlite_schema and classify targets with
 bound keys, checking root and bucket agreement in the trace.
 The repeated-point, indexed-range, retained-row and WAL recovery controls must
 still expose their excess work.
-Measure both layouts against the same fixture and keep historical format 6 and 7
-wakes covered.
+Keep historical format 6 and 7 wakes covered. For Set measure cold membership and iteration
+against the [two-scale guest fixture](../nodes/persistent-set.md).
 Verify that an unsupported marker, an inconsistent schema and a mixed schema are
 rejected, and that snapshot, rollback, publication and backup preserve both
 partitions.

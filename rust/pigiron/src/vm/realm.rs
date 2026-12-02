@@ -9,6 +9,7 @@ mod library;
 mod map_iterators;
 mod reflection_keys;
 mod scalar_objects;
+mod set_objects;
 mod string_objects;
 
 use std::borrow::Cow;
@@ -201,12 +202,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Array => self.realm_intrinsic("Array.prototype"),
             ObjectKind::ArrayIterator => self.realm_intrinsic("ArrayIteratorPrototype"),
             ObjectKind::MapIterator => self.realm_intrinsic("MapIteratorPrototype"),
+            ObjectKind::SetIterator => self.realm_intrinsic("SetIteratorPrototype"),
             ObjectKind::StringIterator => self.realm_intrinsic("StringIteratorPrototype"),
             ObjectKind::String => self.realm_intrinsic("String.prototype"),
             ObjectKind::BooleanWrapper => self.realm_intrinsic("Boolean.prototype"),
             ObjectKind::NumberWrapper => self.realm_intrinsic("Number.prototype"),
             ObjectKind::SymbolWrapper => self.realm_intrinsic("Symbol.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
+            ObjectKind::Set => self.realm_intrinsic("Set.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
             ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),
             ObjectKind::Promise => self.realm_intrinsic("Promise.prototype"),

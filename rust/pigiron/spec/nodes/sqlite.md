@@ -88,7 +88,8 @@ export type SqliteStoreOpenError =
   Only requested or changed identities and required bookkeeping are accessed for a small read and
   write set within a large database.
   An empty database initializes, while intentionally damaged metadata produces a corruption error.
-  Exercise reads, writes, rollback and backup across both physical layouts.
+  Exercise reads, writes, rollback and backup on the historical shared layout and both
+  generations of the split layout. Verify the physical location of each Set record family.
   Reject unknown markers and schema objects from incompatible layouts.
 - **SQLITE-TRANSACTIONS-1** — Use two connections and interleave snapshot reads with a publication by the exclusive writer.
   An in-progress read can return the old revision, and a read begun after publication

@@ -57,20 +57,24 @@ pub(crate) struct MapPosition {
 }
 
 /// A bounded Value field whose UTF-16 work can be charged before it is decoded.
-pub(crate) struct MapValueRecord {
+pub(crate) struct IndexedValueRecord {
     bytes: Vec<u8>,
     offset: usize,
     profile: ScriptProfile,
 }
 
-impl MapValueRecord {
-    fn new(bytes: Vec<u8>, offset: usize, profile: ScriptProfile) -> Result<Self, StoreError> {
+impl IndexedValueRecord {
+    pub(super) fn new(
+        bytes: Vec<u8>,
+        offset: usize,
+        profile: ScriptProfile,
+    ) -> Result<Self, StoreError> {
         match bytes.get(offset..) {
             Some([5, units @ ..]) if units.len() % 2 != 0 => {
-                return Err(corrupt("invalid Map String record length"));
+                return Err(corrupt("invalid indexed collection String record length"));
             }
             Some([_, ..]) => {}
-            _ => return Err(corrupt("missing Map Value field")),
+            _ => return Err(corrupt("missing indexed collection Value field")),
         }
         Ok(Self {
             bytes,
@@ -106,7 +110,7 @@ impl MapValueRecord {
             && !matches!(value, Value::String(_))
             && encode_map_key(&value) != self.value_bytes()
         {
-            return Err(corrupt("noncanonical Map order key"));
+            return Err(corrupt("noncanonical indexed collection order key"));
         }
         Ok(value)
     }
@@ -245,21 +249,21 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn map_order_key(
         &mut self,
         position: MapPosition,
-    ) -> Result<MapValueRecord, StoreError> {
+    ) -> Result<IndexedValueRecord, StoreError> {
         let order = position_key(position.id, position.metadata.first, position.ordinal);
         let record = self
             .group
             .read_bounded(&order, MAX_VALUE_BYTES)?
             .ok_or_else(|| corrupt("missing Map order record"))?;
-        MapValueRecord::new(record, 0, self.script_profile())
+        IndexedValueRecord::new(record, 0, self.script_profile())
     }
 
     /// Read the point entry after processing and validating the selected order key.
     pub(crate) fn map_order_value(
         &mut self,
         position: MapPosition,
-        key_record: &MapValueRecord,
-    ) -> Result<MapValueRecord, StoreError> {
+        key_record: &IndexedValueRecord,
+    ) -> Result<IndexedValueRecord, StoreError> {
         let entry = entry_key(
             position.id,
             position.metadata.first,
@@ -288,7 +292,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         entry: &PointKey,
         metadata: MapMetadata,
-    ) -> Result<Option<(u64, MapValueRecord)>, StoreError> {
+    ) -> Result<Option<(u64, IndexedValueRecord)>, StoreError> {
         let Some(record) = self.group.read_bounded(entry, 8 + MAX_VALUE_BYTES)? else {
             return Ok(None);
         };
@@ -297,7 +301,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         };
         let ordinal = u64_record(ordinal)?;
         metadata.validate_position(ordinal)?;
-        let value = MapValueRecord::new(record, 8, self.script_profile())?;
+        let value = IndexedValueRecord::new(record, 8, self.script_profile())?;
         Ok(Some((ordinal, value)))
     }
 

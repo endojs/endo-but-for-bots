@@ -151,18 +151,24 @@ pub const EXPONENTIATION_FORMAT: &str = "21";
 pub const BITWISE_FORMAT: &str = "22";
 /// Checkpoint format for boxed Number and Boolean.
 pub const BOXED_SCALARS_FORMAT: &str = "23";
+/// Checkpoint format for durable Set.
+pub const DURABLE_SET_FORMAT: &str = "24";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
 pub const BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "22+consumer-invoke-1";
 /// Boxed Number and Boolean with retained consumer invocation.
 pub const BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "23+consumer-invoke-1";
+/// Durable Set with retained consumer invocation.
+pub const DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "24+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-22+consumer-invoke-1";
 pub(crate) const BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-23+consumer-invoke-1";
+pub(crate) const DURABLE_SET_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-24+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -186,6 +192,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             format: BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             base: BOXED_SCALARS_FORMAT,
             schedule: BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
+        },
+        DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: DURABLE_SET_FORMAT,
+            schedule: DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
         },
         _ => return None,
     })
@@ -225,6 +236,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(COALESCING_FORMAT) => COALESCING_FORMAT,
         Some(BITWISE_FORMAT) => BITWISE_FORMAT,
         Some(BOXED_SCALARS_FORMAT) => BOXED_SCALARS_FORMAT,
+        Some(DURABLE_SET_FORMAT) => DURABLE_SET_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -428,6 +440,10 @@ pub trait StoreGroup {
     fn enable_boxed_scalars_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select durable Set at a fresh administrative safe point.
+    fn enable_durable_set_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -473,6 +489,10 @@ pub trait StoreGroup {
 
     /// Select boxed Number and Boolean and retained consumer invocation on a fresh group.
     fn enable_boxed_scalars_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select durable Set and retained consumer invocation on a fresh group.
+    fn enable_durable_set_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

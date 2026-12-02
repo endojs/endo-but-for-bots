@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the native vat-wake fixture with counters in its pinned bundled SQLite.
+"""Run the native Map or Set wake fixture with counters in its pinned bundled SQLite.
 
 The same file is Cargo's C compiler wrapper. A fresh build directory prevents
 reuse of uninstrumented SQLite objects and keeps the probe out of normal builds.
@@ -276,7 +276,8 @@ static void probeIndex(
   keyBytes = (type-12)/2;
   if( keyBytes<9 || keyBytes>bytes-header ) return;
   prefix = key[0];
-  if( (prefix==1 || prefix==2 || prefix==3 || prefix==4 || prefix==0x12)
+  if( (prefix==1 || prefix==2 || prefix==3 || prefix==4 || prefix==0x12
+    || (prefix>=0x18 && prefix<=0x1a))
     && memcmp(key+1, probeMapId, sizeof(probeMapId))==0
   ){
     PgHdr *page = cursor->pPage->pDbPage;
@@ -321,7 +322,7 @@ static int sqlite3Step(Vdbe *p){
       int prefix = p->aVar[1].z[0];
       if( p->nVar==3 && (p->aVar[2].flags & MEM_Blob) ){
         probeBucket = PROBE_RANGE;
-      }else if( prefix==3 || prefix==4 || prefix==0x12 ){
+      }else if( prefix==3 || prefix==4 || prefix==0x12 || (prefix>=0x18 && prefix<=0x1a) ){
         if( root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot) ) abort();
         probeBucket = PROBE_MAP_POINT;
       }else if( prefix==1 || prefix==2 ){
@@ -517,13 +518,23 @@ def run_fixture(args):
     environment.update(
         CC=str(Path(__file__).resolve()),
         PIGIRON_PROBE_REAL_CC=environment.get("CC", "cc"),
-        PIGIRON_SQLITE_PAGE_PROBE="1",
     )
+    is_set = bool(args and args[0] == "--set")
+    if is_set:
+        # The Set parent provisions the million-entry fixture. Only the
+        # independent cold children should enable the native counters.
+        environment.pop("PIGIRON_SQLITE_PAGE_PROBE", None)
+        environment["PIGIRON_SET_NATIVE_PAGE_PROBE"] = "1"
+    else:
+        environment["PIGIRON_SQLITE_PAGE_PROBE"] = "1"
+    test = "set_wake" if is_set else "vat_wake"
+    default = "cold_guest_set" if is_set else "cold_guest_map_at_two_scales"
+    fixture_args = args[1:] if is_set else args
     with tempfile.TemporaryDirectory(prefix="pigiron-page-probe-") as target:
         environment["CARGO_TARGET_DIR"] = target
         subprocess.run(
             ["cargo", "test", "--locked", "-p", "pigiron", "--features", "native-sqlite",
-             "--test", "vat_wake", "--", "--nocapture", *(args or ["cold_guest_map_at_two_scales"])],
+             "--test", test, "--", "--nocapture", *(fixture_args or [default])],
             cwd=ROOT, env=environment, check=True,
         )
 

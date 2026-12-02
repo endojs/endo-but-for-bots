@@ -261,6 +261,72 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 24 native Set
+
+The [Set shard](../spec/registries/durable-set-test262.md) retains 391 strict cases.
+Every one has the same case record in the full profile 24 native run. Profiles 23 and 24
+also agree on all 103,719 release rows, including exact adapter replies and dispositions.
+Both runs used the same frozen Rust executable, runner, selector and corpus.
+The earlier profile 23 release run has the same case records.
+
+| Native Test262 | Attempted | Passed | Harness errors | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Full selected suite | 38,364 | 380 | 19,874 | 18,110 |
+| Durable Set shard | 391 | 0 | 316 | 75 |
+
+The official harness stopped at its inherited frozen-property assignment in all 316 harness
+errors. The 75 unimplemented rows cover the BigInt core case and 74 composition cases.
+The release ledger review is pending. All three official runs exited 1.
+
+Separate diagnostics ran unchanged strict test bodies with the original `assert.js`,
+prescribed helper files and the error constructor extracted from `sta.js`.
+The [native guest tests](../tests/durable_set.rs) also check constructor and method semantics
+directly, including callback reentrancy and a replay at every insufficient budget.
+
+| Diagnostic group | Cases | Normal completion | Remaining stops |
+| --- | ---: | ---: | --- |
+| Core Set and Set Iterator | 205 | 145 | 36 helper initialization failures, 7 missing Array `shift`, 7 missing WeakSet, 6 writes to locked `Set.prototype.add`, and one each for Function, Reflect.construct, BigInt syntax and `new Error()` |
+| Seven composition methods | 186 | 14 | 74 unimplemented, 63 TypeError, 21 helper initialization failures and 14 guest assertion throws |
+
+All 145 core normal completions previously stopped under profile 23. In each of the 36
+helper failures, initializing `propertyHelper.js` first reads the missing global Function.
+All 14 normal composition cases expect a TypeError for a malformed argument. Calling an
+absent method throws the same type before the argument can be checked. A descriptor probe
+confirms all seven composition properties are absent. These diagnostics contribute zero
+official passes. The cold SQLite tests additionally compare a saved Set iterator after a
+typed reply with a continuously open control, including heap records, fuel and output identity.
+
+The local native evidence directory is `/private/tmp/pigiron-durable-set-native.etpbhrr7`.
+The source archive captures the integration working tree based on `29d6c4af86d9bc4e0176fcf33d22d1e4b1e1f2f8`.
+The per-file manifest and read-only executable identify the inputs to the qualification.
+The native build used `cargo build --release --locked --offline -p pigiron
+--features conformance-cli --bin pigiron-test262`.
+
+| Qualification input or output | SHA-256 |
+| --- | --- |
+| `source.tar` | `624c314b172b1c7e80551b585ed731e77892a9c5225be794566054d2e764dcd9` |
+| `source.sha256` | `9601db9ca95b09d33d6c40fef06dd1fdba422dca73ce0318c201b782dabc0b56` |
+| `corpus.tar.gz` | `4aa140c0bde224ee34c2239c177acbcb0cb62bc77007c1355bc46f877fea5508` |
+| `test262.mjs` | `234748ac3a0b06ef715ce60061abaaa7e48f0dc42a94d0bfcffb81b30817054b` |
+| `profile.json` | `683b71b534f145bea2ccbe6b58067288743dc78ad77acd81f3a835983b0a9738` |
+| `native` | `c6931760931f30af84f2de4c6d96494893a1080997680351e2fed6aac1a54e85` |
+| `full-native.json` | `abeecd7dc61640318758513dc6e187a5c6bbf11ab376cc2f3cebdd36d06d6fda` |
+| `profile23-native.json` | `3e59da593198f7244fa67159f66b58c397fecab68ae2751749e0454fa3c6287b` |
+| `shard-native.json` | `dee49ccea3fbc6533f7816b9329736d78fe05f9318220284f13ed9a8db36abc2` |
+| `diagnostics.json` | `317a1731b0ab58d1d092e10c9feb0b5214781952c6a95e2ad5d58b407c2b4bf7` |
+| `direct-probes.json` | `05c13a380ec72193fe783cb2d76c208c39ee0e6b3813dff2de564656ee5291b1` |
+| `independent-set-triage.json` | `bba6034fb86af0c02c1c0a5f29d2e32b0b9c29dd255c5851730cdf6079ff171e` |
+| `independent-set-triage.py` | `63454fb537072ba1d1d6829990b6eb5e43264211a1b33a2319acce868e82c19c` |
+
+Reproduce the official native Set shard with the pinned corpus and the release binary.
+Removing the shard option runs the full release inventory.
+
+```sh
+node rust/pigiron/conformance/test262.mjs --corpus "$TEST262" \
+  --engine target/release/pigiron-test262 --script-profile 24 \
+  --shard durable-set-development --report "$run/shard-native.json"
+```
+
 ### Profile 23 boxed Boolean and Number
 
 | Native run | Attempted | Passed | Unimplemented | Harness error | Exit |

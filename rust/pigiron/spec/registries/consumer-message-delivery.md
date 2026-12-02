@@ -335,11 +335,13 @@ original IDs, order and bytes.
 
 ## Implementation evidence
 
-The native adapters support the profile 21, 22 and 23 formats.
+The native adapters support the profile 21 through 24 formats.
 The profile 23 native test compares a suspended wrapper and bound method in a fresh
 SQLite process against the same execution on a continuously open store.
-The profile 24 acceptance case uses the same ingress to mutate a checkpointed Set
-and advance its saved iterator from a resumed job.
+The profile 24 native test uses the same ingress to clear and repopulate a checkpointed
+Set from a resumed job. A saved entries iterator observes the new self-reference and a
+previously completed iterator remains done. The fresh-process and continuously open
+SQLite runs agree on all stored point records, fuel, frontier and published output.
 
 The [native SQLite fixture](../../tests/consumer_sqlite.rs) retains the child's resolver,
 releases the guest references used for setup and resumes an await in a fresh process.

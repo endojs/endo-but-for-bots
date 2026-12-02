@@ -53,6 +53,7 @@ const coldReadPrefix = {
   exponentiation: framePrefix,
   bitwise: framePrefix,
   'boxed-scalars': framePrefix,
+  'durable-set': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -616,6 +617,7 @@ try {
                 'exponentiation',
                 'bitwise',
                 'boxed-scalars',
+                'durable-set',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -754,6 +756,7 @@ try {
           'exponentiation',
           'bitwise',
           'boxed-scalars',
+          'durable-set',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -798,6 +801,7 @@ try {
           'exponentiation',
           'bitwise',
           'boxed-scalars',
+          'durable-set',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1107,6 +1111,7 @@ try {
                   'exponentiation',
                   'bitwise',
                   'boxed-scalars',
+                  'durable-set',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1122,6 +1127,7 @@ try {
           exponentiation: 6,
           bitwise: 6,
           'boxed-scalars': 1,
+          'durable-set': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1159,6 +1165,7 @@ try {
             'exponentiation',
             'bitwise',
             'boxed-scalars',
+            'durable-set',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
