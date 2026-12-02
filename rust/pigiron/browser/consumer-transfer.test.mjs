@@ -17,6 +17,8 @@ const profiles = {
   'consumer-invoke-durable-set': ['24', 'durable-set', 44],
   'consumer-invoke-set-composition': ['25', 'set-composition', 45],
   'consumer-invoke-native-errors': ['26', 'native-errors', 46],
+  'consumer-invoke-aggregate-error': ['27', 'aggregate-error', 47],
+  'consumer-invoke-generators': ['28', 'generators', 48],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];

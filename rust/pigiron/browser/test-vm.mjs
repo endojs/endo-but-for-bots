@@ -129,6 +129,8 @@ const expectedOutputs = {
   'durable-set': [[24], [8, 25], [26]],
   'set-composition': [[30], [8, 31], [32]],
   'native-errors': [[33], [8, 34], [35]],
+  'aggregate-error': [[36], [8, 37], [38]],
+  generators: [[39], [8, 40], [41]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -214,6 +216,8 @@ const profiles = [
   'durable-set',
   'set-composition',
   'native-errors',
+  'aggregate-error',
+  'generators',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
@@ -222,8 +226,15 @@ const consumerProfiles = new Map([
   ['consumer-invoke-durable-set', 'durable-set'],
   ['consumer-invoke-set-composition', 'set-composition'],
   ['consumer-invoke-native-errors', 'native-errors'],
+  ['consumer-invoke-aggregate-error', 'aggregate-error'],
+  ['consumer-invoke-generators', 'generators'],
 ]);
-const sqliteScriptProfiles = new Set(['set-composition', 'native-errors']);
+const sqliteScriptProfiles = new Set([
+  'set-composition',
+  'native-errors',
+  'aggregate-error',
+  'generators',
+]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
   selection !== undefined &&
@@ -278,6 +289,8 @@ const fixtures = new Map(
         'durable-set',
         'set-composition',
         'native-errors',
+        'aggregate-error',
+        'generators',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -429,6 +442,8 @@ try {
             'durable-set',
             'set-composition',
             'native-errors',
+            'aggregate-error',
+            'generators',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {

@@ -6,32 +6,35 @@ use pigiron::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
-        StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+        StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
+        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
         BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
         CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
-        FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+        FOR_IN_FORMAT, GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT,
+        GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
         NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
         OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
         SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
         STRING_ITERATORS_FORMAT,
     },
     vm::{
-        admit_guest_compartment, create_array_methods_compartment, create_async_compartment,
+        admit_guest_compartment, create_aggregate_error_compartment,
+        create_array_methods_compartment, create_async_compartment,
         create_binding_pattern_compartment, create_bindings_compartment,
         create_bitwise_compartment, create_bound_functions_compartment,
         create_boxed_scalars_compartment, create_coalescing_compartment,
         create_durable_set_compartment, create_exact_math_compartment,
         create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
-        create_guest_symbols_compartment, create_iterator_compartment,
-        create_map_iteration_compartment, create_native_errors_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
-        create_promise_methods_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_iterator_compartment,
-        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
-        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
-        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_generators_compartment, create_guest_symbols_compartment,
+        create_iterator_compartment, create_map_iteration_compartment,
+        create_native_errors_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment, create_promise_methods_compartment,
+        create_set_composition_compartment, create_spread_compartment,
+        create_string_iterator_compartment, initialize_consumer_for_profile, open_consumer,
+        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
+        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -363,6 +366,60 @@ const NATIVE_ERRORS: Fixture = Fixture {
     "#,
 };
 
+const AGGREGATE_ERROR: Fixture = Fixture {
+    profile: ScriptProfile::AggregateError,
+    format: AGGREGATE_ERROR_FORMAT,
+    setup: "
+        let finish;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const member = {};
+        const error = AggregateError([member, member], 'saved', { cause: member });
+        member.back = error;
+        const list = error.errors;
+        let caught;
+        (async function () {
+            await gate;
+            try { throw error; }
+            catch (e) { caught = e; out(e.errors === list && list[0] === e.cause ? 37 : 99); }
+        })();
+        out(36);
+    ",
+    settle: "finish();",
+    verify: "
+        out(caught === error && caught instanceof AggregateError && list[1] === member
+            && caught.cause.back === caught && list.length === 2 ? 38 : 99);
+    ",
+};
+
+const GENERATORS: Fixture = Fixture {
+    profile: ScriptProfile::Generators,
+    format: GENERATORS_FORMAT,
+    setup: "
+        let finish, last;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const token = {};
+        let visits = 0;
+        function* sequence() {
+            try { yield* [token]; }
+            finally { visits++; yield token; }
+        }
+        const iterator = sequence(), alias = iterator;
+        const first = iterator.next();
+        const closing = iterator.return(token);
+        (async function () {
+            await gate;
+            last = alias.next();
+            out(alias === iterator && first.value === token && !closing.done ? 40 : 99);
+        })();
+        out(39);
+    ",
+    settle: "finish();",
+    verify: "
+        out(last.done && last.value === token && closing.value === token && visits === 1
+            && iterator.next().done ? 41 : 99);
+    ",
+};
+
 const BOXED_SCALARS: Fixture = Fixture {
     profile: ScriptProfile::BoxedScalars,
     format: BOXED_SCALARS_FORMAT,
@@ -520,6 +577,12 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::NativeErrors => {
             create_native_errors_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::AggregateError => {
+            create_aggregate_error_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::Generators => {
+            create_generators_compartment(&mut group, COMPARTMENT, &endowments)
         }
         _ => unreachable!(),
     }
@@ -712,6 +775,40 @@ const CONSUMER_SET_COMPOSITION_SETUP: &str = "
         })();
     }
 ";
+const CONSUMER_AGGREGATE_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(resolve => { reply = resolve; });
+        const member = {};
+        const error = AggregateError([member, member], '', {cause: member});
+        member.error = error;
+        (async function () {
+            const value = await pending;
+            emit(new Uint8Array([error.errors[0] === member && error.errors[1] === member
+                && error.cause.error === error ? value + 5 : 0]));
+        })();
+    }
+";
+
+const CONSUMER_GENERATOR_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(resolve => { reply = resolve; });
+        const key = {};
+        function* inner() { try { yield 0; } finally { yield key; } }
+        function* outer() { return yield* inner(); }
+        const g = outer(), alias = g;
+        g.next();
+        const closing = g.return(key);
+        (async function () {
+            const value = await pending;
+            const end = alias.next();
+            emit(new Uint8Array([!closing.done && closing.value === key && end.done
+                && end.value === key && g.next().done ? value + 6 : 0]));
+        })();
+    }
+";
+
 const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
     var reply;
     {
@@ -739,6 +836,16 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_SET_COMPOSITION_SETUP,
             SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_set_composition_compartment,
+        ),
+        ScriptProfile::AggregateError => (
+            CONSUMER_AGGREGATE_SETUP,
+            AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_aggregate_error_compartment,
+        ),
+        ScriptProfile::Generators => (
+            CONSUMER_GENERATOR_SETUP,
+            GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_generators_compartment,
         ),
         ScriptProfile::NativeErrors => (
             CONSUMER_NATIVE_ERRORS_SETUP,
@@ -910,6 +1017,8 @@ fn main() {
         Some("durable-set") => &DURABLE_SET,
         Some("set-composition") => &SET_COMPOSITION,
         Some("native-errors") => &NATIVE_ERRORS,
+        Some("aggregate-error") => &AGGREGATE_ERROR,
+        Some("generators") => &GENERATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -918,7 +1027,9 @@ fn main() {
         | ScriptProfile::BoxedScalars
         | ScriptProfile::DurableSet
         | ScriptProfile::SetComposition
-        | ScriptProfile::NativeErrors => fixture.profile,
+        | ScriptProfile::NativeErrors
+        | ScriptProfile::AggregateError
+        | ScriptProfile::Generators => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -976,6 +1087,8 @@ fn main() {
                             | ScriptProfile::DurableSet
                             | ScriptProfile::SetComposition
                             | ScriptProfile::NativeErrors
+                            | ScriptProfile::AggregateError
+                            | ScriptProfile::Generators
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -1077,6 +1190,24 @@ mod native_checkpoint_tests {
                 &[&[8], &[231], &[232], &[233], &[234]],
                 &[&[235], &[236]],
             ],
+        );
+    }
+
+    #[test]
+    fn aggregate_error_reopens_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &AGGREGATE_ERROR,
+            "aggregate-error",
+            &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn generator_reopens_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &GENERATORS,
+            "generators",
+            &[&[&[39]], &[&[8], &[40]], &[&[41]]],
         );
     }
 

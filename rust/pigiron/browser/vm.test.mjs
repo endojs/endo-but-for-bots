@@ -56,6 +56,8 @@ const coldReadPrefix = {
   'durable-set': framePrefix,
   'set-composition': framePrefix,
   'native-errors': framePrefix,
+  'aggregate-error': framePrefix,
+  generators: framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -622,6 +624,8 @@ try {
                 'durable-set',
                 'set-composition',
                 'native-errors',
+                'aggregate-error',
+                'generators',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -763,6 +767,8 @@ try {
           'durable-set',
           'set-composition',
           'native-errors',
+          'aggregate-error',
+          'generators',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -810,6 +816,8 @@ try {
           'durable-set',
           'set-composition',
           'native-errors',
+          'aggregate-error',
+          'generators',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1122,6 +1130,8 @@ try {
                   'durable-set',
                   'set-composition',
                   'native-errors',
+                  'aggregate-error',
+                  'generators',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1140,6 +1150,8 @@ try {
           'durable-set': 1,
           'set-composition': 1,
           'native-errors': 1,
+          'aggregate-error': 1,
+          generators: 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1180,6 +1192,8 @@ try {
             'durable-set',
             'set-composition',
             'native-errors',
+            'aggregate-error',
+            'generators',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

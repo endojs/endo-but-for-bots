@@ -465,6 +465,17 @@ and stored records as the run that keeps its SQLite store open.
 The [native qualification](conformance/README.md) records the unchanged official
 results and separately reports all 116 previously blocked bitwise test bodies.
 
+The [AggregateError profile](spec/registries/script-aggregate-error.md) retains the ordered
+errors array, its element identities and its cause across a checkpoint.
+The [synchronous generator profile](spec/registries/script-generators.md) also preserves
+a suspended generator's instruction position, lexical state and pending completion.
+The [native generator tests](tests/generators.rs) exercise resumption through a yielding
+`finally` block, delegated iteration and rollback on budget exhaustion.
+The [transfer tests](tests/generator_transfer.rs) reopen a suspended generator, compare
+its next output and work debits, and reject a mismatched consumer lineage.
+The [generator Test262 ledger](spec/registries/generator-test262.md) gives separate
+counts for official results and diagnostic runs of unchanged upstream test bodies.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
