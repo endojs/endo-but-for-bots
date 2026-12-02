@@ -1,0 +1,338 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left == right || (left.is_nan() && right.is_nan())",
+    "note": "numeric equality collapses signed zero"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left.to_bits() == right.to_bits()",
+    "note": "treats NaN payload and sign as identity"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left.to_bits() == right.to_bits() || (left.is_nan() || right.is_nan())",
+    "note": "NaN short circuit ignores other operand"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan() && left.is_sign_negative() == right.is_sign_negative())",
+    "note": "equates NaNs only within a sign"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan() && left.is_sign_positive() && right.is_sign_positive())",
+    "note": "canonical NaNs assume positive sign"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan()) || (left.abs() > 0.0 && right.abs() > 0.0 && (left as f32) == (right as f32))",
+    "note": "narrow comparison used for nonzero numeric values"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+    "replace": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan()) || (left.is_subnormal() && right.is_subnormal() && left.is_sign_negative() == right.is_sign_negative())",
+    "note": "flush-to-zero merges subnormals of the same sign"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "if current.is_none() && !extensible {",
+    "replace": "if !extensible {",
+    "note": "extensibility check applied to existing keys"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "if current.is_none() && !extensible {",
+    "replace": "if current.is_none() && !extensible && matches!(&patch.kind, PatchKind::Generic) {",
+    "note": "nonextensible insertion blocked only on generic path"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "value: undefined,\n                    writable: false,",
+    "replace": "value: undefined,\n                    writable: true,",
+    "note": "new Generic property defaults writable"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": ".unwrap_or_else(|| current.is_some_and(|old| old.enumerable));",
+    "replace": ".unwrap_or(false);",
+    "note": "omitted enumerable resets to default on update"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": ".unwrap_or_else(|| current.is_some_and(|old| old.configurable));",
+    "replace": ".unwrap_or(false);",
+    "note": "omitted configurable resets to default on update"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "configurable || current.is_some_and(|old| enumerable != old.enumerable)",
+    "replace": "configurable && current.is_some_and(|old| enumerable != old.enumerable)",
+    "note": "fixed-key checks require simultaneous flag violations"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "configurable || current.is_some_and(|old| enumerable != old.enumerable)",
+    "replace": "configurable || patch.enumerable.is_some()",
+    "note": "rejects reasserting enumerable on fixed key"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "            | PatchKind::Data {\n                value: None,\n                writable: None,\n            }",
+    "replace": "",
+    "note": "an empty Data patch still forces a kind"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "            | PatchKind::Accessor {\n                get: None,\n                set: None,\n            }",
+    "replace": "",
+    "note": "an empty Accessor patch still forces a kind"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "value: value.as_ref().unwrap_or(old_value),",
+    "replace": "value: value.as_ref().unwrap_or(undefined),",
+    "note": "writable-only patch erases old value"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "let writable = writable.unwrap_or(*old_writable);",
+    "replace": "let writable = writable.unwrap_or(false);",
+    "note": "value-only patch resets writability"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": ".is_none_or(|value| same_value(value, old_value));",
+    "replace": ".is_none_or(|value| std::ptr::eq(value, old_value));\n            let _ = &same_value;",
+    "note": "substitutes Rust address equality for delegated guest equality"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": ".is_none_or(|value| same_value(value, old_value));",
+    "replace": ".is_none_or(|value| same_value(old_value, value));",
+    "note": "reverses arguments to pure symmetric SameValue"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": ".is_none_or(|value| same_value(value, old_value));",
+    "replace": ".is_none_or(|value| same_value(value, old_value) || (same_value(value, undefined) && fixed));",
+    "note": "treats explicit undefined as ignored on fixed update"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": ".is_none_or(|value| same_value(value, old_value));",
+    "replace": ".is_none_or(|value| same_value(value, old_value) && std::mem::size_of::<V>() > 1);",
+    "note": "forgets delegated equality for compact guest value handles"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": ".is_none_or(|value| same_value(value, old_value));",
+    "replace": ".is_none_or(|value| same_value(value, old_value) || std::mem::size_of::<V>() == 1);",
+    "note": "conflates compact guest value handles by tag alone"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "if fixed && !old_writable && (writable || !same) {",
+    "replace": "if fixed && !writable && (writable || !same) {",
+    "note": "validates final writability before combined value change"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "if fixed && !old_writable && (writable || !same) {",
+    "replace": "if fixed && !old_writable && writable {",
+    "note": "never validates a value-only patch against frozen data"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "if fixed && !old_writable && (writable || !same) {",
+    "replace": "if fixed && !old_writable && !same {",
+    "note": "never validates write enable on frozen data"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "let get = get.as_ref().unwrap_or(old_get);",
+    "replace": "let get = get.as_ref().filter(|field| field.is_some()).unwrap_or(old_get);",
+    "note": "getter removal parsed as absence"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "let set = set.as_ref().unwrap_or(old_set);",
+    "replace": "let set = set.as_ref().filter(|field| field.is_some()).unwrap_or(old_set);",
+    "note": "setter removal parsed as absence"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "let same = get == old_get && set == old_set;",
+    "replace": "let same = (get == old_get && set == old_set) || (get == old_set && set == old_get);",
+    "note": "compares accessor pair without preserving role"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "let same = get == old_get && set == old_set;",
+    "replace": "let same = get == old_get && (set == old_set || set == get);",
+    "note": "aliases setter identity into getter comparison"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "if fixed && !same {",
+    "replace": "if fixed && !same && get.is_some() && set.is_some() {",
+    "note": "nonconfigurable accessor enforcement accidentally gated on both handles present"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "_ if fixed => return Change::Rejected,",
+    "replace": "_ if fixed && !extensible => return Change::Rejected,",
+    "note": "allows kind conversion on fixed keys if extensible"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "writable: writable.unwrap_or(false),",
+    "replace": "writable: writable.unwrap_or(true),",
+    "note": "kind conversion to Data uses writable default"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "get: get.as_ref().and_then(Option::as_ref),\n                set: set.as_ref().and_then(Option::as_ref),",
+    "replace": "get: get.as_ref().and_then(Option::as_ref),\n                set: set.as_ref().or(get.as_ref()).and_then(Option::as_ref),",
+    "note": "new accessor copies getter into omitted setter"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "same && writable == *old_writable,",
+    "replace": "same,",
+    "note": "unchanged result ignores writable-only edit"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": ".is_some_and(|old| enumerable == old.enumerable && configurable == old.configurable)",
+    "replace": ".is_some_and(|old| enumerable == old.enumerable || configurable == old.configurable)",
+    "note": "unchanged result overlooks one of two independent flags"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "current.is_none_or(|old| old.configurable)",
+    "replace": "current.is_none_or(|old| old.configurable && (old.enumerable || matches!(old.kind, Property::Accessor { .. })))",
+    "note": "configurable non-enumerable data properties are accidentally treated as hidden nondeletable slots"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "current.is_none_or(|old| old.configurable)",
+    "replace": "current.is_none_or(|old| old.configurable || matches!(old.kind, Property::Accessor { .. }))",
+    "note": "accessors bypass configurable guard"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "for descriptor in own {",
+    "replace": "for descriptor in own.into_iter().take(2) {",
+    "note": "fixed-arity traversal updates at most first two descriptors"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "for descriptor in own {",
+    "replace": "for descriptor in own.into_iter().take_while(|entry| entry.configurable || matches!(entry.kind, Property::Data { writable: true, .. })) {",
+    "note": "integrity iteration stops at first already-fixed descriptor"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "changed |= std::mem::replace(&mut descriptor.configurable, false);",
+    "replace": "changed = std::mem::replace(&mut descriptor.configurable, false);",
+    "note": "last descriptor overrides change accumulator"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "changed |= std::mem::replace(writable, false);",
+    "replace": "changed |= *writable;\n            *writable = false;",
+    "note": "expands writable replacement without changing behavior"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "if level == Integrity::Frozen\n            &&",
+    "replace": "if level == Integrity::Frozen && descriptor.enumerable\n            &&",
+    "note": "freeze writable update mistakenly filters non-enumerable keys"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "own.into_iter().all(|descriptor| {",
+    "replace": "own.into_iter().take(2).all(|descriptor| {",
+    "note": "fast-path validates first two descriptors only"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "own.into_iter().all(|descriptor| {",
+    "replace": "own.into_iter().take_while(|descriptor| matches!(descriptor.kind, Property::Data { .. })).all(|descriptor| {",
+    "note": "integrity check drops accessor properties"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "!descriptor.configurable\n                &&",
+    "replace": "!descriptor.configurable\n                ||",
+    "note": "one constraint being true incorrectly implies integrity"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "let mut changed = std::mem::replace(extensible, false);",
+    "replace": "let mut changed = *extensible;\n    *extensible = false;",
+    "note": "expands extensibility replacement without changing behavior"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "changed |= std::mem::replace(&mut descriptor.configurable, false);",
+    "replace": "changed |= std::mem::replace(&mut descriptor.configurable, false);\n        descriptor.enumerable = false;",
+    "note": "setter clears enumerability along with configurability"
+  }
+]

@@ -1,0 +1,717 @@
+{
+  "implHash": "a343cf4ea4053d2ef74d259d065a85c6a3a497f7d63c6a63e5f14b0bef3c76db",
+  "checkHash": "276a69d2a204b9243f30bef793561151d449148aaedf8393a350d7b34de9a2a5",
+  "baselineMs": 1051,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left == right || (left.is_nan() && right.is_nan())",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "same_value_matches_binary64_encodings"
+      ],
+      "class": null,
+      "note": "numeric equality collapses signed zero"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left.to_bits() == right.to_bits()",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "same_value_matches_binary64_encodings"
+      ],
+      "class": null,
+      "note": "treats NaN payload and sign as identity"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left.to_bits() == right.to_bits() || (left.is_nan() || right.is_nan())",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "same_value_matches_binary64_encodings"
+      ],
+      "class": null,
+      "note": "NaN short circuit ignores other operand"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan() && left.is_sign_negative() == right.is_sign_negative())",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "same_value_matches_binary64_encodings"
+      ],
+      "class": null,
+      "note": "equates NaNs only within a sign"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan() && left.is_sign_positive() && right.is_sign_positive())",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "same_value_matches_binary64_encodings"
+      ],
+      "class": null,
+      "note": "canonical NaNs assume positive sign"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan()) || (left.abs() > 0.0 && right.abs() > 0.0 && (left as f32) == (right as f32))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::distinct_subnormals_of_the_same_sign_are_not_same_value",
+        "same_value_matches_binary64_encodings"
+      ],
+      "class": null,
+      "note": "narrow comparison used for nonzero numeric values"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())",
+      "replacement": "left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan()) || (left.is_subnormal() && right.is_subnormal() && left.is_sign_negative() == right.is_sign_negative())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::distinct_subnormals_of_the_same_sign_are_not_same_value"
+      ],
+      "class": null,
+      "note": "flush-to-zero merges subnormals of the same sign"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "if current.is_none() && !extensible {",
+      "replacement": "if !extensible {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::frozen_data_accepts_an_alternate_representation_of_the_same_handle",
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "extensibility check applied to existing keys"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "if current.is_none() && !extensible {",
+      "replacement": "if current.is_none() && !extensible && matches!(&patch.kind, PatchKind::Generic) {",
+      "outcome": "killed",
+      "killedBy": [
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "nonextensible insertion blocked only on generic path"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 68,
+      "op": "extra",
+      "original": ".unwrap_or_else(|| current.is_some_and(|old| old.enumerable));",
+      "replacement": ".unwrap_or(false);",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "omitted enumerable resets to default on update"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 71,
+      "op": "extra",
+      "original": ".unwrap_or_else(|| current.is_some_and(|old| old.configurable));",
+      "replacement": ".unwrap_or(false);",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "omitted configurable resets to default on update"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "configurable || current.is_some_and(|old| enumerable != old.enumerable)",
+      "replacement": "configurable && current.is_some_and(|old| enumerable != old.enumerable)",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "fixed-key checks require simultaneous flag violations"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "configurable || current.is_some_and(|old| enumerable != old.enumerable)",
+      "replacement": "configurable || patch.enumerable.is_some()",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "rejects reasserting enumerable on fixed key"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "            | PatchKind::Data {\n                value: None,\n                writable: None,\n            }",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "an empty Data patch still forces a kind"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "            | PatchKind::Accessor {\n                get: None,\n                set: None,\n            }",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "an empty Accessor patch still forces a kind"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 96,
+      "op": "extra",
+      "original": "value: undefined,\n                    writable: false,",
+      "replacement": "value: undefined,\n                    writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "new Generic property defaults writable"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": ".is_none_or(|value| same_value(value, old_value));",
+      "replacement": ".is_none_or(|value| std::ptr::eq(value, old_value));\n            let _ = &same_value;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::frozen_data_accepts_an_alternate_representation_of_the_same_handle",
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "substitutes Rust address equality for delegated guest equality"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": ".is_none_or(|value| same_value(value, old_value));",
+      "replacement": ".is_none_or(|value| same_value(old_value, value));",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "The contract requires pure ECMAScript SameValue, which is symmetric. Argument order changes no promised result under DESC-DATA-1 or DESC-RESULT-1."
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": ".is_none_or(|value| same_value(value, old_value));",
+      "replacement": ".is_none_or(|value| same_value(value, old_value) || (same_value(value, undefined) && fixed));",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "treats explicit undefined as ignored on fixed update"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": ".is_none_or(|value| same_value(value, old_value));",
+      "replacement": ".is_none_or(|value| same_value(value, old_value) && std::mem::size_of::<V>() > 1);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::frozen_data_accepts_an_alternate_representation_of_the_same_handle"
+      ],
+      "class": null,
+      "note": "forgets delegated equality for compact guest value handles"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": ".is_none_or(|value| same_value(value, old_value));",
+      "replacement": ".is_none_or(|value| same_value(value, old_value) || std::mem::size_of::<V>() == 1);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::frozen_data_rejects_a_distinct_compact_handle"
+      ],
+      "class": null,
+      "note": "conflates compact guest value handles by tag alone"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "let writable = writable.unwrap_or(*old_writable);",
+      "replacement": "let writable = writable.unwrap_or(false);",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "value-only patch resets writability"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "if fixed && !old_writable && (writable || !same) {",
+      "replacement": "if fixed && !writable && (writable || !same) {",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "validates final writability before combined value change"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "if fixed && !old_writable && (writable || !same) {",
+      "replacement": "if fixed && !old_writable && writable {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::frozen_data_rejects_a_distinct_compact_handle",
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "never validates a value-only patch against frozen data"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "if fixed && !old_writable && (writable || !same) {",
+      "replacement": "if fixed && !old_writable && !same {",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "never validates write enable on frozen data"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "value: value.as_ref().unwrap_or(old_value),",
+      "replacement": "value: value.as_ref().unwrap_or(undefined),",
+      "outcome": "killed",
+      "killedBy": [
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "writable-only patch erases old value"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "same && writable == *old_writable,",
+      "replacement": "same,",
+      "outcome": "killed",
+      "killedBy": [
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "unchanged result ignores writable-only edit"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "let get = get.as_ref().unwrap_or(old_get);",
+      "replacement": "let get = get.as_ref().filter(|field| field.is_some()).unwrap_or(old_get);",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "getter removal parsed as absence"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 143,
+      "op": "extra",
+      "original": "let set = set.as_ref().unwrap_or(old_set);",
+      "replacement": "let set = set.as_ref().filter(|field| field.is_some()).unwrap_or(old_set);",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "setter removal parsed as absence"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "let same = get == old_get && set == old_set;",
+      "replacement": "let same = (get == old_get && set == old_set) || (get == old_set && set == old_get);",
+      "outcome": "killed",
+      "killedBy": [
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "compares accessor pair without preserving role"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "let same = get == old_get && set == old_set;",
+      "replacement": "let same = get == old_get && (set == old_set || set == get);",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "aliases setter identity into getter comparison"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "if fixed && !same {",
+      "replacement": "if fixed && !same && get.is_some() && set.is_some() {",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "nonconfigurable accessor enforcement accidentally gated on both handles present"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "_ if fixed => return Change::Rejected,",
+      "replacement": "_ if fixed && !extensible => return Change::Rejected,",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "allows kind conversion on fixed keys if extensible"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 163,
+      "op": "extra",
+      "original": "writable: writable.unwrap_or(false),",
+      "replacement": "writable: writable.unwrap_or(true),",
+      "outcome": "killed",
+      "killedBy": [
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "kind conversion to Data uses writable default"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "get: get.as_ref().and_then(Option::as_ref),\n                set: set.as_ref().and_then(Option::as_ref),",
+      "replacement": "get: get.as_ref().and_then(Option::as_ref),\n                set: set.as_ref().or(get.as_ref()).and_then(Option::as_ref),",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "new accessor copies getter into omitted setter"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 179,
+      "op": "extra",
+      "original": ".is_some_and(|old| enumerable == old.enumerable && configurable == old.configurable)",
+      "replacement": ".is_some_and(|old| enumerable == old.enumerable || configurable == old.configurable)",
+      "outcome": "killed",
+      "killedBy": [
+        "definition_vectors",
+        "transitions_match_reference"
+      ],
+      "class": null,
+      "note": "unchanged result overlooks one of two independent flags"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "current.is_none_or(|old| old.configurable)",
+      "replacement": "current.is_none_or(|old| old.configurable && (old.enumerable || matches!(old.kind, Property::Accessor { .. })))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::configurable_non_enumerable_data_is_deletable"
+      ],
+      "class": null,
+      "note": "configurable non-enumerable data properties are accidentally treated as hidden nondeletable slots"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "current.is_none_or(|old| old.configurable)",
+      "replacement": "current.is_none_or(|old| old.configurable || matches!(old.kind, Property::Accessor { .. }))",
+      "outcome": "killed",
+      "killedBy": [
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "accessors bypass configurable guard"
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 210,
+      "op": "extra",
+      "original": "let mut changed = std::mem::replace(extensible, false);",
+      "replacement": "let mut changed = *extensible;\n    *extensible = false;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Reading the previous extensible flag and then clearing it has the same return and final state under DESC-SEAL-1."
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "for descriptor in own {",
+      "replacement": "for descriptor in own.into_iter().take(2) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::freezing_reaches_a_third_descriptor_and_is_idempotent"
+      ],
+      "class": null,
+      "note": "fixed-arity traversal updates at most first two descriptors"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "for descriptor in own {",
+      "replacement": "for descriptor in own.into_iter().take_while(|entry| entry.configurable || matches!(entry.kind, Property::Data { writable: true, .. })) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::freezing_reaches_a_third_descriptor_and_is_idempotent",
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "integrity iteration stops at first already-fixed descriptor"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 212,
+      "op": "extra",
+      "original": "changed |= std::mem::replace(&mut descriptor.configurable, false);",
+      "replacement": "changed = std::mem::replace(&mut descriptor.configurable, false);",
+      "outcome": "killed",
+      "killedBy": [
+        "integrity_vectors",
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "last descriptor overrides change accumulator"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 212,
+      "op": "extra",
+      "original": "changed |= std::mem::replace(&mut descriptor.configurable, false);",
+      "replacement": "changed |= std::mem::replace(&mut descriptor.configurable, false);\n        descriptor.enumerable = false;",
+      "outcome": "killed",
+      "killedBy": [
+        "integrity_vectors",
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "setter clears enumerability along with configurability"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 213,
+      "op": "extra",
+      "original": "if level == Integrity::Frozen\n            &&",
+      "replacement": "if level == Integrity::Frozen && descriptor.enumerable\n            &&",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::freezing_reaches_a_third_descriptor_and_is_idempotent",
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "freeze writable update mistakenly filters non-enumerable keys"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "changed |= std::mem::replace(writable, false);",
+      "replacement": "changed |= *writable;\n            *writable = false;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Reading the previous writable flag and then clearing it has the same return and final state under DESC-SEAL-1."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 229,
+      "op": "extra",
+      "original": "own.into_iter().all(|descriptor| {",
+      "replacement": "own.into_iter().take(2).all(|descriptor| {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::third_descriptor_can_prevent_sealing_or_freezing"
+      ],
+      "class": null,
+      "note": "fast-path validates first two descriptors only"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 229,
+      "op": "extra",
+      "original": "own.into_iter().all(|descriptor| {",
+      "replacement": "own.into_iter().take_while(|descriptor| matches!(descriptor.kind, Property::Data { .. })).all(|descriptor| {",
+      "outcome": "killed",
+      "killedBy": [
+        "integrity_vectors",
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "integrity check drops accessor properties"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 230,
+      "op": "extra",
+      "original": "!descriptor.configurable\n                &&",
+      "replacement": "!descriptor.configurable\n                ||",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-descriptor-boundaries::third_descriptor_can_prevent_sealing_or_freezing",
+        "integrity_vectors",
+        "integrity_flags_match_reference_and_preserve_descriptor_fields"
+      ],
+      "class": null,
+      "note": "one constraint being true incorrectly implies integrity"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

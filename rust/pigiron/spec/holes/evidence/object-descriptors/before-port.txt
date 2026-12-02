@@ -1,0 +1,17 @@
+mutate object-descriptors: classified S07 as gap, S20 as equivalent, S22 as gap, S23 as gap, S37 as gap, S39 as gap, S42 as equivalent, S44 as gap, S47 as equivalent; wrote gen/object-descriptors/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 48 extras
+  run: 48 (invalid 0, killed 39, timeout 0, survived 9); not run: 0
+  mutation score: 39 of 45 = 86.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (9):
+  gap (6):
+    S07  src/lib.rs:51  extra  left.to_bits() == right.to_bits() || (left.is_nan() && righ… → left.to_bits() == right.to_bits() || (left.is_nan() && righ…  — DESC-SAME-1 requires numeric equality for distinct finite nonzero values, including same-sign subnormals with encodings 1 and 2.
+    S22  src/lib.rs:121  extra  .is_none_or(|value| same_value(value, old_value)); → .is_none_or(|value| same_value(value, old_value) && std::me…  — DESC-DATA-1 and DESC-RESULT-1 require guest SameValue for every V. Two differently encoded references to one frozen guest value must give Unchanged even with compact storage.
+    S23  src/lib.rs:121  extra  .is_none_or(|value| same_value(value, old_value)); → .is_none_or(|value| same_value(value, old_value) || std::me…  — DESC-DATA-1 forbids a distinct guest identity on fixed nonwritable data even when both handles fit in a byte.
+    S37  src/lib.rs:201  extra  current.is_none_or(|old| old.configurable) → current.is_none_or(|old| old.configurable && (old.enumerabl…  — DESC-DELETE-1 allows deletion of every configurable descriptor, including non-enumerable data.
+    S39  src/lib.rs:211  extra  for descriptor in own { → for descriptor in own.into_iter().take(2) {  — DESC-SEAL-1 applies to every present own descriptor; a mutable third descriptor must be frozen and cause a true change result.
+    S44  src/lib.rs:229  extra  own.into_iter().all(|descriptor| { → own.into_iter().take(2).all(|descriptor| {  — DESC-TEST-1 tests every own descriptor; a configurable third descriptor defeats both levels.
+  equivalent (3):
+    S20  src/lib.rs:121  extra  .is_none_or(|value| same_value(value, old_value)); → .is_none_or(|value| same_value(old_value, value));  — The contract requires pure ECMAScript SameValue, which is symmetric. Argument order changes no promised result under DESC-DATA-1 or DESC-RESULT-1.
+    S47  src/lib.rs:210  extra  let mut changed = std::mem::replace(extensible, false); → let mut changed = *extensible; *extensible = false;  — Reading the previous extensible flag and then clearing it has the same return and final state under DESC-SEAL-1.
+    S42  src/lib.rs:216  extra  changed |= std::mem::replace(writable, false); → changed |= *writable; *writable = false;  — Reading the previous writable flag and then clearing it has the same return and final state under DESC-SEAL-1.
+verdict: 6 gap — classify every survivor (mutate object-descriptors --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate object-descriptors --materialize <mutant> <dir>) and record a check-gap hole
