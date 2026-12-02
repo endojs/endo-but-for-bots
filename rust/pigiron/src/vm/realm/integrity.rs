@@ -17,7 +17,8 @@ enum HardenObject {
 
 #[derive(Default)]
 struct HardenTraversal {
-    discovered: BTreeSet<HardenObject>,
+    visited: BTreeSet<HardenObject>,
+    queued: BTreeSet<HardenObject>,
     pending: VecDeque<HardenObject>,
 }
 
@@ -35,23 +36,33 @@ impl HardenTraversal {
             // Primitives and manifest-certified intrinsics have no node work.
             _ => return Ok(None),
         };
-        if self.discovered.contains(&object) {
+        if self.visited.contains(&object) || self.queued.contains(&object) {
             return Ok(None);
         }
         if self.pending.len() == MAX_HARDEN_OBJECTS {
             return Err(Stop::Resource("harden-pending"));
-        }
-        if self.discovered.len() == MAX_HARDEN_OBJECTS {
-            return Err(Stop::Resource("harden-visited"));
         }
         Ok(Some(object))
     }
 
     fn enqueue(&mut self, object: Option<HardenObject>) {
         if let Some(object) = object {
-            self.discovered.insert(object);
+            self.queued.insert(object);
             self.pending.push_back(object);
         }
+    }
+
+    fn visit_next(&mut self) -> VmResult<Option<HardenObject>> {
+        let Some(&object) = self.pending.front() else {
+            return Ok(None);
+        };
+        if self.visited.len() == MAX_HARDEN_OBJECTS {
+            return Err(Stop::Resource("harden-visited"));
+        }
+        self.pending.pop_front();
+        self.queued.remove(&object);
+        self.visited.insert(object);
+        Ok(Some(object))
     }
 }
 
@@ -96,7 +107,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut traversal = HardenTraversal::default();
         let mut plans = Vec::new();
         traversal.enqueue(traversal.prepare(value)?);
-        while let Some(object) = traversal.pending.pop_front() {
+        while let Some(object) = traversal.visit_next()? {
             self.charge(2)?;
             let object = match object {
                 HardenObject::Heap(object) => object,
@@ -383,4 +394,35 @@ fn verify_hardened_prototype_paths(plans: &[FreezePlan]) -> VmResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn harden_pending_and_visited_limits_are_independent() {
+        const LIMIT: u64 = 65_536;
+        let value = |id: u64| Value::Object(ObjectId::from_bytes(id.to_be_bytes()));
+        let mut traversal = HardenTraversal::default();
+        for id in 1..=LIMIT {
+            traversal.enqueue(traversal.prepare(&value(id)).unwrap());
+        }
+        assert!(traversal.prepare(&value(1)).unwrap().is_none());
+        assert!(matches!(
+            traversal.prepare(&value(LIMIT + 1)),
+            Err(Stop::Resource("harden-pending"))
+        ));
+
+        assert!(traversal.visit_next().unwrap().is_some());
+        assert!(traversal.prepare(&value(1)).unwrap().is_none());
+        traversal.enqueue(traversal.prepare(&value(LIMIT + 1)).unwrap());
+        for _ in 1..LIMIT {
+            assert!(traversal.visit_next().unwrap().is_some());
+        }
+        assert!(matches!(
+            traversal.visit_next(),
+            Err(Stop::Resource("harden-visited"))
+        ));
+    }
 }
