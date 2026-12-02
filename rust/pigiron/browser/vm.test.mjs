@@ -29,6 +29,7 @@ const module = await WebAssembly.compileStreaming(
 );
 const encoder = new TextEncoder();
 const pendingPrefix = encoder.encode('script-async-pending/');
+const framePrefix = encoder.encode('script-async-frame/');
 const patternPrefix = encoder.encode('script-async-binding-iterator/');
 const finallyPrefix = encoder.encode('script-promise-finally/');
 const coldReadPrefix = {
@@ -49,6 +50,7 @@ const coldReadPrefix = {
   'exact-math': encoder.encode('script-bound-function/'),
   'array-methods': encoder.encode('script-bound-function/'),
   'guest-symbols': encoder.encode('script-symbol-meta/'),
+  coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -586,6 +588,7 @@ try {
                 'exact-math',
                 'array-methods',
                 'guest-symbols',
+                'coalescing',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -714,6 +717,7 @@ try {
           'exact-math',
           'array-methods',
           'guest-symbols',
+          'coalescing',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -754,6 +758,7 @@ try {
           'exact-math',
           'array-methods',
           'guest-symbols',
+          'coalescing',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1055,17 +1060,23 @@ try {
       }
       if (phase === 'abort') {
         const before = transferWire(await target.exportCheckpoint('pending'));
+        const prefix =
+          profile === 'patterns'
+            ? patternPrefix
+            : profile === 'coalescing'
+              ? framePrefix
+              : pendingPrefix;
         const pending = before.points.filter(
           ([point]) =>
             point[0] === 3 &&
-            (profile === 'patterns' ? patternPrefix : pendingPrefix).every(
+            prefix.every(
               (byte, index) => point[1][index] === byte,
             ),
         );
-        if (
-          ['patterns', 'protected'].includes(profile) &&
-          pending.length !== (profile === 'patterns' ? 8 : 2)
-        ) {
+        const expectedPending = { patterns: 8, protected: 2, coalescing: 4 }[
+          profile
+        ];
+        if (expectedPending !== undefined && pending.length !== expectedPending) {
           throw Error('unexpected number of suspended execution records');
         }
         const exhausted = fixture.retry.resume.exhausted;
@@ -1094,6 +1105,7 @@ try {
             'exact-math',
             'array-methods',
             'guest-symbols',
+            'coalescing',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

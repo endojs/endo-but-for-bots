@@ -343,6 +343,17 @@ After reopening, replay at the exact budget published the same two outputs.
 The [checkpoint fixture](browser/guest-symbols-fixture.rs) also suspended two async functions
 with Symbol keys, then resumed them after transfer between native Rust and browser IndexedDB.
 
+The [coalescing profile](spec/registries/script-coalescing.md) compiles the strict
+`left ?? right` expression. The branch examines the left Value's tag in place.
+Keeping a non-nullish left operand costs one guest credit. Taking the right operand
+costs two credits in addition to evaluating the operands.
+The [native tests](tests/coalescing_restart.rs) measure the same branch cost for
+a maximum-length String, an object and a dynamic Symbol.
+A fresh SQLite open resumed four pending awaits and published the same effects
+as uninterrupted execution. The [cross-target fixture](browser/coalescing-fixture.rs)
+also transferred that state between native Rust and IndexedDB, exhausting at 707
+credits and finishing at 708 on both targets.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
