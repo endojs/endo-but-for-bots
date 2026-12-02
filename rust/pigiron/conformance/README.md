@@ -46,6 +46,8 @@ Use `--shard coalescing-development --script-profile 20` for nullish coalescing
 expressions and their parse-negative cases.
 Use `--shard exponentiation-development --script-profile 21` for Number exponentiation,
 compound-assignment and computed-name companions, and `Math.pow`.
+Use `--shard bitwise-development --script-profile 22` for Number bitwise and shift
+operators, their compound assignments, and the coalescing and computed-name companions.
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
@@ -132,8 +134,8 @@ The adapter creates a fresh PigIron Realm and uses that target's compiler, verif
 runtime with Script execution profile 8 (binding patterns) by default.
 Use `--script-profile 9` for String iterators, `10` for Promise methods, or `11` for
 synchronous `for-in`.
-Use `--script-profile 19` for guest Symbols, `20` for nullish coalescing, or `21` for
-Number exponentiation.
+Use `--script-profile 19` for guest Symbols, `20` for nullish coalescing, `21` for
+Number exponentiation, or `22` for Number bitwise operators.
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -147,7 +149,7 @@ Parse negatives send only test source because they must stop before evaluation.
 
 The request is one JSON object on stdin with `harness` (array of source strings),
 `source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
-`scriptProfile` (8 through 21).
+`scriptProfile` (8 through 22).
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
@@ -257,6 +259,102 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 22 Number bitwise operators
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 355 | 18,135 | 19,874 | 116.02 s | 1 |
+| `bitwise-development` | 454 | 60 | 46 | 348 | 4.68 s | 1 |
+
+The seven operator directories contain 233 files.
+The shard attempts 220 strict variants from those directories.
+Six files declare `noStrict`, and seven strict variants use runtime string compilation
+and retain their existing applicability review.
+The shard also attempts 126 legacy and 24 numbered strict compound assignments, 24 strict
+target and whitespace cases, six ordinary property-key-once cases, 42 generated
+assignment-target cases, nine computed-name companions, and three coalescing companions.
+The numbered strict compound assignments retain five additional runtime compilation review
+rows outside the attempted selection.
+The 24 legacy compound assignments that declare `noStrict` remain excluded.
+All twelve bitwise cases in the `compound-assignment-operator-calls-putvalue-lref--v`
+series, the unsuffixed case, 1 through 3, and 14 through 21, also declare `noStrict`.
+Their original sloppy variants remain excluded in the complete report.
+
+The 42 generated and 18 explicit strict target errors returned parse-phase SyntaxError
+with zero harness scripts evaluated.
+Node's V8 parser independently confirmed the expected parse result for all 454 strict
+sources, including the seven operator productions in direct and parenthesized form.
+The 38 BigInt and eight class computed-name cases stopped during source compilation.
+The full selection separately records all 24 bitwise private-reference assignments as
+unimplemented.
+In 336 shard cases the pinned `assert.js` completed and the pinned `sta.js` threw
+TypeError while assigning the inherited frozen `Object.prototype.toString`, before
+any test body or prescribed include ran.
+The other 12 harness errors are the existing compiler source limit for four generated
+tables in each of the three shift directories.
+The native release conformance gate remains unsatisfied.
+
+The full comparison preserved all 103,719 selection rows and case metadata.
+Exactly 432 rows changed from profile 21, all previously unimplemented.
+The 60 parse negatives passed, and 372 scripts reached the unchanged `sta.js` and stopped
+there, including 36 outside the shard.
+Source-only probes confirmed that all 36 compile under profile 22 after stopping
+during compilation under profile 21.
+All previously passing cases retained their replies.
+Every attempted shard row matches its full profile 22 row.
+
+#### Native body diagnostics
+
+Separate diagnostics used the unchanged bodies, `assert.js`, any prescribed includes, and
+the exact `Test262Error` constructor from `sta.js`.
+These diagnostics omit full `sta.js` initialization and contribute zero official passes.
+Of the 336 bodies that officially reached `sta.js`, 220 completed normally in the
+diagnostic, including all three bitwise coalescing companions, all six property-key-once
+cases, and the object computed-name case.
+The other 116 returned ReferenceError.
+They use `Boolean` or `Number` globals, which separate probes found unavailable in both
+profiles 21 and 22.
+
+#### Frozen native build
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-bitwise-native.YDVxlJ` contains the frozen build
+inputs based on `fa0b8d4ff8b2beec36675e2f2ba2cab8ac67d2d1`, input hashes, read-only native
+executable, reports, selection audit, row comparison, and diagnostics.
+Both runs verified the Test262 revision `380d42b73e4b386bdd4364655ca130b03c3ba735` and
+corpus tree SHA-256 `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+The selector SHA-256 was `9bd9735e5b4f991965bb7cfbcbc7f19c7f0bc16c1ef517c25b49bff2283baab9`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `e5f7fcce996e64cee7be4fd9af2224f9ded5bb156a8475e5d452041759dede01` |
+| `source.sha256` | `7c819c5b2f5d3d935c60b1e919398ca086aa2bcc940c19a5c58675df2a8e27f5` |
+| `native` | `3b3999e4ead3c41a62d82b9650b0ce2cb537442ba728595314f01aa4cf55c853` |
+| `full-native.json` | `5e5bdb69fd50ac67687c8e2b8cdc61ed758c862c50c5913930d6187cd35f87a9` |
+| `shard-native.json` | `250d07beabe162fe56b50de3138a7e1fd74b3c22e22ad90476ed0767966b65a4` |
+| `profile21-to-22.json` | `65f16e100b048f48aece759ec0bc826a185ac32bd3deb8f92fde96ea2b63e691` |
+| `nonselected-cases.json` | `d780761e5be6ea3f2a7ae1db01a77d96511f676617490c35eb4156fc4905fd9c` |
+| `diagnostics.json` | `6dbd5e0a611246068bbf630fe029cafb1a943a53141644cbf7ee364be29668e8` |
+| `outside-shard-probes.json` | `cc14ffb67ac730f423fe0c7d4b38c4b7f79aaf35a55d16f0933a6da250976d7b` |
+| `source-limit-probes.json` | `f35c7026cf9d2d1329a783d883ab8e331050682631e8463bceeec51e1ee452a6` |
+| `wrapper-probes.json` | `4dc11ed471f346e43336996c909a170285cb94077056b679d7ee4a6ee0ffdfe6` |
+| `v8-parse.json` | `17d03f77cca661df6b9bf7b89a78e4810f6dd0ce69f53cca3e07bb6eb73aa028` |
+
+From the extracted archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile22-native.XXXXXX)
+cp "${CARGO_TARGET_DIR:-target}/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 22 \
+  --shard bitwise-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 22 \
+  --report "$run/full-native.json"
+```
 
 ### Profile 21 Number exponentiation
 

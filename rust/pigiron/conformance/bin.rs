@@ -12,13 +12,13 @@ use pigiron::{
     syntax::{classify_script, ParseStatus},
     vm::{
         compartment_global, create_array_methods_compartment, create_binding_pattern_compartment,
-        create_bound_functions_compartment, create_coalescing_compartment,
-        create_exact_math_compartment, create_exponentiation_compartment,
-        create_for_in_compartment, create_guest_symbols_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
-        create_promise_methods_compartment, create_reflection_keys_compartment,
-        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
-        Evaluation, GuestError,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_coalescing_compartment, create_exact_math_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
+        create_guest_symbols_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment, create_promise_methods_compartment,
+        create_reflection_keys_compartment, create_spread_compartment,
+        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -39,6 +39,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             CompileError::ArrowSyntax
             | CompileError::BindingSyntax
             | CompileError::CoalescingSyntax
+            | CompileError::BitwiseSyntax
             | CompileError::ExponentiationSyntax
             | CompileError::ForInSyntax { .. }
             | CompileError::ObjectMethodSyntax
@@ -211,6 +212,7 @@ fn create_compartment(
         ScriptProfile::ArrayMethods => create_array_methods_compartment(group, compartment, &[]),
         ScriptProfile::GuestSymbols => create_guest_symbols_compartment(group, compartment, &[]),
         ScriptProfile::Coalescing => create_coalescing_compartment(group, compartment, &[]),
+        ScriptProfile::Bitwise => create_bitwise_compartment(group, compartment, &[]),
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -245,6 +247,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(18) => ScriptProfile::ArrayMethods,
         Some(value) if value.as_u64() == Some(19) => ScriptProfile::GuestSymbols,
         Some(value) if value.as_u64() == Some(20) => ScriptProfile::Coalescing,
+        Some(value) if value.as_u64() == Some(22) => ScriptProfile::Bitwise,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
@@ -684,6 +687,57 @@ mod tests {
             run(&json!({
                 "scriptProfile":21,"harness":[],
                 "source":"if (Math.pow(2, 3) !== 8) throw 0;",
+            })),
+            Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
+        );
+    }
+
+    #[test]
+    fn bitwise_reports_only_proved_errors_before_running_the_harness() {
+        let parse = |profile, source| {
+            run(&json!({
+                "scriptProfile":profile, "source":source,
+                "harness":["mustNotExecute()"], "negativePhase":"parse",
+            }))
+        };
+        let syntax = Err(json!({
+            "status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0
+        }));
+        for source in [
+            "~x = 1",
+            "(x & y)++",
+            "x >>> y = 1",
+            "eval |= 1",
+            "f() ^= 1",
+            "x ?? y | z && w",
+            "~x ** y",
+        ] {
+            assert_eq!(parse(22, source), syntax, "{source}");
+        }
+        for source in [
+            "x ?? y | z",
+            "x ?? y << z",
+            "(~x) ** y",
+            "x ** ~y",
+            "o[k] >>>= 2",
+        ] {
+            assert_eq!(
+                parse(22, source),
+                Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0})),
+                "{source}"
+            );
+        }
+        for (profile, source) in [(21, "x | y"), (22, "1n | 2n"), (22, "o.#x |= 1")] {
+            assert_eq!(
+                parse(profile, source),
+                Err(json!({"status":"unimplemented"})),
+                "{source}"
+            );
+        }
+        assert_eq!(
+            run(&json!({
+                "scriptProfile":22,"harness":[],
+                "source":"let x = -1; if ((x >>>= 0) !== 4294967295) throw 0;",
             })),
             Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
         );
