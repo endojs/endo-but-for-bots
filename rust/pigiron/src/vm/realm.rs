@@ -489,6 +489,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if let Some(index) = index_key_for_profile(units, self.profile) {
                     if self.checked_kind(*id)? == ObjectKind::Uint8Array {
                         if current.as_ref() == receiver {
+                            if self.profile.has_array_methods() {
+                                return self.set_uint8_element(*id, index, value);
+                            }
                             return self.set_legacy_property(receiver, units, value);
                         }
                         let length = self.heap.uint8_length(*id)?;

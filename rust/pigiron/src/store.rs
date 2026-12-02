@@ -139,11 +139,14 @@ pub const OBJECT_REST_SPREAD_FORMAT: &str = "15";
 pub const OBJECT_METHODS_FORMAT: &str = "16";
 /// Checkpoint format with the v7 frozen Math intrinsics.
 pub const EXACT_MATH_FORMAT: &str = "17";
+/// Checkpoint format with the v8 Array intrinsics.
+pub const ARRAY_METHODS_FORMAT: &str = "18";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
         Some(BOUND_FUNCTIONS_FORMAT) => BOUND_FUNCTIONS_FORMAT,
         Some(SPREAD_FORMAT) => SPREAD_FORMAT,
+        Some(ARRAY_METHODS_FORMAT) => ARRAY_METHODS_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
         Some(OBJECT_REST_SPREAD_FORMAT) => OBJECT_REST_SPREAD_FORMAT,
@@ -319,6 +322,11 @@ pub trait StoreGroup {
 
     /// Select iterable spread at a fresh administrative safe point.
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select Array methods at a fresh administrative safe point.
+    fn enable_array_methods_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

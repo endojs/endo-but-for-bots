@@ -17,6 +17,19 @@ pub(super) struct IndexedDescriptor<'v> {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn set_uint8_element(
+        &mut self,
+        object: ObjectId,
+        index: Option<u32>,
+        value: &Value,
+    ) -> VmResult<()> {
+        let byte = byte(self.number(value)?);
+        if let Some(index) = index {
+            self.heap.uint8_set(object, index, byte)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn define_uint8_index(
         &mut self,
         object: ObjectId,
@@ -39,6 +52,49 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap.uint8_set(object, index, byte)?;
         }
         Ok(())
+    }
+
+    pub(in crate::vm) fn set_array_length_after_pop(
+        &mut self,
+        object: ObjectId,
+        index: u64,
+        key: &[u16],
+    ) -> VmResult<()> {
+        let Some(OwnProperty::DataDescriptor {
+            value: Value::Number(old),
+            writable,
+            ..
+        }) = self.heap.own_property(object, &key_units("length"))?
+        else {
+            return Err(invalid_code("missing Array length descriptor"));
+        };
+        if !writable {
+            return Err(Stop::TYPE_ERROR);
+        }
+
+        let old = old as u32;
+        if u64::from(old) == index + 1 {
+            // DeletePropertyOrThrow already succeeded for exactly this key.
+            // The length and own absence prove no other index can be trimmed.
+            if self
+                .heap
+                .own_string_enumerable(&Value::Object(object), key, |_| None)?
+                .is_some()
+            {
+                return Err(invalid_code("popped Array index remains present"));
+            }
+            self.heap
+                .write_array_length(object, old, index as u32, true)?;
+            return Ok(());
+        }
+
+        self.define_array_length(
+            object,
+            IndexedDescriptor {
+                value: Some(&Value::Number(index as f64)),
+                ..Default::default()
+            },
+        )
     }
 
     pub(super) fn define_array_length(

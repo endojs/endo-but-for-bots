@@ -11,12 +11,12 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_binding_pattern_compartment, create_bound_functions_compartment,
-        create_exact_math_compartment, create_for_in_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
-        create_promise_methods_compartment, create_reflection_keys_compartment,
-        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
-        Evaluation, GuestError,
+        compartment_global, create_array_methods_compartment, create_binding_pattern_compartment,
+        create_bound_functions_compartment, create_exact_math_compartment,
+        create_for_in_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment, create_promise_methods_compartment,
+        create_reflection_keys_compartment, create_spread_compartment,
+        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -204,6 +204,7 @@ fn create_compartment(
         }
         ScriptProfile::ForIn => create_for_in_compartment(group, compartment, &[]),
         ScriptProfile::IterableSpread => create_spread_compartment(group, compartment, &[]),
+        ScriptProfile::ArrayMethods => create_array_methods_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
         ScriptProfile::ObjectRestSpread => {
@@ -234,6 +235,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(12) => ScriptProfile::ReflectionKeys,
         Some(value) if value.as_u64() == Some(13) => ScriptProfile::BoundFunctions,
         Some(value) if value.as_u64() == Some(14) => ScriptProfile::IterableSpread,
+        Some(value) if value.as_u64() == Some(18) => ScriptProfile::ArrayMethods,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
         Some(value) if value.as_u64() == Some(15) => ScriptProfile::ObjectRestSpread,

@@ -502,6 +502,49 @@ mod tests {
     }
 
     #[test]
+    fn array_method_names_use_only_the_v8_manifest() {
+        let profile = ScriptProfile::ArrayMethods;
+        let predecessor = ScriptProfile::ExactMath;
+        for name in [
+            "Array.isArray",
+            "Array.prototype.forEach",
+            "Array.prototype.pop",
+            "Array.prototype.push",
+        ] {
+            let id = profile.manifest().intrinsic(name).unwrap();
+            let encoded = encode_intrinsic_reference(id);
+            assert_eq!(encoded, [b"\x07\x11".as_slice(), name.as_bytes()].concat());
+            let restored = decode_value_for_profile(&encoded, profile).unwrap();
+            let Value::Native(native) = restored else {
+                panic!("Array method did not restore as a native identity");
+            };
+            assert_eq!(native.intrinsic_identity(), Some(id));
+            assert!(native.is_callable(profile));
+            assert_eq!(encode_value(&Value::Native(native)), encoded);
+            assert!(predecessor.manifest().intrinsic(name).is_none());
+            assert!(predecessor.manifest().object(id).is_none());
+            assert!(decode_value_for_profile(&encoded, predecessor).is_err());
+        }
+        for name in [
+            b"\x07\x11Array.prototype.foreach".as_slice(),
+            b"\x07\x11Array.prototype.push\0",
+        ] {
+            assert!(decode_value_for_profile(name, profile).is_err());
+        }
+        for name in [
+            b"\x07\x11Array".as_slice(),
+            b"\x07\x11Array.prototype",
+            b"\x07\x11Array.prototype.values",
+            b"\x07\x11Math.max",
+        ] {
+            assert_eq!(
+                decode_value_for_profile(name, predecessor).unwrap(),
+                decode_value_for_profile(name, profile).unwrap()
+            );
+        }
+    }
+
+    #[test]
     fn canonical_manifest_keys_are_bounded_and_distinct() {
         for id in manifest::objects() {
             let value = Value::Native(Native::Intrinsic(*id));

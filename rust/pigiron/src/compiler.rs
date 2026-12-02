@@ -34,6 +34,7 @@ pub enum ScriptProfile {
     ObjectRestSpread = 15,
     ObjectMethods = 16,
     ExactMath = 17,
+    ArrayMethods = 18,
 }
 
 impl ScriptProfile {
@@ -106,8 +107,14 @@ impl ScriptProfile {
         self.includes(Self::ExactMath)
     }
 
+    pub const fn has_array_methods(self) -> bool {
+        self.includes(Self::ArrayMethods)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_exact_math() {
+        if self.has_array_methods() {
+            crate::realm_manifest::RealmManifest::V8
+        } else if self.has_exact_math() {
             crate::realm_manifest::RealmManifest::V7
         } else if self.has_reflection_keys() {
             crate::realm_manifest::RealmManifest::V6
@@ -143,6 +150,7 @@ impl ScriptProfile {
             Self::ObjectRestSpread => "pigiron-script-work-15",
             Self::ObjectMethods => "pigiron-script-work-16",
             Self::ExactMath => "pigiron-script-work-17",
+            Self::ArrayMethods => "pigiron-script-work-18",
         }
     }
 }

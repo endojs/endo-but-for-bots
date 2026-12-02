@@ -1,5 +1,6 @@
 //! Execute trusted Script programs in the private checkpoint overlay.
 
+mod array_methods;
 mod async_functions;
 mod bindings;
 mod bound_functions;
@@ -240,6 +241,15 @@ pub fn create_spread_compartment(
         endowments,
         ScriptProfile::IterableSpread,
     )
+}
+
+/// Provision a compartment with the v8 Array methods.
+pub fn create_array_methods_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::ArrayMethods)
 }
 
 /// Provision a compartment with the deterministic Math namespace.

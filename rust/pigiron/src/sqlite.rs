@@ -18,11 +18,12 @@ pub use crate::store::{
 };
 
 use crate::store::{
-    add_frontier, incompatible_format, problem, selected_format, Store, StoreGroup, ASYNC_FORMAT,
-    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT,
-    EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    add_frontier, incompatible_format, problem, selected_format, Store, StoreGroup,
+    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 const APPLICATION: i64 = 0x50494749; // PIGI
@@ -356,6 +357,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | OBJECT_REST_SPREAD_FORMAT
         | OBJECT_METHODS_FORMAT
         | EXACT_MATH_FORMAT
+        | ARRAY_METHODS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
         | PROMISE_METHODS_FORMAT
@@ -1059,6 +1061,10 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
         self.select_format(SPREAD_FORMAT)
+    }
+
+    fn enable_array_methods_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ARRAY_METHODS_FORMAT)
     }
 
     fn enable_exact_math_format(&mut self) -> Result<(), StoreError> {

@@ -7,11 +7,11 @@ use serde_json::{json, Value};
 
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
-    problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
-    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT,
-    EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
-    STRING_ITERATORS_FORMAT,
+    problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind,
+    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
+    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use crate::{
     heap::{method_transfer::MethodEntries, validate_string_iterator_transfer_point},
@@ -161,6 +161,7 @@ impl LogicalCheckpoint {
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
             BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
             SPREAD_FORMAT => ScriptProfile::IterableSpread,
+            ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
             EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
             OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
             OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -343,6 +344,7 @@ mod tests {
                 (OBJECT_REST_SPREAD_FORMAT, ScriptProfile::ObjectRestSpread),
                 (OBJECT_METHODS_FORMAT, ScriptProfile::ObjectMethods),
                 (EXACT_MATH_FORMAT, ScriptProfile::ExactMath),
+                (ARRAY_METHODS_FORMAT, ScriptProfile::ArrayMethods),
             ] {
                 let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());

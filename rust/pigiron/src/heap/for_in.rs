@@ -519,30 +519,44 @@ impl<G: StoreGroup> Heap<'_, G> {
         name: &[u16],
         integer_index: impl Fn(&[u16]) -> Option<Option<u32>>,
     ) -> Result<Option<bool>, StoreError> {
+        Ok(self.probe_own_string(object, name, integer_index)?.0)
+    }
+
+    // Integer-indexed misses terminate HasProperty at this prototype level.
+    pub(crate) fn probe_own_string(
+        &mut self,
+        object: &Value,
+        name: &[u16],
+        integer_index: impl Fn(&[u16]) -> Option<Option<u32>>,
+    ) -> Result<(Option<bool>, bool), StoreError> {
         match *object {
             Value::Object(id) => {
                 match self.object(id)? {
-                    Object::Array(_) if is_length(name) => return Ok(Some(false)),
-                    Object::String(_) if is_length(name) => return Ok(Some(false)),
+                    Object::Array(_) | Object::String(_) if is_length(name) => {
+                        return Ok((Some(false), false));
+                    }
                     Object::String(length) if string_index(name, length).is_some() => {
-                        return Ok(Some(true));
+                        return Ok((Some(true), false));
                     }
                     Object::Uint8Array(_) => {
                         if let Some(index) = integer_index(name) {
                             let length = self.uint8_length(id)?;
-                            return Ok(index.filter(|index| *index < length).map(|_| true));
+                            return Ok((index.filter(|index| *index < length).map(|_| true), true));
                         }
                     }
                     _ => {}
                 }
-                self.stored_own_enumerable(id, name)
+                Ok((self.stored_own_enumerable(id, name)?, false))
             }
-            Value::Native(native) => Ok(native.intrinsic_identity().and_then(|id| {
-                self.script_profile()
-                    .manifest()
-                    .own_string(id, name)
-                    .map(|own| own.enumerable)
-            })),
+            Value::Native(native) => Ok((
+                native.intrinsic_identity().and_then(|id| {
+                    self.script_profile()
+                        .manifest()
+                        .own_string(id, name)
+                        .map(|own| own.enumerable)
+                }),
+                false,
+            )),
             _ => Err(corrupt("invalid for-in descriptor object")),
         }
     }

@@ -73,6 +73,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Bool(self.ordinary_has_instance(receiver, input)?))
             }
             "Object" | "Array" => self.construct_manifest(id, args),
+            "Array.isArray" if self.profile.has_array_methods() => self.array_is_array(input),
+            "Array.prototype.forEach" if self.profile.has_array_methods() => {
+                self.array_for_each(receiver, args)
+            }
+            "Array.prototype.push" if self.profile.has_array_methods() => {
+                self.array_push(receiver, args)
+            }
+            "Array.prototype.pop" if self.profile.has_array_methods() => self.array_pop(receiver),
             "Array.prototype.keys" => self.create_array_iterator(receiver, ArrayIterationKind::Key),
             "Array.prototype.values" => {
                 self.create_array_iterator(receiver, ArrayIterationKind::Value)
