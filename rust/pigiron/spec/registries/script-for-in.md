@@ -110,6 +110,17 @@ and yield exactly when its current Enumerable flag is true. Never invoke its get
 its value through property Get. Read only the descriptor information needed for presence and
 Enumerable. Integer-indexed presence and flags can be derived from view metadata without
 loading backing bytes. Never traverse the value graph.
+
+For each stored own string property in format 11, maintain a separate Heap point
+with byte 22 (decimal) followed by the same object identity and UTF-16 name suffix
+as the existing byte-2 property key. Its exact one-byte value is 0 for nonenumerable
+and 1 for enumerable. Every creation, redefinition and deletion, including during
+bootstrap, stages the two records atomically. Virtual properties use their established
+metadata. A step reads at most one flag byte and never transfers the packed property
+value or accessor record. Validate the flag against the complete descriptor, including
+absence on deletion, during explicit image import. Reject orphan or missing flags.
+Earlier formats retain their original records. The property operation's existing debit
+covers maintaining this point.
 On snapshot exhaustion, discard it, read the current object's current internal prototype,
 and continue at that object, or finish at null. Skip shadowed names on every prototype,
 including those shadowed by nonenumerable properties.
