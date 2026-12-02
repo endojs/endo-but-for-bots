@@ -250,6 +250,65 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 14 iterable spread
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 220 | 20,534 | 17,610 | 114.77 s | 1 |
+| `spread-development` | 123 | 0 | 63 | 60 | 5.52 s | 1 |
+
+The comparison with profile 13 covers all 103,719 rows.
+Exactly 125 strict cases changed from unimplemented to harness error.
+Source-only probes confirmed that each of those scripts now compiles.
+The pinned `assert.js` completed and `sta.js` threw TypeError before the body in
+all 125 cases, including 60 from the spread shard.
+The remaining 63 shard scripts still stop during source compilation.
+Their feature tags include 57 object-spread and six generator cases.
+Each attempted shard row matches its full profile 14 row.
+The full and shard rows also match the pre-optimization profile 14 reports exactly.
+The 220 full passes are parse-negative SyntaxError cases.
+The native release conformance gate remains unsatisfied.
+The [spread execution](../tests/spread_execution.rs) and [restart cost](../tests/spread_cost.rs)
+tests exercise the operations and exact rollback behavior in the locked Realm.
+
+The native release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-spread-native-final.NIKH9T` contains the
+archived source, manifest of input hashes, read-only executable, both reports,
+and the exact changed rows.
+It captures the integration working tree based on
+`5b7a7609010895638d289ee639bafd5782a03475`, including the runtime's cached
+enclosing-builder entry and byte totals for quota checks.
+Both reports used selector SHA-256
+`689b333415a0a310b8667c8d5dfd8f4469ee97b954ea3b8f08d0be445eeab282`
+and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `46de9de32f659350d24ef939c2ec8f902ac176d116cc30042f5e441612312e75` |
+| `source.sha256` | `3712079b71d308b0e840f9efce22a835a82cd13e60fcafacf8fdb8640d74731f` |
+| `native` | `14d216a430226f26684906bf283496d8f7de1c05b3ae7262f46a9356bfec5c48` |
+| `full-native.json` | `3826b52ce35d4595ddfc26c2bf130a581fef900ae387c4024cddb1691fb37260` |
+| `shard-native.json` | `db3a8bc67901482bface97532d64a7514384507b2f16d47804ad4b17fee90db4` |
+| `profile13-to-14.json` | `ac7b1e655144d1b6c003e5be5caad94af84367abf75dbfaf2de5e7b46e5e1869` |
+
+From the extracted source archive with the repository's Node dependencies available,
+build the native executable and copy it to a dedicated run directory.
+Use the pinned corpus from the setup above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked
+run=$(mktemp -d /tmp/pigiron-profile14-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 14 \
+  --report "$run/full-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 14 \
+  --shard spread-development --report "$run/shard-native.json"
+```
+
 ### Profile 13 bound functions
 
 | Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed |

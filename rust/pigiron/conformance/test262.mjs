@@ -485,6 +485,7 @@ const fileHash = async path => {
 };
 
 const main = async () => {
+  const scriptProfiles = ['8', '9', '10', '11', '12', '13', '14'];
   const { values } = parseArgs({
     options: {
       corpus: { type: 'string' },
@@ -502,15 +503,15 @@ const main = async () => {
   });
   if (!values.corpus || (!values.inventory && !values.engine)) {
     throw Error(
-      'Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile 8|9|10|11|12|13] [--shard NAME | --case PATH#VARIANT] [--report PATH]',
+      `Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile ${scriptProfiles.join('|')}] [--shard NAME | --case PATH#VARIANT] [--report PATH]`,
     );
   }
   const scriptProfile = values['script-profile'];
   if (
     scriptProfile !== undefined &&
-    !['8', '9', '10', '11', '12', '13'].includes(scriptProfile)
+    !scriptProfiles.includes(scriptProfile)
   )
-    throw Error('Script profile must be 8, 9, or 10');
+    throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   const timeout = Number(values.timeout);
   if (!Number.isInteger(timeout) || timeout <= 0)
     throw Error('Timeout must be a positive integer in milliseconds');
