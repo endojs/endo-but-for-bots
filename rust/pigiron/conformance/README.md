@@ -261,6 +261,22 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 30 native template literals
+
+Profiles 29 and 30 were qualified with one frozen native executable and selector.
+The 89-case official template shard moved from 89 unimplemented cases to 31
+parse-negative passes and 58 errors in the pinned `sta.js`.
+The 198-case official Promise combinator shard moved from 151 `sta.js` errors and
+47 unimplemented cases to 189 `sta.js` errors and nine unimplemented cases.
+The official conformance gate remains unsatisfied.
+
+The separate own-method diagnostic records 88 passing template cases and one
+`propertyHelper.js` failure at the disabled global `Function` binding.
+It records 61 additional Promise combinator passes, including 23 with the unmodified
+`promiseHelper.js`.
+The [native qualification ledger](../spec/registries/template-literals-test262.md#frozen-native-results)
+records the full comparison, helper controls, artifact digests and replay commands.
+
 ### Profile 29 native Promise combinators
 
 On one frozen native executable and selector, profiles 28 and 29 matched all 103,719
