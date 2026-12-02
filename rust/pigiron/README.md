@@ -208,6 +208,18 @@ Setup and settlement each rolled back one credit short and replayed at the exact
 budget. Restore and verification compiled no guest source.
 The [official Test262 results](conformance/README.md) report the separate
 strict-script compatibility measurements and the outstanding harness failure.
+The [format 11 fixture](browser/for-in-fixture.rs) suspends three independent
+`for…in` loops over one object, including two inside `for…of`.
+Native and Chrome preserved their key order through descriptor and prototype changes.
+Both transfer directions settled in 882 credits, and the 881-credit attempts rolled back.
+The [scaling tests](tests/for_in_cost.rs) reopen SQLite before every fulfillment.
+An interior wake took 166 credits and 259 point reads with either 16 or 32 keys.
+Across the entire run, doubling the key count increased point reads from 4,328 to
+8,536 and fuel from 2,794 to 5,530, including initial snapshot creation and final cleanup.
+Changing one packed property value from 3 to 65,537 bytes left the wake trace identical.
+The loop read one byte for that property's enumerable flag. An early break also had the
+same trace with 1,000 and 1,000,000 reachable indexed values across 1,000 typed arrays.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

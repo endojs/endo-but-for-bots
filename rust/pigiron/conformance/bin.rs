@@ -11,8 +11,9 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_binding_pattern_compartment, create_promise_methods_compartment,
-        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
+        compartment_global, create_binding_pattern_compartment, create_for_in_compartment,
+        create_promise_methods_compartment, create_string_iterator_compartment, evaluate,
+        DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -29,9 +30,11 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
     let early_error =
         || json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
     compile_artifact_for_profile(source, profile).map_err(|error| match error {
-        ProgramError::Compile(CompileError::ArrowSyntax | CompileError::BindingSyntax) => {
-            early_error()
-        }
+        ProgramError::Compile(
+            CompileError::ArrowSyntax
+            | CompileError::BindingSyntax
+            | CompileError::ForInSyntax { .. },
+        ) => early_error(),
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
             // General lowering failures include unsupported grammar. The strict-delete
             // classifier can establish an early error independently of the lowering.
@@ -194,6 +197,7 @@ fn create_compartment(
         ScriptProfile::PromiseMethods => {
             create_promise_methods_compartment(group, compartment, &[])
         }
+        ScriptProfile::ForIn => create_for_in_compartment(group, compartment, &[]),
         _ => unreachable!("unsupported conformance profile"),
     }
     .map_err(harness_error)
@@ -209,6 +213,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(8) => ScriptProfile::BindingPatterns,
         Some(value) if value.as_u64() == Some(9) => ScriptProfile::StringIterators,
         Some(value) if value.as_u64() == Some(10) => ScriptProfile::PromiseMethods,
+        Some(value) if value.as_u64() == Some(11) => ScriptProfile::ForIn,
         Some(_) => return Err(harness_error("unsupported Script profile")),
     };
 
@@ -337,11 +342,28 @@ mod tests {
             run(&request),
             Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":true}))
         );
-        request["scriptProfile"] = json!(11);
+        request["scriptProfile"] = json!(0);
         assert_eq!(
             run(&request),
             Err(harness_error("unsupported Script profile"))
         );
+    }
+
+    #[test]
+    fn profile_eleven_enumerates_keys_through_the_official_adapter() {
+        let mut request = json!({
+            "scriptProfile": 11,
+            "harness": ["let input = {a: 0, b: 0};"],
+            "source": "let keys = ''; for (const key in input) keys += key; if (keys !== 'ab') throw 1;"
+        });
+        assert_eq!(
+            run(&request),
+            Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":false}))
+        );
+        request["source"] = json!("for (let a = 1 in {}) {}");
+        let parse = run(&request).unwrap_err();
+        assert_eq!(parse["phase"], "parse");
+        assert_eq!(parse["harnessEvaluated"], 0);
     }
 
     #[test]

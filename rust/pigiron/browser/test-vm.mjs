@@ -8,6 +8,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadFixtureModules } from './fixture-modules.mjs';
+import {
+  checkForInPoints,
+  damageForInImage,
+  forInDamageCases,
+} from './for-in-checkpoint.mjs';
 
 const executable =
   process.env.PIGIRON_CHROME ??
@@ -74,7 +79,30 @@ function checkNativePromiseTransferFailures(image) {
   return 3;
 }
 
+/** @param {WireTransfer} image */
+function checkNativeForInTransferFailures(image) {
+  checkForInPoints(image);
+  const cases = forInDamageCases(image);
+  for (const damage of cases) {
+    const reply = native({
+      command: 'nativeImport',
+      profile: 'for-in',
+      transfer: damageForInImage(image, damage),
+    });
+    if (
+      typeof reply.error !== 'string' ||
+      !reply.error.includes(damage.importDiagnostic)
+    ) {
+      throw Error(
+        `native import did not reject ${damage.name}: ${reply.error}`,
+      );
+    }
+  }
+  return cases.length;
+}
+
 const expectedOutputs = {
+  'for-in': [[102, 103, 107], [8, 90, 101, 104, 105, 106], [108]],
   protected: [
     [1, 2, 3],
     [8, 9, 4, 7, 5, 6],
@@ -114,6 +142,7 @@ const fixtures = new Map(
     'patterns',
     'string-iterators',
     'promise-methods',
+    'for-in',
   ].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
@@ -124,6 +153,7 @@ const fixtures = new Map(
         'patterns',
         'string-iterators',
         'promise-methods',
+        'for-in',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -168,6 +198,7 @@ const modules = await loadFixtureModules([
   'vm-worker.mjs',
   'vm.test.mjs',
   'transfer-fixture.mjs',
+  'for-in-checkpoint.mjs',
 ]);
 const artifact = await readFile(wasm);
 const profile = await mkdtemp(join(tmpdir(), 'pigiron-browser-vm-'));
@@ -232,6 +263,7 @@ try {
       'patterns',
       'string-iterators',
       'promise-methods',
+      'for-in',
     ].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {
@@ -313,7 +345,9 @@ try {
         const rejected =
           executionProfile === 'promise-methods'
             ? checkNativePromiseTransferFailures(browserExport)
-            : undefined;
+            : executionProfile === 'for-in'
+              ? checkNativeForInTransferFailures(browserExport)
+              : undefined;
         console.log(
           JSON.stringify({
             profile: executionProfile,

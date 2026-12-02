@@ -7,14 +7,15 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT,
-        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
+        FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT,
+        STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_exception_compartment, create_iterator_compartment,
-        create_map_iteration_compartment, create_promise_methods_compartment,
-        create_string_iterator_compartment, run_delivery, DeliveryProgress, Endowment,
-        FuelAccounting,
+        create_bindings_compartment, create_exception_compartment, create_for_in_compartment,
+        create_iterator_compartment, create_map_iteration_compartment,
+        create_promise_methods_compartment, create_string_iterator_compartment, run_delivery,
+        DeliveryProgress, Endowment, FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -53,6 +54,10 @@ mod string_iterators {
 
 mod promise_methods {
     include!("promise-methods-fixture.rs");
+}
+
+mod for_in {
+    include!("for-in-fixture.rs");
 }
 
 struct Fixture {
@@ -129,6 +134,14 @@ const PROMISE_METHODS: Fixture = Fixture {
     setup: "",
     settle: promise_methods::SETTLE,
     verify: promise_methods::VERIFY,
+};
+
+const FOR_IN: Fixture = Fixture {
+    profile: ScriptProfile::ForIn,
+    format: FOR_IN_FORMAT,
+    setup: for_in::SETUP,
+    settle: for_in::SETTLE,
+    verify: for_in::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -223,6 +236,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::PromiseMethods => {
             create_promise_methods_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::ForIn => create_for_in_compartment(&mut group, COMPARTMENT, &endowments),
         _ => unreachable!(),
     }
     .unwrap();
@@ -247,6 +261,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::BindingPatterns
             | ScriptProfile::StringIterators
             | ScriptProfile::PromiseMethods
+            | ScriptProfile::ForIn
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -354,6 +369,7 @@ fn main() {
         Some("patterns") => &PATTERNS,
         Some("string-iterators") => &STRING_ITERATORS,
         Some("promise-methods") => &PROMISE_METHODS,
+        Some("for-in") => &FOR_IN,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -375,6 +391,18 @@ fn main() {
             match LogicalCheckpoint::from_json(&command["transfer"], "browser-to-native") {
                 Ok(image) => {
                     let store = MemoryStore::from_checkpoint(image);
+                    if fixture.profile == ScriptProfile::ForIn {
+                        if let Some(budget) = short_budget {
+                            let before = store.export_checkpoint("rollback").unwrap().to_json();
+                            let abandoned = abort(&store, fixture, budget);
+                            assert_eq!(abandoned["state"], inspect(&store, &["pending"]));
+                            assert_eq!(
+                                before,
+                                store.export_checkpoint("rollback").unwrap().to_json(),
+                                "abandoned native retry changed the imported checkpoint"
+                            );
+                        }
+                    }
                     let resume = resume(&store, fixture, short_budget);
                     let verify = verify(&store, fixture);
                     json!({"resume": resume, "verify": verify})
@@ -390,7 +418,9 @@ fn main() {
         Some("damageFixturePoint") => {
             assert!(matches!(
                 fixture.profile,
-                ScriptProfile::StringIterators | ScriptProfile::PromiseMethods
+                ScriptProfile::StringIterators
+                    | ScriptProfile::PromiseMethods
+                    | ScriptProfile::ForIn
             ));
             let key = PointKey {
                 space: match command["space"].as_u64() {

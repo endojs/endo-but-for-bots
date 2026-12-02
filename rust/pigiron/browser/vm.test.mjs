@@ -1,4 +1,10 @@
 // @ts-check
+import {
+  checkForInPoints,
+  damageForInImage,
+  forInDamageCases,
+  forInPoints,
+} from './for-in-checkpoint.mjs';
 import { openIndexedStore } from './indexed-store.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
@@ -30,6 +36,7 @@ const coldReadPrefix = {
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
   'promise-methods': finallyPrefix,
+  'for-in': encoder.encode('script-for-in-cursor/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -539,9 +546,12 @@ try {
             shortBudget,
             shortSetupBudget:
               vat === 'retry' &&
-              ['patterns', 'string-iterators', 'promise-methods'].includes(
-                profile,
-              )
+              [
+                'patterns',
+                'string-iterators',
+                'promise-methods',
+                'for-in',
+              ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
           },
@@ -650,9 +660,10 @@ try {
       evidence.browserExport = transferWire(
         await source.exportCheckpoint('pending'),
       );
-      if (['string-iterators', 'promise-methods'].includes(profile)) {
+      if (['string-iterators', 'promise-methods', 'for-in'].includes(profile)) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
         if (profile === 'string-iterators') checkStringPoints(image, true);
+        else if (profile === 'for-in') checkForInPoints(image);
         else checkPromisePoints(image);
         if (
           canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
@@ -677,6 +688,7 @@ try {
           'patterns',
           'string-iterators',
           'promise-methods',
+          'for-in',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -903,6 +915,46 @@ try {
           evidence.corruptPromisePointsRejected =
             await checkMalformedPromiseCheckpoint(authorize);
         }
+        if (profile === 'for-in') {
+          const image = /** @type {WireTransfer} */ (fixture.nativeExport);
+          const damages = forInDamageCases(image);
+          for (const damage of damages) {
+            const transfer = damageForInImage(image, damage);
+            const validation = await runVm(module, target, {
+              command: 'validateTransfer',
+              profile,
+              transfer,
+            });
+            if (
+              validation.valid ||
+              !validation.error.includes(damage.importDiagnostic)
+            ) {
+              throw Error(`browser validation did not reject ${damage.name}`);
+            }
+            const rejected = await target.importCheckpoint(
+              decodeTransfer(transfer),
+              authorize,
+            );
+            if (
+              rejected.status !== 'failed' ||
+              (await target.request({ id: 0, op: 'open' })).status !== 'fresh'
+            ) {
+              throw Error(
+                `malformed for-in import published a head: ${damage.name}`,
+              );
+            }
+          }
+          await checkDamagedPoints(
+            image,
+            damages.map(damage => ({
+              ...damage,
+              space: 3,
+              rejectTransfer: true,
+            })),
+            authorize,
+          );
+          evidence.corruptForInPointsRejected = damages.length;
+        }
         const imported = await target.importCheckpoint(
           decodeTransfer(fixture.nativeExport),
           authorize,
@@ -947,11 +999,18 @@ try {
         }
         evidence.nativeToBrowser = observation;
       } else {
+        const retryTransfer = profile === 'for-in' && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
           profile,
+          shortBudget: retryTransfer
+            ? fixture.retry.resume.exhausted.initial
+            : undefined,
         });
-        if (canonical(observation) !== canonical(fixture.control[phase])) {
+        const expected = (retryTransfer ? fixture.retry : fixture.control)[
+          phase
+        ];
+        if (canonical(observation) !== canonical(expected)) {
           throw Error(
             'native-to-browser transfer did not preserve resume parity',
           );
@@ -962,6 +1021,26 @@ try {
             false,
           );
           evidence.stringSourceChunksRetired = true;
+        }
+        if (profile === 'for-in' && phase === 'resume') {
+          const settled = transferWire(
+            await target.exportCheckpoint('settled'),
+          );
+          for (const family of /** @type {const} */ ([
+            'slot',
+            'cursor',
+            'snapshot',
+            'seen',
+            'visit',
+            'frame',
+          ])) {
+            if (forInPoints(settled, family).length !== 0) {
+              throw Error(
+                `settled checkpoint retained for-in ${family} records`,
+              );
+            }
+          }
+          evidence.forInPointsRetired = true;
         }
         evidence.nativeToBrowser = observation;
       }

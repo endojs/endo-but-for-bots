@@ -31,6 +31,7 @@ Use `--shard binding-pattern-development` for declarations, synchronous for-of h
 bindings, and formal parameters.
 Use `--shard string-iterator-development --script-profile 9` for the String iterator
 factory, prototype, and synchronous for-of cases, including the assignment-head control.
+Use `--shard for-in-development --script-profile 11` for synchronous `for-in`.
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
@@ -115,7 +116,8 @@ JSON
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
 runtime with Script execution profile 8 (binding patterns) by default.
-Use `--script-profile 9` to opt into String iterators.
+Use `--script-profile 9` for String iterators, `10` for Promise methods, or `11` for
+synchronous `for-in`.
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -129,7 +131,7 @@ Parse negatives send only test source because they must stop before evaluation.
 
 The request is one JSON object on stdin with `harness` (array of source strings),
 `source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
-`scriptProfile` (8 or 9).
+`scriptProfile` (8, 9, 10, or 11).
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
@@ -233,6 +235,85 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 11 synchronous `for-in`
+
+| Run | Attempted | Passed | Unimplemented | Harness error | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native, full selection | 38,364 | 220 | 20,659 | 17,485 | 112.06 s |
+| Native, `for-in-development` | 97 | 22 | 38 | 37 | 2.97 s |
+| Chrome, `for-in-development` | 97 | 22 | 38 | 37 | 51.64 s |
+
+All 103,719 selection rows match profile 10.
+Exactly 58 previously unimplemented variants now pass and 405 now reach the unchanged
+upstream `sta.js`, which throws TypeError after `assert.js` runs.
+All other outcomes and replies match profile 10.
+All 220 passes returned a parse-phase SyntaxError before harness evaluation.
+The new passes have specific compiler diagnostics for invalid loop heads or labelled control
+transfers.
+As an independent check, Node's V8 parser rejected 57 of the 58 exact strict sources.
+It accepted `for (f() in [1]) {}`, which the strict Test262 case and ECMAScript 2025
+[early errors](https://tc39.es/ecma262/2025/multipage/ecmascript-language-statements-and-declarations.html#sec-for-in-and-for-of-statements-static-semantics-early-errors)
+reject because a direct call is invalid under
+[AssignmentTargetType](https://tc39.es/ecma262/2025/multipage/syntax-directed-operations.html#sec-static-semantics-assignmenttargettype).
+V8 accepted the sources for all 405 cases that newly reached the harness error.
+
+The native and Chrome shard rows match after normalizing the browser user agent, and all
+attempted shard rows match the full native report.
+Of the 38 unimplemented shard cases, 36 expect a parse-phase SyntaxError.
+The 37 harness errors stop before the body, including all four cases tagged `for-in-order`.
+The runs exited with status 1 and the conformance gate remains unsatisfied.
+
+The release [delivery-cost tests](../tests/for_in_cost.rs) measured store traffic and fuel
+under `pigiron-script-work-11`.
+An interior wake with 16 or 32 candidates used 166 fuel and 259 read and 47 stage requests.
+Holding the key fixed and growing its inline value from 1 to 32,768 UTF-16 code units yielded
+identical traffic and fuel, including 10,669 bytes of read keys and payloads.
+Breaking after the first key used 64 fuel and 70 read and 20 stage requests at both 1,000 and
+1,000,000 accessible indexed values.
+The tests measure initial capture and final retirement separately and check repeated wakes,
+rollback, and reopening SQLite.
+
+The runs used Rust 1.91.1 on arm64 macOS, Node v22.23.4, and headless Chrome 158.0.8127.37.
+The frozen build inputs, binaries and reports are in
+`/private/tmp/pigiron-for-in-official-final.sartMx`.
+The source archive records the Rust working tree based on `49b88f4a7e130372080ecf5b25649d241cedce4b`.
+It includes the runner and the committed Cargo lockfile.
+The runner recorded selector SHA-256 `f6f38738827d8c042a880bab5f4e0a8120727f773123590b9df3f5d063ac4f71`
+and corpus tree SHA-256 `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `c90db7971dd1645a3388cde3b638e0304774f811b4d63c6210c15e7669c1e8b3` |
+| `native` | `90d51ea18e6024e7e3889aa418fb547fccd332a92ef48c1bca881faa7f47997f` |
+| `engine.wasm` | `59a311f96772cfaf868d84a420f4c5685c02364c9d08599c4762a696879f1113` |
+| `browser-adapter.mjs` | `1257b719e09a6434a689f31e880115a12f1a9652a63b1b6ccf184e7a159ba316` |
+| `full-native.json` | `1fb8a3062f6fee14585d3bdddbb408a2d60bf638eac86655f5366c6b8e523c70` |
+| `shard-native.json` | `85d9177267a3c9c3f5ea8f85b6af7ab6370a83c304a856acc18d306e7f3cf9f5` |
+| `shard-chrome.json` | `d0bc514617a9782b201a7df7f32fbab41cf3010563021fb87d05eab57137a957` |
+| `cost.log` | `d44d420d45497e31553e946a7864026ba5e4442429e60dab45837eac2c8e3489` |
+
+From the extracted `source.tar`, with the repository's Node dependencies available and the
+same pinned corpus, build both binaries and run profile 11 explicitly.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-for-in-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked \
+  --target wasm32-wasip1
+runner=rust/pigiron/conformance/test262.mjs
+native="$CARGO_TARGET_DIR/release/pigiron-test262"
+wasm="$CARGO_TARGET_DIR/wasm32-wasip1/release/pigiron-test262.wasm"
+wasm_sha=$(shasum -a 256 "$wasm" | cut -d' ' -f1)
+node "$runner" --corpus "$corpus" --engine "$native" --script-profile 11 \
+  --report /tmp/pigiron-profile11-full-native.json
+node "$runner" --corpus "$corpus" --engine "$native" --script-profile 11 \
+  --shard for-in-development --report /tmp/pigiron-profile11-shard-native.json
+node "$runner" --corpus "$corpus" --engine rust/pigiron/conformance/browser-adapter.mjs \
+  --engine-arg "$chrome" --engine-arg "$wasm" --target browser --engine-build "$wasm_sha" \
+  --script-profile 11 --shard for-in-development --report /tmp/pigiron-profile11-shard-chrome.json
+cargo test --release -p pigiron --locked --features native-sqlite --test for_in_cost -- --nocapture
+```
 
 ### Combined profile 9 and binding syntax diagnostics
 
