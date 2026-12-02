@@ -65,6 +65,7 @@ fn templates_observe_conversion_receivers_and_frozen_descriptors() {
         var t = (target.tag)`\x${(log += 'arg', o)}\uD800`;
         var raw = t.raw;
         var tag = parts => parts;
+        if ((false?.5:tag)`x`[0] !== 'x' || (true?.5:tag) !== 0.5) throw new Error();
         var make = () => () => tag`x`;
         var a = make()(), b = make()(), c = tag`x`;
         var indices = Object.getOwnPropertyDescriptor(t, '0');

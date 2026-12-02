@@ -81,7 +81,7 @@ impl<'a> Lexer<'a> {
                     (line_break, Token::TemplateResume(None))
                 }
                 (Ok(line_break), _) => {
-                    let token = match self.token(!interpolations.is_empty()) {
+                    let token = match self.token(templates) {
                         Ok(token) => token,
                         Err(Syntax) if !interpolations.is_empty() => Token::TemplateResume(None),
                         Err(error) => return Err(error),
@@ -182,7 +182,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn token(&mut self, in_interpolation: bool) -> Result<Token, CompileError> {
+    fn token(&mut self, template_profile: bool) -> Result<Token, CompileError> {
         let Some(ch) = self.peek() else {
             return Ok(Token::End);
         };
@@ -207,7 +207,7 @@ impl<'a> Lexer<'a> {
             "/=", "%=", "&=", "^=", "|=", "<<", ">>", "(", ")", "[", "]", "{", "}", ".", ",", ":",
             ";", "?", "+", "-", "*", "/", "%", "=", "!", "<", ">", "~", "&", "|", "^",
         ] {
-            if in_interpolation
+            if template_profile
                 && punct == "?."
                 && self.rest.starts_with(punct)
                 && self.rest.as_bytes().get(2).is_some_and(u8::is_ascii_digit)

@@ -2,7 +2,7 @@
 id: script-template-literals
 kind: registry
 target: rust
-depends: [script-promise-combinators, script-compartments, script-wire, script-indexed-descriptors, script-object-methods, script-spread, ecma262-template-lexical-goals, ecma262-template-tokens, ecma262-template-syntax, ecma262-template-arguments, ecma262-tagged-call, ecma262-template-call, ecma262-template-left-hand-side, ecma262-template-tostring, ecma262-template-toprimitive, ecma262-template-realm, ecma262-template-array-create, ecma262-template-freeze, ecma262-template-parse-node, ecma262-template-grouping, ecma262-template-assignment-target]
+depends: [script-promise-combinators, script-compartments, script-wire, script-indexed-descriptors, script-object-methods, script-spread, ecma262-template-lexical-goals, ecma262-optional-punctuator, ecma262-template-tokens, ecma262-template-syntax, ecma262-template-arguments, ecma262-tagged-call, ecma262-template-call, ecma262-template-left-hand-side, ecma262-template-tostring, ecma262-template-toprimitive, ecma262-template-realm, ecma262-template-array-create, ecma262-template-freeze, ecma262-template-parse-node, ecma262-template-grouping, ecma262-template-assignment-target]
 affects: [LANG-PROFILE-1, AOT-FORMAT-1, AOT-VERIFY-1, AOT-RESTART-1, STORE-COMPATIBILITY-1, HEAP-RECORDS-1, METER-SCHEDULE-1, METER-RESOURCE-1, TURN-EFFECT-1, BROWSER-PARITY-1]
 ---
 
@@ -52,6 +52,8 @@ optional chaining, class/private syntax, new.target and proper tail calls. Rejec
 the specified optional-tag early errors even if the prefix would otherwise be an
 unsupported optional chain. Grouping ends that chain for this early-error rule, so
 `` (a?.b)`p` `` retains the inherited unsupported optional-chaining classification.
+Apply the decimal-digit lookahead to `?.` in every lexical context of this profile.
+In `` (false?.5:tag)`x` ``, the conditional selects `tag`, which receives the site for `x`.
 A complete template or tagged result is never itself a simple reference. It can be the base of a subsequent property reference. Grouping
 a tag operand preserves the inherited Reference behavior, including strict identifier,
 member, computed, primitive or admitted super receivers. A value-producing tag
