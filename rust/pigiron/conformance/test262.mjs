@@ -253,8 +253,14 @@ const inventory = root => {
   const proposed = new Set();
   let inProposals = false;
   for (const line of catalog.split(/\r?\n/u)) {
-    if (line.startsWith('## '))
-      inProposals = line === '## Proposed language features';
+    // The proposal section also uses double-hash comments for links and notes.
+    if (line === '## Proposed language features') inProposals = true;
+    if (
+      line === '## Standard language features' ||
+      line === '## Test-Harness Features'
+    ) {
+      inProposals = false;
+    }
     const feature = line.split('#')[0].trim();
     if (!feature) continue;
     known.add(feature);

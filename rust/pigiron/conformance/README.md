@@ -263,8 +263,20 @@ iterator test suites.
 
 ### Profile 26 native Errors
 
+The current catalog reader recognizes the three section headings in the pinned
+`features.txt`. Two double-hash comments inside the proposals section previously
+ended it early. On the same frozen profile 26 Rust binary, correcting that reader
+moved 168 selected variants to the proposal exclusion. These covered source-phase
+imports, deferred imports, immutable ArrayBuffers, private fields on nonextensible
+objects, await dictionary and iterator join. One already-excluded source-phase
+test changed its recorded reason. All other case records matched exactly.
+The corrected run attempted 38,163 variants, with 380 passes, 19,691 harness errors
+and 18,092 unimplemented. It excluded 64,934 variants and left 622 unclassified.
+The full report SHA-256 is
+`7a658c182a960ad134547533e38a15339d255057d668d5a226690ba81b7e7b7a`.
+
 The native Rust run attempted 38,331 selected variants on both profiles 25 and 26
-using the same executable and the reviewed ES2025 selector.
+using the same executable and the preceding selector recorded in the Error ledger.
 Both runs passed 380 cases, reported 19,843 harness errors and left 18,108 unimplemented.
 Compared with the earlier profile 25 inventory, 33 strict variants testing the later
 stack accessor proposal moved into the edition exclusion.
