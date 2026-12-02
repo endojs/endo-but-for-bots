@@ -324,8 +324,33 @@ const inventory = root => {
   return cases;
 };
 
-/** @param {string} root @param {Entry} entry @param {string} engine @param {string[]} args @param {number} timeout @param {number | undefined} scriptProfile @returns {Outcome} */
-const runCase = (root, entry, engine, args, timeout, scriptProfile) => {
+/** @param {string} sta */
+const defineTest262ErrorMethod = sta => {
+  // The corpus inventory verifies the original file before this diagnostic runs.
+  const assignment = `Test262Error.prototype.toString = function () {
+  return "Test262Error: " + this.message;
+};`;
+  if (!sta.includes(assignment))
+    throw Error('Expected pinned sta.js assignment');
+  return sta.replace(
+    assignment,
+    `Object.defineProperty(Test262Error.prototype, "toString", {
+  value: function () { return "Test262Error: " + this.message; },
+  writable: true, enumerable: true, configurable: true
+});`,
+  );
+};
+
+/** @param {string} root @param {Entry} entry @param {string} engine @param {string[]} args @param {number} timeout @param {number | undefined} scriptProfile @param {boolean} diagnoseOwnMethod @returns {Outcome} */
+const runCase = (
+  root,
+  entry,
+  engine,
+  args,
+  timeout,
+  scriptProfile,
+  diagnoseOwnMethod,
+) => {
   const raw = entry.variant === 'raw';
   const async = entry.flags?.includes('async') ?? false;
   const negative = entry.negative;
@@ -340,8 +365,13 @@ const runCase = (root, entry, engine, args, timeout, scriptProfile) => {
       for (const include of includes) {
         if (!/^(?:[\w-]+\/)*[\w.-]+\.js$/u.test(include))
           throw Error(`Invalid harness include: ${include}`);
+        const source = decoder.decode(
+          readFileSync(join(root, 'harness', include)),
+        );
         harness.push(
-          decoder.decode(readFileSync(join(root, 'harness', include))),
+          diagnoseOwnMethod && include === 'sta.js'
+            ? defineTest262ErrorMethod(source)
+            : source,
         );
       }
     } catch (error) {
@@ -472,11 +502,11 @@ const summarize = entries => ({
   byReason: countBy(entries, entry => (entry.reason ? [entry.reason] : [])),
 });
 
-/** @param {Record<string, unknown> & { cases: Entry[] }} report */
-function* jsonReport(report) {
+/** @param {Record<string, unknown> & { cases: Entry[] }} report @param {string} caseField */
+function* jsonReport(report, caseField) {
   const { cases, ...summary } = report;
   yield JSON.stringify(summary, null, 2).slice(0, -2);
-  yield ',\n  "cases": [\n';
+  yield `,\n  "${caseField}": [\n`;
   for (const [index, entry] of cases.entries()) {
     yield `${index ? ',\n' : ''}    ${JSON.stringify(entry)}`;
   }
@@ -513,6 +543,7 @@ const main = async () => {
     '26',
     '27',
     '28',
+    '29',
   ];
   const { values } = parseArgs({
     options: {
@@ -527,6 +558,7 @@ const main = async () => {
       timeout: { type: 'string', default: '5000' },
       report: { type: 'string' },
       inventory: { type: 'boolean' },
+      'diagnose-own-method': { type: 'boolean', default: false },
     },
   });
   if (!values.corpus || (!values.inventory && !values.engine)) {
@@ -535,6 +567,15 @@ const main = async () => {
     );
   }
   const scriptProfile = values['script-profile'];
+  const diagnoseOwnMethod = values['diagnose-own-method'];
+  if (
+    diagnoseOwnMethod &&
+    (values.inventory || !values.engine || (!values.shard && !values.case))
+  ) {
+    throw Error(
+      'The own-method diagnostic requires an engine and a named shard or case',
+    );
+  }
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   const timeout = Number(values.timeout);
@@ -589,6 +630,7 @@ const main = async () => {
           values['engine-arg'] ?? [],
           timeout,
           scriptProfile === undefined ? undefined : Number(scriptProfile),
+          diagnoseOwnMethod,
         ),
       );
     }
@@ -621,18 +663,25 @@ const main = async () => {
     targetConformant: !!targetConformant,
     shard: values.shard || (values.case ? 'single-case' : null),
     timeoutMs: timeout,
-    release,
+    ...(diagnoseOwnMethod
+      ? { diagnostic: 'sta.js own Test262Error.prototype.toString' }
+      : { release }),
     executionScope: summarize(scope),
-    cases,
+    cases: diagnoseOwnMethod ? scope : cases,
   };
   const output = values.report
     ? createWriteStream(values.report)
     : process.stdout;
-  await pipeline(Readable.from(jsonReport(report)), output);
+  await pipeline(
+    Readable.from(
+      jsonReport(report, diagnoseOwnMethod ? 'diagnosticCases' : 'cases'),
+    ),
+    output,
+  );
   const counts = report.executionScope.outcomes;
   if (values.report) {
     console.error(
-      `${values.inventory ? 'Inventory' : values.shard || values.case || 'Release scope'} ${JSON.stringify(counts)}`,
+      `${diagnoseOwnMethod ? 'Own-method diagnostic: ' : ''}${values.inventory ? 'Inventory' : values.shard || values.case || 'Release scope'} ${JSON.stringify(counts)}`,
     );
     if (profile.exclusionLedgerReviewed === false)
       console.error('Exclusion ledger review is pending.');

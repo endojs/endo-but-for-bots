@@ -261,6 +261,45 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 29 native Promise combinators
+
+On one frozen native executable and selector, profiles 28 and 29 matched all 103,719
+inventory records, including the 38,163 attempted cases.
+Each profile passed 558 cases, reported 20,974 harness errors and left 16,631
+unimplemented.
+All 198 `promise-combinators-development` shard records match their full-run records.
+The shard reports 151 errors in the original `sta.js` and 47 unimplemented cases.
+The official conformance gate remains unsatisfied.
+
+The separate `--diagnose-own-method` mode defines the pinned
+`Test262Error.prototype.toString` as an own property during `sta.js` setup.
+It keeps the test bodies, other harness scripts, selection and case modes unchanged.
+Its `diagnosticCases` records contain 4 passes for profile 28 and 74 for profile 29,
+with 71 newly passing bodies.
+The [qualification ledger](../spec/registries/script-promise-combinators.md#frozen-native-results)
+records the exact case transitions, remaining blockers and digests.
+
+From the repository root with the pinned corpus from the setup above and repository Node
+dependencies available, build once and run both profiles.
+The runner exits with status 1 for incomplete runs.
+
+```sh
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked
+run=$(mktemp -d /tmp/pigiron-promise29.XXXXXXXX)
+runner=rust/pigiron/conformance/test262.mjs
+cp "${CARGO_TARGET_DIR:-target}/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+for profile in 28 29; do
+  node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile "$profile" \
+    --report "$run/full-$profile.json"
+  node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile "$profile" \
+    --shard promise-combinators-development --report "$run/shard-$profile.json"
+  node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile "$profile" \
+    --shard promise-combinators-development --diagnose-own-method \
+    --report "$run/diagnostic-$profile.json"
+done
+```
+
 ### Profile 28 native synchronous generators
 
 On a single frozen native binary and selector, profiles 27 and 28 each ran

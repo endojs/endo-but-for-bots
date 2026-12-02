@@ -318,6 +318,111 @@ from the native acceptance vectors. Run the matching official browser subset and
 separate transfer/persistence vectors after native qualification. No external engine
 run supplies conformance or compatibility evidence.
 
+### Frozen native results
+
+The native release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4 for the runner.
+The [replay commands](../../conformance/README.md#profile-29-native-promise-combinators)
+use the checked-in runner and pinned corpus.
+The archived working tree is based on `f55fe49a0507b8d0889f19e0497c7403db027d68`.
+The archive, read-only native executable, case comparisons, controls and complete reports
+are in `/private/tmp/pigiron-promise29-native-final.gGku95Xm`.
+The archived runner and both profiles use the same effective selector and verified corpus tree.
+
+| Scope | Profile | Attempted | Passed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Official full | 28 | 38,163 | 558 | 20,974 | 16,631 |
+| Official full | 29 | 38,163 | 558 | 20,974 | 16,631 |
+| Official shard | 28 | 198 | 0 | 151 | 47 |
+| Official shard | 29 | 198 | 0 | 151 | 47 |
+
+All 103,719 official full records match between profiles, including dispositions and adapter
+replies.
+Profile 28 also matches all records in the prior [frozen native profile 28 run](generator-test262.md#frozen-native-profile-28).
+All 198 official shard records match their full-run records at each profile.
+After `assert.js` runs, all 151 shard harness failures throw TypeError during the unchanged
+`sta.js` assignment to inherited frozen `toString`.
+The other 47 stop at unsupported body syntax before harness evaluation.
+The only selected strict source outside the shard with a direct reference to either new method
+is `test/staging/sm/Promise/for-of-iterator-uses-getv.js#strict`.
+Its official row still stops at `sta.js`.
+With the own-method diagnostic on either profile it throws TypeError while adding
+`Symbol.iterator` to frozen `Number.prototype`, before any Promise combinator call.
+The official full and shard runs exited with status 1 and recorded zero timeouts at 5,000 ms per
+case.
+The conformance gate remains unsatisfied.
+
+#### Own-method diagnostic
+
+The runner preserves the pinned bodies, `assert.js`, async completion harness and prescribed
+includes.
+It only replaces the inherited-property assignment in the evaluated copy of `sta.js` with a
+definition of the same function as an own property.
+The corpus tree is verified before the diagnostic runs.
+The results are in `diagnosticCases`; the runner omits the official release totals.
+
+| Profile | Attempted | Passed | Failed | Harness error | Unimplemented |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 28 | 198 | 4 | 112 | 12 | 70 |
+| 29 | 198 | 74 | 42 | 12 | 70 |
+
+Both runs match their independently assembled local comparator's 198 IDs, normalized
+outcomes and exact adapter replies.
+The [case ledger](../../conformance/promise-combinators-diagnostic.tsv) gives all strict IDs,
+outcomes and profile 29 diagnoses.
+Exactly 71 unchanged bodies newly pass, and `allSettled/ctx-non-ctor.js` moves from pass to
+failure.
+On profile 28, accessing `call` on the missing method throws the TypeError expected by
+`assert.throws` before the expression evaluates `eval`.
+On profile 29, evaluating `eval` throws ReferenceError inside `assert.throws`, which reports
+the mismatch as a thrown `Test262Error`.
+The two `ctx-non-object.js` cases also pass on both profiles, with the same early missing-method
+TypeError on profile 28.
+`any/reject-ignored-deferred.js` uses `Promise.all` and passes both profiles.
+Three remaining failures change their adapter reply from TypeError to ReferenceError when the
+new method reaches the callback prototype check and the body references the absent
+`Function` global.
+The phase control that derives the shared prototype from an ordinary Script function passes
+each of those three checks.
+
+| Profile 29 blocker | Cases | Earliest identified dependency |
+| --- | ---: | --- |
+| Unimplemented syntax | 38 | The body contains an interpolated template literal |
+| Unimplemented include | 23 | `promiseHelper.js` contains interpolated templates |
+| Unimplemented syntax | 9 | Class declaration in the body |
+| Harness initialization | 12 | `propertyHelper.js` references the absent `Function` global while initializing `__join` |
+| Frozen primordial mutation | 22 | Reassigning or redefining `Promise.resolve` |
+| Frozen inherited property mutation | 7 | Assigning a Promise instance's inherited `then` |
+| Frozen primordial mutation | 3 | Adding a setter or `then` to `Array.prototype` |
+| Absent globals | 5 | Two `eval` references and three `Function` references in test bodies |
+| Absent methods | 5 | Three `Array.prototype.indexOf` calls and two `Object.defineProperties` calls |
+
+The `promiseHelper.js` control reproduces the unsupported syntax separately from the body.
+All 23 bodies compile with this include omitted.
+The three property-order controls pass with a local index lookup in place of
+`Array.prototype.indexOf`.
+The two static `prop-desc.js` bodies and the four static `length.js` and `name.js` bodies
+behind `propertyHelper.js` also expect unlocked primordial flags.
+The six callback descriptor cases behind the same include inspect newly created guest
+functions.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| Pinned Test262 tree | `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0` |
+| Runner file | `76671f1d5367dec161d5546ece3462bdba8797425d9a0b1010b8804103eb7758` |
+| Selector file | `2b532d7d98a8dfd06a1a86316a0bb52d97f08c6f994f2a398786fbb64e897744` |
+| Effective selector | `798969285dd5754446e189cab3a23c6d239661523a8df9f0f9ef1dc0024b6c9a` |
+| `source.tar` | `6b0e650ac6fdaa60e46ee8e8fa9c407352062372412d0c7f53b9e38757ca5e3c` |
+| `native` | `95918e165420d0f7df9cd594435988152addfbaf1b45168449b6e8aea7130e59` |
+| `full-28.json` | `4887fede2ef95e201b43a16f2eda492f64745b773201c918ce51f23e90418c2d` |
+| `full-29.json` | `40a45b5e2d7a2eb6109f7731258ff29b21c94d592731b6e97889bbac0d6d2e6d` |
+| `shard-28.json` | `c920f6d5a3f318129633749ce6d18cff8550ebb510472888f87c3e41115e646a` |
+| `shard-29.json` | `bf3f27899e3b1fe6d4d00804f9ebcdac9373efc604bb811ae4e5ba25efc987e1` |
+| `diagnostic-28.json` | `ae4bc4d99f92c6e2d6c48b2eb3a44c343998b47db3992cb5dbb8974d80d6d10e` |
+| `diagnostic-29.json` | `6604d740597922f79d0bcd7c1ad81f31dcb98c8033f41f2d8f7b57f9ad8a5f95` |
+| `case-comparison.json` | `9b525cb4e8575eb883dda1a0f8b73920ca8e0811d82e861d54260f89b089f41d` |
+| `phase-controls.json` | `f15ae0a4bcddde43bd965d1631c6adc20097e07a6cf79319106057ff8af12171` |
+| `promise-combinators-diagnostic.tsv` | `9d77547a63ed6c52b05fcea440cbd9b676f9ecd1c5e26175a69110156414d44c` |
+
 [settled]: https://262.ecma-international.org/16.0/#sec-promise.allsettled
 [any]: https://262.ecma-international.org/16.0/#sec-promise.any
 [capability]: https://262.ecma-international.org/16.0/#sec-newpromisecapability
