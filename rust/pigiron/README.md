@@ -275,6 +275,18 @@ The [browser fixture](browser/object-rest-spread-fixture.rs) also transferred th
 between native and IndexedDB. Settlement rolled back at 270 credits and published the
 same four outputs at 271 in both directions.
 
+The [object methods profile](spec/registries/script-object-methods.md) supports computed
+keys, concise methods, accessors, and lexical `super`.
+A [native SQLite test](tests/method_quiescence.rs) wakes five pending async methods
+after the guest changes their home object's prototype.
+It checks which references retain the old base, the receiver observed by each method,
+FIFO outputs, and exact-budget retry on both fulfillment and rejection.
+A [native point-read test](src/heap/method_home.rs) found that calling a method adds one
+eight-byte home read and one guest credit to an otherwise equivalent ordinary call.
+The [cross-store fixture](browser/object-methods-fixture.rs) reproduced the same outputs
+in both directions between native MemoryStore and browser IndexedDB.
+It rolled settlement back at 357 credits and published at 358.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

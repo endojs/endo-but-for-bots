@@ -45,6 +45,7 @@ const coldReadPrefix = {
   'bound-functions': encoder.encode('script-bound-function/'),
   spread: encoder.encode('script-spread-builder/'),
   'object-rest-spread': encoder.encode('script-async-object-literal/'),
+  'object-methods': encoder.encode('script-method-home/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -578,6 +579,7 @@ try {
                 'bound-functions',
                 'spread',
                 'object-rest-spread',
+                'object-methods',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -702,6 +704,7 @@ try {
           'bound-functions',
           'spread',
           'object-rest-spread',
+          'object-methods',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -738,6 +741,7 @@ try {
           'bound-functions',
           'spread',
           'object-rest-spread',
+          'object-methods',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1074,6 +1078,7 @@ try {
             'bound-functions',
             'spread',
             'object-rest-spread',
+            'object-methods',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
