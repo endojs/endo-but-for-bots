@@ -165,7 +165,7 @@ The v3 manifest remains an independently verified dependency.
 ## Decisions
 
 - [String iterator manifest compatibility](../decisions/string-iterator-manifest-compatibility.md)
-  governs the successor manifest view and identity bridge.
+  governs the successor manifest view, identity bridge and browser host imports.
 
 ## Open questions
 

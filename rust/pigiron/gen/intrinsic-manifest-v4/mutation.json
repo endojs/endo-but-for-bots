@@ -1,7 +1,7 @@
 {
   "implHash": "c6f6bece709688227a75fdde3c93342f3eda28a462075747d1d76f7b79616a43",
-  "checkHash": "d49e6c140a41122a635d1765272d95476df6d13fd759682e64a6ae2ec5a1e0c2",
-  "baselineMs": 2571,
+  "checkHash": "780cce62d8ec3a3f040ff2fe3d15e8588d0ee4849c41e9e24f20622d8c965bed",
+  "baselineMs": 2287,
   "operators": {
     "comparison": 1,
     "assignment": 0,
@@ -666,57 +666,5 @@
     }
   ],
   "retained": [],
-  "changed": {
-    "ref": "6e7796eeb",
-    "commit": "6e7796eeb3f4768ecadf9a26142fbf12f3c44209",
-    "ids": [],
-    "lines": {
-      "src/lib.rs": [
-        [
-          170,
-          170
-        ],
-        [
-          173,
-          173
-        ],
-        [
-          193,
-          193
-        ],
-        [
-          218,
-          218
-        ],
-        [
-          221,
-          221
-        ],
-        [
-          223,
-          223
-        ],
-        [
-          235,
-          235
-        ],
-        [
-          237,
-          237
-        ],
-        [
-          239,
-          241
-        ],
-        [
-          263,
-          263
-        ],
-        [
-          265,
-          270
-        ]
-      ]
-    }
-  }
+  "changed": null
 }

@@ -1,6 +1,6 @@
 {
   "id": "intrinsic-manifest-v4",
-  "nodeHash": "2fb1df9587b95a4dda3058513dcc6252feea41d99c560c91dee1c1e321df875f",
+  "nodeHash": "c72c936e77eecb89323e320fbbe597b61d6d00cd5409e4907873d18c5a9a4a2a",
   "requirements": {
     "INTRINSIC-V4-CLOSED-1": "c7422a220211686a047544b950afedd3ba4ff3dd2667dcfb37f212486ea392c3",
     "INTRINSIC-V4-GLOBALS-1": "aff71b9a91a8cfc58fc994e6f10ccd779af0ae560e13010656ee67e0b27b596c",
@@ -11,7 +11,7 @@
   "sections": {
     "contract": "500deb16de8e0a1ad546695a0fccf3f73c78f9232049cd038dc298fa969dc1d9",
     "vectors": "a70a18f7c736534807cad08cfab7240f5ca73cd2621e9a34d33536ad1040baa3",
-    "other": "f3f44ba1cf43c9255f9beda712f2dd42ea4c486caef69044ffc7091e941c4573"
+    "other": "22fc0a02bf89cd882cb88fbb50f7673ce83959b4c3e51101032b51681c8fe4a8"
   },
   "deps": {
     "intrinsic-manifest-v3": {
@@ -30,7 +30,7 @@
     "Cargo.toml": "6eee5e7901c85a7842bd6ea2b6ec670575be388550dfd6d73485624c722a9875",
     "check/adv-exact-metadata-queries.rs": "4872b1be959ebe6732af7f9cffa9bcad31fa560dc072659610b7a298cc047f5c",
     "check/checks.rs": "57c43f1448cf8e95f96d27c178852f9254c34e881916006f21cad8c7367d4f91",
-    "check/inputs.sha256": "9fbfcbaee5c46bed5a0a1445cbf401a83ba4b4a1f9d85ae196692c1d16559e71",
+    "check/inputs.sha256": "2a0a7829707789989a0d1210494e10efd0755dcf83d3ba1b8975fb5200e1353e",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "839a21b110752884dd4d2d5c71cef9da18f1c73a1db3e8b818161f27e43391fc"
   },

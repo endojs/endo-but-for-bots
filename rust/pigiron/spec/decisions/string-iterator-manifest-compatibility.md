@@ -2,7 +2,7 @@
 id: string-iterator-manifest-compatibility
 kind: decision
 status: decided
-affects: [INTRINSIC-V4-ID-1, INTRINSIC-V4-SHAPE-1, INTRINSIC-V4-CLOSED-1, INTRINSIC-V4-GLOBALS-1]
+affects: [INTRINSIC-V4-ID-1, INTRINSIC-V4-SHAPE-1, INTRINSIC-V4-CLOSED-1, INTRINSIC-V4-GLOBALS-1, INTRINSIC-V4-HOST-1]
 sources:
   - upstream:ecma262
   - upstream:ecma262-integrity
@@ -18,6 +18,8 @@ on its own StringIteratorPrototype, linked to the shared Iterator prototype.
 Keep v3 available under its existing selectors and bridge its canonical
 identities into v4. Use the v3 global recipes, symbol identities and protected
 names in v4.
+The consumer can instantiate this metadata with the existing browser host imports.
+Initializing a shared table has no need for host entropy.
 
 ## Alternatives
 
