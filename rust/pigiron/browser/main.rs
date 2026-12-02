@@ -6,16 +6,17 @@ use pigiron::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
-        StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT,
-        FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT,
-        STRING_ITERATORS_FORMAT,
+        StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
+        EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+        PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_exception_compartment, create_for_in_compartment,
-        create_iterator_compartment, create_map_iteration_compartment,
-        create_promise_methods_compartment, create_string_iterator_compartment, run_delivery,
-        DeliveryProgress, Endowment, FuelAccounting,
+        create_bindings_compartment, create_bound_functions_compartment,
+        create_exception_compartment, create_for_in_compartment, create_iterator_compartment,
+        create_map_iteration_compartment, create_promise_methods_compartment,
+        create_string_iterator_compartment, run_delivery, DeliveryProgress, Endowment,
+        FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -58,6 +59,10 @@ mod promise_methods {
 
 mod for_in {
     include!("for-in-fixture.rs");
+}
+
+mod bound_functions {
+    include!("bound-functions-fixture.rs");
 }
 
 struct Fixture {
@@ -142,6 +147,14 @@ const FOR_IN: Fixture = Fixture {
     setup: for_in::SETUP,
     settle: for_in::SETTLE,
     verify: for_in::VERIFY,
+};
+
+const BOUND_FUNCTIONS: Fixture = Fixture {
+    profile: ScriptProfile::BoundFunctions,
+    format: BOUND_FUNCTIONS_FORMAT,
+    setup: bound_functions::SETUP,
+    settle: bound_functions::SETTLE,
+    verify: bound_functions::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -237,6 +250,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             create_promise_methods_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::ForIn => create_for_in_compartment(&mut group, COMPARTMENT, &endowments),
+        ScriptProfile::BoundFunctions => {
+            create_bound_functions_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -262,6 +278,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::StringIterators
             | ScriptProfile::PromiseMethods
             | ScriptProfile::ForIn
+            | ScriptProfile::BoundFunctions
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -370,6 +387,7 @@ fn main() {
         Some("string-iterators") => &STRING_ITERATORS,
         Some("promise-methods") => &PROMISE_METHODS,
         Some("for-in") => &FOR_IN,
+        Some("bound-functions") => &BOUND_FUNCTIONS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };

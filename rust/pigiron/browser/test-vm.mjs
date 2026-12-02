@@ -102,6 +102,7 @@ function checkNativeForInTransferFailures(image) {
 }
 
 const expectedOutputs = {
+  'bound-functions': [[110], [8, 112, 17, 113, 114], [115]],
   'for-in': [[102, 103, 107], [8, 90, 101, 104, 105, 106], [108]],
   protected: [
     [1, 2, 3],
@@ -131,19 +132,26 @@ const expectedOutputs = {
     [27, 37, 57, 77],
   ],
 };
+const profiles = [
+  'async',
+  'protected',
+  'bindings',
+  'iterators',
+  'binary',
+  'map',
+  'patterns',
+  'string-iterators',
+  'promise-methods',
+  'for-in',
+  'bound-functions',
+];
+const selection = process.env.PIGIRON_VM_PROFILE;
+if (selection !== undefined && !profiles.includes(selection)) {
+  throw Error(`unknown PIGIRON_VM_PROFILE: ${selection}`);
+}
+const selectedProfiles = selection === undefined ? profiles : [selection];
 const fixtures = new Map(
-  [
-    'async',
-    'protected',
-    'bindings',
-    'iterators',
-    'binary',
-    'map',
-    'patterns',
-    'string-iterators',
-    'promise-methods',
-    'for-in',
-  ].map(profile => {
+  selectedProfiles.map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
@@ -154,6 +162,7 @@ const fixtures = new Map(
         'string-iterators',
         'promise-methods',
         'for-in',
+        'bound-functions',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -264,6 +273,7 @@ try {
       'string-iterators',
       'promise-methods',
       'for-in',
+      'bound-functions',
     ].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {

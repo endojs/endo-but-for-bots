@@ -37,6 +37,7 @@ const coldReadPrefix = {
   'string-iterators': new Uint8Array([0x15]),
   'promise-methods': finallyPrefix,
   'for-in': encoder.encode('script-for-in-cursor/'),
+  'bound-functions': encoder.encode('script-bound-function/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -551,6 +552,7 @@ try {
                 'string-iterators',
                 'promise-methods',
                 'for-in',
+                'bound-functions',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -660,11 +662,18 @@ try {
       evidence.browserExport = transferWire(
         await source.exportCheckpoint('pending'),
       );
-      if (['string-iterators', 'promise-methods', 'for-in'].includes(profile)) {
+      if (
+        [
+          'string-iterators',
+          'promise-methods',
+          'for-in',
+          'bound-functions',
+        ].includes(profile)
+      ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
         if (profile === 'string-iterators') checkStringPoints(image, true);
         else if (profile === 'for-in') checkForInPoints(image);
-        else checkPromisePoints(image);
+        else if (profile === 'promise-methods') checkPromisePoints(image);
         if (
           canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
           canonical(fixture.nativeExport)
@@ -689,6 +698,7 @@ try {
           'string-iterators',
           'promise-methods',
           'for-in',
+          'bound-functions',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -999,7 +1009,8 @@ try {
         }
         evidence.nativeToBrowser = observation;
       } else {
-        const retryTransfer = profile === 'for-in' && phase === 'resume';
+        const retryTransfer =
+          ['for-in', 'bound-functions'].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
           profile,
