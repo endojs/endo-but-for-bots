@@ -11,8 +11,8 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_binding_pattern_compartment, create_string_iterator_compartment,
-        evaluate, DeliveryProgress, Evaluation, GuestError,
+        compartment_global, create_binding_pattern_compartment, create_promise_methods_compartment,
+        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -191,6 +191,9 @@ fn create_compartment(
         ScriptProfile::StringIterators => {
             create_string_iterator_compartment(group, compartment, &[])
         }
+        ScriptProfile::PromiseMethods => {
+            create_promise_methods_compartment(group, compartment, &[])
+        }
         _ => unreachable!("unsupported conformance profile"),
     }
     .map_err(harness_error)
@@ -205,6 +208,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         None => ScriptProfile::BindingPatterns,
         Some(value) if value.as_u64() == Some(8) => ScriptProfile::BindingPatterns,
         Some(value) if value.as_u64() == Some(9) => ScriptProfile::StringIterators,
+        Some(value) if value.as_u64() == Some(10) => ScriptProfile::PromiseMethods,
         Some(_) => return Err(harness_error("unsupported Script profile")),
     };
 
@@ -333,10 +337,24 @@ mod tests {
             run(&request),
             Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":true}))
         );
-        request["scriptProfile"] = json!(10);
+        request["scriptProfile"] = json!(11);
         assert_eq!(
             run(&request),
             Err(harness_error("unsupported Script profile"))
+        );
+    }
+
+    #[test]
+    fn profile_ten_runs_cleanup_before_reporting_completion() {
+        let request = json!({
+            "scriptProfile": 10,
+            "async": true,
+            "harness": ["let trace = '';"],
+            "source": "Promise.reject(7).finally(() => { trace += 'f'; }).catch(e => { if (e === 7 && trace === 'f') print('Test262:AsyncTestComplete'); });"
+        });
+        assert_eq!(
+            run(&request),
+            Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":true}))
         );
     }
 

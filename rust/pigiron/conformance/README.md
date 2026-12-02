@@ -156,6 +156,8 @@ cross-global setup with species semantics.
 
 | Run | Attempted | Passed | Unimplemented | Harness error |
 | --- | ---: | ---: | ---: | ---: |
+| Profile 10 native, full selection | 38,364 | 162 | 21,122 | 17,080 |
+| Profile 10 native and Chrome, each, `promise-methods-development` | 43 | 0 | 8 | 35 |
 | Profile 9 native, full selection | 38,364 | 89 | 21,195 | 17,080 |
 | Profile 9 native and Chrome, each, `string-iterator-development` | 17 | 0 | 1 | 16 |
 | Profile 8 native, full selection | 38,364 | 89 | 21,195 | 17,080 |
@@ -165,6 +167,28 @@ cross-global setup with species semantics.
 | Profile 6 native with synchronous for-of, full selection | 38,364 | 88 | 22,458 | 15,818 |
 | Profile 6 native and Chrome, each, `language-development` | 18 | 2 | 3 | 13 |
 | Earlier profile 5 native and Chrome, each, `arrow-development` | 8 | 4 | 0 | 4 |
+
+The profile 10 native run matched every case row of the combined profile 9 run.
+All 162 passes were parse-negative cases.
+The focused Promise run selected all 14 catch and 29 finally cases from the pinned corpus.
+Both adapters reported the same outcomes and replies after removing the browser
+user-agent field. The 35 harness errors occurred in upstream `sta.js` before the
+test bodies, and eight cases required unimplemented language features.
+Separate PigIron integration tests exercise the methods with the locked intrinsics.
+
+The profile 10 development builds were based on `274a7e956`.
+The selector digest recorded by the runner was
+`bd2afd410af80e93bf92aaaced0835ee08856f613250d4f48081fa5500e6977d`.
+The binary SHA-256 digests were
+`d61324264c0929ac412e45707e4b555eeb9c0157b765144713d714e2d26c0c0d` for native
+and `6fcfacfe11740c63b50d2b053840d90a2f1ed5acf7106ae74d7b8aeeb4318767` for Wasm.
+The reports under `/private/tmp/pigiron-profile10-official` identify the exact inputs.
+
+| Profile 10 report | SHA-256 |
+| --- | --- |
+| `full-native.json` | `2b069d80f09601e6891a0064557c464936ebbfeb8f3e0c9c2770c721befaa2a7` |
+| `shard-native.json` | `fce5ae95592360774ba67e1565adcf38d4ae23f4d7bce3653a4d064cf3e0e1c8` |
+| `shard-chrome.json` | `c4b11d9c7b516110c0f058b698f8692df2dc372fee03aa6dbca54b04a2afeed8` |
 
 The profile 9 release binaries were built from a frozen working-tree snapshot based on
 `6e7796eeb3f4768ecadf9a26142fbf12f3c44209` at

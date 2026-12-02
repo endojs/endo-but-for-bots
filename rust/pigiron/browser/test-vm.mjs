@@ -28,6 +28,52 @@ const native = command => {
   }
   return JSON.parse(run.stdout).result;
 };
+/** @import { WireTransfer } from './transfer-fixture.mjs' */
+
+/** @param {WireTransfer} image */
+function checkNativePromiseTransferFailures(image) {
+  const prefix = new TextEncoder().encode('script-promise-finally/');
+  const malformed = structuredClone(image);
+  const wrapper = malformed.points.find(
+    ([[space, key], record]) =>
+      space === 3 &&
+      record.length === 25 &&
+      prefix.every((byte, index) => key[index] === byte),
+  );
+  if (!wrapper) throw Error('missing Promise wrapper in browser checkpoint');
+  wrapper[1].fill(0, 9, 17);
+
+  const wrongMetadata = structuredClone(image);
+  const constructor = wrongMetadata.points.find(
+    ([[space, key], record]) =>
+      space === 1 && key[0] === 1 && record[0] === 0x0e,
+  );
+  if (!constructor)
+    throw Error('missing constructible closure in browser checkpoint');
+  constructor[1].push(0);
+
+  const downgrade = structuredClone(image);
+  downgrade.head.formatVersion = '9';
+  for (const entry of downgrade.history) entry.head.formatVersion = '9';
+  for (const [transfer, diagnostic] of /** @type {const} */ ([
+    [malformed, 'zero Promise finally capture identity'],
+    [wrongMetadata, 'invalid constructible closure metadata'],
+    [downgrade, 'invalid constructible closure metadata'],
+  ])) {
+    const reply = native({
+      command: 'nativeImport',
+      profile: 'promise-methods',
+      transfer,
+    });
+    if (typeof reply.error !== 'string' || !reply.error.includes(diagnostic)) {
+      throw Error(
+        `native import did not reject the malformed Promise checkpoint: ${diagnostic}`,
+      );
+    }
+  }
+  return 3;
+}
+
 const expectedOutputs = {
   protected: [
     [1, 2, 3],
@@ -38,6 +84,11 @@ const expectedOutputs = {
   iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
   binary: [[41], [8, 42], [43]],
   map: [[51], [8, 52, 53], [54]],
+  'promise-methods': [
+    [71, 71, 71, 71, 72, 73],
+    [8, 90, 84, 85, 86, 71, 81, 82, 83, 88, 76, 87],
+    [91, 92, 93, 94, 95],
+  ],
   'string-iterators': [
     [61, 62],
     [8, 90, 63, 64, 65],
@@ -62,13 +113,18 @@ const fixtures = new Map(
     'map',
     'patterns',
     'string-iterators',
+    'promise-methods',
   ].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
       profile,
       shortBudget: control.resume.settle.consumed - 1,
-      shortSetupBudget: ['patterns', 'string-iterators'].includes(profile)
+      shortSetupBudget: [
+        'patterns',
+        'string-iterators',
+        'promise-methods',
+      ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
     });
@@ -171,9 +227,12 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
-    for (const phase of ['protected', 'patterns', 'string-iterators'].includes(
-      executionProfile,
-    )
+    for (const phase of [
+      'protected',
+      'patterns',
+      'string-iterators',
+      'promise-methods',
+    ].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {
       const report = new Promise(resolve => {
@@ -251,11 +310,16 @@ try {
             `browser-to-native transfer did not preserve resume parity: ${JSON.stringify(result)}`,
           );
         }
+        const rejected =
+          executionProfile === 'promise-methods'
+            ? checkNativePromiseTransferFailures(browserExport)
+            : undefined;
         console.log(
           JSON.stringify({
             profile: executionProfile,
             phase: 'browserToNative',
             result,
+            rejected,
           }),
         );
       }

@@ -199,6 +199,15 @@ the exact UTF-16 output, and the original bytecode. Settlement used 348 credits 
 each target, and 347 rolled back. A [heap test](src/heap/string_iterator.rs) traces
 each yield through a maximum-length 65,536-unit string, checking the exact key and byte
 bound for every read, including repeated exhaustion.
+The [format 10 fixture](browser/promise-methods-fixture.rs) retains Promise
+`finally` wrappers, their captured callbacks, and the settlement functions from
+custom Promise constructors across a suspended async frame.
+Native and Chrome restored the same ordered outputs in both transfer directions.
+Setup, settlement and verification used 2,212, 929 and 760 credits respectively.
+Setup and settlement each rolled back one credit short and replayed at the exact
+budget. Restore and verification compiled no guest source.
+The [official Test262 results](conformance/README.md) report the separate
+strict-script compatibility measurements and the outstanding harness failure.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

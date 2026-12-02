@@ -7,13 +7,14 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT,
-        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, STRING_ITERATORS_FORMAT,
+        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
         create_bindings_compartment, create_exception_compartment, create_iterator_compartment,
-        create_map_iteration_compartment, create_string_iterator_compartment, run_delivery,
-        DeliveryProgress, Endowment, FuelAccounting,
+        create_map_iteration_compartment, create_promise_methods_compartment,
+        create_string_iterator_compartment, run_delivery, DeliveryProgress, Endowment,
+        FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -48,6 +49,10 @@ mod patterns {
 
 mod string_iterators {
     include!("string-iterator-fixture.rs");
+}
+
+mod promise_methods {
+    include!("promise-methods-fixture.rs");
 }
 
 struct Fixture {
@@ -116,6 +121,14 @@ const STRING_ITERATORS: Fixture = Fixture {
     setup: string_iterators::SETUP,
     settle: string_iterators::SETTLE,
     verify: string_iterators::VERIFY,
+};
+
+const PROMISE_METHODS: Fixture = Fixture {
+    profile: ScriptProfile::PromiseMethods,
+    format: PROMISE_METHODS_FORMAT,
+    setup: "",
+    settle: promise_methods::SETTLE,
+    verify: promise_methods::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -207,10 +220,20 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::StringIterators => {
             create_string_iterator_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::PromiseMethods => {
+            create_promise_methods_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
-    for source in [OUT, fixture.setup, EARLIER, fixture.settle, fixture.verify] {
+    let promise_setup;
+    let setup_source = if fixture.profile == ScriptProfile::PromiseMethods {
+        promise_setup = promise_methods::setup();
+        promise_setup.as_str()
+    } else {
+        fixture.setup
+    };
+    for source in [OUT, setup_source, EARLIER, fixture.settle, fixture.verify] {
         let artifact = compile_artifact_for_profile(source, fixture.profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, fixture.profile).unwrap();
     }
@@ -223,15 +246,25 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::MapIteration
             | ScriptProfile::BindingPatterns
             | ScriptProfile::StringIterators
+            | ScriptProfile::PromiseMethods
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
     }
+    let mut compile_count = 5;
+    if fixture.profile == ScriptProfile::PromiseMethods {
+        let create =
+            compile_artifact_for_profile(promise_methods::CREATE, fixture.profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &create, fixture.profile).unwrap();
+        execute(&mut group, promise_methods::CREATE);
+        let child = compile_artifact_for_profile(promise_methods::CHILD, fixture.profile).unwrap();
+        admit_guest_compartment(&mut group, COMPARTMENT, "child", &child).unwrap();
+        compile_count += 2;
+    }
     let (setup, setup_exhausted) = match short_setup_budget {
         Some(short) => {
-            let exhausted = exhaust(&mut group, fixture.setup, short);
-            let fuel =
-                execute_with_budget(&mut group, fixture.setup, short.checked_add(1).unwrap());
+            let exhausted = exhaust(&mut group, setup_source, short);
+            let fuel = execute_with_budget(&mut group, setup_source, short.checked_add(1).unwrap());
             assert_eq!(
                 fuel.remaining, 0,
                 "setup retry must consume exactly its budget"
@@ -245,12 +278,11 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
                 BUDGET
             };
             (
-                execute_with_budget(&mut group, fixture.setup, budget),
+                execute_with_budget(&mut group, setup_source, budget),
                 Value::Null,
             )
         }
     };
-    let mut compile_count = 5;
     if fixture.profile == ScriptProfile::Bindings {
         let artifact = compile_artifact_for_profile(bindings::CHILD, fixture.profile).unwrap();
         admit_guest_compartment(&mut group, COMPARTMENT, "child", &artifact).unwrap();
@@ -321,6 +353,7 @@ fn main() {
         Some("map") => &INDEXED_MAP,
         Some("patterns") => &PATTERNS,
         Some("string-iterators") => &STRING_ITERATORS,
+        Some("promise-methods") => &PROMISE_METHODS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -354,10 +387,17 @@ fn main() {
                 LogicalCheckpoint::from_json(&command["transfer"], "native-to-browser");
             json!({"valid": validation.is_ok(), "error": validation.err().map(|error| error.to_string())})
         }
-        Some("damageStringPoint") => {
-            assert_eq!(fixture.profile, ScriptProfile::StringIterators);
+        Some("damageFixturePoint") => {
+            assert!(matches!(
+                fixture.profile,
+                ScriptProfile::StringIterators | ScriptProfile::PromiseMethods
+            ));
             let key = PointKey {
-                space: Space::Heap,
+                space: match command["space"].as_u64() {
+                    Some(1) => Space::Heap,
+                    Some(3) => Space::Execution,
+                    _ => panic!("unrecognized damage point namespace"),
+                },
                 key: serde_json::from_value(command["key"].clone()).unwrap(),
             };
             let change = if command["record"].is_null() {

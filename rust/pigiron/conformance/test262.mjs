@@ -502,16 +502,15 @@ const main = async () => {
   });
   if (!values.corpus || (!values.inventory && !values.engine)) {
     throw Error(
-      'Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile 8|9] [--shard NAME | --case PATH#VARIANT] [--report PATH]',
+      'Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile 8|9|10] [--shard NAME | --case PATH#VARIANT] [--report PATH]',
     );
   }
   const scriptProfile = values['script-profile'];
   if (
     scriptProfile !== undefined &&
-    scriptProfile !== '8' &&
-    scriptProfile !== '9'
+    !['8', '9', '10'].includes(scriptProfile)
   )
-    throw Error('Script profile must be 8 or 9');
+    throw Error('Script profile must be 8, 9, or 10');
   const timeout = Number(values.timeout);
   if (!Number.isInteger(timeout) || timeout <= 0)
     throw Error('Timeout must be a positive integer in milliseconds');

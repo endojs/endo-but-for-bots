@@ -19,6 +19,7 @@ const module = await WebAssembly.compileStreaming(
 const encoder = new TextEncoder();
 const pendingPrefix = encoder.encode('script-async-pending/');
 const patternPrefix = encoder.encode('script-async-binding-iterator/');
+const finallyPrefix = encoder.encode('script-promise-finally/');
 const coldReadPrefix = {
   async: encoder.encode('script-async-frame/'),
   protected: pendingPrefix,
@@ -28,6 +29,7 @@ const coldReadPrefix = {
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
+  'promise-methods': finallyPrefix,
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -204,9 +206,25 @@ async function checkMalformedStringCheckpoint(authorize) {
       oversized: true,
     },
   ];
+  await checkDamagedPoints(image, cases, authorize);
+  return cases.length;
+}
+
+/**
+ * @typedef {{name: string, key: number[], space?: number, record: number[] | null,
+ *   diagnostic: string, rejectTransfer?: boolean, oversized?: boolean}} DamageCase
+ */
+
+/**
+ * @param {WireTransfer} image
+ * @param {DamageCase[]} cases
+ * @param {(image: Transfer) => Promise<boolean>} authorize
+ */
+async function checkDamagedPoints(image, cases, authorize) {
   for (const {
     name,
     key,
+    space = 1,
     record,
     diagnostic,
     rejectTransfer,
@@ -228,14 +246,15 @@ async function checkMalformedStringCheckpoint(authorize) {
         throw Error(`could not install the valid ${name} fixture`);
       }
       const damaged = await runVm(module, corrupt, {
-        command: 'damageStringPoint',
+        command: 'damageFixturePoint',
         profile,
         key,
+        space,
         record,
       });
       const before = transferWire(await corrupt.exportCheckpoint('damaged'));
       if (rejectTransfer && (await authorize(decodeTransfer(before)))) {
-        throw Error(`transfer accepted malformed String Iterator ${name}`);
+        throw Error(`transfer accepted malformed fixture point ${name}`);
       }
       trace.length = 0;
       const result = await runVm(module, corrupt, {
@@ -246,7 +265,7 @@ async function checkMalformedStringCheckpoint(authorize) {
       if (oversized) {
         const idbKey = canonical([
           image.lineage,
-          1,
+          space,
           key.map(byte => byte.toString(16).padStart(2, '0')).join(''),
         ]);
         const reads = trace.filter(
@@ -268,14 +287,225 @@ async function checkMalformedStringCheckpoint(authorize) {
         canonical(result.state) !== canonical(damaged) ||
         canonical(before) !== canonical(after)
       ) {
-        throw Error(
-          `malformed String Iterator ${name} was not rejected safely`,
-        );
+        throw Error(`malformed fixture point ${name} was not rejected safely`);
       }
     } finally {
       corrupt.close();
     }
   }
+}
+
+const capabilityPrefix = encoder.encode('script-promise-capability/');
+const promiseValuePrefix = encoder.encode('script-promise-value/');
+const promiseCatchReference = new Uint8Array([
+  7,
+  17,
+  ...encoder.encode('Promise.prototype.catch'),
+]);
+
+/** @param {number[]} key @param {Uint8Array} prefix */
+const begins = (key, prefix) =>
+  prefix.every((byte, index) => key[index] === byte);
+
+/** @param {WireTransfer} image */
+function checkPromisePoints(image) {
+  /** @param {number} space @param {number[]} key */
+  const read = (space, key) => {
+    const expected = canonical([space, key]);
+    const point = image.points.find(
+      ([identity]) => canonical(identity) === expected,
+    );
+    if (!point) throw Error('missing Promise fixture point');
+    return point[1];
+  };
+  const scopePrefix = encoder.encode('script-async-scope/');
+  const scopes = image.points.filter(
+    ([[space, key], record]) =>
+      space === 3 && begins(key, scopePrefix) && record[0] === 1,
+  );
+  const lexicalPrefix = encoder.encode('script-scope/');
+  const frameFunctions = [
+    'wrapper',
+    'valueContinuation',
+    'throwContinuation',
+  ].map((name, index) => {
+    const match = scopes.find(([, scope]) =>
+      image.points.some(
+        ([[space, key]]) =>
+          space === 3 &&
+          canonical(key) ===
+            canonical([
+              ...lexicalPrefix,
+              ...scope.slice(1),
+              ...encoder.encode(name),
+            ]),
+      ),
+    );
+    if (!match) throw Error(`missing suspended scope for ${name}`);
+    const binding = read(3, [
+      ...lexicalPrefix,
+      ...match[1].slice(1),
+      ...encoder.encode(name),
+    ]);
+    if (binding.length !== 10 || binding[0] !== 3 || binding[1] !== 6) {
+      throw Error(`expected an initialized function object in ${name}`);
+    }
+    const id = binding.slice(2);
+    const key = [...finallyPrefix, ...id];
+    const record = read(3, key);
+    if (
+      canonical(read(1, [1, ...id])) !== '[13]' ||
+      record[0] !== [0, 2, 3][index] ||
+      record.length !== (index === 0 ? 25 : 17)
+    ) {
+      throw Error(
+        `invalid suspended native Promise function record for ${name}`,
+      );
+    }
+    return { id, key, record };
+  });
+  const generic = image.points.filter(
+    ([[space, key], record]) =>
+      space === 3 &&
+      begins(key, capabilityPrefix) &&
+      record.length === 25 &&
+      record[0] === 1,
+  );
+  /** @param {number[]} slots @param {number} offset */
+  const captureKey = (slots, offset) => [
+    ...promiseValuePrefix,
+    ...slots.slice(offset, offset + 8),
+  ];
+  if (
+    generic.length !== 3 ||
+    !generic.some(([, record]) =>
+      [9, 17].every(offset => read(3, captureKey(record, offset))[0] === 7),
+    ) ||
+    !image.points.some(
+      ([[space, key], record]) =>
+        space === 3 &&
+        begins(key, finallyPrefix) &&
+        record.length === 25 &&
+        read(3, captureKey(record, 9))[0] === 7,
+    )
+  ) {
+    throw Error('missing generic capabilities or captured native callables');
+  }
+  const [, firstCapability] = generic[0];
+  const resolver = read(3, captureKey(firstCapability, 9));
+  if (
+    resolver[0] !== 6 ||
+    canonical(read(1, [1, ...resolver.slice(1)])) !== '[14]'
+  ) {
+    throw Error('generic guest resolver lacks exact constructible metadata');
+  }
+  return {
+    wrapper: frameFunctions[0],
+    capabilityResult: captureKey(firstCapability, 1),
+    resolverMetadata: [1, ...resolver.slice(1)],
+    captureKey,
+  };
+}
+
+/** @param {(image: Transfer) => Promise<boolean>} authorize */
+async function checkMalformedPromiseCheckpoint(authorize) {
+  const image = /** @type {WireTransfer} */ (fixture.nativeExport);
+  const badEndowment = structuredClone(image);
+  const endowment = badEndowment.points.find(
+    ([[space, key], record]) =>
+      space === 3 &&
+      begins(key, promiseValuePrefix) &&
+      record[0] === 7 &&
+      record[1] === 8,
+  );
+  if (!endowment) throw Error('missing native ByteOut capture');
+  endowment[1][endowment[1].length - 1] ^= 1;
+  if (await authorize(decodeTransfer(badEndowment))) {
+    throw Error(
+      'transfer accepted a ByteOut capture with no matching authority',
+    );
+  }
+  const { wrapper, capabilityResult, resolverMetadata, captureKey } =
+    checkPromisePoints(image);
+  /** @type {DamageCase[]} */
+  const cases = [
+    {
+      name: 'finally-tag',
+      key: wrapper.key,
+      space: 3,
+      record: [255, ...wrapper.record.slice(1)],
+      diagnostic: 'invalid Promise finally function record',
+      rejectTransfer: true,
+    },
+    {
+      name: 'finally-size',
+      key: wrapper.key,
+      space: 3,
+      record: [...wrapper.record, 0],
+      diagnostic: 'browser store outcome: corrupt',
+      rejectTransfer: true,
+      oversized: true,
+    },
+    {
+      name: 'finally-home',
+      key: wrapper.key,
+      space: 3,
+      record: [
+        wrapper.record[0],
+        ...wrapper.record.slice(1, 8),
+        255,
+        ...wrapper.record.slice(9),
+      ],
+      diagnostic: 'missing Promise job compartment',
+      rejectTransfer: true,
+    },
+    {
+      name: 'finally-owner',
+      key: [1, ...wrapper.id],
+      record: [4],
+      diagnostic: 'missing function record',
+      rejectTransfer: true,
+    },
+    {
+      name: 'finally-missing-callback',
+      key: captureKey(wrapper.record, 9),
+      space: 3,
+      record: null,
+      diagnostic: 'missing required Promise record',
+      rejectTransfer: true,
+    },
+    {
+      name: 'finally-callback-kind',
+      key: captureKey(wrapper.record, 9),
+      space: 3,
+      record: [0],
+      diagnostic: 'invalid Promise finally wrapper captures',
+      rejectTransfer: true,
+    },
+    {
+      name: 'finally-constructor-kind',
+      key: captureKey(wrapper.record, 17),
+      space: 3,
+      record: [0],
+      diagnostic: 'invalid Promise finally wrapper captures',
+      rejectTransfer: true,
+    },
+    {
+      name: 'capability-result-kind',
+      key: capabilityResult,
+      space: 3,
+      record: [0],
+      diagnostic: 'invalid generic Promise capability result',
+      rejectTransfer: true,
+    },
+    {
+      name: 'constructible-disagreement',
+      key: resolverMetadata,
+      record: [4],
+      diagnostic: 'closure metadata disagrees with verified constructor kind',
+    },
+  ];
+  await checkDamagedPoints(image, cases, authorize);
   return cases.length;
 }
 
@@ -309,7 +539,9 @@ try {
             shortBudget,
             shortSetupBudget:
               vat === 'retry' &&
-              ['patterns', 'string-iterators'].includes(profile)
+              ['patterns', 'string-iterators', 'promise-methods'].includes(
+                profile,
+              )
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
           },
@@ -418,14 +650,15 @@ try {
       evidence.browserExport = transferWire(
         await source.exportCheckpoint('pending'),
       );
-      if (profile === 'string-iterators') {
+      if (['string-iterators', 'promise-methods'].includes(profile)) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
-        checkStringPoints(image, true);
+        if (profile === 'string-iterators') checkStringPoints(image, true);
+        else checkPromisePoints(image);
         if (
           canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
           canonical(fixture.nativeExport)
         ) {
-          throw Error('native and browser String Iterator seed records differ');
+          throw Error('native and browser seed records differ');
         }
       }
     } finally {
@@ -439,7 +672,12 @@ try {
     try {
       if (
         phase ===
-        (['protected', 'patterns', 'string-iterators'].includes(profile)
+        ([
+          'protected',
+          'patterns',
+          'string-iterators',
+          'promise-methods',
+        ].includes(profile)
           ? 'abort'
           : 'resume')
       ) {
@@ -490,6 +728,7 @@ try {
             'map',
             'patterns',
             'string-iterators',
+            'promise-methods',
           ].includes(profile)
         ) {
           const wrongHistory = structuredClone(
@@ -502,8 +741,12 @@ try {
           );
           if (!ancestor) throw Error('expected a non-leaf checkpoint revision');
           const otherFormat =
-            { map: '6', patterns: '7', 'string-iterators': '8' }[profile] ??
-            '3';
+            {
+              map: '6',
+              patterns: '7',
+              'string-iterators': '8',
+              'promise-methods': '9',
+            }[profile] ?? '3';
           ancestor.head.formatVersion = otherFormat;
           const profileMismatch = structuredClone(fixture.nativeExport);
           // Keep the identity and bytes of every artifact valid while changing
@@ -537,6 +780,90 @@ try {
                     !(key[0] === 1 && record[0] === 0x0c)),
               ),
             };
+          }
+          if (profile === 'promise-methods') {
+            const recordMismatch = await runVm(module, target, {
+              command: 'validateTransfer',
+              profile,
+              transfer: profileMismatch,
+            });
+            if (
+              recordMismatch.valid ||
+              !recordMismatch.error.includes('constructible closure metadata')
+            ) {
+              throw Error(
+                'checkpoint format 9 accepted constructible closure metadata',
+              );
+            }
+            const wrapperMismatch = {
+              ...profileMismatch,
+              points: profileMismatch.points.map(([identity, record]) =>
+                identity[0] === 1 && identity[1][0] === 1 && record[0] === 0x0e
+                  ? [identity, [4]]
+                  : [identity, record],
+              ),
+            };
+            const wrapperCheck = await runVm(module, target, {
+              command: 'validateTransfer',
+              profile,
+              transfer: wrapperMismatch,
+            });
+            if (
+              wrapperCheck.valid ||
+              !wrapperCheck.error.includes('Promise finally function metadata')
+            ) {
+              throw Error(
+                'checkpoint format 9 accepted native Promise wrapper metadata',
+              );
+            }
+            artifactMismatch = {
+              ...wrapperMismatch,
+              points: wrapperMismatch.points
+                .filter(
+                  ([[space, key], record]) =>
+                    !(
+                      space === 3 &&
+                      (begins(key, finallyPrefix) ||
+                        (begins(key, capabilityPrefix) && record.length === 25))
+                    ),
+                )
+                .map(([identity, record]) =>
+                  identity[0] === 1 &&
+                  identity[1][0] === 1 &&
+                  record[0] === 0x0d
+                    ? [identity, [4]]
+                    : [identity, record],
+                ),
+            };
+          }
+          if (profile === 'promise-methods') {
+            const orphaned = await runVm(module, target, {
+              command: 'validateTransfer',
+              profile,
+              transfer: artifactMismatch,
+            });
+            if (
+              orphaned.valid ||
+              !orphaned.error.includes('unknown intrinsic identity')
+            ) {
+              throw Error(
+                'format 9 accepted an orphaned Promise catch capture',
+              );
+            }
+            const points = artifactMismatch.points.filter(
+              ([[space, key], record]) =>
+                !(
+                  space === 3 &&
+                  begins(key, promiseValuePrefix) &&
+                  begins(record, promiseCatchReference)
+                ),
+            );
+            if (points.length !== artifactMismatch.points.length - 1) {
+              throw Error(
+                'expected one new native reference in Promise captures',
+              );
+            }
+            artifactMismatch = { ...artifactMismatch, points };
           }
           const mismatchCheck = await runVm(module, target, {
             command: 'validateTransfer',
@@ -572,6 +899,10 @@ try {
           evidence.corruptStringPointsRejected =
             await checkMalformedStringCheckpoint(authorize);
         }
+        if (profile === 'promise-methods') {
+          evidence.corruptPromisePointsRejected =
+            await checkMalformedPromiseCheckpoint(authorize);
+        }
         const imported = await target.importCheckpoint(
           decodeTransfer(fixture.nativeExport),
           authorize,
@@ -595,7 +926,7 @@ try {
             ),
         );
         if (
-          profile !== 'string-iterators' &&
+          ['patterns', 'protected'].includes(profile) &&
           pending.length !== (profile === 'patterns' ? 8 : 2)
         ) {
           throw Error('unexpected number of suspended execution records');
