@@ -11,16 +11,26 @@ depends: []
 
 ## Contract
 
-The manifest supplies canonical identities, complete own descriptors, prototype links,
-and initial-global recipes for the first native realm integration slice,
-`locked-realm-bootstrap-v1`.
-The slice targets the existing Map, byte data, ordinary and async function, Promise and
-native error paths and describes the reflection and native confinement shapes used by
-their integration.
-This is the shape to install when wiring the slice, without changing the existing VM
-profiles or claiming that their current behavior implements it.
+The manifest supplies canonical identities, ordered own descriptors, prototype links,
+and initial-global recipes for the staged native realm integration
+`locked-realm-bootstrap-v2`.
+This revision extends `locked-realm-bootstrap-v1` with the Array iterator path,
+the shared Iterator prototype and its constructor, and three Promise static methods.
+The tables below enumerate the entire staged graph, including the inherited bootstrap
+entries.
 The [release inventory](../registries/intrinsic-release.md) tracks the full
 `strict-core-v1` surface.
+
+A VM advertises this revision only after it installs the graph and wires the specified
+dispatch, prototype lookup, heap and fuel behavior.
+Any portable execution profile adopting this revision needs a distinct wire/profile
+tuple and a checkpoint compatibility boundary.
+Existing profiles, including profile 5, keep their original installation and
+validation rules.
+An old artifact, checkpoint, grant or saved continuation cannot acquire the new graph
+by relabeling.
+Validate canonical references against the manifest revision selected by the enclosing
+profile, even when a later revision uses the same spelling for a shared identity.
 
 ```rust
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -95,9 +105,33 @@ pub fn symbols() -> &'static [SymbolId];
 pub fn symbol(name: &str) -> Option<SymbolId>;
 pub fn initial_globals() -> &'static [Global];
 pub fn is_protected(name: &[u16]) -> bool;
+
+pub mod v2 {
+    pub const PROFILE: &str = "locked-realm-bootstrap-v2";
+    pub fn objects() -> &'static [super::Id];
+    pub fn intrinsic(name: &str) -> Option<super::Id>;
+    pub fn object(id: super::Id) -> &'static super::Object;
+    pub fn own_string(id: super::Id, key: &[u16]) -> Option<&'static super::OwnProperty>;
+    pub fn own_symbol(id: super::Id, key: super::SymbolId) -> Option<&'static super::OwnProperty>;
+    pub fn symbols() -> &'static [super::SymbolId];
+    pub fn symbol(name: &str) -> Option<super::SymbolId>;
+    pub fn initial_globals() -> &'static [super::Global];
+    pub fn is_protected(name: &[u16]) -> bool;
+}
 ```
 
-Native dispatch is selected by canonical identity.
+The package-root functions are the v1 API used by existing VM and wire readers.
+Only the explicit v2 module selects v2.
+An identity appearing in both views has the same Id and name in both, including
+under Rust equality and hashing.
+The view selects the descriptor and dispatch metadata for that identity.
+Each view's `object`, `own_string` and `own_symbol` require an Id admitted by
+that view. They panic on misuse with an Id exclusive to another view.
+Decode untrusted names through the selected view's fallible `intrinsic` lookup;
+keep that selection for descriptor lookup, dispatch and global installation.
+Symbols have the same identities and ordered table in both views.
+
+Native dispatch is selected by profile and canonical identity.
 ThrowTypeError is a present internal method, preserving IsCallable or IsConstructor.
 The VM implements calls, constructor semantics, prototype walking, edge charging, and
 getter dispatch with the original receiver. It also implements required primordial
@@ -157,13 +191,16 @@ methods and length zero, `Object.prototype` has an immutable null prototype, and
   canonical functions whose [[Call]] and [[Construct]] throw TypeError.
   Neither is installed as an initial global. Shared harden and lockdown dispatch
   under the realm contract. Runtime compilation is outside this profile.
-- **INTRINSIC-LIBRARY-1** — The profile 5 installation includes the staged String,
-  Array and Function entries below. This unit provides their metadata. The VM
+- **INTRINSIC-LIBRARY-1** — The installation includes the staged String, Array, Iterator,
+  Function and Promise entries below. This unit provides their metadata. The VM
   owns and verifies dispatch, primitive boxing and the corresponding internal slots.
   The [Script library integration registry](../registries/script-bindings-and-operators.md)
-  defines the execution obligations at these native call sites.
+  and the [synchronous iterator registry](../registries/script-iterators.md)
+  define the execution obligations at these native call sites.
+  Resolve and reject use the ECMAScript static methods' constructor receiver and
+  capability semantics, including resolve's same-constructor Promise identity path.
 
-### Shape
+## Version 2 shape
 
 A dash in the prototype column means null. Every property has enumerable and
 configurable false; data properties have writable false.
@@ -184,6 +221,10 @@ length 0, named `get k`. For `get @s` use identity `owner.get [@@s]`
 and name `get [Symbol.s]`. In each case the function is callable,
 nonconstructible, has prototype `Function.prototype`, and has only its own
 length and name in that order.
+`get/set k` adds a length-one setter with identity `owner.set k` and name `set k`
+to the named getter descriptor. For `get/set @s` use setter identity
+`owner.set [@@s]` and name `set [Symbol.s]`. Setters have the same dispatch,
+prototype and own-key shape as getters.
 `@s=value` is a Symbol-keyed data property.
 
 | Identity and policy | Prototype | Own descriptors after metadata |
@@ -197,7 +238,10 @@ length and name in that order.
 | Object ctor(1) | Function.prototype | prototype=Object.prototype, create/2, defineProperty/3, freeze/1, getOwnPropertyDescriptor/2, getPrototypeOf/1, isExtensible/1, isFrozen/1, keys/1, preventExtensions/1, setPrototypeOf/2 |
 | Reflect | Object.prototype | ownKeys/1, @toStringTag="Reflect" |
 | Array ctor(1) | Function.prototype | prototype=Array.prototype |
-| Array.prototype | Object.prototype | length=0, constructor=Array, join/1, map/1 |
+| Array.prototype | Object.prototype | length=0, constructor=Array, entries/0, join/1, keys/0, map/1, values/0, @iterator=Array.prototype.values |
+| ArrayIteratorPrototype | Iterator.prototype | next/0, @toStringTag="Array Iterator" |
+| Iterator new(0) | Function.prototype | prototype=Iterator.prototype |
+| Iterator.prototype | Object.prototype | get/set constructor, @iterator/0, get/set @toStringTag |
 | Map new(0) | Function.prototype | prototype=Map.prototype |
 | Map.prototype | Object.prototype | constructor=Map, delete/1, get/1, has/1, set/2, get size, @toStringTag="Map" |
 | ArrayBuffer new(1) | Function.prototype | prototype=ArrayBuffer.prototype |
@@ -208,7 +252,7 @@ length and name in that order.
 | Uint8Array.prototype | TypedArray.prototype | constructor=Uint8Array, BYTES_PER_ELEMENT=1 |
 | Symbol ctor(0), with ThrowTypeError construct | Function.prototype | prototype=Symbol.prototype, for/1, keyFor/1, then all well-known symbol string properties in symbol enumeration order |
 | Symbol.prototype | Object.prototype | constructor=Symbol, get description, toString/0, valueOf/0, @toPrimitive/1, @toStringTag="Symbol" |
-| Promise new(1) | Function.prototype | prototype=Promise.prototype, get @species |
+| Promise new(1) | Function.prototype | prototype=Promise.prototype, all/1, reject/1, resolve/1, get @species |
 | Promise.prototype | Object.prototype | constructor=Promise, then/2, @toStringTag="Promise" |
 | String ctor(1) | Function.prototype | prototype=String.prototype |
 | String.prototype | Object.prototype | length=0, constructor=String, toString/0, valueOf/0 |
@@ -225,10 +269,29 @@ length and name in that order.
 The native Error expansion uses X = EvalError, RangeError, ReferenceError,
 SyntaxError, TypeError, URIError. Method and getter identities are part of the
 enumerated object set.
+`ArrayIteratorPrototype` names ECMAScript's %ArrayIteratorPrototype%.
+It has no own constructor or Symbol.iterator descriptor.
+`Iterator.prototype.constructor` gets the same Iterator identity as the initial
+global, and its Symbol.toStringTag getter returns "Iterator".
+Their setters use ECMAScript's SetterThatIgnoresPrototypeProperties on the original
+receiver, with `Iterator.prototype` as the home object.
+Calling Iterator or constructing it with Iterator as newTarget throws TypeError.
+A different newTarget uses the standard OrdinaryCreateFromConstructor operation
+with `Iterator.prototype` as the default.
+`Iterator.prototype[@@iterator]` returns its receiver unchanged.
+
+This revision stages the Array native iterator providers, generic borrowing of
+Array methods, the Iterator entries above and Promise.all, Promise.reject and
+Promise.resolve.
+Iterator.from, iterator helpers, Array unscopables, native String, TypedArray and
+keyed-collection iterator providers, and additional Promise operations are pending
+release work. The staged graph has no descriptors or identities for those additions.
+The default Array protocol uses the values function's existing identity. The
+shared iterator identity method is a separate function.
 
 The initial globals in order are `globalThis`, `Infinity`, `NaN`, `undefined`,
 `AggregateError`, `Array`, `ArrayBuffer`, `Compartment`, `Error`,
-`EvalError`, `Map`, `Object`, `Promise`, `RangeError`, `ReferenceError`,
+`EvalError`, `Iterator`, `Map`, `Object`, `Promise`, `RangeError`, `ReferenceError`,
 `Reflect`, `String`, `Symbol`, `SyntaxError`, `TypeError`, `Uint8Array`, `URIError`,
 `harden`, and `lockdown`.
 `Infinity` is NumberBits(0x7ff0000000000000), `NaN` is
@@ -236,13 +299,40 @@ NumberBits(0x7ff8000000000000), and `undefined` is Undefined.
 `globalThis` is CompartmentGlobal and `Compartment` is CompartmentConstructor.
 The remaining entries are Object values with matching canonical names.
 
+## Version 1 shape
+
+Derive the complete v1 view from the v2 table with these precise changes:
+
+- Array.prototype has only length, constructor, join and map, in that order.
+  Drop the entries, keys and values function identities and the Symbol.iterator
+  alias descriptor.
+- Drop ArrayIteratorPrototype, Iterator and Iterator.prototype, including their
+  method and accessor function identities.
+- Promise has only length, name, prototype and the Symbol.species accessor,
+  in that order. Drop the all, reject and resolve function identities.
+- Remove Iterator from the global recipe list and protected names.
+
+All other rows, references, dispatch policies, ordering, symbols and recipes follow
+the v2 table. The existing checkpoint reference tag and name format are
+profile-specific as defined in the [heap registry](../registries/heap-point-records.md).
+The v1 reader rejects v2-only names in every field that holds a canonical reference.
+V2 may reuse the spelling of a shared canonical reference but must use its own
+enclosing profile tuple. Existing readers reject artifacts and checkpoints carrying
+the v2 execution tuple. A v2 reader cannot treat a v1 checkpoint as a v2 checkpoint.
+
 ## Vectors
 
+Apply the vectors below to v2 unless they explicitly compare the two views.
+
+
 - **INTRINSIC-ID-1** — `Object.prototype`, `Map.prototype.get`,
-  `Promise.get [@@species]`, and `TypedArray.prototype.get byteLength` each resolve,
+  `Promise.get [@@species]`, `ArrayIteratorPrototype.next`, and
+  `TypedArray.prototype.get byteLength` each resolve,
   round-trip through name, and occur once in the sorted enumeration.
   `Reflect.OwnKeys`, `Map.Prototype`, and `Compartment` resolve to None.
   The Map recipe and the Map prototype constructor descriptor refer to the same ID.
+  The Array Symbol.iterator descriptor refers to the values ID, and
+  `Array.prototype[@@iterator]` resolves to None as a canonical name.
 - **INTRINSIC-SHAPE-1** — The Uint8Array constructor's chain continues via
   TypedArray, Function.prototype, and Object.prototype to null. Uint8Array.prototype
   continues via TypedArray.prototype and Object.prototype to null.
@@ -251,7 +341,22 @@ The remaining entries are Object values with matching canonical names.
   Promise's symbol species yields the accessor with getter
   `Promise.get [@@species]` and absent setter.
   The strings "Symbol.species" and the single code unit 0xd800 both miss.
+  Promise's own keys in order are length, name, prototype, all, reject, resolve,
+  then the species symbol. The three static methods have distinct callable,
+  nonconstructible IDs with prototype Function.prototype and only length 1 and
+  their matching names as own properties.
   Promise.prototype's own keys are string constructor, string then, symbol toStringTag.
+  ArrayIteratorPrototype has prototype Iterator.prototype and its only own keys are
+  next and Symbol.toStringTag in that order. The tag is "Array Iterator".
+  Iterator.prototype has prototype Object.prototype and own keys constructor,
+  Symbol.iterator and Symbol.toStringTag, in order. Constructor and Symbol.toStringTag
+  have distinct getter and setter IDs, each callable and nonconstructible, with
+  Function.prototype as prototype. Getters have length zero and setters length one.
+  The iterator identity method and ArrayIteratorPrototype.next both have length zero,
+  are callable and nonconstructible, and have prototype Function.prototype.
+  Iterator's own keys are length, name and prototype, with length zero, name "Iterator"
+  and prototype property Iterator.prototype. Iterator has a throwing call and
+  native construct slot.
   Map has length 0, throwing call and native construct.
   Symbol has native call and throwing construct. The Function.prototype arguments and
   caller descriptors both expose the same ThrowTypeError ID in both accessor slots.
@@ -268,7 +373,7 @@ The remaining entries are Object values with matching canonical names.
   canonical Symbol value and all three flags are false.
 - **INTRINSIC-GLOBALS-1** — Compare the entire ordered binding list and
   its flags. globalThis and Compartment have their distinct recipe variants.
-  Map is the canonical Map ID and NaN has the prescribed bits.
+  Map and Iterator are their canonical IDs and NaN has the prescribed bits.
   Every initial global plus eval and Function passes the protected check.
   Eval, __proto__, map and the code units of Map with a trailing space fail it.
   Neither eval nor Function has an initial recipe.
@@ -281,7 +386,13 @@ The remaining entries are Object values with matching canonical names.
   in order, with values 1, "String", and String.prototype. String.prototype has
   own string keys length, constructor, toString, valueOf, in order. Its length is
   0 and its constructor resolves to the same String ID as the initial global.
-  Array.prototype has own string keys length, constructor, join, map, in order.
+  Array.prototype has own string keys length, constructor, entries, join, keys, map
+  and values, in order, followed by Symbol.iterator.
+  Entries, keys and values are distinct length-zero callable, nonconstructible IDs
+  with own length and name and with prototype Function.prototype.
+  The Array Symbol.iterator alias names the same function object as values.
+  The Iterator.prototype Symbol.iterator method has its own ID and name
+  "[Symbol.iterator]". ArrayIteratorPrototype inherits that method.
   Join, map, call and the hasInstance method each have length 1. Both String
   methods have length 0. All six resolve to distinct callable,
   nonconstructible IDs with prototype Function.prototype and own keys length,
@@ -289,6 +400,30 @@ The remaining entries are Object values with matching canonical names.
   which is "[Symbol.hasInstance]". The string key "Symbol.hasInstance" misses
   on Function.prototype. All descriptors in these shapes have all flags false,
   and all canonical objects in these shapes are nonextensible.
+
+- **INTRINSIC-ID-1** — Compare the exact two profile labels. Resolve shared
+  Array.prototype, Promise, Array.prototype.map and Promise.get [@@species] in
+  both views and compare their IDs and names. The enumeration difference consists
+  of exactly the identities introduced by the v2 rows, with each list independently
+  sorted. V1 rejects each newly introduced identity, including
+  ArrayIteratorPrototype.next, Iterator.prototype.get constructor and Promise.all.
+  Both views still reject the Array alias spelling as a canonical ID.
+- **INTRINSIC-SHAPE-1** — Compare the v1 and v2 descriptors for the same Array.prototype
+  and Promise IDs. Check the exact v1 ordered own-key sequences above. V1 misses
+  Array's iterator symbol and Promise's all, reject and resolve strings.
+  Both versions have the same Promise species getter ID.
+- **INTRINSIC-CLOSED-1** — Check graph closure and freezing independently in v1 and
+  v2. No v1 edge reaches a v2-only identity.
+- **INTRINSIC-GLOBALS-1** — The v2 sequence adds only Iterator between EvalError
+  and Map. V1 omits its binding and returns false for its protected-name query.
+  V2 protects Iterator and both views miss lowercase iterator.
+- **INTRINSIC-LIBRARY-1** — When v2 is wired into an execution profile, traverse
+  from a fresh Array iterator to ArrayIteratorPrototype and Iterator.prototype.
+  Its inherited constructor resolves to the initial Iterator global, its inherited
+  identity method returns the original iterator, and its tag is "Array Iterator".
+  The inherited constructor and tag setters preserve the home descriptors when
+  invoked on a derived receiver. A v1 execution and checkpoint reopen cannot
+  resolve the new globals, descriptors or canonical IDs through the new view.
 
 ## Decisions
 
@@ -315,4 +450,10 @@ The staged library operations use the ECMAScript 2025 clauses for
 [Function.prototype.call](https://262.ecma-international.org/16.0/#sec-function.prototype.call),
 [Function.prototype [ @@hasInstance ]](https://262.ecma-international.org/16.0/#sec-function.prototype-@@hasinstance),
 [Array.prototype.join](https://262.ecma-international.org/16.0/#sec-array.prototype.join)
-and [Array.prototype.map](https://262.ecma-international.org/16.0/#sec-array.prototype.map).
+[Array.prototype.map](https://262.ecma-international.org/16.0/#sec-array.prototype.map),
+[Array iterator objects](https://262.ecma-international.org/16.0/#sec-array-iterator-objects),
+[Iterator constructor](https://262.ecma-international.org/16.0/#sec-iterator-constructor),
+[Iterator prototype](https://262.ecma-international.org/16.0/#sec-properties-of-the-iterator-prototype-object),
+[Promise.all](https://262.ecma-international.org/16.0/#sec-promise.all),
+[Promise.reject](https://262.ecma-international.org/16.0/#sec-promise.reject),
+and [Promise.resolve](https://262.ecma-international.org/16.0/#sec-promise.resolve).

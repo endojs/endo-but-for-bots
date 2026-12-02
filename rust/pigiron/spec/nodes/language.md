@@ -147,6 +147,9 @@ arrow forms and their persistent lexical receiver and arguments behavior.
 
 ## Decisions
 
+The [synchronous iterator registry](../registries/script-iterators.md) describes observable
+ordering and authority for strict `for...of` and `Promise.all`.
+
 - [aot-artifact](../decisions/aot-artifact.md) tracks the profile identity and the boundary
   between the declared language surface and compiled artifacts.
 
