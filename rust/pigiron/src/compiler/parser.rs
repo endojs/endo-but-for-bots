@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, mem};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem,
+};
 
 use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 
@@ -6,7 +9,7 @@ use super::{
     lexer::{Lexeme, Token},
     Binary, Binding,
     CompileError::{self, SourceLimit, Syntax, Unsupported},
-    Function, Op, ScriptProfile, Unary,
+    Destination, Function, Op, Protection, Region, ScriptProfile, TransferKind, Unary,
 };
 
 type Parsed<T> = Result<T, CompileError>;
@@ -66,6 +69,7 @@ enum Infix {
 enum Scope<'a> {
     Script,
     Block,
+    Catch(&'a str),
     Function(&'a BTreeSet<String>),
 }
 
@@ -82,6 +86,25 @@ struct SwitchClause {
     body: Vec<Op>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ScopeAnchor {
+    Lexical(u32),
+    Catch(u32),
+}
+
+#[derive(Default)]
+struct ProtectionLowering {
+    scopes: Vec<ScopeAnchor>,
+    saved: usize,
+    next_scope: u32,
+    next_transfer: u32,
+    used_transfers: BTreeSet<u32>,
+    break_to: Option<u32>,
+    continue_to: Option<u32>,
+    regions: Vec<Option<String>>,
+    destinations: BTreeMap<u32, (ScopeAnchor, usize)>,
+}
+
 pub(super) struct Parser {
     tokens: Vec<Lexeme>,
     profile: ScriptProfile,
@@ -94,6 +117,8 @@ pub(super) struct Parser {
     loop_depth: usize,
     block_depth: usize,
     break_depth: Option<usize>,
+    protected: ProtectionLowering,
+    tables: Vec<Protection>,
 }
 
 impl Parser {
@@ -110,14 +135,22 @@ impl Parser {
             loop_depth: 0,
             block_depth: 0,
             break_depth: None,
+            protected: ProtectionLowering::default(),
+            tables: vec![Protection::default()],
         }
     }
 
-    pub fn script(mut self) -> Parsed<(Vec<Op>, Vec<Function>)> {
-        if self.statement_list(Scope::Script)? {
+    pub fn script(mut self) -> Parsed<(Vec<Op>, Vec<Function>, Vec<Protection>)> {
+        if self.statement_list(Scope::Script)? || self.protected_profile() {
             self.ops.push(Op::ReturnScript);
         }
-        Ok((self.ops, self.functions))
+        self.finish_protected(0);
+        let tables = if self.protected_profile() {
+            self.tables
+        } else {
+            Vec::new()
+        };
+        Ok((self.ops, self.functions, tables))
     }
 
     fn token(&self) -> &Token {
@@ -190,8 +223,7 @@ impl Parser {
     }
 
     fn statement_list(&mut self, scope: Scope<'_>) -> Parsed<bool> {
-        let enter_at = self.ops.len();
-        self.ops.push(Op::EnterScope(Vec::new()));
+        let enter_at = self.enter_scope(Vec::new());
         let mut declarations = ListDeclarations::default();
         let reachable = self.list_items(scope, &mut declarations, false)?;
         if !declarations.lexicals.is_disjoint(&declarations.functions) {
@@ -205,16 +237,21 @@ impl Parser {
                 return Err(Unsupported);
             }
         }
-        self.ops[enter_at] = Op::EnterScope(declarations.bindings);
+        if let Scope::Catch(parameter) = scope {
+            if declarations.lexicals.contains(parameter)
+                || declarations.functions.contains(parameter)
+            {
+                return Err(Syntax);
+            }
+        }
+        self.set_scope_bindings(enter_at, declarations.bindings);
         self.insert_prologue(enter_at + 1, declarations.hoisted);
         match scope {
             Scope::Script if !matches!(self.token(), Token::End) => return Err(Syntax),
             Scope::Script => (),
-            Scope::Block | Scope::Function(_) => self.expect("}")?,
+            _ => self.expect("}")?,
         }
-        if matches!(scope, Scope::Block) && reachable {
-            self.ops.push(Op::LeaveScope);
-        }
+        self.leave_scope(!matches!(scope, Scope::Script | Scope::Function(_)) && reachable);
         Ok(reachable)
     }
 
@@ -235,9 +272,7 @@ impl Parser {
                 self.declarations(&mut declarations.bindings, &mut declarations.lexicals)?;
                 self.semicolon()?;
                 true
-            } else if self.is("function")
-                || self.profile == ScriptProfile::Async && self.async_function()
-            {
+            } else if self.is("function") || self.profile.has_async() && self.async_function() {
                 let is_async = self.eat("async");
                 self.expect("function")?;
                 if self.is("*") {
@@ -248,7 +283,7 @@ impl Parser {
                     return Err(Syntax);
                 }
                 if !declarations.functions.insert(name.clone()) {
-                    return Err(if matches!(scope, Scope::Block) {
+                    return Err(if matches!(scope, Scope::Block | Scope::Catch(_)) {
                         Syntax
                     } else {
                         Unsupported
@@ -271,7 +306,7 @@ impl Parser {
             } else {
                 self.nested(Self::statement)?
             };
-            if !reachable {
+            if !reachable && !self.protected_profile() {
                 self.ops.truncate(start);
             }
             reachable &= falls_through;
@@ -303,14 +338,12 @@ impl Parser {
             return Ok(true);
         }
         if self.eat("{") {
-            self.ops.push(Op::PushCompletion);
+            self.push_completion();
             self.block_depth += 1;
             let result = self.statement_list(Scope::Block);
             self.block_depth -= 1;
             let reachable = result?;
-            if reachable {
-                self.ops.push(Op::MergeCompletion);
-            }
+            self.merge_completion(reachable);
             return Ok(reachable);
         }
         if self.eat("return") {
@@ -359,32 +392,45 @@ impl Parser {
             self.patch(alternate);
             return Ok(true);
         }
+        if self.protected_profile() && self.eat("try") {
+            return self.try_statement();
+        }
         if self.eat("while") {
             self.ops.push(Op::ResetCompletion);
+            let (break_to, continue_to) = self.transfer_ids();
             let start = self.ops.len() as u32;
+            self.transfer_destination(continue_to, TransferKind::Continue);
             let condition = self.condition()?;
             self.lower(condition);
             let end = self.jump(Op::JumpIfFalse(0));
             let body = self.ops.len();
-            if self.loop_body()? {
+            if self.loop_body(break_to, continue_to)? {
                 self.ops.push(Op::Jump(start));
             }
             self.patch(end);
+            self.transfer_destination(break_to, TransferKind::Break);
             self.patch_breaks(body);
             return Ok(true);
         }
         if self.eat("do") {
             self.ops.push(Op::ResetCompletion);
+            let (break_to, continue_to) = self.transfer_ids();
             let start = self.ops.len() as u32;
-            let reachable = self.loop_body()?;
+            let reachable = self.loop_body(break_to, continue_to)?;
             self.expect("while")?;
             let condition = self.condition()?;
-            if reachable {
+            let test_reachable = reachable || self.has_transfer(continue_to);
+            if test_reachable {
+                self.transfer_destination(continue_to, TransferKind::Continue);
                 self.lower(condition);
                 self.ops.push(Op::JumpIfTrue(start));
             }
             self.eat(";");
-            return Ok(self.patch_breaks(start as usize) || reachable);
+            let exits = self.has_transfer(break_to);
+            if exits {
+                self.transfer_destination(break_to, TransferKind::Break);
+            }
+            return Ok(self.patch_breaks(start as usize) || test_reachable || exits);
         }
         if self.eat("for") {
             return self.for_statement();
@@ -393,6 +439,9 @@ impl Parser {
             return self.switch_statement();
         }
         if self.eat("break") {
+            if self.protected_profile() {
+                return self.transfer(TransferKind::Break);
+            }
             let target_depth = self.break_depth.ok_or(Syntax)?;
             self.semicolon()?;
             for _ in target_depth..self.block_depth {
@@ -403,6 +452,10 @@ impl Parser {
             return Ok(false);
         }
         if self.is("continue") {
+            if self.protected_profile() {
+                self.next();
+                return self.transfer(TransferKind::Continue);
+            }
             return Err(if self.loop_depth == 0 {
                 Syntax
             } else {
@@ -431,7 +484,7 @@ impl Parser {
         {
             return Err(Unsupported);
         }
-        if self.profile == ScriptProfile::Async && self.async_function() {
+        if self.profile.has_async() && self.async_function() {
             return Err(Syntax);
         }
         let expression = self.expression(1)?;
@@ -452,6 +505,9 @@ impl Parser {
         // entry indices, then lay out the fragments in dispatch order.
         let enclosing_ops = mem::take(&mut self.ops);
         let enclosing_break_depth = self.break_depth.replace(self.block_depth);
+        let (break_to, _) = self.transfer_ids();
+        let enclosing_break_to = mem::replace(&mut self.protected.break_to, break_to);
+        let switch_scope = self.new_scope();
         let mut declarations = ListDeclarations::default();
         let mut clauses = Vec::new();
         let mut tags = Vec::new();
@@ -480,6 +536,7 @@ impl Parser {
         }
         self.ops = enclosing_ops;
         self.break_depth = enclosing_break_depth;
+        self.protected.break_to = enclosing_break_to;
 
         let plan = plan_switch(&tags).map_err(|error| match error {
             PlanError::DuplicateDefault { .. } => Syntax,
@@ -497,7 +554,7 @@ impl Parser {
             match *step {
                 Step::Discriminant => self.lower(discriminant.take().unwrap()),
                 Step::EnterScope => {
-                    self.ops.push(Op::EnterScope(bindings.take().unwrap()));
+                    self.emit_scope(switch_scope, bindings.take().unwrap());
                     self.ops.extend(hoisted.take().unwrap());
                     self.ops.push(Op::ResetCompletion);
                 }
@@ -529,8 +586,13 @@ impl Parser {
                 }
                 // The wire verifier rejects unreachable instructions. When the
                 // default and every path to the end return, there is no normal exit.
-                Step::LeaveScope if exit_reachable => self.ops.push(Op::LeaveScope),
-                Step::LeaveScope => {}
+                Step::LeaveScope => {
+                    if self.has_transfer(break_to) {
+                        self.transfer_destination(break_to, TransferKind::Break);
+                        exit_reachable = true;
+                    }
+                    self.leave_scope(exit_reachable);
+                }
             }
         }
         for (branch, target) in branches {
@@ -546,10 +608,9 @@ impl Parser {
         let lexical = per_iteration || self.is("const");
         let mut bindings = Vec::new();
         if lexical {
-            let enter_at = self.ops.len();
-            self.ops.push(Op::EnterScope(Vec::new()));
+            let enter_at = self.enter_scope(Vec::new());
             self.declarations(&mut bindings, &mut BTreeSet::new())?;
-            self.ops[enter_at] = Op::EnterScope(bindings.clone());
+            self.set_scope_bindings(enter_at, bindings.clone());
         } else if !self.is(";") {
             if self.is("var") {
                 return Err(Unsupported);
@@ -576,8 +637,9 @@ impl Parser {
         self.expect(")")?;
         let start = if per_iteration {
             self.exit_iteration_scope(&bindings, false);
+            self.leave_scope(false);
             let refresh = self.ops.len() as u32;
-            self.ops.push(Op::EnterScope(bindings.clone()));
+            self.enter_scope(bindings.clone());
             for binding in bindings.iter().rev() {
                 self.ops.push(Op::Initialize(binding.name.clone()));
                 self.ops.push(Op::Pop);
@@ -599,7 +661,13 @@ impl Parser {
         }
         let exit = self.jump(Op::JumpIfFalse(0));
         let body = self.ops.len();
-        if self.loop_body()? {
+        let (break_to, continue_to) = self.transfer_ids();
+        let reachable = self.loop_body(break_to, continue_to)?;
+        let continues = self.has_transfer(continue_to);
+        if reachable || continues {
+            if continues {
+                self.transfer_destination(continue_to, TransferKind::Continue);
+            }
             if per_iteration {
                 self.exit_iteration_scope(&bindings, true);
             } else if let Some(update) = update {
@@ -610,19 +678,33 @@ impl Parser {
         }
         self.patch(exit);
         self.patch_breaks(body);
+        if self.has_transfer(break_to) {
+            self.transfer_destination(break_to, TransferKind::Break);
+        }
         if lexical {
-            self.ops.push(Op::LeaveScope);
+            self.leave_scope(true);
         }
         Ok(true)
     }
 
-    fn loop_body(&mut self) -> Parsed<bool> {
+    fn loop_body(&mut self, break_to: Option<u32>, continue_to: Option<u32>) -> Parsed<bool> {
+        let enclosing_break_to = mem::replace(&mut self.protected.break_to, break_to);
+        let enclosing_continue_to = mem::replace(&mut self.protected.continue_to, continue_to);
+        if self.protected_profile() {
+            self.push_completion();
+        }
         let enclosing_break_depth = self.break_depth.replace(self.block_depth);
         self.loop_depth += 1;
         let result = self.nested(Self::statement);
         self.loop_depth -= 1;
         self.break_depth = enclosing_break_depth;
-        result
+        self.protected.break_to = enclosing_break_to;
+        self.protected.continue_to = enclosing_continue_to;
+        let reachable = result?;
+        if self.protected_profile() {
+            self.merge_completion(reachable);
+        }
+        Ok(reachable)
     }
 
     fn patch_breaks(&mut self, start: usize) -> bool {
@@ -647,6 +729,7 @@ impl Parser {
 
     fn function(&mut self, is_async: bool) -> Parsed<u32> {
         let index = self.functions.len();
+        self.tables.push(Protection::default());
         self.functions.push(Function {
             name: Vec::new(),
             parameters: Vec::new(),
@@ -673,20 +756,24 @@ impl Parser {
         }
         self.expect("{")?;
         let enclosing_ops = mem::take(&mut self.ops);
+        let enclosing_protected = mem::take(&mut self.protected);
         let enclosing_loop_depth = mem::take(&mut self.loop_depth);
         let enclosing_block_depth = mem::take(&mut self.block_depth);
         let enclosing_break_depth = self.break_depth.take();
         self.function_depth += 1;
-        let reachable = self.statement_list(Scope::Function(&names))?;
+        let reachable = self.statement_list(Scope::Function(&names));
         self.function_depth -= 1;
         self.await_allowed = enclosing_await;
         self.loop_depth = enclosing_loop_depth;
         self.block_depth = enclosing_block_depth;
         self.break_depth = enclosing_break_depth;
-        if reachable {
+        let reachable = reachable?;
+        if reachable || self.protected_profile() {
             self.ops.push(Op::Undefined);
             self.ops.push(Op::ReturnFunction);
         }
+        self.finish_protected(index + 1);
+        self.protected = enclosing_protected;
         self.functions[index] = Function {
             name: Vec::new(),
             parameters,
@@ -697,7 +784,7 @@ impl Parser {
     }
 
     fn name_function(&mut self, index: u32, name: impl Iterator<Item = u16>) {
-        if self.profile == ScriptProfile::Async {
+        if self.profile.has_async() {
             self.functions[(index - 1) as usize].name.extend(name);
         }
     }
@@ -749,15 +836,237 @@ impl Parser {
         }
     }
 
+    fn protected_profile(&self) -> bool {
+        self.profile == ScriptProfile::Exception
+    }
+
+    fn new_scope(&mut self) -> Option<u32> {
+        self.protected_profile().then(|| {
+            let id = self.protected.next_scope;
+            self.protected.next_scope += 1;
+            self.protected.scopes.push(ScopeAnchor::Lexical(id));
+            id
+        })
+    }
+
+    fn emit_scope(&mut self, id: Option<u32>, mut bindings: Vec<Binding>) {
+        // The internal anchor travels with its opener when clause fragments and
+        // declaration prologues move. It is stripped before publishing any code.
+        if let Some(id) = id {
+            bindings.push(Binding {
+                name: format!("\0{id}"),
+                mutable: false,
+            });
+        }
+        self.ops.push(Op::EnterScope(bindings));
+    }
+
+    fn enter_scope(&mut self, bindings: Vec<Binding>) -> usize {
+        let pc = self.ops.len();
+        let id = self.new_scope();
+        self.emit_scope(id, bindings);
+        pc
+    }
+
+    fn set_scope_bindings(&mut self, pc: usize, mut bindings: Vec<Binding>) {
+        let Op::EnterScope(old) = &mut self.ops[pc] else {
+            unreachable!()
+        };
+        bindings.append(old);
+        *old = bindings;
+    }
+
+    fn leave_scope(&mut self, emit: bool) {
+        if self.protected_profile() {
+            self.protected.scopes.pop().unwrap();
+        }
+        if emit {
+            self.ops.push(Op::LeaveScope);
+        }
+    }
+
+    fn push_completion(&mut self) {
+        self.protected.saved += 1;
+        self.ops.push(Op::PushCompletion);
+    }
+
+    fn merge_completion(&mut self, emit: bool) {
+        self.protected.saved -= 1;
+        if emit {
+            self.ops.push(Op::MergeCompletion);
+        }
+    }
+
+    fn transfer_ids(&mut self) -> (Option<u32>, Option<u32>) {
+        if !self.protected_profile() {
+            return (None, None);
+        }
+        let id = self.protected.next_transfer;
+        self.protected.next_transfer += 2;
+        (Some(id), Some(id + 1))
+    }
+
+    fn transfer(&mut self, kind: TransferKind) -> Parsed<bool> {
+        let target = match kind {
+            TransferKind::Break => self.protected.break_to,
+            TransferKind::Continue => self.protected.continue_to,
+        }
+        .ok_or(Syntax)?;
+        if matches!(self.token(), Token::Name(..)) && !self.tokens[self.offset].line_break {
+            return Err(Unsupported);
+        }
+        self.semicolon()?;
+        self.protected.used_transfers.insert(target);
+        self.ops.push(match kind {
+            TransferKind::Break => Op::Break(target),
+            TransferKind::Continue => Op::Continue(target),
+        });
+        Ok(false)
+    }
+
+    fn has_transfer(&self, id: Option<u32>) -> bool {
+        id.is_some_and(|id| self.protected.used_transfers.contains(&id))
+    }
+
+    fn transfer_destination(&mut self, id: Option<u32>, kind: TransferKind) {
+        if let Some(id) = id {
+            let scope = *self.protected.scopes.last().unwrap();
+            self.protected
+                .destinations
+                .insert(id, (scope, self.protected.saved));
+            self.ops.push(Op::ReceiveTransfer(id, kind));
+        }
+    }
+
+    fn try_statement(&mut self) -> Parsed<bool> {
+        self.expect("{")?;
+        let id = self.protected.regions.len() as u32;
+        self.protected.regions.push(None);
+        // Branches can select this statement but must land outside its first phase.
+        self.ops.push(Op::Nop);
+        self.ops.push(Op::EnterTry(id));
+        self.protected.saved += 1;
+        self.statement_list(Scope::Block)?;
+        self.ops.push(Op::EndPhase(id));
+
+        let has_catch = self.eat("catch");
+        if has_catch {
+            let binding = if self.eat("(") {
+                let name = self.binding_name()?;
+                self.expect(")")?;
+                Some(name)
+            } else {
+                None
+            };
+            self.expect("{")?;
+            self.ops.push(Op::CatchEntry(id));
+            if let Some(binding) = &binding {
+                self.protected.scopes.push(ScopeAnchor::Catch(id));
+                self.statement_list(Scope::Catch(binding))?;
+                self.leave_scope(false);
+            } else {
+                self.statement_list(Scope::Block)?;
+            }
+            self.protected.regions[id as usize] = binding;
+            self.ops.push(Op::EndPhase(id));
+        }
+        if self.eat("finally") {
+            self.expect("{")?;
+            self.ops.push(Op::FinallyEntry(id));
+            self.statement_list(Scope::Block)?;
+            self.ops.push(Op::EndPhase(id));
+        } else if !has_catch {
+            return Err(Syntax);
+        }
+        self.protected.saved -= 1;
+        // The documented region end is an ordinary instruction.
+        self.ops.push(Op::Nop);
+        Ok(true)
+    }
+
+    fn finish_protected(&mut self, function: usize) {
+        if !self.protected_profile() {
+            return;
+        }
+        let mut tables = Protection::default();
+        let mut region_ids = BTreeMap::new();
+        let mut destination_ids = BTreeMap::new();
+        let mut scopes = BTreeMap::new();
+        let mut active = Vec::new();
+        let mut destinations = Vec::new();
+        for pc in 0..self.ops.len() {
+            match &mut self.ops[pc] {
+                Op::EnterScope(bindings) => {
+                    let anchor = bindings.pop().unwrap();
+                    let id = anchor.name[1..].parse().unwrap();
+                    scopes.insert(ScopeAnchor::Lexical(id), pc);
+                }
+                Op::EnterTry(id) => {
+                    let index = tables.regions.len();
+                    region_ids.insert(*id, index);
+                    tables.regions.push(Region {
+                        try_entry: pc,
+                        catch_entry: None,
+                        finally_entry: None,
+                        end: 0,
+                        binding: self.protected.regions[*id as usize].take(),
+                        parent: active.last().copied(),
+                    });
+                    *id = index as u32;
+                    active.push(index);
+                }
+                Op::CatchEntry(id) => {
+                    scopes.insert(ScopeAnchor::Catch(*id), pc);
+                    let index = region_ids[id];
+                    tables.regions[index].catch_entry = Some(pc);
+                    *id = index as u32;
+                }
+                Op::FinallyEntry(id) => {
+                    let index = region_ids[id];
+                    tables.regions[index].finally_entry = Some(pc);
+                    *id = index as u32;
+                }
+                Op::EndPhase(id) => {
+                    let original = *id;
+                    let index = region_ids[id];
+                    *id = index as u32;
+                    if !matches!(self.ops.get(pc + 1), Some(Op::CatchEntry(next) | Op::FinallyEntry(next)) if *next == original)
+                    {
+                        active.pop();
+                        tables.regions[index].end = pc + 1;
+                    }
+                }
+                Op::ReceiveTransfer(id, _) => {
+                    let index = destinations.len();
+                    destination_ids.insert(*id, index);
+                    let (scope, completions) = self.protected.destinations[id];
+                    destinations.push((pc, scope, completions));
+                    *id = index as u32;
+                }
+                _ => {}
+            }
+        }
+        for op in &mut self.ops {
+            if let Op::Break(id) | Op::Continue(id) = op {
+                *id = destination_ids[id] as u32;
+            }
+        }
+        tables.destinations = destinations
+            .into_iter()
+            .map(|(offset, scope, completions)| Destination {
+                offset,
+                scope: scopes[&scope],
+                operands: 0,
+                completions,
+                accumulator: None,
+            })
+            .collect();
+        self.tables[function] = tables;
+    }
+
     fn binding_name(&mut self) -> Parsed<String> {
         match self.next() {
-            Token::Name(name, _)
-                if !(reserved(&name)
-                    || matches!(name.as_str(), "eval" | "arguments")
-                    || self.await_allowed && name == "await") =>
-            {
-                Ok(name)
-            }
+            Token::Name(name, _) if strict_binding_name(&name, self.await_allowed) => Ok(name),
             Token::Punct("{" | "[" | "...") => Err(Unsupported),
             _ => Err(Syntax),
         }
@@ -891,7 +1200,7 @@ impl Parser {
                         Op::MakeFunction(self.nested(|parser| parser.function(false))?)
                     }
                     "async"
-                        if self.profile == ScriptProfile::Async
+                        if self.profile.has_async()
                             && !escaped
                             && !self.tokens[self.offset].line_break
                             && self.is("function") =>
@@ -1216,6 +1525,10 @@ fn max_depth<'a>(expressions: impl Iterator<Item = &'a Expr>) -> usize {
         .map(|expression| expression.depth)
         .max()
         .unwrap_or(0)
+}
+
+pub(crate) fn strict_binding_name(name: &str, is_async: bool) -> bool {
+    !(reserved(name) || matches!(name, "eval" | "arguments") || is_async && name == "await")
 }
 
 fn reserved(name: &str) -> bool {

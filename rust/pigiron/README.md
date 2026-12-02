@@ -153,7 +153,10 @@ node rust/pigiron/browser/test-vm.mjs
 
 The browser tests use Chrome with JavaScript Promise Integration for WebAssembly.
 Set `PIGIRON_CHROME` to select the browser executable.
-Release qualification still requires exception-handler suspension, the full compartment
+The [protected execution tests](tests/protected_execution.rs) retain pending returns, throws,
+breaks and continues while a finally clause awaits, then compare reopened and uninterrupted
+execution. The browser fixture also exercises pending returns and throws in both transfer directions.
+Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
 

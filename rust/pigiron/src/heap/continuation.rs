@@ -9,12 +9,16 @@ use super::{
     corrupt, decode_value, encode_value, promise::MAX_VALUE_BYTES, tagged, u32_record, u64_record,
     Heap, Native, ObjectId, ObjectKind, Value,
 };
-use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
+use crate::store::{Change, PointKey, Space, StoreError, StoreGroup, EXCEPTION_FORMAT};
 
 const HEADER_BYTES: usize = 101;
+const PROTECTED_HEADER_BYTES: usize = HEADER_BYTES + 4;
+const PENDING_PREFIX_BYTES: usize = 9;
 const MAX_SCOPES: u32 = 256 + 1 + 256;
 const MAX_OPERANDS: u32 = 1_024;
 const MAX_COMPLETIONS: u32 = 1_024;
+const MAX_PENDING: u32 = 256;
+const NO_TARGET: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ResumeOwner {
@@ -36,6 +40,24 @@ pub(crate) struct SuspendedHeader {
     pub scope_count: u32,
     pub operand_count: u32,
     pub saved_completion_count: u32,
+    /// Present only in the protected-region checkpoint format.
+    pub pending_count: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PendingKind {
+    Normal,
+    Return,
+    Throw,
+    Break(u32),
+    Continue(u32),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PendingCompletion {
+    pub region: u32,
+    pub kind: PendingKind,
+    pub value: Option<Value>,
 }
 
 /// Authorization to remove the frame in the same update as its validated job.
@@ -57,11 +79,16 @@ pub(crate) struct Suspended {
     pub operands: Vec<Value>,
     pub completion: Option<Value>,
     pub saved_completions: Vec<Option<Value>>,
+    pub pending: Vec<PendingCompletion>,
 }
 
 impl SuspendedHeader {
     fn encode(self) -> Vec<u8> {
-        let mut record = Vec::with_capacity(HEADER_BYTES);
+        let mut record = Vec::with_capacity(if self.pending_count.is_some() {
+            PROTECTED_HEADER_BYTES
+        } else {
+            HEADER_BYTES
+        });
         record.extend(self.artifact);
         record.extend(self.function.to_be_bytes());
         record.extend(self.await_offset.to_be_bytes());
@@ -79,13 +106,18 @@ impl SuspendedHeader {
         record.extend(self.scope_count.to_be_bytes());
         record.extend(self.operand_count.to_be_bytes());
         record.extend(self.saved_completion_count.to_be_bytes());
+        if let Some(count) = self.pending_count {
+            record.extend(count.to_be_bytes());
+        }
         record
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
-        if bytes.len() != HEADER_BYTES {
-            return Err(corrupt("invalid async frame header length"));
-        }
+        let pending_count = match bytes.len() {
+            HEADER_BYTES => None,
+            PROTECTED_HEADER_BYTES => Some(u32_record(&bytes[HEADER_BYTES..])?),
+            _ => return Err(corrupt("invalid async frame header length")),
+        };
         let index = u64_record(&bytes[81..89])?;
         let owner = match bytes[80] {
             0 if index < super::promise::MAX_PROMISE_REACTIONS => {
@@ -107,11 +139,15 @@ impl SuspendedHeader {
             scope_count: u32_record(&bytes[89..93])?,
             operand_count: u32_record(&bytes[93..97])?,
             saved_completion_count: u32_record(&bytes[97..101])?,
+            pending_count,
         };
         if header.function == 0
             || header.scope_count > MAX_SCOPES
             || header.operand_count > MAX_OPERANDS
             || header.saved_completion_count > MAX_COMPLETIONS
+            || header
+                .pending_count
+                .is_some_and(|count| count > MAX_PENDING)
         {
             return Err(corrupt("invalid async frame dimensions"));
         }
@@ -125,6 +161,10 @@ impl SuspendedHeader {
             (0..2 + self.operand_count + self.saved_completion_count)
                 .map(|index| Change::Delete(value_key(id, index))),
         );
+        changes.extend(
+            (0..self.pending_count.unwrap_or(0))
+                .map(|index| Change::Delete(pending_key(id, index))),
+        );
         changes
     }
 }
@@ -137,6 +177,7 @@ impl Suspended {
         if self.scopes.len() != self.header.scope_count as usize
             || self.operands.len() != self.header.operand_count as usize
             || self.saved_completions.len() != self.header.saved_completion_count as usize
+            || self.pending.len() != self.header.pending_count.unwrap_or(0) as usize
         {
             return Err(corrupt("async frame slot counts differ from header"));
         }
@@ -163,6 +204,9 @@ impl Suspended {
         for (index, completion) in (2 + self.header.operand_count..).zip(&self.saved_completions) {
             changes.push(optional_value_change(id, index, completion.as_ref())?);
         }
+        for (index, pending) in (0..).zip(&self.pending) {
+            changes.push(Change::Put(pending_key(id, index), pending.encode()?));
+        }
         Ok(changes)
     }
 }
@@ -176,7 +220,25 @@ impl<G: StoreGroup> Heap<'_, G> {
         if self.required_frame_record(root_key(id), 1)? != [1] {
             return Err(corrupt("invalid async execution root"));
         }
-        SuspendedHeader::decode(&self.required_frame_record(frame_key(id), HEADER_BYTES)?)
+        self.read_continuation_header(id)
+    }
+
+    fn read_continuation_header(
+        &mut self,
+        id: ContinuationId,
+    ) -> Result<SuspendedHeader, StoreError> {
+        let size = if self.group.checkpoint_format() == EXCEPTION_FORMAT {
+            PROTECTED_HEADER_BYTES
+        } else {
+            HEADER_BYTES
+        };
+        let record = self.required_frame_record(frame_key(id), size)?;
+        if record.len() != size {
+            return Err(corrupt(
+                "async frame header does not match checkpoint format",
+            ));
+        }
+        SuspendedHeader::decode(&record)
     }
 
     pub(crate) fn continuation_scope(
@@ -233,6 +295,42 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.optional_frame_value(id, 2 + operand_count + index)
     }
 
+    /// Read one pending slot after the caller checks the count against its verified Await site.
+    pub(crate) fn continuation_pending(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+    ) -> Result<PendingCompletion, StoreError> {
+        if index >= MAX_PENDING {
+            return Err(corrupt("invalid async pending completion index"));
+        }
+        let record = self.required_frame_record(
+            pending_key(id, index),
+            PENDING_PREFIX_BYTES + 1 + MAX_VALUE_BYTES,
+        )?;
+        if record.len() <= PENDING_PREFIX_BYTES {
+            return Err(corrupt("truncated async pending completion"));
+        }
+        let region = u32_record(&record[..4])?;
+        let target = u32_record(&record[5..PENDING_PREFIX_BYTES])?;
+        let kind = match (record[4], target) {
+            (0, NO_TARGET) => PendingKind::Normal,
+            (1, NO_TARGET) => PendingKind::Return,
+            (2, NO_TARGET) => PendingKind::Throw,
+            (3, target) if target != NO_TARGET => PendingKind::Break(target),
+            (4, target) if target != NO_TARGET => PendingKind::Continue(target),
+            _ => return Err(corrupt("invalid async pending completion kind or target")),
+        };
+        let value = self.decode_optional_frame_value(&record[PENDING_PREFIX_BYTES..])?;
+        let pending = PendingCompletion {
+            region,
+            kind,
+            value,
+        };
+        pending.validate()?;
+        Ok(pending)
+    }
+
     pub(crate) fn transfer_continuation_owner(
         &mut self,
         id: ContinuationId,
@@ -241,7 +339,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         reaction: Reaction,
         queue_index: u64,
     ) -> Result<Change, StoreError> {
-        let mut header = self.continuation_header(id)?;
+        let mut header = if self.group.checkpoint_format() == EXCEPTION_FORMAT {
+            require_continuation_id(id)?;
+            self.read_continuation_header(id)?
+        } else {
+            self.continuation_header(id)?
+        };
         let branch = ReactionBranch {
             compartment: header.home,
             action: ReactionAction::Resume(id),
@@ -309,15 +412,57 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
         index: u32,
     ) -> Result<Option<Value>, StoreError> {
-        match self
-            .required_frame_record(value_key(id, index), 1 + MAX_VALUE_BYTES)?
-            .as_slice()
-        {
+        let record = self.required_frame_record(value_key(id, index), 1 + MAX_VALUE_BYTES)?;
+        self.decode_optional_frame_value(&record)
+    }
+
+    fn decode_optional_frame_value(&mut self, record: &[u8]) -> Result<Option<Value>, StoreError> {
+        match record {
             [0] => Ok(None),
             [1, bytes @ ..] => Ok(Some(self.required_frame_value(bytes)?)),
             _ => Err(corrupt("invalid async optional frame value")),
         }
     }
+}
+
+impl PendingCompletion {
+    fn validate(&self) -> Result<(), StoreError> {
+        if matches!(self.kind, PendingKind::Return | PendingKind::Throw) && self.value.is_none() {
+            return Err(corrupt("async pending Return or Throw has no value"));
+        }
+        Ok(())
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, StoreError> {
+        self.validate()?;
+        let (tag, target) = match self.kind {
+            PendingKind::Normal => (0, NO_TARGET),
+            PendingKind::Return => (1, NO_TARGET),
+            PendingKind::Throw => (2, NO_TARGET),
+            PendingKind::Break(target) if target != NO_TARGET => (3, target),
+            PendingKind::Continue(target) if target != NO_TARGET => (4, target),
+            _ => return Err(corrupt("invalid async pending completion target")),
+        };
+        let mut record = self.region.to_be_bytes().to_vec();
+        record.push(tag);
+        record.extend(target.to_be_bytes());
+        match &self.value {
+            Some(value) => {
+                record.push(1);
+                record.extend(encode_frame_value(value)?);
+            }
+            None => record.push(0),
+        }
+        Ok(record)
+    }
+}
+
+fn encode_frame_value(value: &Value) -> Result<Vec<u8>, StoreError> {
+    let record = encode_value(value);
+    if record.len() > MAX_VALUE_BYTES {
+        return Err(corrupt("async frame value exceeds heap bounds"));
+    }
+    Ok(record)
 }
 
 fn value_change(
@@ -326,10 +471,7 @@ fn value_change(
     value: &Value,
     optional: bool,
 ) -> Result<Change, StoreError> {
-    let record = encode_value(value);
-    if record.len() > MAX_VALUE_BYTES {
-        return Err(corrupt("async frame value exceeds heap bounds"));
-    }
+    let record = encode_frame_value(value)?;
     let record = if optional { tagged(1, record) } else { record };
     Ok(Change::Put(value_key(id, index), record))
 }
@@ -386,6 +528,10 @@ fn scope_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-scope/", id, index)
 }
 
+fn pending_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-pending/", id, index)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,12 +553,14 @@ mod tests {
                 scope_count: 2,
                 operand_count: 1,
                 saved_completion_count: 2,
+                pending_count: None,
             },
             receiver: Value::Object(global),
             scopes: vec![Some(global), None],
             operands: vec![Value::Number(-0.0)],
             completion: None,
             saved_completions: vec![Some(Value::Undefined), Some(Value::Object(global))],
+            pending: vec![],
         }
     }
 
@@ -529,10 +677,94 @@ mod tests {
     }
 
     #[test]
-    fn async_frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap() {
+    fn protected_frame_records_require_canonical_counts_and_slots() {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        group.enable_async_format().unwrap();
+        group.enable_exception_format().unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let callee = heap.allocate(ObjectKind::Function).unwrap();
+        let global = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let awaited = heap.allocate_promise().unwrap();
+        let id = ContinuationId(0x0102_0304_0506_0708);
+        let mut frame = frame(callee, global, awaited);
+        heap.stage(&frame.changes(id).unwrap()).unwrap();
+        assert!(heap.continuation_header(id).is_err());
+
+        frame.header.pending_count = Some(1);
+        assert!(frame.changes(id).is_err());
+        frame.pending.push(PendingCompletion {
+            region: 0x01020304,
+            kind: PendingKind::Continue(0x05060708),
+            value: Some(Value::Undefined),
+        });
+        let changes = frame.changes(id).unwrap();
+        let canonical = vec![1, 2, 3, 4, 4, 5, 6, 7, 8, 1, 0];
+        assert_eq!(
+            changes.last().unwrap(),
+            &Change::Put(
+                PointKey {
+                    space: Space::Execution,
+                    key: b"script-async-pending/\x01\x02\x03\x04\x05\x06\x07\x08\0\0\0\0".to_vec(),
+                },
+                canonical.clone(),
+            )
+        );
+        assert_eq!(&frame.header.encode()[HEADER_BYTES..], &[0, 0, 0, 1]);
+        heap.stage(&changes).unwrap();
+        assert_eq!(heap.continuation_header(id).unwrap(), frame.header);
+        assert_eq!(heap.continuation_pending(id, 0).unwrap(), frame.pending[0]);
+
+        let mut invalid_header = frame.header.encode();
+        invalid_header[HEADER_BYTES..].copy_from_slice(&(MAX_PENDING + 1).to_be_bytes());
+        heap.stage(&[Change::Put(frame_key(id), invalid_header)])
+            .unwrap();
+        assert!(heap.continuation_header(id).is_err());
+
+        for malformed in [
+            canonical[..PENDING_PREFIX_BYTES].to_vec(),
+            vec![1, 2, 3, 4, 5, 255, 255, 255, 255, 0], // unknown kind
+            vec![1, 2, 3, 4, 0, 5, 6, 7, 8, 0],         // normal with a target
+            vec![1, 2, 3, 4, 3, 255, 255, 255, 255, 0], // break without a target
+            vec![1, 2, 3, 4, 1, 255, 255, 255, 255, 0], // empty return
+            vec![1, 2, 3, 4, 2, 255, 255, 255, 255, 0], // empty throw
+            vec![1, 2, 3, 4, 4, 5, 6, 7, 8, 2],         // unknown optional tag
+            vec![1, 2, 3, 4, 4, 5, 6, 7, 8, 1, 0, 0],   // noncanonical value
+            vec![0; PENDING_PREFIX_BYTES + 2 + MAX_VALUE_BYTES], // oversized
+        ] {
+            heap.stage(&[Change::Put(pending_key(id, 0), malformed)])
+                .unwrap();
+            assert_eq!(
+                heap.continuation_pending(id, 0).unwrap_err().kind,
+                StoreErrorKind::Corrupt
+            );
+        }
+        assert_eq!(
+            heap.continuation_pending(id, MAX_PENDING).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+
+    #[test]
+    fn async_frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap() {
+        frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap(false);
+    }
+
+    #[test]
+    fn protected_frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap() {
+        frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap(true);
+    }
+
+    fn frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap(protected: bool) {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        let format = if protected {
+            group.enable_exception_format().unwrap();
+            EXCEPTION_FORMAT
+        } else {
+            group.enable_async_format().unwrap();
+            crate::store::ASYNC_FORMAT
+        };
         Heap::for_initialization(&mut group)
             .initialize_promise_queue()
             .unwrap();
@@ -542,7 +774,38 @@ mod tests {
         let global = heap.allocate(ObjectKind::Ordinary).unwrap();
         let awaited = heap.allocate_promise().unwrap();
         let id = ContinuationId(heap.allocate_promise_identity().unwrap().unwrap());
-        let frame = frame(callee, global, awaited);
+        let mut frame = frame(callee, global, awaited);
+        if protected {
+            let retained = heap.allocate(ObjectKind::Ordinary).unwrap();
+            frame.pending = vec![
+                PendingCompletion {
+                    region: 0,
+                    kind: PendingKind::Normal,
+                    value: None,
+                },
+                PendingCompletion {
+                    region: 3,
+                    kind: PendingKind::Return,
+                    value: Some(Value::Undefined),
+                },
+                PendingCompletion {
+                    region: 5,
+                    kind: PendingKind::Throw,
+                    value: Some(Value::Object(retained)),
+                },
+                PendingCompletion {
+                    region: 7,
+                    kind: PendingKind::Break(4),
+                    value: Some(Value::from("result")),
+                },
+                PendingCompletion {
+                    region: 9,
+                    kind: PendingKind::Continue(6),
+                    value: None,
+                },
+            ];
+            frame.header.pending_count = Some(5);
+        }
         let branch = ReactionBranch {
             compartment: frame.header.home,
             action: ReactionAction::Resume(id),
@@ -567,7 +830,7 @@ mod tests {
         group.finish_delivery().unwrap();
         let next = NextHead {
             revision: "suspended".into(),
-            format_version: "3".into(),
+            format_version: format.into(),
             consumer: vec![],
         };
         assert!(matches!(group.commit(next, &[]), Publication::Committed(_)));
@@ -592,6 +855,9 @@ mod tests {
                 heap.continuation_saved_completion(id, 1, 1).unwrap(),
                 Some(Value::Object(global))
             );
+            for (index, pending) in (0..).zip(&frame.pending) {
+                assert_eq!(&heap.continuation_pending(id, index).unwrap(), pending);
+            }
 
             let mut state = heap.promise_state(awaited).unwrap();
             let value = Value::Object(global);
@@ -678,6 +944,9 @@ mod tests {
             assert!(heap.continuation_header(id).is_err());
             assert!(heap.continuation_receiver(id).is_err());
             assert!(heap.continuation_scope(id, 0).is_err());
+            for (index, _) in (0..).zip(&frame.pending) {
+                assert!(heap.continuation_pending(id, index).is_err());
+            }
         };
 
         group.begin_delivery().unwrap();
@@ -688,11 +957,15 @@ mod tests {
         group.finish_delivery().unwrap();
         let next = NextHead {
             revision: "resumed".into(),
-            format_version: "3".into(),
+            format_version: format.into(),
             consumer: vec![],
         };
         assert!(matches!(group.commit(next, &[]), Publication::Committed(_)));
         let mut group = store.begin(Some("resumed")).unwrap();
-        assert!(Heap::new(&mut group).continuation_header(id).is_err());
+        let mut heap = Heap::new(&mut group);
+        assert!(heap.continuation_header(id).is_err());
+        for (index, _) in (0..).zip(&frame.pending) {
+            assert!(heap.continuation_pending(id, index).is_err());
+        }
     }
 }

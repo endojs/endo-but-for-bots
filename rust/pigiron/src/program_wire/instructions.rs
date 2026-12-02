@@ -1,6 +1,6 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
-use crate::compiler::{Binary, Binding, Op, ScriptProfile, Unary};
+use crate::compiler::{Binary, Binding, Op, ScriptProfile, TransferKind, Unary};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNARY: &[Unary] = &[
@@ -76,7 +76,7 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
 pub(super) fn encode_code(
     ops: &[Op],
     table: &BTreeMap<Vec<u8>, u32>,
-) -> Result<Vec<u8>, WireError> {
+) -> Result<(Vec<u8>, Vec<u32>), WireError> {
     use Op::*;
     let mut bytes = Vec::new();
     let mut offsets = Vec::new();
@@ -123,6 +123,14 @@ pub(super) fn encode_code(
             Throw => 0x33,
             Delete => 0x34,
             Await => 0x35,
+            EnterTry(_) => 0x36,
+            CatchEntry(_) => 0x37,
+            FinallyEntry(_) => 0x38,
+            EndPhase(_) => 0x39,
+            Break(_) => 0x3a,
+            Continue(_) => 0x3b,
+            ReceiveTransfer(_, _) => 0x3c,
+            Nop => 0x3d,
         };
         bytes.push(tag);
         match op {
@@ -140,8 +148,16 @@ pub(super) fn encode_code(
                     bytes.push(u8::from(b.mutable));
                 }
             }
-            Array(n) | Call(n) | Construct(n) | MakeFunction(n) => {
+            Array(n) | Call(n) | Construct(n) | MakeFunction(n) | EnterTry(n) | CatchEntry(n)
+            | FinallyEntry(n) | EndPhase(n) | Break(n) | Continue(n) => {
                 bytes.extend_from_slice(&n.to_le_bytes())
+            }
+            ReceiveTransfer(index, kind) => {
+                bytes.extend_from_slice(&index.to_le_bytes());
+                bytes.push(match kind {
+                    TransferKind::Break => 0,
+                    TransferKind::Continue => 1,
+                });
             }
             Unary(k) => bytes.push(UNARY.iter().position(|x| x == k).unwrap() as u8),
             Binary(k) => bytes.push(BINARY.iter().position(|x| x == k).unwrap() as u8),
@@ -156,7 +172,7 @@ pub(super) fn encode_code(
         let offset = offsets.get(target).ok_or(WireError::ControlFlow)?;
         bytes[index..index + 4].copy_from_slice(&offset.to_le_bytes());
     }
-    Ok(bytes)
+    Ok((bytes, offsets))
 }
 
 pub(super) fn read_string(key: &[u8], remaining: &mut usize) -> Result<Vec<u16>, WireError> {
@@ -269,8 +285,25 @@ pub(super) fn decode_code(
             0x32 => Op::DeclareGlobalFunction(read_name(constant(&mut r)?, remaining)?),
             0x33 if profile.has_promises() => Op::Throw,
             0x34 if profile.has_promises() => Op::Delete,
-            0x35 if profile == ScriptProfile::Async => Op::Await,
-            0x33..=0x35 => return Err(WireError::Incompatible),
+            0x35 if profile.has_async() => Op::Await,
+            tag @ 0x36..=0x3d if profile == ScriptProfile::Exception => match tag {
+                0x36 => Op::EnterTry(r.u32()?),
+                0x37 => Op::CatchEntry(r.u32()?),
+                0x38 => Op::FinallyEntry(r.u32()?),
+                0x39 => Op::EndPhase(r.u32()?),
+                0x3a => Op::Break(r.u32()?),
+                0x3b => Op::Continue(r.u32()?),
+                0x3c => Op::ReceiveTransfer(
+                    r.u32()?,
+                    match r.byte()? {
+                        0 => TransferKind::Break,
+                        1 => TransferKind::Continue,
+                        _ => return Err(WireError::Format),
+                    },
+                ),
+                _ => Op::Nop,
+            },
+            0x33..=0x3d => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

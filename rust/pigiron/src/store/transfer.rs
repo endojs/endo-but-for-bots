@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
+    EXCEPTION_FORMAT,
 };
 use crate::program_wire::{load_artifact, ScriptProfile};
 
@@ -85,12 +86,15 @@ fn check_history(head: &Head, history: &BTreeMap<String, HistoryEntry>) -> Resul
     Ok(())
 }
 
-fn check_artifacts(points: &BTreeMap<PointKey, Vec<u8>>) -> Result<(), StoreError> {
+fn check_artifacts(
+    points: &BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
     for (key, record) in points {
         if key.space == Space::Code {
             let program = load_artifact(record)
                 .map_err(|error| corrupt(format!("invalid transfer artifact: {error:?}")))?;
-            if program.profile() != ScriptProfile::Async
+            if program.profile() != profile
                 || program.identity().as_ref().map(|digest| digest.as_slice())
                     != Some(key.key.as_slice())
             {
@@ -129,12 +133,16 @@ impl LogicalCheckpoint {
             ));
         }
         let head = parse_head(&image["head"])?;
-        if head.format_version != ASYNC_FORMAT {
-            return Err(problem(
-                StoreErrorKind::UnsupportedFormat,
-                "fixture requires the async format",
-            ));
-        }
+        let profile = match head.format_version.as_str() {
+            ASYNC_FORMAT => ScriptProfile::Async,
+            EXCEPTION_FORMAT => ScriptProfile::Exception,
+            _ => {
+                return Err(problem(
+                    StoreErrorKind::UnsupportedFormat,
+                    "fixture requires an async execution format",
+                ))
+            }
+        };
         let mut history = BTreeMap::new();
         for entry in list(&image["history"])? {
             let head = parse_head(&entry["head"])?;
@@ -175,7 +183,7 @@ impl LogicalCheckpoint {
                 return Err(corrupt("duplicate transfer point"));
             }
         }
-        check_artifacts(&points)?;
+        check_artifacts(&points, profile)?;
         let mut batches = BTreeMap::new();
         for entry in list(&image["batches"])? {
             let (revision, outputs) = tuple(entry)?;

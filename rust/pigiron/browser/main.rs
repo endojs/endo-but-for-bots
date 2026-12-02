@@ -5,16 +5,49 @@ use pigiron::{
     store::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
-        MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT,
+        MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT, EXCEPTION_FORMAT,
     },
-    vm::{create_async_compartment, run_delivery, DeliveryProgress, Endowment, FuelAccounting},
+    vm::{
+        create_async_compartment, create_exception_compartment, run_delivery, DeliveryProgress,
+        Endowment, FuelAccounting,
+    },
 };
 use serde_json::{json, Value};
 
-include!("async-fixture.rs");
+mod asynchronous {
+    include!("async-fixture.rs");
+}
+
+mod protected {
+    include!("protected-fixture.rs");
+}
+
+struct Fixture {
+    profile: ScriptProfile,
+    format: &'static str,
+    setup: &'static str,
+    settle: &'static str,
+    verify: &'static str,
+}
+
+const ASYNC: Fixture = Fixture {
+    profile: ScriptProfile::Async,
+    format: ASYNC_FORMAT,
+    setup: asynchronous::SETUP,
+    settle: asynchronous::SETTLE,
+    verify: asynchronous::VERIFY,
+};
+const PROTECTED: Fixture = Fixture {
+    profile: ScriptProfile::Exception,
+    format: EXCEPTION_FORMAT,
+    setup: protected::SETUP,
+    settle: protected::SETTLE,
+    verify: protected::VERIFY,
+};
 
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
+const EARLIER: &str = "out(8);";
 const OUT: &str = "function out(x) { emit(new Uint8Array([x])); }";
 
 fn fuel_json(fuel: FuelAccounting) -> Value {
@@ -34,11 +67,11 @@ fn execute(group: &mut impl StoreGroup, source: &str) -> FuelAccounting {
     fuel
 }
 
-fn publish(group: impl StoreGroup, revision: &str, consumer: &[u8]) {
+fn publish(group: impl StoreGroup, revision: &str, format: &str, consumer: &[u8]) {
     let result = group.commit(
         NextHead {
             revision: revision.into(),
-            format_version: ASYNC_FORMAT.into(),
+            format_version: format.into(),
             consumer: consumer.into(),
         },
         &[],
@@ -71,52 +104,69 @@ fn inspect(store: &impl Store, retained: &[&str]) -> Value {
     })
 }
 
-fn seed(store: &impl Store) -> Value {
+fn seed(store: &impl Store, fixture: &Fixture) -> Value {
     let mut group = store.begin(None).unwrap();
-    create_async_compartment(
-        &mut group,
-        COMPARTMENT,
-        &[Endowment {
-            name: "emit".into(),
-            tag: 7,
-        }],
-    )
+    let endowments = [Endowment {
+        name: "emit".into(),
+        tag: 7,
+    }];
+    match fixture.profile {
+        ScriptProfile::Async => create_async_compartment(&mut group, COMPARTMENT, &endowments),
+        ScriptProfile::Exception => {
+            create_exception_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        _ => unreachable!(),
+    }
     .unwrap();
-    for source in [OUT, SETUP, EARLIER, SETTLE, VERIFY] {
-        let artifact = compile_artifact_for_profile(source, ScriptProfile::Async).unwrap();
-        install_for_profile(&mut group, COMPARTMENT, &artifact, ScriptProfile::Async).unwrap();
+    for source in [OUT, fixture.setup, EARLIER, fixture.settle, fixture.verify] {
+        let artifact = compile_artifact_for_profile(source, fixture.profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &artifact, fixture.profile).unwrap();
     }
     let define = execute(&mut group, OUT);
-    let setup = execute(&mut group, SETUP);
-    publish(group, "pending", &[1]);
+    if fixture.profile == ScriptProfile::Exception {
+        publish(group, "ready", fixture.format, &[0]);
+        group = store.begin(Some("ready")).unwrap();
+    }
+    let setup = execute(&mut group, fixture.setup);
+    publish(group, "pending", fixture.format, &[1]);
     json!({
         "compileCount": 5, "define": fuel_json(define), "setup": fuel_json(setup),
         "state": inspect(store, &["pending"]),
     })
 }
 
-fn resume(store: &impl Store, short_budget: Option<u64>) -> Value {
+fn exhaust(group: &mut impl StoreGroup, fixture: &Fixture, budget: u64) -> Value {
+    let progress = run_delivery(group, COMPARTMENT, fixture.settle, budget).unwrap();
+    let DeliveryProgress::FuelExhausted { fuel } = progress else {
+        panic!("one-credit-short delivery did not exhaust fuel: {progress:?}");
+    };
+    fuel_json(fuel)
+}
+
+fn abort(store: &impl Store, fixture: &Fixture, budget: u64) -> Value {
+    let mut group = store.begin(Some("pending")).unwrap();
+    execute(&mut group, EARLIER);
+    let fuel = exhaust(&mut group, fixture, budget);
+    group.discard().unwrap();
+    json!({"exhausted": fuel, "state": inspect(store, &["pending"])})
+}
+
+fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> Value {
     let mut group = store.begin(Some("pending")).unwrap();
     let earlier = execute(&mut group, EARLIER);
-    let exhausted = short_budget.map(|budget| {
-        let progress = run_delivery(&mut group, COMPARTMENT, SETTLE, budget).unwrap();
-        let DeliveryProgress::FuelExhausted { fuel } = progress else {
-            panic!("one-credit-short delivery did not exhaust fuel: {progress:?}");
-        };
-        fuel_json(fuel)
-    });
-    let settle = execute(&mut group, SETTLE);
-    publish(group, "settled", &[2]);
+    let exhausted = short_budget.map(|budget| exhaust(&mut group, fixture, budget));
+    let settle = execute(&mut group, fixture.settle);
+    publish(group, "settled", fixture.format, &[2]);
     json!({
         "compileCount": 0, "earlier": fuel_json(earlier), "settle": fuel_json(settle),
         "exhausted": exhausted, "state": inspect(store, &["pending", "settled"]),
     })
 }
 
-fn verify(store: &impl Store) -> Value {
+fn verify(store: &impl Store, fixture: &Fixture) -> Value {
     let mut group = store.begin(Some("settled")).unwrap();
-    let fuel = execute(&mut group, VERIFY);
-    publish(group, "verified", &[3]);
+    let fuel = execute(&mut group, fixture.verify);
+    publish(group, "verified", fixture.format, &[3]);
     json!({
         "compileCount": 0, "verify": fuel_json(fuel),
         "state": inspect(store, &["pending", "settled", "verified"]),
@@ -126,17 +176,22 @@ fn verify(store: &impl Store) -> Value {
 fn main() {
     let command = read_frame().unwrap();
     let short_budget = command["shortBudget"].as_u64();
+    let fixture = match command["profile"].as_str() {
+        Some("protected") => &PROTECTED,
+        Some("async") | None => &ASYNC,
+        _ => panic!("unrecognized fixture profile"),
+    };
     let result = match command["command"].as_str() {
         Some("native") => {
             let store = MemoryStore::new();
-            let seed = seed(&store);
-            let resume = resume(&store, short_budget);
-            let verify = verify(&store);
+            let seed = seed(&store, fixture);
+            let resume = resume(&store, fixture, short_budget);
+            let verify = verify(&store, fixture);
             json!({"seed": seed, "resume": resume, "verify": verify})
         }
         Some("nativeExport") => {
             let store = MemoryStore::new();
-            let observation = seed(&store);
+            let observation = seed(&store, fixture);
             let image = store.export_checkpoint("native-to-browser").unwrap();
             json!({"seed": observation, "transfer": image.to_json()})
         }
@@ -144,8 +199,8 @@ fn main() {
             match LogicalCheckpoint::from_json(&command["transfer"], "browser-to-native") {
                 Ok(image) => {
                     let store = MemoryStore::from_checkpoint(image);
-                    let resume = resume(&store, None);
-                    let verify = verify(&store);
+                    let resume = resume(&store, fixture, short_budget);
+                    let verify = verify(&store, fixture);
                     json!({"resume": resume, "verify": verify})
                 }
                 Err(error) => json!({"error": format!("{error}")}),
@@ -156,9 +211,10 @@ fn main() {
                 LogicalCheckpoint::from_json(&command["transfer"], "native-to-browser");
             json!({"valid": validation.is_ok(), "error": validation.err().map(|error| error.to_string())})
         }
-        Some("seed") => seed(&BrowserStore::default()),
-        Some("resume") => resume(&BrowserStore::default(), short_budget),
-        Some("verify") => verify(&BrowserStore::default()),
+        Some("abort") => abort(&BrowserStore::default(), fixture, short_budget.unwrap()),
+        Some("seed") => seed(&BrowserStore::default(), fixture),
+        Some("resume") => resume(&BrowserStore::default(), fixture, short_budget),
+        Some("verify") => verify(&BrowserStore::default(), fixture),
         Some("inspect") => {
             let store = BrowserStore::default();
             let revisions: Vec<_> = command["revisions"]

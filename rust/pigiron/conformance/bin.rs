@@ -3,20 +3,23 @@
 //! TEST262-RUN-1. This executable is a test host for the implemented PigIron slices.
 use pigiron::{
     compiler::CompileError,
-    heap::{ErrorKind, Heap, ObjectKind, Value as GuestValue},
+    heap::{ErrorKind, Heap, ObjectId, ObjectKind, Value as GuestValue},
     program_wire::{
         compile_artifact_for_profile, install_for_profile, CompiledArtifact, ProgramError,
         ScriptProfile, WireError,
     },
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
-    vm::{create_async_compartment, evaluate, DeliveryProgress, Evaluation, GuestError},
+    vm::{
+        compartment_global, create_exception_compartment, evaluate, DeliveryProgress, Evaluation,
+        GuestError,
+    },
 };
 use serde_json::{json, Value};
 use std::io::{self, Read};
 
 const COMPARTMENT: u64 = 1;
-const PROFILE: ScriptProfile = ScriptProfile::Async;
+const PROFILE: ScriptProfile = ScriptProfile::Exception;
 const SCRIPT_FUEL: u64 = 1_000_000;
 
 fn harness_error(detail: impl std::fmt::Display) -> Value {
@@ -107,6 +110,70 @@ fn execute(
     }
 }
 
+// Only the function crosses into the test compartment. Its home global and the
+// print protocol state remain private even if a test replaces its own print binding.
+const PRINT_COMPARTMENT: u64 = 2;
+const PRINT_HOST: &str = r#"
+    globalThis.completion = 0;
+    function print(message) {
+        if (typeof message !== 'string') return;
+        if (message === 'Test262:AsyncTestComplete') {
+            globalThis.completion = globalThis.completion === 0 ? 1 : 2;
+            return;
+        }
+        let prefix = 'Test262:AsyncTestFailure:';
+        if (message.length < prefix.length) return;
+        for (let i = 0; i < prefix.length; i = i + 1) {
+            if (message[i] !== prefix[i]) return;
+        }
+        globalThis.completion = 2;
+    }
+"#;
+
+fn install_print(group: &mut impl StoreGroup) -> Result<ObjectId, Value> {
+    create_exception_compartment(group, PRINT_COMPARTMENT, &[]).map_err(harness_error)?;
+    let artifact = compile_artifact_for_profile(PRINT_HOST, PROFILE)
+        .map_err(|error| harness_error(format!("print host compilation: {error:?}")))?;
+    install_for_profile(group, PRINT_COMPARTMENT, &artifact, PROFILE)
+        .map_err(|error| harness_error(format!("print host installation: {error:?}")))?;
+    let result =
+        evaluate(group, PRINT_COMPARTMENT, PRINT_HOST, SCRIPT_FUEL).map_err(harness_error)?;
+    if !matches!(
+        result,
+        (
+            DeliveryProgress::Quiescent { .. },
+            Some(Evaluation::Completed(_))
+        )
+    ) {
+        return Err(harness_error("print host initialization failed"));
+    }
+    let home = compartment_global(group, PRINT_COMPARTMENT)
+        .map_err(harness_error)?
+        .ok_or_else(|| harness_error("missing print compartment"))?;
+    let guest = compartment_global(group, COMPARTMENT)
+        .map_err(harness_error)?
+        .ok_or_else(|| harness_error("missing test compartment"))?;
+    let key: Vec<_> = "print".encode_utf16().collect();
+    let mut heap = Heap::for_initialization(group);
+    let print = heap.get_property(home, &key).map_err(harness_error)?;
+    heap.set_property(guest, &key, &print)
+        .map_err(harness_error)?;
+    Ok(home)
+}
+
+fn completion_signal(group: &mut impl StoreGroup, home: ObjectId) -> Result<u8, Value> {
+    let key: Vec<_> = "completion".encode_utf16().collect();
+    let state = Heap::new(group)
+        .get_property(home, &key)
+        .map_err(harness_error)?;
+    match state {
+        GuestValue::Number(0.0) => Ok(0),
+        GuestValue::Number(1.0) => Ok(1),
+        GuestValue::Number(2.0) => Ok(2),
+        _ => Err(harness_error("invalid print host state")),
+    }
+}
+
 fn run(request: &Value) -> Result<Value, Value> {
     let malformed = || harness_error("invalid request");
     let source = request["source"].as_str().ok_or_else(malformed)?;
@@ -120,7 +187,12 @@ fn run(request: &Value) -> Result<Value, Value> {
 
     let store = MemoryStore::new();
     let mut group = store.begin(None).map_err(harness_error)?;
-    create_async_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
+    create_exception_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
+    let print_home = if request["async"].as_bool() == Some(true) {
+        Some(install_print(&mut group)?)
+    } else {
+        None
+    };
     for (index, script) in harness.iter().enumerate() {
         let script = script.as_str().ok_or_else(malformed)?;
         let result = compile(script)
@@ -136,7 +208,20 @@ fn run(request: &Value) -> Result<Value, Value> {
             }
         }
     }
-    execute(&mut group, source, &artifact, harness.len())
+    if let Some(home) = print_home {
+        if completion_signal(&mut group, home)? != 0 {
+            return Err(harness_error(
+                "harness signaled async completion before test execution",
+            ));
+        }
+    }
+    let mut result = execute(&mut group, source, &artifact, harness.len())?;
+    if let Some(home) = print_home {
+        if result["status"] == "normal" || result["status"] == "throw" {
+            result["asyncComplete"] = json!(completion_signal(&mut group, home)? == 1);
+        }
+    }
+    Ok(result)
 }
 
 fn main() {
@@ -168,6 +253,39 @@ mod tests {
             Ok(json!({
                 "status":"throw","phase":"runtime","type":"ReferenceError","harnessEvaluated":0
             }))
+        );
+    }
+
+    #[test]
+    fn async_requires_one_success_after_drain_and_no_failure_signal() {
+        for (source, expected) in [
+            (
+                "async function done() { await 0; print('Test262:AsyncTestComplete'); } done();",
+                true,
+            ),
+            ("print('Test262:AsyncTestComplete!');", false),
+            (
+                "print('Test262:AsyncTestFailure:x'); print('Test262:AsyncTestComplete');",
+                false,
+            ),
+            (
+                "print('Test262:AsyncTestComplete'); print('Test262:AsyncTestFailure:x');",
+                false,
+            ),
+            (
+                "print('Test262:AsyncTestComplete'); print('Test262:AsyncTestComplete');",
+                false,
+            ),
+            ("globalThis.completion = 1;", false),
+        ] {
+            let result = run(&json!({"async":true, "source":source, "harness":[]})).unwrap();
+            assert_eq!(result["status"], "normal", "{source}: {result}");
+            assert_eq!(result["asyncComplete"], expected, "{source}: {result}");
+        }
+        assert_eq!(
+            run(&json!({"async":true, "harness":["print('Test262:AsyncTestComplete');"], "source":"0;"}))
+                .unwrap_err()["status"],
+            "harness-error"
         );
     }
 
@@ -215,7 +333,7 @@ mod tests {
     fn runtime_throw_remains_observable_after_promise_jobs_drain() {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        create_async_compartment(&mut group, COMPARTMENT, &[]).unwrap();
+        create_exception_compartment(&mut group, COMPARTMENT, &[]).unwrap();
         let throwing = "
             let observed = 0;
             let p = new Promise(function (resolve) { resolve(7); });

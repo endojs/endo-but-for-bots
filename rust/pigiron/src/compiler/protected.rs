@@ -1,0 +1,101 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use super::AwaitSite;
+
+/// Protected-region locations are instruction indices in the decoded function body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Region {
+    pub try_entry: usize,
+    pub catch_entry: Option<usize>,
+    pub finally_entry: Option<usize>,
+    pub end: usize,
+    pub binding: Option<String>,
+    pub parent: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub offset: usize,
+    pub scope: usize,
+    pub operands: usize,
+    pub completions: usize,
+    pub accumulator: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Protection {
+    pub(crate) regions: Vec<Region>,
+    pub(crate) destinations: Vec<Destination>,
+    pub(crate) destination_depths: Vec<Option<usize>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferKind {
+    Break,
+    Continue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Try,
+    Catch,
+    Finally,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveRegion {
+    pub region: usize,
+    pub phase: Phase,
+    pub scope_depth: usize,
+    pub operand_depth: usize,
+    pub completion_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CompletionKind {
+    Normal,
+    Return,
+    Throw,
+    Break,
+    Continue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PendingSignature {
+    pub region: usize,
+    pub kind: CompletionKind,
+    pub target: Option<usize>,
+}
+
+/// Each nonzero ID is one interned (prefix, last slot) pair; ID zero is empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingRelation {
+    pub(crate) nodes: Arc<BTreeMap<(usize, PendingSignature), usize>>,
+    pub(crate) tails: Arc<BTreeSet<usize>>,
+}
+
+impl AwaitSite {
+    pub fn allows_pending(&self, slots: &[PendingSignature]) -> bool {
+        let Some(relation) = &self.pending else {
+            return slots.is_empty();
+        };
+        if slots.len()
+            != self
+                .active_regions
+                .iter()
+                .filter(|r| r.phase == Phase::Finally)
+                .count()
+        {
+            return false;
+        }
+        let mut id = 0;
+        for &slot in slots {
+            let Some(&next) = relation.nodes.get(&(id, slot)) else {
+                return false;
+            };
+            id = next;
+        }
+        relation.tails.contains(&id)
+    }
+}

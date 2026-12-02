@@ -119,7 +119,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             global: self.frame.global,
             scopes: self.frame.scopes.iter().flatten().copied().collect(),
         };
-        let metadata = if self.profile == crate::compiler::ScriptProfile::Async {
+        let metadata = if self.profile.has_async() {
             let program = self.load_closure_program(code)?;
             let entry = program
                 .functions()
@@ -195,7 +195,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         frame.async_activation = asynchronous.map(|(activation, _)| activation);
         let caller = std::mem::replace(&mut self.frame, frame);
         self.call_depth += 1;
-        let completion = self.execute(&function.ops, false);
+        let completion = self.execute(&program, closure.function as usize);
         let result = match asynchronous {
             Some((_, pair)) => self.finish_async(completion, pair),
             None => completion,

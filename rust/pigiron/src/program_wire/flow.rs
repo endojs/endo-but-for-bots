@@ -47,15 +47,13 @@ pub(super) fn verify(
         }
         *slot = Some(s);
         use Op::*;
-        let (take, give) = match &ops[pc] {
+        let op = &ops[pc];
+        match op {
             MakeFunction(i) => {
                 if *i == 0 || *i as usize > functions {
                     return Err(WireError::Format);
                 }
-                (0, 1)
             }
-            Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_)
-            | Load(_) | ResolveTypeof(_) => (0, 1),
             EnterScope(names) => {
                 if names.len() > 1024 {
                     return Err(WireError::Bounds);
@@ -68,7 +66,6 @@ pub(super) fn verify(
                     suspensions.scope_parents.insert(pc, s.scope);
                 }
                 s.scope = Some(pc);
-                (0, 0)
             }
             LeaveScope => {
                 let entry = s
@@ -77,30 +74,15 @@ pub(super) fn verify(
                     .ok_or(WireError::ControlFlow)?;
                 s.scope = states[entry].ok_or(WireError::ControlFlow)?.scope;
                 s.scope_depth -= 1;
-                (0, 0)
             }
-            Initialize(_) | Store(_) | Unary(_) | Key => (1, 1),
-            Get | Delete | Define(_) | Binary(_) => (2, 1),
-            Set => (3, 1),
-            Dup => (1, 2),
-            Dup2 => (2, 4),
-            Pop | SetCompletion | DeclareGlobalFunction(_) => (1, 0),
-            Call(n) | Construct(n) => {
-                let receiver = if matches!(ops[pc], Call(_)) { 2 } else { 1 };
-                (n.checked_add(receiver).ok_or(WireError::Bounds)?, 1)
-            }
-            Jump(_) | ResetCompletion => (0, 0),
-            JumpIfFalse(_) | JumpIfTrue(_) => (1, 0),
             PushCompletion => {
                 s.completions += 1;
                 if s.completions > 1024 {
                     return Err(WireError::Bounds);
                 }
-                (0, 0)
             }
             MergeCompletion => {
                 s.completions = s.completions.checked_sub(1).ok_or(WireError::ControlFlow)?;
-                (0, 0)
             }
             ReturnScript => {
                 if function_index != 0 || s.stack != 0 || s.scope != Some(0) || s.completions != 0 {
@@ -125,7 +107,6 @@ pub(super) fn verify(
                         scope: s.scope,
                     });
                 }
-                (1, 1)
             }
             Throw => {
                 if s.stack == 0 {
@@ -133,7 +114,18 @@ pub(super) fn verify(
                 }
                 continue;
             }
-        };
+            EnterTry(_)
+            | CatchEntry(_)
+            | FinallyEntry(_)
+            | EndPhase(_)
+            | Break(_)
+            | Continue(_)
+            | ReceiveTransfer(_, _)
+            | Nop => return Err(WireError::Incompatible),
+            _ => (),
+        }
+        let (take, give) = operand_effect(op)?;
+        let (take, give) = (take as u32, give as u32);
         s.stack = s.stack.checked_sub(take).ok_or(WireError::ControlFlow)? + give;
         max = max.max(s.stack);
         if max > 1024 {
@@ -154,4 +146,46 @@ pub(super) fn verify(
     }
     suspensions.sites.sort_unstable_by_key(|site| site.op_index);
     Ok((max as u16, suspensions))
+}
+
+pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
+    use Op::*;
+    Ok(match op {
+        Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_) | Load(_)
+        | ResolveTypeof(_) | MakeFunction(_) => (0, 1),
+        Initialize(_) | Store(_) | Unary(_) | Key | Await => (1, 1),
+        Get | Delete | Define(_) | Binary(_) => (2, 1),
+        Set => (3, 1),
+        Dup => (1, 2),
+        Dup2 => (2, 4),
+        Pop
+        | SetCompletion
+        | DeclareGlobalFunction(_)
+        | JumpIfFalse(_)
+        | JumpIfTrue(_)
+        | ReturnFunction
+        | Throw => (1, 0),
+        Call(n) | Construct(n) => {
+            let receiver = if matches!(op, Call(_)) { 2 } else { 1 };
+            (
+                n.checked_add(receiver).ok_or(WireError::Bounds)? as usize,
+                1,
+            )
+        }
+        EnterScope(_)
+        | LeaveScope
+        | Jump(_)
+        | PushCompletion
+        | MergeCompletion
+        | ResetCompletion
+        | ReturnScript
+        | EnterTry(_)
+        | CatchEntry(_)
+        | FinallyEntry(_)
+        | EndPhase(_)
+        | Break(_)
+        | Continue(_)
+        | ReceiveTransfer(_, _)
+        | Nop => (0, 0),
+    })
 }

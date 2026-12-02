@@ -7,7 +7,7 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::Op,
+    compiler::ScriptProgram,
     heap::{
         promise::{
             IntrinsicCapability, ResolverKind, ResolverSlots, ScriptAssociation, MAX_PROMISE_JOBS,
@@ -45,11 +45,11 @@ pub(super) fn promise_object(promise: PromiseId) -> Value {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    pub(super) fn execute_promise_delivery(&mut self, ops: &[Op]) -> VmResult<Value> {
+    pub(super) fn execute_promise_delivery(&mut self, program: &ScriptProgram) -> VmResult<Value> {
         if self.heap.promise_queue()?.count != 0 {
             return Err(invalid_code("nonempty Promise queue at delivery entry"));
         }
-        let completion = self.execute(ops, true);
+        let completion = self.execute(program, 0);
         if matches!(completion, Err(Stop::Abrupt(GuestError::Unsupported))) {
             return completion;
         }
@@ -337,7 +337,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ReactionAction::Then { .. } => None,
             };
             if let Some(id) = is_resume(reaction.on_fulfilled).or(is_resume(reaction.on_rejected)) {
-                if self.profile != crate::compiler::ScriptProfile::Async {
+                if !self.profile.has_async() {
                     return Err(invalid_code(
                         "Promise continuation requires the async profile",
                     ));

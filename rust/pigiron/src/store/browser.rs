@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use super::{
     add_frontier, incompatible_format, problem, selected_format, Change, Checkpoint, Head,
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
-    StoreErrorKind, StoreGroup, ASYNC_FORMAT, FORMAT, PROMISE_FORMAT,
+    StoreErrorKind, StoreGroup, ASYNC_FORMAT, EXCEPTION_FORMAT, FORMAT, PROMISE_FORMAT,
 };
 
 const FRAME_LIMIT: u64 = 64 * 1024 * 1024;
@@ -87,7 +87,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
     let format_version = string(&value["formatVersion"])?;
     if !matches!(
         format_version.as_str(),
-        FORMAT | PROMISE_FORMAT | ASYNC_FORMAT
+        FORMAT | PROMISE_FORMAT | ASYNC_FORMAT | EXCEPTION_FORMAT
     ) {
         return Err(problem(StoreErrorKind::UnsupportedFormat, format_version));
     }
@@ -367,6 +367,10 @@ impl StoreGroup for BrowserGroup<'_> {
 
     fn enable_async_format(&mut self) -> Result<(), StoreError> {
         self.select_format(ASYNC_FORMAT)
+    }
+
+    fn enable_exception_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(EXCEPTION_FORMAT)
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {

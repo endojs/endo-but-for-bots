@@ -5,6 +5,7 @@ mod closures;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
 mod native;
 mod promises;
+mod protected;
 mod values;
 
 use std::{
@@ -14,7 +15,10 @@ use std::{
 
 use crate::{
     compiler::{Binding, Op, ScriptProgram},
-    heap::{decode_value, encode_value, ErrorKind, Heap, Native, ObjectId, ObjectKind, Value},
+    heap::{
+        continuation::PendingKind, decode_value, encode_value, ErrorKind, Heap, Native, ObjectId,
+        ObjectKind, Value,
+    },
     program_wire::{
         execution_profile, initialize_profile, resolve_for_profile, ProgramError, ScriptProfile,
     },
@@ -24,6 +28,7 @@ use crate::{
 pub const SCHEDULE: &str = ScriptProfile::Core.schedule();
 pub const PROMISE_SCHEDULE: &str = ScriptProfile::Promise.schedule();
 pub const ASYNC_SCHEDULE: &str = ScriptProfile::Async.schedule();
+pub const EXCEPTION_SCHEDULE: &str = ScriptProfile::Exception.schedule();
 const STACK_LIMIT: usize = 1_024;
 const MAX_CALL_DEPTH: u32 = 64;
 const MAX_STRING_UNITS: usize = 65_536;
@@ -86,6 +91,15 @@ pub fn create_async_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::Async)
+}
+
+/// Provision a compartment with protected regions and persistent async functions.
+pub fn create_exception_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Exception)
 }
 
 fn provision_compartment(
@@ -284,9 +298,9 @@ fn evaluate_delivery(
         output_bytes: 0,
     };
     let result = if promises {
-        vm.execute_promise_delivery(program.ops())
+        vm.execute_promise_delivery(&program)
     } else {
-        vm.execute(program.ops(), true)
+        vm.execute(&program, 0)
     };
     let fuel = vm.fuel;
     let group = vm.heap.group();
@@ -353,6 +367,13 @@ impl From<StoreError> for Stop {
     }
 }
 
+enum Instruction {
+    Next,
+    Return(Value),
+    EndPhase(u32),
+    Transfer(PendingKind),
+}
+
 type VmResult<T> = Result<T, Stop>;
 
 struct Cell {
@@ -370,6 +391,7 @@ struct Frame {
     completion: Option<Value>,
     saved_completions: Vec<Option<Value>>,
     async_activation: Option<async_functions::Activation>,
+    protected: protected::ProtectedFrame,
 }
 
 impl Frame {
@@ -380,6 +402,7 @@ impl Frame {
         code: Option<[u8; 32]>,
         scopes: Vec<ObjectId>,
     ) -> Self {
+        let protected = protected::ProtectedFrame::with_scope_prefix(scopes.len());
         Self {
             compartment,
             global,
@@ -390,6 +413,7 @@ impl Frame {
             completion: None,
             saved_completions: Vec::new(),
             async_activation: None,
+            protected,
         }
     }
 }
@@ -670,204 +694,270 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.set_property(&Value::Object(global), &key, &value)
     }
 
-    fn execute(&mut self, ops: &[Op], script: bool) -> VmResult<Value> {
-        self.execute_at(ops, script, 0)
+    fn execute(&mut self, program: &ScriptProgram, function: usize) -> VmResult<Value> {
+        self.execute_at(program, function, 0)
     }
 
-    fn execute_at(&mut self, ops: &[Op], script: bool, mut pc: usize) -> VmResult<Value> {
+    fn execute_at(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        mut pc: usize,
+    ) -> VmResult<Value> {
+        let ops = if function == 0 {
+            program.ops()
+        } else {
+            &program.functions()[function - 1].ops
+        };
         loop {
-            let op = ops
-                .get(pc)
-                .ok_or_else(|| invalid_code("invalid instruction address"))?;
             let index = pc;
+            let op = ops
+                .get(index)
+                .ok_or_else(|| invalid_code("invalid instruction address"))?;
             pc += 1;
             self.charge(1)?;
-            let value = match op {
-                Op::Undefined => Value::Undefined,
-                Op::Null => Value::Null,
-                Op::Bool(value) => Value::Bool(*value),
-                Op::Number(value) => Value::Number(*value),
-                Op::String(value) => {
-                    self.charge_units(value.len())?;
-                    Value::String(value.clone())
+            let step = match self.execute_instruction(program, function, ops, op, index, &mut pc) {
+                Ok(Instruction::Next) => None,
+                Ok(Instruction::Return(value))
+                    if self.profile != ScriptProfile::Exception || function == 0 =>
+                {
+                    Some(value)
                 }
-                Op::This => self.frame.receiver.clone(),
-                Op::Load(name) => self.load(name)?.ok_or(Stop::REFERENCE_ERROR)?,
-                Op::ResolveTypeof(name) => {
-                    let value = self.load(name)?.unwrap_or(Value::Undefined);
-                    self.type_of(&value)?
+                Ok(Instruction::Return(value)) => {
+                    self.route_to_pc(program, function, &mut pc, PendingKind::Return, Some(value))?
                 }
-                Op::Object => Value::Object(self.heap.allocate(ObjectKind::Ordinary)?),
-                Op::Array(length) => Value::Object(self.heap.allocate_array(*length)?),
-                Op::Key => {
-                    let value = self.pop()?;
-                    Value::String(self.property_key(&value)?)
+                Ok(Instruction::EndPhase(region)) => {
+                    self.end_phase(program, function, &mut pc, region)?
                 }
-                Op::Get => {
-                    let key = self.pop()?;
-                    let receiver = self.pop()?;
-                    if matches!(receiver, Value::Undefined | Value::Null) {
-                        return Err(Stop::TYPE_ERROR);
-                    }
-                    let key = self.property_key(&key)?;
-                    self.get_property(&receiver, &key)?
+                Ok(Instruction::Transfer(kind)) => {
+                    let value = self.frame.completion.clone();
+                    self.route_to_pc(program, function, &mut pc, kind, value)?
                 }
-                Op::Delete => {
-                    let key = self.pop()?;
-                    let receiver = self.pop()?;
-                    if matches!(receiver, Value::Undefined | Value::Null) {
-                        return Err(Stop::TYPE_ERROR);
-                    }
-                    let key = self.property_key(&key)?;
-                    self.delete_property(&receiver, &key)?;
-                    Value::Bool(true)
+                Err(stop) if self.profile == ScriptProfile::Exception => {
+                    self.route_guest_throw(program, function, &mut pc, stop)?
                 }
-                Op::Set => {
-                    let value = self.pop()?;
-                    let key = self.pop()?;
-                    let receiver = self.pop()?;
-                    if matches!(receiver, Value::Undefined | Value::Null) {
-                        return Err(Stop::TYPE_ERROR);
-                    }
-                    let key = self.property_key(&key)?;
-                    self.set_property(&receiver, &key, &value)?;
-                    value
+                Err(stop) => return Err(stop),
+            };
+            if let Some(value) = step {
+                return Ok(value);
+            }
+        }
+    }
+
+    fn execute_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        ops: &[Op],
+        op: &Op,
+        index: usize,
+        pc: &mut usize,
+    ) -> VmResult<Instruction> {
+        let script = function == 0;
+        let value = match op {
+            Op::Undefined => Value::Undefined,
+            Op::Null => Value::Null,
+            Op::Bool(value) => Value::Bool(*value),
+            Op::Number(value) => Value::Number(*value),
+            Op::String(value) => {
+                self.charge_units(value.len())?;
+                Value::String(value.clone())
+            }
+            Op::This => self.frame.receiver.clone(),
+            Op::Load(name) => self.load(name)?.ok_or(Stop::REFERENCE_ERROR)?,
+            Op::ResolveTypeof(name) => {
+                let value = self.load(name)?.unwrap_or(Value::Undefined);
+                self.type_of(&value)?
+            }
+            Op::Object => Value::Object(self.heap.allocate(ObjectKind::Ordinary)?),
+            Op::Array(length) => Value::Object(self.heap.allocate_array(*length)?),
+            Op::Key => {
+                let value = self.pop()?;
+                Value::String(self.property_key(&value)?)
+            }
+            Op::Get => {
+                let key = self.pop()?;
+                let receiver = self.pop()?;
+                if matches!(receiver, Value::Undefined | Value::Null) {
+                    return Err(Stop::TYPE_ERROR);
                 }
-                Op::Define(key) => {
-                    let value = self.pop()?;
-                    let receiver = self.pop()?;
-                    let Value::Object(id) = receiver else {
-                        return Err(invalid_code("invalid literal receiver"));
-                    };
-                    self.charge_units(key.len())?;
-                    self.heap.set_property(id, key, &value)?;
-                    receiver
+                let key = self.property_key(&key)?;
+                self.get_property(&receiver, &key)?
+            }
+            Op::Delete => {
+                let key = self.pop()?;
+                let receiver = self.pop()?;
+                if matches!(receiver, Value::Undefined | Value::Null) {
+                    return Err(Stop::TYPE_ERROR);
                 }
-                Op::Initialize(name) | Op::Store(name) => {
-                    let value = self.pop()?;
-                    self.write_binding(name, value.clone(), matches!(op, Op::Initialize(_)))?;
-                    value
+                let key = self.property_key(&key)?;
+                self.delete_property(&receiver, &key)?;
+                Value::Bool(true)
+            }
+            Op::Set => {
+                let value = self.pop()?;
+                let key = self.pop()?;
+                let receiver = self.pop()?;
+                if matches!(receiver, Value::Undefined | Value::Null) {
+                    return Err(Stop::TYPE_ERROR);
                 }
-                Op::Unary(operator) => {
-                    let value = self.pop()?;
-                    self.unary(*operator, &value)?
+                let key = self.property_key(&key)?;
+                self.set_property(&receiver, &key, &value)?;
+                value
+            }
+            Op::Define(key) => {
+                let value = self.pop()?;
+                let receiver = self.pop()?;
+                let Value::Object(id) = receiver else {
+                    return Err(invalid_code("invalid literal receiver"));
+                };
+                self.charge_units(key.len())?;
+                self.heap.set_property(id, key, &value)?;
+                receiver
+            }
+            Op::Initialize(name) | Op::Store(name) => {
+                let value = self.pop()?;
+                self.write_binding(name, value.clone(), matches!(op, Op::Initialize(_)))?;
+                value
+            }
+            Op::Unary(operator) => {
+                let value = self.pop()?;
+                self.unary(*operator, &value)?
+            }
+            Op::Binary(operator) => {
+                let right = self.pop()?;
+                let left = self.pop()?;
+                self.binary(*operator, &left, &right)?
+            }
+            Op::Call(arity) => {
+                let args = self.take(*arity as usize)?;
+                let callee = self.pop()?;
+                let receiver = self.pop()?;
+                self.call(&receiver, &callee, &args)?
+            }
+            Op::Construct(arity) => {
+                let args = self.take(*arity as usize)?;
+                let callee = self.pop()?;
+                self.construct(&callee, &args)?
+            }
+            Op::Dup | Op::Dup2 => {
+                let count = if matches!(op, Op::Dup) { 1 } else { 2 };
+                let start = self
+                    .frame
+                    .operands
+                    .len()
+                    .checked_sub(count)
+                    .ok_or_else(|| invalid_code("operand underflow"))?;
+                for i in start..start + count {
+                    let value = self.frame.operands[i].clone();
+                    self.push(value)?;
                 }
-                Op::Binary(operator) => {
-                    let right = self.pop()?;
-                    let left = self.pop()?;
-                    self.binary(*operator, &left, &right)?
-                }
-                Op::Call(arity) => {
-                    let args = self.take(*arity as usize)?;
-                    let callee = self.pop()?;
-                    let receiver = self.pop()?;
-                    self.call(&receiver, &callee, &args)?
-                }
-                Op::Construct(arity) => {
-                    let args = self.take(*arity as usize)?;
-                    let callee = self.pop()?;
-                    self.construct(&callee, &args)?
-                }
-                Op::Dup | Op::Dup2 => {
-                    let count = if matches!(op, Op::Dup) { 1 } else { 2 };
-                    let start = self
-                        .frame
-                        .operands
-                        .len()
-                        .checked_sub(count)
-                        .ok_or_else(|| invalid_code("operand underflow"))?;
-                    for i in start..start + count {
-                        let value = self.frame.operands[i].clone();
-                        self.push(value)?;
-                    }
-                    continue;
-                }
-                Op::Pop => {
-                    self.pop()?;
-                    continue;
-                }
-                Op::EnterScope(bindings) => {
-                    if index == 0 && script {
-                        for next in &ops[1..] {
-                            match next {
-                                Op::MakeFunction(_) => {}
-                                Op::DeclareGlobalFunction(name) => {
-                                    self.charge(1)?;
-                                    self.ensure_function_name(name)?;
-                                }
-                                _ => break,
+                return Ok(Instruction::Next);
+            }
+            Op::Pop => {
+                self.pop()?;
+                return Ok(Instruction::Next);
+            }
+            Op::EnterScope(bindings) => {
+                if index == 0 && script {
+                    for next in &ops[1..] {
+                        match next {
+                            Op::MakeFunction(_) => {}
+                            Op::DeclareGlobalFunction(name) => {
+                                self.charge(1)?;
+                                self.ensure_function_name(name)?;
                             }
+                            _ => break,
                         }
                     }
-                    self.enter_scope(bindings, index == 0 && script)?;
-                    continue;
                 }
-                Op::LeaveScope => {
-                    self.frame
-                        .scopes
-                        .pop()
-                        .ok_or_else(|| invalid_code("scope underflow"))?;
-                    continue;
+                self.enter_scope(bindings, index == 0 && script)?;
+                return Ok(Instruction::Next);
+            }
+            Op::LeaveScope => {
+                self.frame
+                    .scopes
+                    .pop()
+                    .ok_or_else(|| invalid_code("scope underflow"))?;
+                return Ok(Instruction::Next);
+            }
+            Op::Jump(target) => {
+                *pc = *target as usize;
+                return Ok(Instruction::Next);
+            }
+            Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
+                let value = self.pop()?;
+                let expected = matches!(op, Op::JumpIfTrue(_));
+                if values::truthy(&value) == expected {
+                    *pc = *target as usize;
                 }
-                Op::Jump(target) => {
-                    pc = *target as usize;
-                    continue;
+                return Ok(Instruction::Next);
+            }
+            Op::PushCompletion => {
+                self.frame
+                    .saved_completions
+                    .push(self.frame.completion.take());
+                return Ok(Instruction::Next);
+            }
+            Op::MergeCompletion => {
+                let previous = self
+                    .frame
+                    .saved_completions
+                    .pop()
+                    .ok_or_else(|| invalid_code("completion underflow"))?;
+                self.frame.completion = self.frame.completion.take().or(previous);
+                return Ok(Instruction::Next);
+            }
+            Op::ResetCompletion => {
+                self.frame.completion = Some(Value::Undefined);
+                return Ok(Instruction::Next);
+            }
+            Op::SetCompletion => {
+                self.frame.completion = Some(self.pop()?);
+                return Ok(Instruction::Next);
+            }
+            Op::ReturnScript => {
+                if !self.frame.operands.is_empty()
+                    || !self.frame.saved_completions.is_empty()
+                    || !self.frame.scopes.is_empty()
+                {
+                    return Err(invalid_code("unbalanced Script exit"));
                 }
-                Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
-                    let value = self.pop()?;
-                    let expected = matches!(op, Op::JumpIfTrue(_));
-                    if values::truthy(&value) == expected {
-                        pc = *target as usize;
-                    }
-                    continue;
-                }
-                Op::PushCompletion => {
-                    self.frame
-                        .saved_completions
-                        .push(self.frame.completion.take());
-                    continue;
-                }
-                Op::MergeCompletion => {
-                    let previous = self
-                        .frame
-                        .saved_completions
-                        .pop()
-                        .ok_or_else(|| invalid_code("completion underflow"))?;
-                    self.frame.completion = self.frame.completion.take().or(previous);
-                    continue;
-                }
-                Op::ResetCompletion => {
-                    self.frame.completion = Some(Value::Undefined);
-                    continue;
-                }
-                Op::SetCompletion => {
-                    self.frame.completion = Some(self.pop()?);
-                    continue;
-                }
-                Op::ReturnScript => {
-                    if !self.frame.operands.is_empty()
-                        || !self.frame.saved_completions.is_empty()
-                        || !self.frame.scopes.is_empty()
-                    {
-                        return Err(invalid_code("unbalanced Script exit"));
-                    }
-                    return Ok(self.frame.completion.take().unwrap_or(Value::Undefined));
-                }
-                Op::ReturnFunction => return self.pop(),
-                Op::Throw => return Err(Stop::Throw(self.pop()?)),
-                Op::Await => {
-                    let operand = self.pop()?;
-                    self.suspend_async(index, &operand)?;
-                    return Err(Stop::Suspended);
-                }
-                Op::MakeFunction(index) => self.make_function(*index)?,
-                Op::DeclareGlobalFunction(name) => {
-                    let value = self.pop()?;
-                    self.declare_global_function(name, &value)?;
-                    continue;
-                }
-            };
-            self.push(value)?;
-        }
+                return Ok(Instruction::Return(
+                    self.frame.completion.take().unwrap_or(Value::Undefined),
+                ));
+            }
+            Op::ReturnFunction => return self.pop().map(Instruction::Return),
+            Op::Throw => return Err(Stop::Throw(self.pop()?)),
+            Op::EnterTry(region) => {
+                self.enter_try(*region);
+                return Ok(Instruction::Next);
+            }
+            Op::CatchEntry(region) => {
+                self.enter_catch(program, function, *region)?;
+                return Ok(Instruction::Next);
+            }
+            Op::EndPhase(region) => return Ok(Instruction::EndPhase(*region)),
+            Op::Break(target) => return Ok(Instruction::Transfer(PendingKind::Break(*target))),
+            Op::Continue(target) => {
+                return Ok(Instruction::Transfer(PendingKind::Continue(*target)))
+            }
+            Op::FinallyEntry(_) | Op::ReceiveTransfer(..) | Op::Nop => {
+                return Ok(Instruction::Next)
+            }
+            Op::Await => {
+                let operand = self.pop()?;
+                self.suspend_async(index, &operand)?;
+                return Err(Stop::Suspended);
+            }
+            Op::MakeFunction(index) => self.make_function(*index)?,
+            Op::DeclareGlobalFunction(name) => {
+                let value = self.pop()?;
+                self.declare_global_function(name, &value)?;
+                return Ok(Instruction::Next);
+            }
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
     }
 }

@@ -177,7 +177,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         Value::from("")
                     });
                 }
-                if resolver.is_some() || self.profile == crate::compiler::ScriptProfile::Async {
+                if resolver.is_some() || self.profile.has_async() {
                     if meter_edges {
                         self.charge_prototype_edges(default_prototype_edges(kind))?;
                     }
@@ -433,8 +433,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if self.profile.has_promises()
                     && (is_key(key, "length") || is_key(key, "name"))
                     && !self.heap.has_property(*id, key)?
-                    && (self.profile == crate::compiler::ScriptProfile::Async
-                        || self.heap.resolver_slots(*id)?.is_some()) =>
+                    && (self.profile.has_async() || self.heap.resolver_slots(*id)?.is_some()) =>
             {
                 Err(Stop::TYPE_ERROR)
             }

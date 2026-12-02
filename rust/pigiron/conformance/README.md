@@ -108,7 +108,7 @@ JSON
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime with Script execution profile 3 (async).
+runtime with Script execution profile 4 (protected regions).
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -132,7 +132,9 @@ A runtime throw carries `type: null` if the adapter cannot identify an intrinsic
 constructor, including for primitive throws or ordinary objects with error-like properties.
 A normal async completion requires `asyncComplete: true` based on the official success
 string from `print` after job-queue drain, with no failure signal.
-The current adapter reports `asyncComplete: false` because it has no `print` completion channel.
+The adapter installs a print function from a private compartment for async cases.
+After the test and its jobs run, the host checks for exactly one success and no failure.
+A completion signal from harness setup is a harness error.
 A quiescent run without that string fails.
 An unsupported compiler feature, invalid reply, or missing harness execution cannot
 satisfy an expected throw.

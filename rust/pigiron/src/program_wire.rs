@@ -2,13 +2,15 @@
 //! See spec/registries/script-wire.md.
 mod flow;
 mod instructions;
+mod protected_flow;
+mod protection;
 
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
 use crate::compiler::{compile_script_for_profile, CompileError, Function, ScriptProgram};
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ASYNC_FORMAT, FORMAT, PROMISE_FORMAT,
+    ASYNC_FORMAT, EXCEPTION_FORMAT, FORMAT, PROMISE_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -20,6 +22,7 @@ const MAGIC: &[u8] = b"PIGIRON\0";
 const CORE_HEADER: [u8; 12] = [1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 const PROMISE_HEADER: [u8; 12] = [1, 0, 2, 0, 1, 0, 0, 0, 3, 0, 0, 0];
 const ASYNC_HEADER: [u8; 12] = [1, 0, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0];
+const EXCEPTION_HEADER: [u8; 12] = [1, 0, 4, 0, 1, 0, 0, 0, 15, 0, 0, 0];
 const ASYNC_FLAG: u16 = 1;
 
 pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
@@ -27,6 +30,7 @@ pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptPro
         FORMAT => Ok(ScriptProfile::Core),
         PROMISE_FORMAT => Ok(ScriptProfile::Promise),
         ASYNC_FORMAT => Ok(ScriptProfile::Async),
+        EXCEPTION_FORMAT => Ok(ScriptProfile::Exception),
         _ => Err(problem(
             StoreErrorKind::UnsupportedFormat,
             "unknown Script checkpoint profile",
@@ -45,6 +49,7 @@ pub(crate) fn initialize_profile(
     match (current, profile) {
         (ScriptProfile::Core, ScriptProfile::Promise) => group.enable_promise_format(),
         (ScriptProfile::Core, ScriptProfile::Async) => group.enable_async_format(),
+        (ScriptProfile::Core, ScriptProfile::Exception) => group.enable_exception_format(),
         _ => Err(incompatible_format()),
     }
 }
@@ -54,6 +59,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Core => &CORE_HEADER,
         ScriptProfile::Promise => &PROMISE_HEADER,
         ScriptProfile::Async => &ASYNC_HEADER,
+        ScriptProfile::Exception => &EXCEPTION_HEADER,
     }
 }
 
@@ -189,7 +195,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     }
     let mut keys = std::collections::BTreeSet::new();
     let mut op_total = 0;
-    for (params, ops, _, name) in bodies.clone() {
+    for (index, (params, ops, _, name)) in bodies.clone().enumerate() {
         if params.len() > 1024 {
             return Err(WireError::Bounds);
         }
@@ -202,6 +208,11 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             keys.insert(instructions::text_key(name.iter().copied()));
         }
         keys.extend(collect_constants(ops)?);
+        keys.extend(program.regions(index).iter().filter_map(|r| {
+            r.binding
+                .as_ref()
+                .map(|name| instructions::text_key(name.encode_utf16()))
+        }));
         op_total += ops.len();
         if keys.len() > MAX_CONSTANTS || op_total > MAX_OPS {
             return Err(WireError::Bounds);
@@ -217,12 +228,29 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     let mut functions = Vec::new();
     count(&mut functions, entries);
     let mut code = Vec::new();
+    let mut budget = protected_flow::MAX_STATES;
     for (index, (params, ops, is_async, name)) in bodies.enumerate() {
-        if (is_async || !name.is_empty()) && program.profile() != ScriptProfile::Async {
+        if (is_async || !name.is_empty()) && !program.profile().has_async() {
             return Err(WireError::Incompatible);
         }
-        let (depth, _) = flow::verify(ops, index, entries - 1, is_async, None)?;
-        let body = encode_code(ops, &indexes)?;
+        let (body, offsets) = encode_code(ops, &indexes)?;
+        let depth = if program.profile() == ScriptProfile::Exception {
+            protected_flow::verify(
+                ops,
+                program.regions(index),
+                program.destinations(index),
+                protected_flow::FunctionContext {
+                    index,
+                    functions: entries - 1,
+                    is_async,
+                },
+                None,
+                &mut budget,
+            )?
+            .0
+        } else {
+            flow::verify(ops, index, entries - 1, is_async, None)?.0
+        };
         count(&mut functions, code.len());
         count(&mut functions, body.len());
         functions.extend_from_slice(&(params.len() as u16).to_le_bytes());
@@ -239,6 +267,15 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         for p in params {
             functions.extend_from_slice(
                 &indexes[&instructions::text_key(p.encode_utf16())].to_le_bytes(),
+            );
+        }
+        if program.profile() == ScriptProfile::Exception {
+            protection::encode(
+                &mut functions,
+                program.regions(index),
+                program.destinations(index),
+                &offsets,
+                &indexes,
             );
         }
         code.extend_from_slice(&body);
@@ -271,6 +308,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == CORE_HEADER => ScriptProfile::Core,
         header if header == PROMISE_HEADER => ScriptProfile::Promise,
         header if header == ASYNC_HEADER => ScriptProfile::Async,
+        header if header == EXCEPTION_HEADER => ScriptProfile::Exception,
         _ => return Err(WireError::Incompatible),
     };
     let body = r.u32()? as usize;
@@ -319,7 +357,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         }
         let name = match f.u32()? {
             0 => Vec::new(),
-            index if id != 0 && profile == ScriptProfile::Async => {
+            index if id != 0 && profile.has_async() => {
                 let key = table.get((index - 1) as usize).ok_or(WireError::Format)?;
                 instructions::read_string(key, &mut remaining)?
             }
@@ -330,7 +368,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             return Err(WireError::Format);
         }
         let flags = f.u16()?;
-        if flags & !ASYNC_FLAG != 0 || flags != 0 && (id == 0 || profile != ScriptProfile::Async) {
+        if flags & !ASYNC_FLAG != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
         let is_async = flags == ASYNC_FLAG;
@@ -344,7 +382,12 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             }
             parameters.push(name);
         }
-        ranges.push((offset..end, parameters, depth, is_async, name));
+        let protected = if profile == ScriptProfile::Exception {
+            protection::WireProtection::read(&mut f, len)?
+        } else {
+            protection::WireProtection::default()
+        };
+        ranges.push((offset..end, parameters, depth, is_async, name, protected));
         offset = end;
     }
     f.end()?;
@@ -360,14 +403,36 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     let mut functions = Vec::new();
     let mut suspensions = BTreeMap::new();
     let mut total = 0;
-    for (index, (range, parameters, depth, is_async, name)) in ranges.into_iter().enumerate() {
+    let mut protected = Vec::new();
+    let mut budget = protected_flow::MAX_STATES;
+    for (index, (range, parameters, depth, is_async, name, wire_tables)) in
+        ranges.into_iter().enumerate()
+    {
         let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
         total += ops.len();
         if total > MAX_OPS {
             return Err(WireError::Bounds);
         }
-        let (actual_depth, sites) =
-            flow::verify(&ops, index, entries - 1, is_async, Some(&offsets))?;
+        let (actual_depth, sites) = if profile == ScriptProfile::Exception {
+            let mut tables = wire_tables.decode(&offsets, &table, &mut remaining, is_async)?;
+            let (depth, sites, destination_depths) = protected_flow::verify(
+                &ops,
+                &tables.regions,
+                &tables.destinations,
+                protected_flow::FunctionContext {
+                    index,
+                    functions: entries - 1,
+                    is_async,
+                },
+                Some(&offsets),
+                &mut budget,
+            )?;
+            tables.destination_depths = destination_depths;
+            protected.push(tables);
+            (depth, sites)
+        } else {
+            flow::verify(&ops, index, entries - 1, is_async, Some(&offsets))?
+        };
         if actual_depth != depth {
             return Err(WireError::ControlFlow);
         }
@@ -385,7 +450,8 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             });
         }
     }
-    let program = ScriptProgram::from_verified_parts(script, functions, profile, suspensions);
+    let program =
+        ScriptProgram::from_verified_parts(script, functions, profile, suspensions, protected);
     if encode(&program, source)? != bytes {
         return Err(WireError::Noncanonical);
     }

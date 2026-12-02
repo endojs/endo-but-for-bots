@@ -14,7 +14,7 @@ const executable =
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** @param {{command: string, shortBudget?: number, transfer?: unknown}} command */
+/** @param {{command: string, profile: string, shortBudget?: number, transfer?: unknown}} command */
 const native = command => {
   const binary =
     process.env.PIGIRON_NATIVE ?? join(root, 'target/debug/pigiron-browser');
@@ -28,16 +28,35 @@ const native = command => {
   }
   return JSON.parse(run.stdout).result;
 };
-const control = native({ command: 'native' });
-const retry = native({
-  command: 'native',
-  shortBudget: control.resume.settle.consumed - 1,
-});
-const exported = native({ command: 'nativeExport' });
-if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
-  throw Error('native export did not produce the seed observation');
-}
-const { transfer: nativeExport } = exported;
+const fixtures = new Map(
+  ['async', 'protected'].map(profile => {
+    const control = native({ command: 'native', profile });
+    const retry = native({
+      command: 'native',
+      profile,
+      shortBudget: control.resume.settle.consumed - 1,
+    });
+    const exported = native({ command: 'nativeExport', profile });
+    if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
+      throw Error(
+        `native export did not produce the ${profile} seed observation`,
+      );
+    }
+    if (profile === 'protected') {
+      const outputs = [
+        control.seed.state.batches.at(-1),
+        control.resume.state.batches.at(-1),
+        control.verify.state.batches.at(-1),
+      ].map(batch => batch.map(record => record.payload[0]));
+      if (JSON.stringify(outputs) !== '[[1,2,3],[8,9,4,7,5,6],[10,11,12]]') {
+        throw Error(
+          `protected fixture did not preserve completions: ${JSON.stringify(outputs)}`,
+        );
+      }
+    }
+    return [profile, { control, retry, nativeExport: exported.transfer }];
+  }),
+);
 const wasm =
   process.env.PIGIRON_WASM ??
   join(root, 'target/wasm32-wasip1/debug/pigiron-browser.wasm');
@@ -67,10 +86,13 @@ const server = createServer(async (request, response) => {
     response
       .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       .end('<!doctype html><script type="module" src="/vm.test.mjs"></script>');
-  } else if (request.url === '/native.json') {
+  } else if (request.url?.startsWith('/native.json?profile=')) {
+    const profile = new URL(request.url, 'http://127.0.0.1').searchParams.get(
+      'profile',
+    );
     response
       .writeHead(200, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ control, retry, nativeExport }));
+      .end(JSON.stringify(fixtures.get(profile ?? '')));
   } else if (request.url === '/pigiron-browser.wasm') {
     response
       .writeHead(200, { 'content-type': 'application/wasm' })
@@ -100,71 +122,95 @@ try {
       origin: `http://127.0.0.1:${address.port}`,
     }),
   );
-  let browserExport;
-  for (const phase of ['seed', 'resume', 'verify']) {
-    const report = new Promise(resolve => {
-      receive = resolve;
-    });
-    const child = spawn(
-      executable,
-      [
-        '--headless=new',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--enable-logging=stderr',
-        `--user-data-dir=${profile}`,
-        `http://127.0.0.1:${address.port}/?phase=${phase}`,
-      ],
-      { stdio: ['ignore', 'ignore', 'pipe'] },
-    );
-    const exited = once(child, 'exit');
-    let stderr = '';
-    child.stderr.on('data', chunk => {
-      stderr += chunk;
-    });
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    let timer;
-    try {
-      const result = await Promise.race([
-        report,
-        exited.then(([code, signal]) => {
-          throw Error(
-            `Chrome exited during ${phase} (${code ?? signal}): ${stderr}`,
-          );
-        }),
-        new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(Error(`Chrome timed out during ${phase}: ${stderr}`)),
-            30000,
-          );
-        }),
-      ]);
-      if (!result.ok) {
-        throw Error(result.error);
+  for (const [executionProfile, fixture] of fixtures) {
+    let browserExport;
+    for (const phase of executionProfile === 'protected'
+      ? ['seed', 'abort', 'resume', 'verify']
+      : ['seed', 'resume', 'verify']) {
+      const report = new Promise(resolve => {
+        receive = resolve;
+      });
+      const child = spawn(
+        executable,
+        [
+          '--headless=new',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--enable-logging=stderr',
+          `--user-data-dir=${profile}`,
+          `http://127.0.0.1:${address.port}/?phase=${phase}&profile=${executionProfile}`,
+        ],
+        { stdio: ['ignore', 'ignore', 'pipe'] },
+      );
+      const exited = once(child, 'exit');
+      let stderr = '';
+      child.stderr.on('data', chunk => {
+        stderr += chunk;
+      });
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      try {
+        const result = await Promise.race([
+          report,
+          exited.then(([code, signal]) => {
+            throw Error(
+              `Chrome exited during ${phase} (${code ?? signal}): ${stderr}`,
+            );
+          }),
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(Error(`Chrome timed out during ${phase}: ${stderr}`)),
+              30000,
+            );
+          }),
+        ]);
+        if (!result.ok) {
+          throw Error(result.error);
+        }
+        if (phase === 'seed') {
+          ({ browserExport, ...result.evidence } = result.evidence);
+        }
+        console.log(
+          JSON.stringify({
+            profile: executionProfile,
+            phase,
+            ...result.evidence,
+          }),
+        );
+      } finally {
+        clearTimeout(timer);
+        child.kill('SIGTERM');
+        await exited;
       }
       if (phase === 'seed') {
-        ({ browserExport, ...result.evidence } = result.evidence);
-      }
-      console.log(JSON.stringify({ phase, ...result.evidence }));
-    } finally {
-      clearTimeout(timer);
-      child.kill('SIGTERM');
-      await exited;
-    }
-    if (phase === 'seed') {
-      const result = native({
-        command: 'nativeImport',
-        transfer: browserExport,
-      });
-      if (
-        JSON.stringify(result.resume) !== JSON.stringify(control.resume) ||
-        JSON.stringify(result.verify) !== JSON.stringify(control.verify)
-      ) {
-        throw Error(
-          `browser-to-native transfer did not preserve resume parity: ${JSON.stringify(result)}`,
+        const expected =
+          executionProfile === 'protected' ? fixture.retry : fixture.control;
+        const result = native({
+          command: 'nativeImport',
+          profile: executionProfile,
+          shortBudget:
+            executionProfile === 'protected'
+              ? fixture.retry.resume.exhausted.initial
+              : undefined,
+          transfer: browserExport,
+        });
+        if (
+          JSON.stringify(result.resume) !== JSON.stringify(expected.resume) ||
+          JSON.stringify(result.verify) !== JSON.stringify(expected.verify)
+        ) {
+          throw Error(
+            `browser-to-native transfer did not preserve resume parity: ${JSON.stringify(result)}`,
+          );
+        }
+        console.log(
+          JSON.stringify({
+            profile: executionProfile,
+            phase: 'browserToNative',
+            result,
+          }),
         );
       }
-      console.log(JSON.stringify({ phase: 'browserToNative', result }));
     }
   }
 } finally {

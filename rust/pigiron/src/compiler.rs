@@ -1,6 +1,9 @@
 //! Trusted Script source lowering for the current guest execution milestone.
 
 mod lexer;
+mod protected;
+pub(crate) use parser::strict_binding_name;
+pub use protected::*;
 mod parser;
 
 use std::collections::BTreeMap;
@@ -16,11 +19,16 @@ pub enum ScriptProfile {
     Core,
     Promise,
     Async,
+    Exception,
 }
 
 impl ScriptProfile {
     pub const fn has_promises(self) -> bool {
-        matches!(self, Self::Promise | Self::Async)
+        matches!(self, Self::Promise | Self::Async | Self::Exception)
+    }
+
+    pub const fn has_async(self) -> bool {
+        matches!(self, Self::Async | Self::Exception)
     }
 
     pub const fn schedule(self) -> &'static str {
@@ -28,6 +36,7 @@ impl ScriptProfile {
             Self::Core => "pigiron-script-work-1",
             Self::Promise => "pigiron-script-work-2",
             Self::Async => "pigiron-script-work-3",
+            Self::Exception => "pigiron-script-work-4",
         }
     }
 }
@@ -112,12 +121,20 @@ pub enum Op {
     ReturnFunction,
     Throw,
     Await,
+    EnterTry(u32),
+    CatchEntry(u32),
+    FinallyEntry(u32),
+    EndPhase(u32),
+    Break(u32),
+    Continue(u32),
+    ReceiveTransfer(u32, TransferKind),
+    Nop,
 }
 
 /// A guest function body with its compiled strict parameter names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
-    /// The profile 3 display name in JavaScript string code units.
+    /// The display name for async-capable profiles in JavaScript string code units.
     pub name: Vec<u16>,
     pub parameters: Vec<String>,
     pub is_async: bool,
@@ -131,8 +148,10 @@ pub struct AwaitSite {
     pub byte_offset: u32,
     pub operand_count: usize,
     pub saved_completion_count: usize,
-    /// Local EnterScope instruction indexes, ordered outermost to innermost.
+    /// Local EnterScope and binding CatchEntry instruction indexes, outermost first.
     pub scope_entries: Vec<usize>,
+    pub active_regions: Vec<ActiveRegion>,
+    pending: Option<PendingRelation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +166,8 @@ pub(crate) struct Suspension {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SuspensionMap {
     pub(crate) sites: Vec<Suspension>,
+    pub(crate) protected: BTreeMap<usize, (Option<usize>, PendingRelation)>,
+    pub(crate) phase_layouts: Vec<Option<(Option<usize>, ActiveRegion)>>,
     pub(crate) scope_parents: BTreeMap<usize, Option<usize>>,
 }
 
@@ -160,12 +181,23 @@ impl SuspensionMap {
             scope = self.scope_parents[&entry];
         }
         scope_entries.reverse();
+        let protected = self.protected.get(&site.op_index);
+        let mut phase = protected.and_then(|(phase, _)| *phase);
+        let mut active_regions = Vec::new();
+        while let Some(id) = phase {
+            let (parent, region) = self.phase_layouts[id].unwrap();
+            active_regions.push(region);
+            phase = parent;
+        }
+        active_regions.reverse();
         AwaitSite {
             op_index: site.op_index,
             byte_offset: site.byte_offset,
             operand_count: site.operand_count,
             saved_completion_count: site.saved_completion_count,
             scope_entries,
+            active_regions,
+            pending: protected.map(|(_, relation)| relation.clone()),
         }
     }
 }
@@ -178,6 +210,7 @@ pub struct ScriptProgram {
     identity: Option<[u8; 32]>,
     profile: ScriptProfile,
     suspensions: BTreeMap<usize, SuspensionMap>,
+    protected: Vec<Protection>,
 }
 
 impl ScriptProgram {
@@ -186,6 +219,7 @@ impl ScriptProgram {
         functions: Vec<Function>,
         profile: ScriptProfile,
         suspensions: BTreeMap<usize, SuspensionMap>,
+        protected: Vec<Protection>,
     ) -> Self {
         Self {
             ops,
@@ -193,6 +227,7 @@ impl ScriptProgram {
             identity: None,
             profile,
             suspensions,
+            protected,
         }
     }
 
@@ -234,6 +269,27 @@ impl ScriptProgram {
         Some(suspensions.materialize(index))
     }
 
+    pub fn regions(&self, function: usize) -> &[Region] {
+        self.protected
+            .get(function)
+            .map_or(&[], |tables| &tables.regions)
+    }
+
+    pub fn destinations(&self, function: usize) -> &[Destination] {
+        self.protected
+            .get(function)
+            .map_or(&[], |tables| &tables.destinations)
+    }
+
+    pub fn destination_scope_depth(&self, function: usize, destination: usize) -> Option<usize> {
+        self.protected
+            .get(function)?
+            .destination_depths
+            .get(destination)
+            .copied()
+            .flatten()
+    }
+
     pub fn ops(&self) -> &[Op] {
         &self.ops
     }
@@ -251,11 +307,12 @@ pub fn compile_script_for_profile(
         return Err(CompileError::SourceLimit);
     }
     let tokens = Lexer::new(source).tokenize()?;
-    let (ops, functions) = Parser::new(tokens, profile).script()?;
+    let (ops, functions, protected) = Parser::new(tokens, profile).script()?;
     Ok(ScriptProgram::from_verified_parts(
         ops,
         functions,
         profile,
         BTreeMap::new(),
+        protected,
     ))
 }

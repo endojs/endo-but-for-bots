@@ -1,0 +1,381 @@
+//! Concrete completion routing over verified protected-region metadata.
+
+use crate::{
+    compiler::{ActiveRegion, CompletionKind, PendingSignature, Phase, Region, ScriptProgram},
+    heap::{
+        continuation::{PendingCompletion, PendingKind},
+        Value,
+    },
+    store::StoreGroup,
+};
+
+use super::{invalid_code, Binding, Stop, Vm, VmResult};
+
+#[derive(Default)]
+pub(super) struct ProtectedFrame {
+    pub(super) scope_prefix: usize,
+    pub(super) active: Vec<ActiveRegion>,
+    pub(super) pending: Vec<PendingCompletion>,
+    catch_value: Option<Value>,
+}
+
+impl ProtectedFrame {
+    pub(super) fn with_scope_prefix(scope_prefix: usize) -> Self {
+        Self {
+            scope_prefix,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn restore(
+        scope_prefix: usize,
+        active: Vec<ActiveRegion>,
+        pending: Vec<PendingCompletion>,
+    ) -> Self {
+        Self {
+            scope_prefix,
+            active: active
+                .into_iter()
+                .map(|layout| with_scope_prefix(layout, scope_prefix))
+                .collect(),
+            pending,
+            catch_value: None,
+        }
+    }
+}
+
+pub(super) fn with_scope_prefix(layout: ActiveRegion, scope_prefix: usize) -> ActiveRegion {
+    ActiveRegion {
+        scope_depth: layout.scope_depth + scope_prefix,
+        ..layout
+    }
+}
+
+pub(super) fn pending_signature(slot: &PendingCompletion) -> PendingSignature {
+    let (kind, target) = match slot.kind {
+        PendingKind::Normal => (CompletionKind::Normal, None),
+        PendingKind::Return => (CompletionKind::Return, None),
+        PendingKind::Throw => (CompletionKind::Throw, None),
+        PendingKind::Break(target) => (CompletionKind::Break, Some(target as usize)),
+        PendingKind::Continue(target) => (CompletionKind::Continue, Some(target as usize)),
+    };
+    PendingSignature {
+        region: slot.region as usize,
+        kind,
+        target,
+    }
+}
+
+fn transfer_target(kind: PendingKind) -> Option<usize> {
+    match kind {
+        PendingKind::Break(target) | PendingKind::Continue(target) => Some(target as usize),
+        _ => None,
+    }
+}
+
+fn contains(region: &Region, phase: Phase, instruction: usize) -> bool {
+    let (start, end) = match phase {
+        Phase::Try => (
+            region.try_entry,
+            region
+                .catch_entry
+                .or(region.finally_entry)
+                .unwrap_or(region.end),
+        ),
+        Phase::Catch => (
+            region.catch_entry.expect("verified catch entry"),
+            region.finally_entry.unwrap_or(region.end),
+        ),
+        Phase::Finally => (
+            region.finally_entry.expect("verified finally entry"),
+            region.end,
+        ),
+    };
+    (start..end).contains(&instruction)
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn enter_try(&mut self, region: u32) {
+        self.frame
+            .saved_completions
+            .push(self.frame.completion.take());
+        self.frame.protected.active.push(ActiveRegion {
+            region: region as usize,
+            phase: Phase::Try,
+            scope_depth: self.frame.scopes.len(),
+            operand_depth: self.frame.operands.len(),
+            completion_depth: self.frame.saved_completions.len(),
+        });
+    }
+
+    pub(super) fn enter_catch(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        region: u32,
+    ) -> VmResult<()> {
+        let value = self
+            .frame
+            .protected
+            .catch_value
+            .take()
+            .ok_or_else(|| invalid_code("catch entered without a guest throw"))?;
+        if let Some(name) = &program.regions(function)[region as usize].binding {
+            self.enter_scope(
+                &[Binding {
+                    name: name.clone(),
+                    mutable: true,
+                }],
+                false,
+            )?;
+            self.write_binding(name, value, true)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn end_phase(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        pc: &mut usize,
+        region: u32,
+    ) -> VmResult<Option<Value>> {
+        let active = self
+            .frame
+            .protected
+            .active
+            .last()
+            .copied()
+            .filter(|active| active.region == region as usize)
+            .ok_or_else(|| invalid_code("ending an inactive protected phase"))?;
+        let mut value = self.frame.completion.take();
+        self.trim_phase(active, false, &mut value)?;
+        let definition = &program.regions(function)[active.region];
+        let kind = if active.phase == Phase::Finally {
+            let pending = self.pop_pending(active)?;
+            value = pending.value;
+            pending.kind
+        } else {
+            if let Some(entry) = definition.finally_entry {
+                self.dispatch_finally(active, entry, pc, PendingKind::Normal, value)?;
+                return Ok(None);
+            }
+            PendingKind::Normal
+        };
+        self.exit_region(&mut value)?;
+        if kind == PendingKind::Normal {
+            self.frame.completion = value;
+            *pc = definition.end;
+            Ok(None)
+        } else {
+            self.route_to_pc(program, function, pc, kind, value)
+        }
+    }
+
+    pub(super) fn route_guest_throw(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        pc: &mut usize,
+        stop: Stop,
+    ) -> VmResult<Option<Value>> {
+        let value = match stop {
+            Stop::Throw(value) => value,
+            Stop::Abrupt(error) if !matches!(error, super::GuestError::Unsupported) => {
+                if self.frame.protected.active.is_empty() {
+                    // Keep the existing typed Script boundary for an unhandled runtime error.
+                    self.charge(1)?;
+                    self.trim_terminal()?;
+                    return Err(stop);
+                }
+                self.guest_error_object(error)?
+            }
+            other => return Err(other),
+        };
+        self.route_to_pc(program, function, pc, PendingKind::Throw, Some(value))
+    }
+
+    pub(super) fn route_to_pc(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        pc: &mut usize,
+        kind: PendingKind,
+        mut value: Option<Value>,
+    ) -> VmResult<Option<Value>> {
+        let target = transfer_target(kind);
+        let destination = target.map(|target| &program.destinations(function)[target]);
+        let regions = program.regions(function);
+        while let Some(active) = self.frame.protected.active.last().copied() {
+            self.charge(1)?;
+            let region = &regions[active.region];
+            if destination
+                .is_some_and(|destination| contains(region, active.phase, destination.offset))
+            {
+                break;
+            }
+            self.trim_phase(active, target.is_some(), &mut value)?;
+            if active.phase == Phase::Try && kind == PendingKind::Throw {
+                if let Some(entry) = region.catch_entry {
+                    self.frame.protected.catch_value = value;
+                    self.frame
+                        .protected
+                        .active
+                        .last_mut()
+                        .expect("active region")
+                        .phase = Phase::Catch;
+                    self.frame.completion = None;
+                    *pc = entry;
+                    return Ok(None);
+                }
+            }
+            if active.phase == Phase::Finally {
+                self.pop_pending(active)?;
+            } else if let Some(entry) = region.finally_entry {
+                self.dispatch_finally(active, entry, pc, kind, value)?;
+                return Ok(None);
+            }
+            self.exit_region(&mut value)?;
+        }
+        self.charge(1)?;
+        if let Some((target, destination)) = target.zip(destination) {
+            let depth = program
+                .destination_scope_depth(function, target)
+                .ok_or_else(|| invalid_code("missing verified transfer scope"))?;
+            let scope_depth = if function == 0 {
+                depth
+                    .checked_sub(1)
+                    .ok_or_else(|| invalid_code("transfer leaves Script scope"))?
+            } else {
+                self.frame.protected.scope_prefix + depth
+            };
+            self.trim(
+                scope_depth,
+                destination.operands,
+                destination.completions,
+                true,
+                &mut value,
+            )?;
+            if let Some(index) = destination.accumulator {
+                if value.is_some() {
+                    self.frame.saved_completions[index] = value;
+                }
+                // Ordinary execution after this sink still owns its current slot.
+            } else if value.is_some() {
+                self.frame.completion = value;
+            }
+            *pc = destination.offset;
+            return Ok(None);
+        }
+        self.trim_terminal()?;
+        match (kind, value) {
+            (PendingKind::Return, Some(value)) => Ok(Some(value)),
+            (PendingKind::Throw, Some(value)) => Err(Stop::Throw(value)),
+            _ => Err(invalid_code("invalid terminal abrupt completion")),
+        }
+    }
+
+    fn dispatch_finally(
+        &mut self,
+        active: ActiveRegion,
+        entry: usize,
+        pc: &mut usize,
+        kind: PendingKind,
+        value: Option<Value>,
+    ) -> VmResult<()> {
+        self.charge(1)?;
+        self.frame.protected.pending.push(PendingCompletion {
+            region: active.region as u32,
+            kind,
+            value,
+        });
+        self.frame
+            .protected
+            .active
+            .last_mut()
+            .expect("active region")
+            .phase = Phase::Finally;
+        self.frame.completion = None;
+        *pc = entry;
+        Ok(())
+    }
+
+    fn pop_pending(&mut self, active: ActiveRegion) -> VmResult<PendingCompletion> {
+        self.charge(1)?;
+        self.frame
+            .protected
+            .pending
+            .pop()
+            .filter(|slot| slot.region as usize == active.region)
+            .ok_or_else(|| invalid_code("missing finally completion"))
+    }
+
+    fn exit_region(&mut self, value: &mut Option<Value>) -> VmResult<()> {
+        self.charge(1)?;
+        self.frame
+            .saved_completions
+            .pop()
+            .ok_or_else(|| invalid_code("missing surrounding completion"))?;
+        self.frame.protected.active.pop();
+        if value.is_none() {
+            *value = Some(Value::Undefined);
+        }
+        self.frame.completion = None;
+        Ok(())
+    }
+
+    fn trim_phase(
+        &mut self,
+        active: ActiveRegion,
+        merge: bool,
+        value: &mut Option<Value>,
+    ) -> VmResult<()> {
+        self.trim(
+            active.scope_depth,
+            active.operand_depth,
+            active.completion_depth,
+            merge,
+            value,
+        )
+    }
+
+    fn trim_terminal(&mut self) -> VmResult<()> {
+        self.trim(self.frame.protected.scope_prefix, 0, 0, false, &mut None)
+    }
+
+    fn trim(
+        &mut self,
+        scopes: usize,
+        operands: usize,
+        completions: usize,
+        merge: bool,
+        value: &mut Option<Value>,
+    ) -> VmResult<()> {
+        if self.frame.scopes.len() < scopes
+            || self.frame.operands.len() < operands
+            || self.frame.saved_completions.len() < completions
+        {
+            return Err(invalid_code("protected trim exceeds the active layout"));
+        }
+        while self.frame.scopes.len() > scopes {
+            self.charge(1)?;
+            self.frame.scopes.pop();
+        }
+        while self.frame.operands.len() > operands {
+            self.charge(1)?;
+            self.frame.operands.pop();
+        }
+        while self.frame.saved_completions.len() > completions {
+            self.charge(1)?;
+            let previous = self
+                .frame
+                .saved_completions
+                .pop()
+                .expect("saved completion");
+            if merge && value.is_none() {
+                *value = previous;
+            }
+        }
+        Ok(())
+    }
+}

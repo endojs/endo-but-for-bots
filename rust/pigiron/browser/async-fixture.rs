@@ -1,4 +1,4 @@
-const SETUP: &str = "
+pub(super) const SETUP: &str = "
     out(typeof indexedDB === 'undefined' && typeof fetch === 'undefined' &&
         typeof Date === 'undefined' && typeof setTimeout === 'undefined' ? 10 : 99);
     let release;
@@ -36,12 +36,11 @@ const SETUP: &str = "
     result.then(function (view) { out(view === right ? view[0] : 99); });
 ";
 
-const SETTLE: &str = "change(40); release(3); gate.then(function () { out(11); }); out(9);";
-const EARLIER: &str = "out(8);";
-const VERIFY: &str = "
+pub(super) const SETTLE: &str =
+    "change(40); release(3); gate.then(function () { out(11); }); out(9);";
+pub(super) const VERIFY: &str = "
     release(99);
     out(inspect() === 40 && left[1] === 40 && owner.run.name === 'retained' &&
         owner.run.length === 1 ? 5 : 99);
     result.then(function (view) { out(view === right ? 6 : 99); });
 ";
-

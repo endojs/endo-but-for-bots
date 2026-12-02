@@ -6,12 +6,22 @@ import { runVm } from './vm-worker.mjs';
 /** @import { TraceEvent, Transfer } from './indexed-store.mjs' */
 /** @import { WireTransfer } from './transfer-fixture.mjs' */
 
-const phase = new URL(location.href).searchParams.get('phase');
-const fixture = await fetch('/native.json').then(response => response.json());
+const parameters = new URL(location.href).searchParams;
+const phase = parameters.get('phase');
+const profile = parameters.get('profile') ?? 'async';
+const database = `pigiron-browser-vm-${profile}`;
+const fixture = await fetch(`/native.json?profile=${profile}`).then(response =>
+  response.json(),
+);
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );
-const framePrefix = new TextEncoder().encode('script-async-frame/');
+const encoder = new TextEncoder();
+const pendingPrefix = encoder.encode('script-async-pending/');
+const continuationPrefix =
+  profile === 'protected'
+    ? pendingPrefix
+    : encoder.encode('script-async-frame/');
 
 /** @param {unknown} value */
 const canonical = value =>
@@ -29,13 +39,14 @@ const canonical = value =>
 const evidence = {};
 
 try {
-  for (const vat of ['immediate', 'delayed', 'retry']) {
+  const vats = phase === 'abort' ? [] : ['immediate', 'delayed', 'retry'];
+  for (const vat of vats) {
     /** @type {TraceEvent[]} */
     const trace = [];
     /** @type {{direction: string, bytes: number, op?: string}[]} */
     const transport = [];
     const store = await openIndexedStore({
-      name: 'pigiron-browser-vm',
+      name: database,
       vat,
       trace: event => trace.push(event),
     });
@@ -48,7 +59,7 @@ try {
         result = await runVm(
           module,
           store,
-          { command: phase, shortBudget },
+          { command: phase, profile, shortBudget },
           {
             observe: event => transport.push(event),
             async beforeReply(request) {
@@ -60,7 +71,9 @@ try {
                 !request.keys.some(
                   ([space, key]) =>
                     space === 3 &&
-                    framePrefix.every((byte, index) => key[index] === byte),
+                    continuationPrefix.every(
+                      (byte, index) => key[index] === byte,
+                    ),
                 )
               ) {
                 return;
@@ -74,7 +87,7 @@ try {
                 );
               }
               const independent = await openIndexedStore({
-                name: 'pigiron-browser-vm',
+                name: database,
                 vat,
               });
               try {
@@ -97,7 +110,7 @@ try {
           },
         );
         if (phase === 'resume' && vat !== 'immediate' && !delayed) {
-          throw Error('fixture missed the cold Async continuation read');
+          throw Error('fixture missed the cold continuation read');
         }
         const expected = (vat === 'retry' ? fixture.retry : fixture.control)[
           phase
@@ -119,11 +132,14 @@ try {
     // Freeze the fixture source after seed; the harness waits for this browser
     // process to exit before executing the native destination.
     const source = await openIndexedStore({
-      name: 'pigiron-browser-vm',
+      name: database,
       vat: 'browser-to-native',
     });
     try {
-      const observation = await runVm(module, source, { command: 'seed' });
+      const observation = await runVm(module, source, {
+        command: 'seed',
+        profile,
+      });
       if (canonical(observation) !== canonical(fixture.control.seed)) {
         throw Error('browser transfer source does not match the native seed');
       }
@@ -133,17 +149,18 @@ try {
     } finally {
       source.close();
     }
-  } else if (phase === 'resume' || phase === 'verify') {
+  } else if (phase === 'abort' || phase === 'resume' || phase === 'verify') {
     const target = await openIndexedStore({
-      name: 'pigiron-browser-vm',
+      name: database,
       vat: 'native-to-browser',
     });
     try {
-      if (phase === 'resume') {
+      if (phase === (profile === 'protected' ? 'abort' : 'resume')) {
         /** @param {Transfer} image */
         const authorize = async image => {
           const check = await runVm(module, target, {
             command: 'validateTransfer',
+            profile,
             transfer: transferWire(image),
           });
           return check.valid === true;
@@ -177,6 +194,49 @@ try {
         ) {
           throw Error('incompatible transfer exposed an imported head');
         }
+        if (profile === 'protected') {
+          const wrongHistory = structuredClone(
+            /** @type {WireTransfer} */ (fixture.nativeExport),
+          );
+          const ancestor = wrongHistory.history.find(
+            entry =>
+              entry.parent === null &&
+              entry.head.revision !== wrongHistory.head.revision,
+          );
+          if (!ancestor) throw Error('expected a non-leaf checkpoint revision');
+          ancestor.head.formatVersion = '3';
+          const profileMismatch = structuredClone(fixture.nativeExport);
+          // Keep the identity and bytes of every artifact valid while changing
+          // the checkpoint profile consistently across the entire history.
+          profileMismatch.head.formatVersion = '3';
+          for (const entry of profileMismatch.history) {
+            entry.head.formatVersion = '3';
+          }
+          const mismatchCheck = await runVm(module, target, {
+            command: 'validateTransfer',
+            transfer: profileMismatch,
+          });
+          if (
+            mismatchCheck.valid ||
+            !mismatchCheck.error.includes('artifact profile')
+          ) {
+            throw Error(
+              'transfer validator accepted artifacts for the wrong profile',
+            );
+          }
+          for (const invalid of [wrongHistory, profileMismatch]) {
+            const rejected = await target.importCheckpoint(
+              decodeTransfer(invalid),
+              authorize,
+            );
+            if (
+              rejected.status !== 'failed' ||
+              (await target.request({ id: 2, op: 'open' })).status !== 'fresh'
+            ) {
+              throw Error('invalid transfer profile exposed an imported head');
+            }
+          }
+        }
         const imported = await target.importCheckpoint(
           decodeTransfer(fixture.nativeExport),
           authorize,
@@ -190,13 +250,47 @@ try {
           );
         }
       }
-      const observation = await runVm(module, target, { command: phase });
-      if (canonical(observation) !== canonical(fixture.control[phase])) {
-        throw Error(
-          'native-to-browser transfer did not preserve resume parity',
+      if (phase === 'abort') {
+        const before = transferWire(await target.exportCheckpoint('pending'));
+        const pending = before.points.filter(
+          ([point]) =>
+            point[0] === 3 &&
+            pendingPrefix.every((byte, index) => point[1][index] === byte),
         );
+        if (pending.length !== 2) {
+          throw Error(
+            'expected two suspended finally completions in the checkpoint',
+          );
+        }
+        const exhausted = fixture.retry.resume.exhausted;
+        const observation = await runVm(module, target, {
+          command: phase,
+          profile,
+          shortBudget: exhausted.initial,
+        });
+        const after = transferWire(await target.exportCheckpoint('pending'));
+        if (
+          canonical(observation) !==
+            canonical({ exhausted, state: fixture.control.seed.state }) ||
+          canonical(after) !== canonical(before)
+        ) {
+          throw Error(
+            'exhausted protected delivery changed the imported checkpoint',
+          );
+        }
+        evidence.nativeToBrowser = observation;
+      } else {
+        const observation = await runVm(module, target, {
+          command: phase,
+          profile,
+        });
+        if (canonical(observation) !== canonical(fixture.control[phase])) {
+          throw Error(
+            'native-to-browser transfer did not preserve resume parity',
+          );
+        }
+        evidence.nativeToBrowser = observation;
       }
-      evidence.nativeToBrowser = observation;
     } finally {
       target.close();
     }

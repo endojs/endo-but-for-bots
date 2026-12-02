@@ -8,7 +8,7 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::{Op, ScriptProfile},
+    compiler::{Op, Phase, ScriptProfile},
     heap::{
         continuation::{ResumeOwner, Suspended, SuspendedHeader},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
@@ -18,8 +18,10 @@ use crate::{
 };
 
 use super::{
-    compartment_global, invalid_code, promises::promise_object, read_point, scoped_key, Cell,
-    Frame, Stop, Vm, VmResult, MAX_CELL_BYTES,
+    compartment_global, invalid_code,
+    promises::promise_object,
+    protected::{pending_signature, with_scope_prefix, ProtectedFrame},
+    read_point, scoped_key, Cell, Frame, Stop, Vm, VmResult, MAX_CELL_BYTES,
 };
 
 #[derive(Clone, Copy)]
@@ -148,8 +150,24 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ));
             }
         };
+        let scope_prefix = self.frame.protected.scope_prefix;
         if self.frame.operands.len() != site.operand_count
             || self.frame.saved_completions.len() != site.saved_completion_count
+            || self.frame.scopes.len() != scope_prefix + site.scope_entries.len()
+            || !self.frame.protected.active.iter().copied().eq(site
+                .active_regions
+                .iter()
+                .copied()
+                .map(|layout| with_scope_prefix(layout, scope_prefix)))
+            || !site.allows_pending(
+                &self
+                    .frame
+                    .protected
+                    .pending
+                    .iter()
+                    .map(pending_signature)
+                    .collect::<Vec<_>>(),
+            )
         {
             return Err(invalid_code(
                 "active async frame does not match verified Await",
@@ -168,6 +186,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             scope_count: self.frame.scopes.len() as u32,
             operand_count: site.operand_count as u32,
             saved_completion_count: site.saved_completion_count as u32,
+            pending_count: (self.profile == ScriptProfile::Exception)
+                .then_some(self.frame.protected.pending.len() as u32),
         };
         self.charge_capture_slots()?;
         let frame = Suspended {
@@ -177,6 +197,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             operands: std::mem::take(&mut self.frame.operands),
             completion: self.frame.completion.take(),
             saved_completions: std::mem::take(&mut self.frame.saved_completions),
+            pending: std::mem::take(&mut self.frame.protected.pending),
         };
         let changes = frame.changes(id)?;
         match (registration, scheduled) {
@@ -216,6 +237,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(1)?;
             self.charge_units(string_len(self.frame.saved_completions[index].as_ref()))?;
         }
+        for index in 0..self.frame.protected.pending.len() {
+            self.charge(1)?;
+            self.charge_units(string_len(
+                self.frame.protected.pending[index].value.as_ref(),
+            ))?;
+        }
         Ok(())
     }
 
@@ -232,7 +259,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         else {
             return Err(invalid_code("Resume dispatcher received another job kind"));
         };
-        if self.profile != ScriptProfile::Async || self.call_depth != 0 {
+        if !self.profile.has_async() || self.call_depth != 0 {
             return Err(invalid_code(
                 "Resume requires an empty async dispatcher stack",
             ));
@@ -265,7 +292,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("continuation callee realm mismatch"));
         }
         let parameter_index = closure.scopes.len();
-        if header.scope_count as usize != parameter_index + 1 + site.scope_entries.len()
+        let scope_prefix = parameter_index + 1;
+        let pending_count = site
+            .active_regions
+            .iter()
+            .filter(|r| r.phase == Phase::Finally)
+            .count() as u32;
+        let expected_pending = (self.profile == ScriptProfile::Exception).then_some(pending_count);
+        if header.scope_count as usize != scope_prefix + site.scope_entries.len()
+            || header.pending_count != expected_pending
             || header.operand_count as usize != site.operand_count
             || header.saved_completion_count as usize != site.saved_completion_count
         {
@@ -305,17 +340,24 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 self.check_scope_binding(scope, "arguments", true, true)?;
             } else {
-                let entry = site.scope_entries[position - parameter_index - 1];
-                let Some(Op::EnterScope(bindings)) = function.ops.get(entry) else {
-                    return Err(invalid_code("invalid verified continuation scope layout"));
-                };
-                match scope {
-                    Some(scope) if !bindings.is_empty() => {
+                let entry = site.scope_entries[position - scope_prefix];
+                match (function.ops.get(entry), scope) {
+                    (Some(Op::EnterScope(bindings)), Some(scope)) if !bindings.is_empty() => {
                         for binding in bindings {
                             self.check_scope_binding(scope, &binding.name, binding.mutable, false)?;
                         }
                     }
-                    None if bindings.is_empty() => {}
+                    (Some(Op::EnterScope(bindings)), None) if bindings.is_empty() => {}
+                    (Some(Op::CatchEntry(region)), Some(scope)) => {
+                        let name = program
+                            .regions(header.function as usize)
+                            .get(*region as usize)
+                            .and_then(|region| region.binding.as_deref())
+                            .ok_or_else(|| {
+                                invalid_code("missing verified continuation catch binding")
+                            })?;
+                        self.check_scope_binding(scope, name, true, true)?;
+                    }
                     _ => return Err(invalid_code("continuation scope occupancy mismatch")),
                 }
             }
@@ -340,6 +382,18 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.check_restored_value(value.as_ref())?;
             saved_completions.push(value);
         }
+        let mut pending = Vec::with_capacity(pending_count as usize);
+        for index in 0..pending_count {
+            self.charge(1)?;
+            let slot = self.heap.continuation_pending(id, index)?;
+            self.check_restored_value(slot.value.as_ref())?;
+            pending.push(slot);
+        }
+        if !site.allows_pending(&pending.iter().map(pending_signature).collect::<Vec<_>>()) {
+            return Err(invalid_code(
+                "invalid continuation pending completion relation",
+            ));
+        }
         let (value, fulfilled) = match completion {
             Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
             Completion::Reject(id) => (self.heap.promise_value(id)?, false),
@@ -348,6 +402,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.heap
             .pop_promise_job_with(queue, index, &resume.consume_changes())?;
 
+        let protected = ProtectedFrame::restore(scope_prefix, site.active_regions, pending);
         self.frame = Frame {
             compartment: header.home.0,
             global: header.global,
@@ -357,6 +412,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             scopes,
             completion: saved,
             saved_completions,
+            protected,
             async_activation: Some(Activation {
                 callee: header.callee,
                 function: header.function,
@@ -364,11 +420,18 @@ impl<G: StoreGroup> Vm<'_, G> {
             }),
         };
         self.call_depth = 1;
+        let function_index = header.function as usize;
+        let mut pc = site.op_index + 1;
         let completion = if fulfilled {
             self.push(value)
-                .and_then(|()| self.execute_at(&function.ops, false, site.op_index + 1))
+                .and_then(|()| self.execute_at(&program, function_index, pc))
+        } else if self.profile == ScriptProfile::Exception {
+            self.route_guest_throw(&program, function_index, &mut pc, Stop::Throw(value))
+                .and_then(|completion| match completion {
+                    Some(value) => Ok(value),
+                    None => self.execute_at(&program, function_index, pc),
+                })
         } else {
-            // The admitted grammar has no exception regions, so a throw at Await exits the body.
             Err(Stop::Throw(value))
         };
         let result = self.finish_async(completion, pair);

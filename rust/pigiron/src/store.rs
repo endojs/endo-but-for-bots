@@ -111,9 +111,12 @@ pub(crate) const FORMAT: &str = "1";
 pub const PROMISE_FORMAT: &str = "2";
 /// Checkpoint format for the Script async execution profile.
 pub const ASYNC_FORMAT: &str = "3";
+/// Checkpoint format for Script protected regions.
+pub const EXCEPTION_FORMAT: &str = "4";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(EXCEPTION_FORMAT) => EXCEPTION_FORMAT,
         Some(ASYNC_FORMAT) => ASYNC_FORMAT,
         Some(PROMISE_FORMAT) => PROMISE_FORMAT,
         _ => FORMAT,
@@ -222,6 +225,11 @@ pub trait StoreGroup {
     /// Select the async format at a fresh administrative safe point.
     /// Implementations that support it must publish the format with the records.
     fn enable_async_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select the protected-region format at a fresh administrative safe point.
+    fn enable_exception_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

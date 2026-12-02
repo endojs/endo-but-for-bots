@@ -8,7 +8,7 @@ use pigiron::{
     program_wire::{
         compile_artifact_for_profile, install_for_profile, resolve_for_profile, ScriptProfile,
     },
-    store::{StoreGroup, ASYNC_FORMAT, PROMISE_FORMAT},
+    store::{StoreGroup, ASYNC_FORMAT, EXCEPTION_FORMAT, PROMISE_FORMAT},
     vm::{create_compartment, create_promise_compartment},
 };
 use std::fs;
@@ -209,7 +209,7 @@ fn future_format_is_recognized_before_v1_schema_validation() {
     let path = fixture.0.join("fixture.sqlite");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '4'",
+        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '5'",
     )
     .unwrap();
     drop(conn);
@@ -367,12 +367,39 @@ fn async_format_selection_only_applies_to_fresh_sqlite_checkpoints() {
         ASYNC_FORMAT
     );
     let mut group = reopened.begin(Some("async")).unwrap();
+    assert!(group.enable_exception_format().is_err());
     assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Async).is_ok());
     assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Promise).is_err());
     assert!(matches!(
         group.commit(next("downgrade"), &[]),
         Publication::Failed(_)
     ));
+}
+
+#[test]
+fn exception_format_reopens_its_own_grants() {
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    group.enable_exception_format().unwrap();
+    let source = "try { throw 1; } catch (e) { e; }";
+    let artifact = compile_artifact_for_profile(source, ScriptProfile::Exception).unwrap();
+    install_for_profile(&mut group, 1, &artifact, ScriptProfile::Exception).unwrap();
+
+    let older = compile_artifact_for_profile("1;", ScriptProfile::Async).unwrap();
+    assert!(install_for_profile(&mut group, 1, &older, ScriptProfile::Exception).is_err());
+
+    let mut head = next("exception");
+    head.format_version = EXCEPTION_FORMAT.into();
+    assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+    drop(store);
+
+    let reopened = fixture.open();
+    let head = reopened.snapshot().unwrap().unwrap();
+    assert_eq!(head.format_version, EXCEPTION_FORMAT);
+    let mut group = reopened.begin(Some(&head.revision)).unwrap();
+    assert!(group.enable_async_format().is_err());
+    assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Exception).is_ok());
 }
 
 #[test]
