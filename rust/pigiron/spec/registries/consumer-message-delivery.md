@@ -37,6 +37,7 @@ a compartment.
 | `26+consumer-invoke-1` | [Native Errors (26)](script-native-errors.md) | `pigiron-script-work-26` | `pigiron-script-work-26+consumer-invoke-1` |
 | `27+consumer-invoke-1` | [AggregateError (27)](script-aggregate-error.md) | `pigiron-script-work-27` | `pigiron-script-work-27+consumer-invoke-1` |
 | `28+consumer-invoke-1` | [Synchronous Generators (28)](script-generators.md) | `pigiron-script-work-28` | `pigiron-script-work-28+consumer-invoke-1` |
+| `29+consumer-invoke-1` | [Promise Combinators (29)](script-promise-combinators.md) | `pigiron-script-work-29` | `pigiron-script-work-29+consumer-invoke-1` |
 
 The initial `NextHead` publishes the exact selected format with the lineage and issuance
 records described below.
