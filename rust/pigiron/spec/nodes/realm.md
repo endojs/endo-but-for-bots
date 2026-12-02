@@ -269,6 +269,9 @@ export interface NativeHarden<GuestValue> {
   `try { new Map(1); } catch (e) { e.message === "" && e.stack === undefined && new TypeError("explicit").message === "explicit"; }`.
   Both isolates yield `true`, even if host-only diagnostics differ.
 
+The [persistent Script compartment registry](../registries/script-compartments.md) specifies
+operation ordering and integration vectors for checkpoint, async, and browser execution.
+
 ## Decisions
 
 - [realm-capabilities](../decisions/realm-capabilities.md)

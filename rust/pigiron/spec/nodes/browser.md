@@ -53,6 +53,9 @@ Compare guest-observable identity, descriptors and continuation state by executi
   compare reference equality, indexed byte writes, syscall sequence and fuel with an uninterrupted
   native control. Repeat with the direction of checkpoint transfer reversed.
 
+The [persistent Script compartment vectors](../registries/script-compartments.md#integration-vectors)
+exercise guest-created compartments and target-scoped grants after browser checkpoint transfer.
+
 ## Decisions
 
 - [Native and browser execution](../decisions/project-charter.md)
