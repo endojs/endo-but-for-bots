@@ -1,0 +1,21 @@
+mutate map-order-index: classified S43 as equivalent; wrote gen/map-order-index/mutation.json
+  generated: 1 (comparison 1, assignment 0, boolean 0), 44 extras
+  run: 45 (invalid 0, killed 32, timeout 0, survived 13); not run: 0
+  mutation score: 32 of 42 = 76.2% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (13):
+  gap (10):
+    S18  src/lib.rs:57  extra  match (required, read(node).map_err(OrderError::Read)?) { → match (required, read(node).map_err(|e| if required { Order…  — MAP-ORDER-RECORD-1: Expected-empty root I/O failure must be preserved as Read(E) on either entry point.
+    S19  src/lib.rs:57  extra  match (required, read(node).map_err(OrderError::Read)?) { → match (required, read(node).map_err(OrderError::Read)?) { (…  — MAP-ORDER-RECORD-1: A required zero leaf is Corrupt even when every prefix digit is zero.
+    S21  src/lib.rs:86  extra  if mask == 0 || after == Some(u64::MAX) { → if after == Some(u64::MAX) && mask != 0 { let _ = read_mask…  — MAP-ORDER-WORK-1: With after MAX and only root digit 0 set, neither permissible descent enters that lower branch.
+    S25  src/lib.rs:89  extra  let Some(position) = after else { → let Some(position) = after else { if mask & 1 != 0 && mask…  — MAP-ORDER-WORK-1: An unbounded minimum uses one descent. With root digits 0 and 1 set, digit 1 is outside it.
+    S42  src/lib.rs:89  extra  let Some(position) = after else { → let Some(position) = after else { if mask & 0xff00 != 0 &&…  — MAP-ORDER-WORK-1: An unbounded minimum uses one descent. With root digits 0 and 8 set, digit 8 is outside it.
+    S26  src/lib.rs:103  extra  if node.depth == LEAF_DEPTH || mask & bit == 0 { → if node.depth == LEAF_DEPTH || mask & bit == 0 { if node.de…  — MAP-ORDER-WORK-1: A clear matching digit and no higher branch leave no path to read under a lower digit.
+    S24  src/lib.rs:107  extra  mask = read_mask(node, true, &mut read)?; } → mask = match read_mask(node, true, &mut read) { Ok(mask) =>…  — MAP-ORDER-RECORD-1: Propagate an I/O failure in a reached matching path even when a higher branch could supply an answer.
+    S44  src/lib.rs:110  extra  next_branch .map → if position == u64::MAX - 2 && node.depth == LEAF_DEPTH { r…  — MAP-ORDER-NEXT-1: The maximum remains a valid successor when it is live and the cursor is two less than the maximum.
+    S38  src/lib.rs:150  extra  Mutation::Delete => mask & !bit, → Mutation::Delete => { if node.depth == 0 && mask == 1 << 15…  — MAP-ORDER-UPDATE-1: Deleting the only live ordinal 0xf000000000000000 must remove every path node including root.
+    S37  src/lib.rs:161  extra  edits.reverse(); → edits.reverse(); if !nonempty && position & 0xf == 0xf && p…  — MAP-ORDER-UPDATE-1: Inserting first ordinal 15 must write its root and all 15 ancestors of the live ordinal below it.
+  equivalent (3):
+    S43  src/lib.rs:99  extra  let higher = mask & !(bit | (bit - 1)); → let higher = mask & !(bit | (bit - 1)); if node.depth == 0…  — MAP-ORDER-NEXT-1 and MAP-ORDER-RECORD-1: absent root digit for high nibble 15 exhausts the range. Early None preserves the result and reads.
+    S36  src/lib.rs:124  extra  let mut path = [(ROOT, 0); LEVELS as usize]; → let mut path = [(ROOT, 0); LEVELS as usize]; if !nonempty &…  — MAP-ORDER-RECORD-1 and MAP-ORDER-UPDATE-1: validated empty root establishes absence. Early Absent preserves the result and the sole root call.
+    S41  src/lib.rs:140  extra  } else { 0 }; → } else { if mutation == Mutation::Delete && node.depth == 1…  — MAP-ORDER-RECORD-1 and MAP-ORDER-UPDATE-1: clear root digit establishes absence. Early Absent preserves the result and reads.
+verdict: 10 gap — classify every survivor (mutate map-order-index --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate map-order-index --materialize <mutant> <dir>) and record a check-gap hole

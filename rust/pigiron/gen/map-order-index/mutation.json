@@ -1,0 +1,713 @@
+{
+  "implHash": "c073857aa380958d16392db2f20a37112634c54b31a27e7236077883e6e82a6f",
+  "checkHash": "f8296e0551a5de2e04b503734097052e2ab843f0235bed2c38ee6c0e28df30a0",
+  "baselineMs": 1370,
+  "operators": {
+    "comparison": 1,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 37,
+      "op": "extra",
+      "original": "& 0xf) as u8",
+      "replacement": "& 0x7) as u8",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::first_insert_at_local_upper_boundary_creates_root_with_ancestors",
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "ordered_edits_create_share_prune_and_remove_paths"
+      ],
+      "class": null,
+      "note": "Truncate digits to three bits"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 37,
+      "op": "extra",
+      "original": "4 * (LEAF_DEPTH - depth)",
+      "replacement": "4 * depth",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::clear_cursor_digit_excludes_lower_root_children",
+        "adv-map-order-boundaries::first_insert_at_local_upper_boundary_creates_root_with_ancestors",
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads"
+      ],
+      "class": null,
+      "note": "Traverse ordinal least significant nibble first"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 41,
+      "op": "extra",
+      "original": "(prefix << 4) | u64::from(digit)",
+      "replacement": "(prefix << 3) | u64::from(digit)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "adv-map-order-boundaries::two_before_maximum_is_not_exhausted",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "ordered_edits_create_share_prune_and_remove_paths"
+      ],
+      "class": null,
+      "note": "Pack prefixes with incorrect radix width"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "prefix: append_digit(node.prefix, digit),",
+      "replacement": "prefix: append_digit(node.prefix, digit ^ 1),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::matching_path_failure_cannot_be_hidden_by_a_valid_higher_branch",
+        "adv-map-order-boundaries::minimum_uses_only_its_selected_descent",
+        "adv-map-order-boundaries::first_insert_at_local_upper_boundary_creates_root_with_ancestors",
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "adv-map-order-boundaries::two_before_maximum_is_not_exhausted"
+      ],
+      "class": null,
+      "note": "Flip the low bit of child prefixes"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 57,
+      "op": "extra",
+      "original": "match (required, read(node).map_err(OrderError::Read)?) {",
+      "replacement": "match (required, read(node).map_err(|e| if required { OrderError::Read(e) } else { OrderError::Corrupt })?) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::reads_preserve_failure_when_metadata_expects_an_empty_index"
+      ],
+      "class": null,
+      "note": "Map read failures to corruption when the expected root is absent"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 57,
+      "op": "extra",
+      "original": "match (required, read(node).map_err(OrderError::Read)?) {",
+      "replacement": "match (required, read(node).map_err(OrderError::Read)?) {\n        (true, Some(0)) if node.depth == LEAF_DEPTH && node.prefix == 0 => Ok(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::zero_leaf_under_zero_prefix_is_corrupt"
+      ],
+      "class": null,
+      "note": "Treat zero leaf mask at first prefix as an empty initial bucket"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 58,
+      "op": "extra",
+      "original": "(false, None) => Ok(0),",
+      "replacement": "(false, Some(_)) | (false, None) => Ok(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "root_presence_and_nonzero_mask_are_checked_on_every_call"
+      ],
+      "class": null,
+      "note": "Accept unexpected root records"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 58,
+      "op": "extra",
+      "original": "(false, None) => Ok(0),",
+      "replacement": "(_, None) => Ok(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "root_presence_and_nonzero_mask_are_checked_on_every_call",
+        "required_children_must_exist_and_have_nonzero_masks"
+      ],
+      "class": null,
+      "note": "Treat missing required nodes as empty"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "(true, Some(mask)) if mask != 0 => Ok(mask),",
+      "replacement": "(true, Some(mask)) => Ok(mask),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::zero_leaf_under_zero_prefix_is_corrupt",
+        "root_presence_and_nonzero_mask_are_checked_on_every_call",
+        "required_children_must_exist_and_have_nonzero_masks"
+      ],
+      "class": null,
+      "note": "Allow zero masks for required records"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 71,
+      "op": "extra",
+      "original": "while node.depth < LEAF_DEPTH {",
+      "replacement": "while node.depth < LEAF_DEPTH - 1 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::zero_leaf_under_zero_prefix_is_corrupt",
+        "adv-map-order-boundaries::minimum_uses_only_its_selected_descent",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "required_children_must_exist_and_have_nonzero_masks"
+      ],
+      "class": null,
+      "note": "Halt minimum descent one level early"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 73,
+      "op": "extra",
+      "original": "digit = read_mask(node, true, read)?.trailing_zeros() as u8;",
+      "replacement": "digit = 15 - read_mask(node, true, read)?.leading_zeros() as u8;",
+      "outcome": "killed",
+      "killedBy": [
+        "successors_at_unsigned_and_nibble_boundaries",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Descend to maximum ordinal of selected branch"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "Ok(append_digit(node.prefix, digit))",
+      "replacement": "Ok(node.prefix)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::two_before_maximum_is_not_exhausted",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Omit the final digit from ordinal"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "    let mut node = ROOT;\n    let mut mask = read_mask(node, nonempty, &mut read)?;\n    if mask",
+      "replacement": "    if after == Some(u64::MAX) { return Ok(None); }\n    let mut node = ROOT;\n    let mut mask = read_mask(node, nonempty, &mut read)?;\n    if mask",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::reads_preserve_failure_when_metadata_expects_an_empty_index",
+        "adv-map-order-boundaries::exhausted_cursor_leaves_lower_root_children_unread",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "root_presence_and_nonzero_mask_are_checked_on_every_call",
+        "read_error_payloads_survive_root_and_descendant_failures"
+      ],
+      "class": null,
+      "note": "Skip root validation at the maximum cursor"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 86,
+      "op": "extra",
+      "original": "if mask == 0 || after == Some(u64::MAX)",
+      "replacement": "if mask == 0 || after == Some(u64::MAX - 1)",
+      "outcome": "killed",
+      "killedBy": [
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Treat penultimate cursor as exhausted"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 86,
+      "op": "extra",
+      "original": "if mask == 0 || after == Some(u64::MAX) {",
+      "replacement": "if after == Some(u64::MAX) && mask != 0 {\n        let _ = read_mask(child(node, mask.trailing_zeros() as u8), true, &mut read)?;\n    }\n    if mask == 0 || after == Some(u64::MAX) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::exhausted_cursor_leaves_lower_root_children_unread"
+      ],
+      "class": null,
+      "note": "Validate a populated child despite exhausted maximum cursor"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 89,
+      "op": "extra",
+      "original": "let Some(position) = after else {",
+      "replacement": "let Some(position) = after else {\n        if mask & 1 != 0 && mask & 2 != 0 {\n            let _ = read_mask(child(node, 1), true, &mut read)?;\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::minimum_uses_only_its_selected_descent"
+      ],
+      "class": null,
+      "note": "Validate the runner-up branch on an unbounded minimum query"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 89,
+      "op": "extra",
+      "original": "    let Some(position) = after else {",
+      "replacement": "    let Some(position) = after else {\n        if mask & 0xff00 != 0 && mask & 0x00ff != 0 {\n            let high = (mask & 0xff00).trailing_zeros() as u8;\n            let _ = read_mask(child(node, high), true, &mut read)?;\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::minimum_uses_only_its_selected_descent"
+      ],
+      "class": null,
+      "note": "Read a nonminimum upper-half branch on mixed-width root"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 90,
+      "op": "extra",
+      "original": "branch_minimum(node, mask.trailing_zeros() as u8, &mut read).map(Some)",
+      "replacement": "branch_minimum(node, 15 - mask.leading_zeros() as u8, &mut read).map(Some)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::minimum_uses_only_its_selected_descent",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Use largest root digit for minimum"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 97,
+      "op": "extra",
+      "original": "let digit = digit_at(position, node.depth);\n        let bit = 1u16 << digit;",
+      "replacement": "let digit = digit_at(position, node.depth);\n        let _ = read_mask(node, true, &mut read)?;\n        let bit = 1u16 << digit;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::clear_cursor_digit_excludes_lower_root_children",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "required_children_must_exist_and_have_nonzero_masks",
+        "read_error_payloads_survive_root_and_descendant_failures"
+      ],
+      "class": null,
+      "note": "Reread cursor-path node when computing bounds"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "let higher = mask & !(bit | (bit - 1));",
+      "replacement": "let higher = mask & !(bit - 1);",
+      "outcome": "killed",
+      "killedBy": [
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Include the cursor bit"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "let higher = mask & !(bit | (bit - 1));",
+      "replacement": "let higher = mask & !(bit | (bit - 1) | (bit << 1));",
+      "outcome": "killed",
+      "killedBy": [
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "required_children_must_exist_and_have_nonzero_masks",
+        "read_error_payloads_survive_root_and_descendant_failures",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Skip the immediate higher digit"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "        let higher = mask & !(bit | (bit - 1));",
+      "replacement": "        let higher = mask & !(bit | (bit - 1));\n        if node.depth == 0 && digit == 15 && mask & bit == 0 { return Ok(None); }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "MAP-ORDER-NEXT-1 and MAP-ORDER-RECORD-1: absent root digit for high nibble 15 exhausts the range. Early None preserves the result and reads."
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 100,
+      "op": "extra",
+      "original": "if higher != 0 {",
+      "replacement": "if higher != 0 && next_branch.is_none() {",
+      "outcome": "killed",
+      "killedBy": [
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Prefer higher ancestor branch"
+    },
+    {
+      "id": "d45d76e55c01fb4e",
+      "file": "src/lib.rs",
+      "line": 100,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::clear_cursor_digit_excludes_lower_root_children",
+        "adv-map-order-boundaries::two_before_maximum_is_not_exhausted",
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "required_children_must_exist_and_have_nonzero_masks"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 101,
+      "op": "extra",
+      "original": "next_branch = Some((node, higher.trailing_zeros() as u8));",
+      "replacement": "next_branch = Some((node, 15 - higher.leading_zeros() as u8));",
+      "outcome": "killed",
+      "killedBy": [
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Choose the largest higher digit"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "if node.depth == LEAF_DEPTH || mask & bit == 0 {",
+      "replacement": "if node.depth == LEAF_DEPTH || (higher != 0 && mask & bit == 0) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::clear_cursor_digit_excludes_lower_root_children",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Treat clear bit as absence only when a higher alternative exists"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "if node.depth == LEAF_DEPTH || mask & bit == 0 {",
+      "replacement": "if node.depth == LEAF_DEPTH || mask & bit == 0 {\n            if node.depth < LEAF_DEPTH && higher == 0 && mask != 0 {\n                let _ = read_mask(child(node, mask.trailing_zeros() as u8), true, &mut read)?;\n            }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::clear_cursor_digit_excludes_lower_root_children"
+      ],
+      "class": null,
+      "note": "Probe a lower child before confirming exhaustion"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "mask = read_mask(node, true, &mut read)?;\n    }",
+      "replacement": "mask = match read_mask(node, true, &mut read) {\n            Ok(mask) => mask,\n            Err(e) => { if next_branch.is_some() { break; } return Err(e); }\n        };\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::matching_path_failure_cannot_be_hidden_by_a_valid_higher_branch"
+      ],
+      "class": null,
+      "note": "Recover from a failed matching branch by using a higher branch"
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 110,
+      "op": "extra",
+      "original": "    next_branch\n        .map",
+      "replacement": "    if position == u64::MAX - 2 && node.depth == LEAF_DEPTH { return Ok(None); }\n    next_branch\n        .map",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::two_before_maximum_is_not_exhausted"
+      ],
+      "class": null,
+      "note": "Mark the upper nibble exhausted one position too early"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": ".map(|(parent, digit)| branch_minimum(parent, digit, &mut read))",
+      "replacement": ".map(|(parent, digit)| {\n            let _ = read_mask(parent, true, &mut read)?;\n            branch_minimum(parent, digit, &mut read)\n        })",
+      "outcome": "killed",
+      "killedBy": [
+        "successors_at_unsigned_and_nibble_boundaries",
+        "sparse_and_dense_successors_and_exhaustion_have_bounded_reads",
+        "required_children_must_exist_and_have_nonzero_masks",
+        "read_error_payloads_survive_root_and_descendant_failures",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Reread the saved parent when restarting descent"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "let mut path = [(ROOT, 0); LEVELS as usize];",
+      "replacement": "let mut path = [(ROOT, 0); LEVELS as usize];\n    if !nonempty && mutation == Mutation::Delete {\n        return Err(OrderError::Absent);\n    }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "MAP-ORDER-RECORD-1 and MAP-ORDER-UPDATE-1: validated empty root establishes absence. Early Absent preserves the result and the sole root call."
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 131,
+      "op": "extra",
+      "original": "(Mutation::Insert, true) => return Err(OrderError::AlreadyPresent),",
+      "replacement": "(Mutation::Insert, true) => return Ok(Vec::new()),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Report duplicate insertion as idempotent success"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "(Mutation::Delete, false) => return Err(OrderError::Absent),",
+      "replacement": "(Mutation::Delete, false) => return Ok(Vec::new()),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Report missing deletion as idempotent success"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "mask = if present {",
+      "replacement": "mask = if present || nonempty {",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Read into missing branches of a populated tree"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 140,
+      "op": "extra",
+      "original": "        } else {\n            0\n        };",
+      "replacement": "        } else {\n            if mutation == Mutation::Delete && node.depth == 1 { return Err(OrderError::Absent); }\n            0\n        };",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "MAP-ORDER-RECORD-1 and MAP-ORDER-UPDATE-1: clear root digit establishes absence. Early Absent preserves the result and reads."
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "    let mut edits = Vec::new();",
+      "replacement": "    let mut edits = Vec::new();\n    if nonempty && mutation == Mutation::Delete && position >> 60 == 15 {\n        let _ = read_mask(ROOT, true, &mut read)?;\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Reread root before high-end pruning"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 149,
+      "op": "extra",
+      "original": "Mutation::Insert => mask | bit,",
+      "replacement": "Mutation::Insert => bit,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Overwrite siblings on insertion"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 150,
+      "op": "extra",
+      "original": "Mutation::Delete => mask & !bit,",
+      "replacement": "Mutation::Delete => mask ^ !bit,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Toggle sibling bits on removal"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 150,
+      "op": "extra",
+      "original": "Mutation::Delete => mask & !bit,",
+      "replacement": "Mutation::Delete => {\n                if node.depth == 0 && mask == 1 << 15 && position != u64::MAX { mask } else { mask & !bit }\n            },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root"
+      ],
+      "class": null,
+      "note": "Leave an empty rightmost root branch after pruning a nonmaximum ordinal"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "mask: (updated != 0).then_some(updated),",
+      "replacement": "mask: Some(updated),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Write zero masks instead of removals"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "if mask != 0 && updated != 0 {",
+      "replacement": "if mask != 0 || updated != 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::first_insert_at_local_upper_boundary_creates_root_with_ancestors",
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Stop ancestor propagation at first creation or pruning"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "if mask != 0 && updated != 0 {",
+      "replacement": "if false {",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Return unchanged ancestor writes"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "    edits.reverse();\n",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::first_insert_at_local_upper_boundary_creates_root_with_ancestors",
+        "adv-map-order-boundaries::last_delete_with_rightmost_root_digit_removes_root",
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Return deepest changes first"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "edits.reverse();",
+      "replacement": "edits.reverse();\n    if !nonempty && position & 0xf == 0xf && position >> 60 == 0 { edits.remove(0); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-map-order-boundaries::first_insert_at_local_upper_boundary_creates_root_with_ancestors"
+      ],
+      "class": null,
+      "note": "Drop first-root write when first ordinal sits at a local upper boundary"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "    edits.reverse();\n    Ok(edits)",
+      "replacement": "    edits.reverse();\n    if edits.len() > 2 && edits.len() < 16 { edits.swap(0, 1); }\n    Ok(edits)",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_edits_create_share_prune_and_remove_paths",
+        "fixed_seed_sequences_match_ordered_set_across_generation_changes"
+      ],
+      "class": null,
+      "note": "Reverse order of the first two edits in a partial splice"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

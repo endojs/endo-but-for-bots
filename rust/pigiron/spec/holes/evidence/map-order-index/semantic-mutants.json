@@ -1,0 +1,310 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "& 0xf) as u8",
+    "replace": "& 0x7) as u8",
+    "note": "Truncate digits to three bits"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "4 * (LEAF_DEPTH - depth)",
+    "replace": "4 * depth",
+    "note": "Traverse ordinal least significant nibble first"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "(prefix << 4) | u64::from(digit)",
+    "replace": "(prefix << 3) | u64::from(digit)",
+    "note": "Pack prefixes with incorrect radix width"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "prefix: append_digit(node.prefix, digit),",
+    "replace": "prefix: append_digit(node.prefix, digit ^ 1),",
+    "note": "Flip the low bit of child prefixes"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "if mask == 0 || after == Some(u64::MAX)",
+    "replace": "if mask == 0 || after == Some(u64::MAX - 1)",
+    "note": "Treat penultimate cursor as exhausted"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "let higher = mask & !(bit | (bit - 1));",
+    "replace": "let higher = mask & !(bit - 1);",
+    "note": "Include the cursor bit"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "let higher = mask & !(bit | (bit - 1));",
+    "replace": "let higher = mask & !(bit | (bit - 1) | (bit << 1));",
+    "note": "Skip the immediate higher digit"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "if higher != 0 {",
+    "replace": "if higher != 0 && next_branch.is_none() {",
+    "note": "Prefer higher ancestor branch"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "next_branch = Some((node, higher.trailing_zeros() as u8));",
+    "replace": "next_branch = Some((node, 15 - higher.leading_zeros() as u8));",
+    "note": "Choose the largest higher digit"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "if node.depth == LEAF_DEPTH || mask & bit == 0 {",
+    "replace": "if node.depth == LEAF_DEPTH || (higher != 0 && mask & bit == 0) {",
+    "note": "Treat clear bit as absence only when a higher alternative exists"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "digit = read_mask(node, true, read)?.trailing_zeros() as u8;",
+    "replace": "digit = 15 - read_mask(node, true, read)?.leading_zeros() as u8;",
+    "note": "Descend to maximum ordinal of selected branch"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "branch_minimum(node, mask.trailing_zeros() as u8, &mut read).map(Some)",
+    "replace": "branch_minimum(node, 15 - mask.leading_zeros() as u8, &mut read).map(Some)",
+    "note": "Use largest root digit for minimum"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "Ok(append_digit(node.prefix, digit))",
+    "replace": "Ok(node.prefix)",
+    "note": "Omit the final digit from ordinal"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "while node.depth < LEAF_DEPTH {",
+    "replace": "while node.depth < LEAF_DEPTH - 1 {",
+    "note": "Halt minimum descent one level early"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "(false, None) => Ok(0),",
+    "replace": "(false, Some(_)) | (false, None) => Ok(0),",
+    "note": "Accept unexpected root records"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "(true, Some(mask)) if mask != 0 => Ok(mask),",
+    "replace": "(true, Some(mask)) => Ok(mask),",
+    "note": "Allow zero masks for required records"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "(false, None) => Ok(0),",
+    "replace": "(_, None) => Ok(0),",
+    "note": "Treat missing required nodes as empty"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "match (required, read(node).map_err(OrderError::Read)?) {",
+    "replace": "match (required, read(node).map_err(|e| if required { OrderError::Read(e) } else { OrderError::Corrupt })?) {",
+    "note": "Map read failures to corruption when the expected root is absent"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "match (required, read(node).map_err(OrderError::Read)?) {",
+    "replace": "match (required, read(node).map_err(OrderError::Read)?) {\n        (true, Some(0)) if node.depth == LEAF_DEPTH && node.prefix == 0 => Ok(0),",
+    "note": "Treat zero leaf mask at first prefix as an empty initial bucket"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "    let mut node = ROOT;\n    let mut mask = read_mask(node, nonempty, &mut read)?;\n    if mask",
+    "replace": "    if after == Some(u64::MAX) { return Ok(None); }\n    let mut node = ROOT;\n    let mut mask = read_mask(node, nonempty, &mut read)?;\n    if mask",
+    "note": "Skip root validation at the maximum cursor"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "if mask == 0 || after == Some(u64::MAX) {",
+    "replace": "if after == Some(u64::MAX) && mask != 0 {\n        let _ = read_mask(child(node, mask.trailing_zeros() as u8), true, &mut read)?;\n    }\n    if mask == 0 || after == Some(u64::MAX) {",
+    "note": "Validate a populated child despite exhausted maximum cursor"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "let digit = digit_at(position, node.depth);\n        let bit = 1u16 << digit;",
+    "replace": "let digit = digit_at(position, node.depth);\n        let _ = read_mask(node, true, &mut read)?;\n        let bit = 1u16 << digit;",
+    "note": "Reread cursor-path node when computing bounds"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": ".map(|(parent, digit)| branch_minimum(parent, digit, &mut read))",
+    "replace": ".map(|(parent, digit)| {\n            let _ = read_mask(parent, true, &mut read)?;\n            branch_minimum(parent, digit, &mut read)\n        })",
+    "note": "Reread the saved parent when restarting descent"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "mask = read_mask(node, true, &mut read)?;\n    }",
+    "replace": "mask = match read_mask(node, true, &mut read) {\n            Ok(mask) => mask,\n            Err(e) => { if next_branch.is_some() { break; } return Err(e); }\n        };\n    }",
+    "note": "Recover from a failed matching branch by using a higher branch"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "let Some(position) = after else {",
+    "replace": "let Some(position) = after else {\n        if mask & 1 != 0 && mask & 2 != 0 {\n            let _ = read_mask(child(node, 1), true, &mut read)?;\n        }",
+    "note": "Validate the runner-up branch on an unbounded minimum query"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "if node.depth == LEAF_DEPTH || mask & bit == 0 {",
+    "replace": "if node.depth == LEAF_DEPTH || mask & bit == 0 {\n            if node.depth < LEAF_DEPTH && higher == 0 && mask != 0 {\n                let _ = read_mask(child(node, mask.trailing_zeros() as u8), true, &mut read)?;\n            }",
+    "note": "Probe a lower child before confirming exhaustion"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "Mutation::Insert => mask | bit,",
+    "replace": "Mutation::Insert => bit,",
+    "note": "Overwrite siblings on insertion"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "Mutation::Delete => mask & !bit,",
+    "replace": "Mutation::Delete => mask ^ !bit,",
+    "note": "Toggle sibling bits on removal"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "mask: (updated != 0).then_some(updated),",
+    "replace": "mask: Some(updated),",
+    "note": "Write zero masks instead of removals"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "    edits.reverse();\n",
+    "replace": "",
+    "note": "Return deepest changes first"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "if mask != 0 && updated != 0 {",
+    "replace": "if mask != 0 || updated != 0 {",
+    "note": "Stop ancestor propagation at first creation or pruning"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "if mask != 0 && updated != 0 {",
+    "replace": "if false {",
+    "note": "Return unchanged ancestor writes"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "(Mutation::Insert, true) => return Err(OrderError::AlreadyPresent),",
+    "replace": "(Mutation::Insert, true) => return Ok(Vec::new()),",
+    "note": "Report duplicate insertion as idempotent success"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "(Mutation::Delete, false) => return Err(OrderError::Absent),",
+    "replace": "(Mutation::Delete, false) => return Ok(Vec::new()),",
+    "note": "Report missing deletion as idempotent success"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "mask = if present {",
+    "replace": "mask = if present || nonempty {",
+    "note": "Read into missing branches of a populated tree"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "let mut path = [(ROOT, 0); LEVELS as usize];",
+    "replace": "let mut path = [(ROOT, 0); LEVELS as usize];\n    if !nonempty && mutation == Mutation::Delete {\n        return Err(OrderError::Absent);\n    }",
+    "note": "Short-circuit missing deletion after validated empty root"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "edits.reverse();",
+    "replace": "edits.reverse();\n    if !nonempty && position & 0xf == 0xf && position >> 60 == 0 { edits.remove(0); }",
+    "note": "Drop first-root write when first ordinal sits at a local upper boundary"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "Mutation::Delete => mask & !bit,",
+    "replace": "Mutation::Delete => {\n                if node.depth == 0 && mask == 1 << 15 && position != u64::MAX { mask } else { mask & !bit }\n            },",
+    "note": "Leave an empty rightmost root branch after pruning a nonmaximum ordinal"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "    edits.reverse();\n    Ok(edits)",
+    "replace": "    edits.reverse();\n    if edits.len() > 2 && edits.len() < 16 { edits.swap(0, 1); }\n    Ok(edits)",
+    "note": "Reverse order of the first two edits in a partial splice"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "    let mut edits = Vec::new();",
+    "replace": "    let mut edits = Vec::new();\n    if nonempty && mutation == Mutation::Delete && position >> 60 == 15 {\n        let _ = read_mask(ROOT, true, &mut read)?;\n    }",
+    "note": "Reread root before high-end pruning"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "        } else {\n            0\n        };",
+    "replace": "        } else {\n            if mutation == Mutation::Delete && node.depth == 1 { return Err(OrderError::Absent); }\n            0\n        };",
+    "note": "Return missing once root digit establishes absence"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "    let Some(position) = after else {",
+    "replace": "    let Some(position) = after else {\n        if mask & 0xff00 != 0 && mask & 0x00ff != 0 {\n            let high = (mask & 0xff00).trailing_zeros() as u8;\n            let _ = read_mask(child(node, high), true, &mut read)?;\n        }",
+    "note": "Read a nonminimum upper-half branch on mixed-width root"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "        let higher = mask & !(bit | (bit - 1));",
+    "replace": "        let higher = mask & !(bit | (bit - 1));\n        if node.depth == 0 && digit == 15 && mask & bit == 0 { return Ok(None); }",
+    "note": "Short-circuit once missing maximum root digit establishes exhaustion"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "    next_branch\n        .map",
+    "replace": "    if position == u64::MAX - 2 && node.depth == LEAF_DEPTH { return Ok(None); }\n    next_branch\n        .map",
+    "note": "Mark the upper nibble exhausted one position too early"
+  }
+]
