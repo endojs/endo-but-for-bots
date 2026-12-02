@@ -1,0 +1,38 @@
+{
+  "id": "intrinsic-manifest",
+  "nodeHash": "9903737c40a40de8edff790ac807a6a567fcbda465ca60229661e4f219dc7974",
+  "requirements": {
+    "INTRINSIC-AUTHORITY-1": "ebcc8206bb8421bf1dbcff19bd8924246a993dfd8fc0dba212c79a981f585fb1",
+    "INTRINSIC-CLOSED-1": "74847b9658ce6c7d17305cece4cb33f1977a7d15348d2706b5736852fb3bb63c",
+    "INTRINSIC-GLOBALS-1": "554805bfe900ad7fbff27a329b9b03b26c4eae870c1db77084304f12908ab92d",
+    "INTRINSIC-ID-1": "f4567251a44276d3351507c0e18392ace0512b928a3cb65622dda5d7b576cc06",
+    "INTRINSIC-LIBRARY-1": "98c1c5b7615e5fdbc8a76ee528ff7b2d0c5145939cd04650735c49cf2ce21fe8",
+    "INTRINSIC-SHAPE-1": "bec1c7a330950729e55a254a0cc6f0a3b24a8690dcceb2539152915ba426ff94",
+    "INTRINSIC-SYMBOL-1": "0ce18977140d1a85c2b89ab237a215c1280e97aa31c752891cfbc24fcd636faf"
+  },
+  "sections": {
+    "contract": "8dcb7a9c7f5e8ca87f06a2a4296b5bbddb68181bf1bde6aeaf58caac8c7b3587",
+    "vectors": "5d64f331616ab391c0dc69910a5d8603f09e36481c62ca978f04575d2f3fa4bc",
+    "other": "e81935f7ced3f54a705c937141f5b23f5ddcc8c96891e5899bf0491d2849c072"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "8fcd52533a55f6b8a1a2e46a5776aed3f4c01810ec43c7a52c9be757aec1420b",
+    "Cargo.toml": "dc3911bd7a73435ea2ac5774514d6a4543b36aedb347243c456bd77cc67b7fd8",
+    "check/adv-exact-lookup.rs": "bf4065645721d6693253041bed2d319d7410082acf1e09e30594c90c9c1d0ff0",
+    "check/checks.rs": "615176fff5f674d242ef436104c688dc1c9444973c75e3aff7943f921282e275",
+    "check/inputs.sha256": "402cf425097e55968df53577148b845d7e68c07b350fcd77534ec774ade1d412",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "1dd683fbd030c17584eed356a610daa4ffc3cb1902c982f952498c688ce868d9"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

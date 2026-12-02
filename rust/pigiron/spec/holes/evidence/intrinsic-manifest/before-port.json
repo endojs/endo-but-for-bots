@@ -1,0 +1,705 @@
+{
+  "implHash": "93457048db1be40efeb518ad1c0b0a61b4f381847cdc23aae24de5668ed6b97d",
+  "checkHash": "ea9554ac45601be20b8431a4ba9bf547d9e3acf2fa92d444ae11310d37203be2",
+  "baselineMs": 922,
+  "operators": {
+    "comparison": 0,
+    "assignment": 4,
+    "boolean": 0
+  },
+  "generated": 4,
+  "mutants": [
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "data(sym(\"iterator\"), reference(\"Array.prototype.values\"))",
+      "replacement": "data(sym(\"iterator\"), reference(\"Array.prototype.keys\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "array_and_promise_own_lookup_follow_the_selected_view"
+      ],
+      "class": null,
+      "note": "Array iteration aliases keys rather than values"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 234,
+      "op": "extra",
+      "original": "\"Array.prototype.values\" => later(native!(0, \"values\"))",
+      "replacement": "\"Array.prototype.values\" => both(native!(0, \"values\"))",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "V1 exposes v2 Array values identity"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "\"ArrayBuffer.prototype\" => both(object_shape!(OBJECT",
+      "replacement": "\"ArrayBuffer.prototype\" => both(object_shape!(FUNCTION",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "ArrayBuffer prototype points at Function.prototype"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 244,
+      "op": "extra",
+      "original": "\"ArrayIteratorPrototype\" => later(object_shape!(Some(Id(\"Iterator.prototype\"))",
+      "replacement": "\"ArrayIteratorPrototype\" => later(object_shape!(OBJECT",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "array_and_promise_own_lookup_follow_the_selected_view"
+      ],
+      "class": null,
+      "note": "Array iterators bypass the shared iterator prototype"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 246,
+      "op": "extra",
+      "original": "StrValue(\"Array Iterator\")",
+      "replacement": "StrValue(\"Iterator\")",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Array iterator tag incorrectly generalized"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "\"ArrayIteratorPrototype.next\" => later(native!(0, \"next\"))",
+      "replacement": "\"ArrayIteratorPrototype.next\" => later(native!(1, \"next\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Array iterator next has wrong length"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 294,
+      "op": "extra",
+      "original": "\"InertAsyncFunction\" => both(object_shape!(Some(Id(\"InertFunction\"))",
+      "replacement": "\"InertAsyncFunction\" => both(object_shape!(FUNCTION",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Async function constructor loses canonical inheritance"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 301,
+      "op": "extra",
+      "original": "\"Iterator\" => later(object_shape!(FUNCTION, ThrowTypeError, Native;",
+      "replacement": "\"Iterator\" => later(object_shape!(FUNCTION, Native, Native;",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Iterator call wrongly marked native"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "\"Iterator.prototype\" => later(object_shape!(OBJECT",
+      "replacement": "\"Iterator.prototype\" => later(object_shape!(FUNCTION",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Iterator prototype points at Function.prototype"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 305,
+      "op": "extra",
+      "original": "Some(Id(\"Iterator.prototype.set constructor\")))",
+      "replacement": "None)",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Iterator constructor setter omitted"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 307,
+      "op": "extra",
+      "original": "Some(Id(\"Iterator.prototype.set [@@toStringTag]\")))",
+      "replacement": "Some(Id(\"Iterator.prototype.set constructor\")))",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Iterator tag setter reuses constructor setter"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 312,
+      "op": "extra",
+      "original": "\"Iterator.prototype.set constructor\" => later(native!(1, \"set constructor\"))",
+      "replacement": "\"Iterator.prototype.set constructor\" => later(native!(1, \"constructor\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Iterator setter loses its setter name"
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 353,
+      "op": "extra",
+      "original": "\"Object.prototype\" => both(object_shape!(None",
+      "replacement": "\"Object.prototype\" => both(object_shape!(FUNCTION",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v1_is_frozen_and_all_edges_stay_inside_its_graph",
+        "v2_is_frozen_and_all_edges_stay_inside_its_graph"
+      ],
+      "class": null,
+      "note": "Object prototype incorrectly has a parent"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 376,
+      "op": "extra",
+      "original": "field(\"all\", reference(\"Promise.all\"))",
+      "replacement": "field(\"all\", reference(\"Promise.resolve\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata"
+      ],
+      "class": null,
+      "note": "Promise.all aliases Promise.resolve"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 391,
+      "op": "extra",
+      "original": "\"Promise.resolve\" => later(native!(1, \"resolve\"))",
+      "replacement": "\"Promise.resolve\" => both(native!(1, \"resolve\"))",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "V1 exposes v2 Promise identity"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 433,
+      "op": "extra",
+      "original": "field(\"matchAll\", Value::Symbol(SymbolId(\"matchAll\")))",
+      "replacement": "field(\"matchAll\", Value::Symbol(SymbolId(\"match\")))",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "well_known_symbols_are_ordered_exact_and_shared"
+      ],
+      "class": null,
+      "note": "Symbol.matchAll reuses the match symbol"
+    },
+    {
+      "id": "8b4c434ed6056f1a",
+      "file": "src/lib.rs",
+      "line": 519,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "31da3d334c585b3a",
+      "file": "src/lib.rs",
+      "line": 521,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "12aabb93c270552c",
+      "file": "src/lib.rs",
+      "line": 533,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "d324f379ba3febe1",
+      "file": "src/lib.rs",
+      "line": 535,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 543,
+      "op": "extra",
+      "original": "candidate.name().cmp(name)",
+      "replacement": "candidate.name().cmp(name.trim_end_matches(' '))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-ID-1 requires exact names; Map with trailing ASCII space must miss."
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 543,
+      "op": "extra",
+      "original": "candidate.name().cmp(name)",
+      "replacement": "candidate.name().cmp(name.strip_suffix(\"\\u{feff}\").unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-ID-1 requires exact names; Map with trailing BOM must miss."
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 548,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(units.iter().copied())",
+      "replacement": "name.encode_utf16().eq(units.iter().copied().map(|u| if u < 128 { (u as u8).to_ascii_lowercase() as u16 } else { u }))",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "initial_global_recipes_and_protection_are_versioned",
+        "well_known_symbols_are_ordered_exact_and_shared"
+      ],
+      "class": null,
+      "note": "UTF-16 lookup incorrectly folds incoming ASCII case"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 548,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(units.iter().copied())",
+      "replacement": "name.encode_utf16().eq(units.iter().copied()) || name.to_ascii_lowercase().encode_utf16().eq(units.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "UTF-16 lookup accepts lowercase names"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 548,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(units.iter().copied())",
+      "replacement": "name.encode_utf16().eq(units.iter().copied().skip_while(|&unit| unit == 0x20))",
+      "outcome": "killed",
+      "killedBy": [
+        "own_lookups_compare_exact_utf16_and_separate_symbol_keys"
+      ],
+      "class": null,
+      "note": "UTF-16 lookup trims leading space"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 551,
+      "op": "extra",
+      "original": "fn lookup_string(object: &Object, name: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "fn lookup_string(object: &Object, name: &[u16]) -> Option<&'static OwnProperty> {\n    let name = name.strip_suffix(&[0xfeff]).unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-SHAPE-1 requires exact UTF-16; an own length query with trailing U+FEFF must miss."
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 559,
+      "op": "extra",
+      "original": "p.key == SymKey(symbol)",
+      "replacement": "p.key == SymKey(symbol) || p.key == StrKey(symbol.name())",
+      "outcome": "killed",
+      "killedBy": [
+        "own_lookups_compare_exact_utf16_and_separate_symbol_keys"
+      ],
+      "class": null,
+      "note": "Symbol lookup confuses matching strings with symbols"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 559,
+      "op": "extra",
+      "original": "p.key == SymKey(symbol)",
+      "replacement": "p.key == SymKey(symbol) || matches!(p.key, StrKey(key) if key == \"length\" && symbol.name() == \"species\")",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "own_lookups_compare_exact_utf16_and_separate_symbol_keys"
+      ],
+      "class": null,
+      "note": "Symbol lookup accidentally matches length metadata"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 568,
+      "op": "extra",
+      "original": "SymbolId(\"match\"),\n    SymbolId(\"matchAll\"),",
+      "replacement": "SymbolId(\"matchAll\"),\n    SymbolId(\"match\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "well_known_symbols_are_ordered_exact_and_shared"
+      ],
+      "class": null,
+      "note": "Symbol enumeration permutes adjacent entries"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 598,
+      "op": "extra",
+      "original": "0x7ff0_0000_0000_0000",
+      "replacement": "0xfff0_0000_0000_0000",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "Infinity recipe uses negative infinity"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 604,
+      "op": "extra",
+      "original": "GlobalValue::CompartmentConstructor),",
+      "replacement": "GlobalValue::CompartmentGlobal),",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "Compartment recipe improperly resolves to global"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 607,
+      "op": "extra",
+      "original": "$(intrinsic_global($iterator),)?\n            intrinsic_global(\"Map\"),",
+      "replacement": "intrinsic_global(\"Map\"),\n            $(intrinsic_global($iterator),)?",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "Iterator binding placed after Map"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 613,
+      "op": "extra",
+      "original": "intrinsic_global(\"Reflect\"),",
+      "replacement": "global(\"Reflect\", GlobalValue::Static(reference(\"Object\"))),",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "Reflect recipe points at Object"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 626,
+      "op": "extra",
+      "original": "static GLOBALS: &[Global] = globals!();",
+      "replacement": "static GLOBALS: &[Global] = globals!(\"Iterator\");",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "V1 leaks Iterator global"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 627,
+      "op": "extra",
+      "original": "static GLOBALS_V2: &[Global] = globals!(\"Iterator\");",
+      "replacement": "static GLOBALS_V2: &[Global] = globals!();",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "V2 fails to install Iterator"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 631,
+      "op": "extra",
+      "original": "utf16_matches(\"Function\", units)",
+      "replacement": "utf16_matches(\"eval\", units)",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "Function omitted from the protection list"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 632,
+      "op": "extra",
+      "original": "|| globals.iter().any(|g| utf16_matches(g.name, units))",
+      "replacement": "|| globals.iter().any(|g| utf16_matches(g.name, units))\n        || utf16_matches(\"global\", units)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-GLOBALS-1 requires protection to admit only recipe names, eval and Function; global is absent."
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 632,
+      "op": "extra",
+      "original": "        || globals.iter().any(|g| utf16_matches(g.name, units))",
+      "replacement": "        || globals.iter().any(|g| utf16_matches(g.name, units))\n        || utf16_matches(\"constructor\", units)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-GLOBALS-1 requires protection to admit only recipe names, eval and Function; constructor is absent."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 632,
+      "op": "extra",
+      "original": "        || globals.iter().any(|g| utf16_matches(g.name, units))",
+      "replacement": "        || globals.iter().any(|g| utf16_matches(g.name, units))\n        || (!units.is_empty() && globals.iter().any(|g| g.name.encode_utf16().zip(units.iter().copied()).all(|(a, b)| a == b) && units.len() < g.name.len()))",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "Protection accepts proper prefixes of global names"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 644,
+      "op": "extra",
+      "original": "ENTRIES[index].v1.as_ref().map(|_| IDS[index])",
+      "replacement": "Some(IDS[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "shared_ids_match_and_only_v2_admits_new_ids"
+      ],
+      "class": null,
+      "note": "V1 lookup ignores admission set"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 650,
+      "op": "extra",
+      "original": "ENTRIES[index].v1.as_ref())",
+      "replacement": "Some(&ENTRIES[index].v2))",
+      "outcome": "killed",
+      "killedBy": [
+        "v1_panics_when_new_id_is_used_for_metadata_or_own_lookup",
+        "v1_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "v1_is_frozen_and_all_edges_stay_inside_its_graph",
+        "array_and_promise_own_lookup_follow_the_selected_view"
+      ],
+      "class": null,
+      "note": "V1 metadata lookup selects v2 regardless of identity"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 655,
+      "op": "extra",
+      "original": "    lookup_string(object(id), key)\n}\n\npub fn own_symbol",
+      "replacement": "    lookup_string(v2::object(id), key)\n}\n\npub fn own_symbol",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "V1 own string delegates to the new view"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 659,
+      "op": "extra",
+      "original": "    lookup_symbol(object(id), key)\n}\n\npub fn symbols",
+      "replacement": "    lookup_symbol(v2::object(id), key)\n}\n\npub fn symbols",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "V1 own symbol delegates to the new view"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 667,
+      "op": "extra",
+      "original": "symbol.name() == name",
+      "replacement": "symbol.name().eq_ignore_ascii_case(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "well_known_symbols_are_ordered_exact_and_shared"
+      ],
+      "class": null,
+      "note": "Symbol resolution accepts case-insensitive spelling"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 667,
+      "op": "extra",
+      "original": "symbol.name() == name",
+      "replacement": "symbol.name().starts_with(name)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-SYMBOL-1 requires exact names; the proper prefix async must miss."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 667,
+      "op": "extra",
+      "original": "symbol.name() == name",
+      "replacement": "symbol.name() == name.trim_start_matches(' ')",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-SYMBOL-1 requires exact names; iterator with leading ASCII space must miss."
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 675,
+      "op": "extra",
+      "original": "protected(initial_globals(), name)\n}\n",
+      "replacement": "protected(v2::initial_globals(), name)\n}\n",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_global_recipes_and_protection_are_versioned"
+      ],
+      "class": null,
+      "note": "V1 protection consults v2 bindings"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 694,
+      "op": "extra",
+      "original": "        &ENTRIES[index_of(id.name()).expect(\"identity is outside locked-realm-bootstrap-v2\")].v2",
+      "replacement": "        ENTRIES[index_of(id.name()).unwrap()].v1.as_ref().unwrap_or(&ENTRIES[index_of(id.name()).unwrap()].v2)",
+      "outcome": "killed",
+      "killedBy": [
+        "v2_has_exact_ordered_shapes_dispatch_and_authority_metadata",
+        "array_and_promise_own_lookup_follow_the_selected_view"
+      ],
+      "class": null,
+      "note": "V2 metadata prefers v1 for shared identities"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 710,
+      "op": "extra",
+      "original": "super::symbol(name)",
+      "replacement": "super::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "well_known_symbols_are_ordered_exact_and_shared"
+      ],
+      "class": null,
+      "note": "V2 symbol lookup accepts guest description spelling"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

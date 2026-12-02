@@ -1,0 +1,317 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "\"Object.prototype\" => both(object_shape!(None",
+    "replace": "\"Object.prototype\" => both(object_shape!(FUNCTION",
+    "note": "Object prototype incorrectly has a parent"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "\"ArrayIteratorPrototype\" => later(object_shape!(Some(Id(\"Iterator.prototype\"))",
+    "replace": "\"ArrayIteratorPrototype\" => later(object_shape!(OBJECT",
+    "note": "Array iterators bypass the shared iterator prototype"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "\"InertAsyncFunction\" => both(object_shape!(Some(Id(\"InertFunction\"))",
+    "replace": "\"InertAsyncFunction\" => both(object_shape!(FUNCTION",
+    "note": "Async function constructor loses canonical inheritance"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "\"ArrayBuffer.prototype\" => both(object_shape!(OBJECT",
+    "replace": "\"ArrayBuffer.prototype\" => both(object_shape!(FUNCTION",
+    "note": "ArrayBuffer prototype points at Function.prototype"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "\"ArrayIteratorPrototype.next\" => later(native!(0, \"next\"))",
+    "replace": "\"ArrayIteratorPrototype.next\" => later(native!(1, \"next\"))",
+    "note": "Array iterator next has wrong length"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "\"Iterator.prototype.set constructor\" => later(native!(1, \"set constructor\"))",
+    "replace": "\"Iterator.prototype.set constructor\" => later(native!(1, \"constructor\"))",
+    "note": "Iterator setter loses its setter name"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "\"Iterator.prototype\" => later(object_shape!(OBJECT",
+    "replace": "\"Iterator.prototype\" => later(object_shape!(FUNCTION",
+    "note": "Iterator prototype points at Function.prototype"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "\"Iterator\" => later(object_shape!(FUNCTION, ThrowTypeError, Native;",
+    "replace": "\"Iterator\" => later(object_shape!(FUNCTION, Native, Native;",
+    "note": "Iterator call wrongly marked native"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "Some(Id(\"Iterator.prototype.set constructor\")))",
+    "replace": "None)",
+    "note": "Iterator constructor setter omitted"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "Some(Id(\"Iterator.prototype.set [@@toStringTag]\")))",
+    "replace": "Some(Id(\"Iterator.prototype.set constructor\")))",
+    "note": "Iterator tag setter reuses constructor setter"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "data(sym(\"iterator\"), reference(\"Array.prototype.values\"))",
+    "replace": "data(sym(\"iterator\"), reference(\"Array.prototype.keys\"))",
+    "note": "Array iteration aliases keys rather than values"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "StrValue(\"Array Iterator\")",
+    "replace": "StrValue(\"Iterator\")",
+    "note": "Array iterator tag incorrectly generalized"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "field(\"all\", reference(\"Promise.all\"))",
+    "replace": "field(\"all\", reference(\"Promise.resolve\"))",
+    "note": "Promise.all aliases Promise.resolve"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "\"Promise.resolve\" => later(native!(1, \"resolve\"))",
+    "replace": "\"Promise.resolve\" => both(native!(1, \"resolve\"))",
+    "note": "V1 exposes v2 Promise identity"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "\"Array.prototype.values\" => later(native!(0, \"values\"))",
+    "replace": "\"Array.prototype.values\" => both(native!(0, \"values\"))",
+    "note": "V1 exposes v2 Array values identity"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "ENTRIES[index].v1.as_ref().map(|_| IDS[index])",
+    "replace": "Some(IDS[index])",
+    "note": "V1 lookup ignores admission set"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "ENTRIES[index].v1.as_ref())",
+    "replace": "Some(&ENTRIES[index].v2))",
+    "note": "V1 metadata lookup selects v2 regardless of identity"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "    lookup_string(object(id), key)\n}\n\npub fn own_symbol",
+    "replace": "    lookup_string(v2::object(id), key)\n}\n\npub fn own_symbol",
+    "note": "V1 own string delegates to the new view"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "    lookup_symbol(object(id), key)\n}\n\npub fn symbols",
+    "replace": "    lookup_symbol(v2::object(id), key)\n}\n\npub fn symbols",
+    "note": "V1 own symbol delegates to the new view"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "        &ENTRIES[index_of(id.name()).expect(\"identity is outside locked-realm-bootstrap-v2\")].v2",
+    "replace": "        ENTRIES[index_of(id.name()).unwrap()].v1.as_ref().unwrap_or(&ENTRIES[index_of(id.name()).unwrap()].v2)",
+    "note": "V2 metadata prefers v1 for shared identities"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "static GLOBALS_V2: &[Global] = globals!(\"Iterator\");",
+    "replace": "static GLOBALS_V2: &[Global] = globals!();",
+    "note": "V2 fails to install Iterator"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "static GLOBALS: &[Global] = globals!();",
+    "replace": "static GLOBALS: &[Global] = globals!(\"Iterator\");",
+    "note": "V1 leaks Iterator global"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "$(intrinsic_global($iterator),)?\n            intrinsic_global(\"Map\"),",
+    "replace": "intrinsic_global(\"Map\"),\n            $(intrinsic_global($iterator),)?",
+    "note": "Iterator binding placed after Map"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "0x7ff0_0000_0000_0000",
+    "replace": "0xfff0_0000_0000_0000",
+    "note": "Infinity recipe uses negative infinity"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "GlobalValue::CompartmentConstructor),",
+    "replace": "GlobalValue::CompartmentGlobal),",
+    "note": "Compartment recipe improperly resolves to global"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "intrinsic_global(\"Reflect\"),",
+    "replace": "global(\"Reflect\", GlobalValue::Static(reference(\"Object\"))),",
+    "note": "Reflect recipe points at Object"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "utf16_matches(\"Function\", units)",
+    "replace": "utf16_matches(\"eval\", units)",
+    "note": "Function omitted from the protection list"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "|| globals.iter().any(|g| utf16_matches(g.name, units))",
+    "replace": "|| globals.iter().any(|g| utf16_matches(g.name, units))\n        || utf16_matches(\"global\", units)",
+    "note": "Legacy global alias enters protection set"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "protected(initial_globals(), name)\n}\n",
+    "replace": "protected(v2::initial_globals(), name)\n}\n",
+    "note": "V1 protection consults v2 bindings"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "SymbolId(\"match\"),\n    SymbolId(\"matchAll\"),",
+    "replace": "SymbolId(\"matchAll\"),\n    SymbolId(\"match\"),",
+    "note": "Symbol enumeration permutes adjacent entries"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "field(\"matchAll\", Value::Symbol(SymbolId(\"matchAll\")))",
+    "replace": "field(\"matchAll\", Value::Symbol(SymbolId(\"match\")))",
+    "note": "Symbol.matchAll reuses the match symbol"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "symbol.name() == name",
+    "replace": "symbol.name().eq_ignore_ascii_case(name)",
+    "note": "Symbol resolution accepts case-insensitive spelling"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "symbol.name() == name",
+    "replace": "symbol.name().starts_with(name)",
+    "note": "Symbol resolution accepts unambiguous prefixes"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "super::symbol(name)",
+    "replace": "super::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+    "note": "V2 symbol lookup accepts guest description spelling"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "p.key == SymKey(symbol)",
+    "replace": "p.key == SymKey(symbol) || p.key == StrKey(symbol.name())",
+    "note": "Symbol lookup confuses matching strings with symbols"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(units.iter().copied())",
+    "replace": "name.encode_utf16().eq(units.iter().copied().map(|u| if u < 128 { (u as u8).to_ascii_lowercase() as u16 } else { u }))",
+    "note": "UTF-16 lookup incorrectly folds incoming ASCII case"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(units.iter().copied())",
+    "replace": "name.encode_utf16().eq(units.iter().copied()) || name.to_ascii_lowercase().encode_utf16().eq(units.iter().copied())",
+    "note": "UTF-16 lookup accepts lowercase names"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(units.iter().copied())",
+    "replace": "name.encode_utf16().eq(units.iter().copied().skip_while(|&unit| unit == 0x20))",
+    "note": "UTF-16 lookup trims leading space"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "candidate.name().cmp(name)",
+    "replace": "candidate.name().cmp(name.trim_end_matches(' '))",
+    "note": "Intrinsic lookup trims trailing ASCII space"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "candidate.name().cmp(name)",
+    "replace": "candidate.name().cmp(name.strip_suffix(\"\\u{feff}\").unwrap_or(name))",
+    "note": "Intrinsic lookup discards trailing BOM"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "fn lookup_string(object: &Object, name: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "fn lookup_string(object: &Object, name: &[u16]) -> Option<&'static OwnProperty> {\n    let name = name.strip_suffix(&[0xfeff]).unwrap_or(name);",
+    "note": "Own string lookup strips trailing BOM"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "        || globals.iter().any(|g| utf16_matches(g.name, units))",
+    "replace": "        || globals.iter().any(|g| utf16_matches(g.name, units))\n        || utf16_matches(\"constructor\", units)",
+    "note": "Protection carries over a legacy inherited-property restriction"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "        || globals.iter().any(|g| utf16_matches(g.name, units))",
+    "replace": "        || globals.iter().any(|g| utf16_matches(g.name, units))\n        || (!units.is_empty() && globals.iter().any(|g| g.name.encode_utf16().zip(units.iter().copied()).all(|(a, b)| a == b) && units.len() < g.name.len()))",
+    "note": "Protection accepts proper prefixes of global names"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "symbol.name() == name",
+    "replace": "symbol.name() == name.trim_start_matches(' ')",
+    "note": "Symbol lookup tolerates leading space"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "p.key == SymKey(symbol)",
+    "replace": "p.key == SymKey(symbol) || matches!(p.key, StrKey(key) if key == \"length\" && symbol.name() == \"species\")",
+    "note": "Symbol lookup accidentally matches length metadata"
+  }
+]

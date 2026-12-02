@@ -1,0 +1,58 @@
+original
+test symbol_lookup_rejects_case_variants_proper_prefixes_and_padding ... ok
+test intrinsic_lookup_rejects_trailing_space_and_bom ... ok
+test protection_rejects_unlisted_aliases_and_proper_prefixes ... ok
+test own_string_lookup_rejects_case_variants_and_bom ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+S28
+test protection_rejects_unlisted_aliases_and_proper_prefixes ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+S33
+test symbol_lookup_rejects_case_variants_proper_prefixes_and_padding ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+S39
+test intrinsic_lookup_rejects_trailing_space_and_bom ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+S40
+test intrinsic_lookup_rejects_trailing_space_and_bom ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+S41
+test own_string_lookup_rejects_case_variants_and_bom ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+S42
+test protection_rejects_unlisted_aliases_and_proper_prefixes ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+S44
+test symbol_lookup_rejects_case_variants_proper_prefixes_and_padding ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+Invalid replay outcomes, reproduced with isolated Rust 1.91.1 Cargo runs
+
+8b4c434ed6056f1a, 31da3d334c585b3a, 12aabb93c270552c, d324f379ba3febe1
+error[E0080]: attempt to compute `0_usize - 1_usize`, which would overflow
+
+S14 and S15
+v1_identity_inventory_and_spellings_are_exact: Error: "specgraph assertion"
+shared_ids_match_and_only_v2_admits_new_ids: Error: "specgraph assertion"
+
+S18 and S19
+array_and_promise_own_lookup_follow_the_selected_view: Error: "specgraph assertion"
+
+All four semantic mutants also fail v1_panics_when_new_id_is_used_for_metadata_or_own_lookup.
+That check catches expected panics from earlier calls in the same test, whose diagnostics are
+printed alongside its later assertion failure. The Rust target marks the whole variant invalid
+when any test's assertion failure is accompanied by a panic diagnostic.
