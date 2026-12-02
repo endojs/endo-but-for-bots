@@ -58,9 +58,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             return self.number_power(argument(args, 0), argument(args, 1));
         }
 
-        let first = self.math_number(argument(args, 0))?;
+        let first = self.metered_number(argument(args, 0))?;
         if operation == Imul {
-            let second = self.math_number(argument(args, 1))?;
+            let second = self.metered_number(argument(args, 1))?;
             self.charge(1)?;
             let product = to_uint32(first).wrapping_mul(to_uint32(second));
             return Ok(Value::Number(f64::from(product as i32)));
@@ -85,16 +85,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn number_power(&mut self, base: &Value, exponent: &Value) -> VmResult<Value> {
-        let base = self.math_number(base)?;
-        let exponent = self.math_number(exponent)?;
+        let base = self.metered_number(base)?;
+        let exponent = self.metered_number(exponent)?;
         self.charge(1)?;
         let bits = pigiron_number_power::exponentiate(base.to_bits(), exponent.to_bits());
         Ok(Value::Number(f64::from_bits(bits)))
-    }
-
-    fn math_number(&mut self, input: &Value) -> VmResult<f64> {
-        self.charge(1)?;
-        self.number(input)
     }
 
     fn math_extremum(&mut self, args: &[Value], max: bool) -> VmResult<Value> {
@@ -105,7 +100,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let mut saw_nan = false;
         for input in args {
-            let number = self.math_number(input)?;
+            let number = self.metered_number(input)?;
             self.charge(1)?;
             if number.is_nan() {
                 saw_nan = true;
@@ -125,7 +120,7 @@ const HIDDEN_BIT: u64 = 1 << F64_FRAC_BITS;
 const FRAC_MASK: u64 = HIDDEN_BIT - 1;
 const BIAS: i32 = 1023;
 
-fn to_uint32(value: f64) -> u32 {
+pub(super) fn to_uint32(value: f64) -> u32 {
     let bits = value.to_bits();
     let exponent = ((bits >> F64_FRAC_BITS) & 0x7ff) as i32 - BIAS;
     // Above this range the binary64 spacing is a multiple of 2^32.

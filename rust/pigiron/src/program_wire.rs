@@ -91,6 +91,8 @@ mod object_method_header_tests {
 #[cfg(test)]
 mod binding_pattern_tests;
 #[cfg(test)]
+mod bitwise_tests;
+#[cfg(test)]
 mod coalescing_tests;
 #[cfg(test)]
 mod exponentiation_tests;
@@ -115,7 +117,7 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
     EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
     MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
@@ -142,6 +144,7 @@ const BOUND_FUNCTIONS_HEADER: [u8; 12] = [1, 0, 13, 0, 1, 0, 0, 0, 255, 31, 0, 0
 const SPREAD_HEADER: [u8; 12] = [1, 0, 14, 0, 1, 0, 0, 0, 255, 63, 0, 0];
 const COALESCING_HEADER: [u8; 12] = [1, 0, 20, 0, 1, 0, 0, 0, 255, 255, 15, 0];
 const EXPONENTIATION_HEADER: [u8; 12] = [1, 0, 21, 0, 1, 0, 0, 0, 255, 255, 31, 0];
+const BITWISE_HEADER: [u8; 12] = [1, 0, 22, 0, 1, 0, 0, 0, 255, 255, 63, 0];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -254,6 +257,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
         COALESCING_FORMAT => ScriptProfile::Coalescing,
         EXPONENTIATION_FORMAT => ScriptProfile::Exponentiation,
+        BITWISE_FORMAT => ScriptProfile::Bitwise,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -289,6 +293,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
             group.enable_exponentiation_format()
         }
+        (ScriptProfile::Core, ScriptProfile::Bitwise) => group.enable_bitwise_format(),
         (ScriptProfile::Core, ScriptProfile::GuestSymbols) => group.enable_guest_symbols_format(),
         (ScriptProfile::Core, ScriptProfile::ExactMath) => group.enable_exact_math_format(),
         (ScriptProfile::Core, ScriptProfile::ObjectMethods) => group.enable_object_methods_format(),
@@ -335,6 +340,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::GuestSymbols => &GUEST_SYMBOLS_HEADER,
         ScriptProfile::Coalescing => &COALESCING_HEADER,
         ScriptProfile::Exponentiation => &EXPONENTIATION_HEADER,
+        ScriptProfile::Bitwise => &BITWISE_HEADER,
     }
 }
 
@@ -783,6 +789,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == ARRAY_METHODS_HEADER => ScriptProfile::ArrayMethods,
         header if header == COALESCING_HEADER => ScriptProfile::Coalescing,
         header if header == EXPONENTIATION_HEADER => ScriptProfile::Exponentiation,
+        header if header == BITWISE_HEADER => ScriptProfile::Bitwise,
         header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
         header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
         header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,

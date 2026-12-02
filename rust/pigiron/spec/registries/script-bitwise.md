@@ -158,7 +158,8 @@ effects. Retry from the last committed frontier, including an earlier Await.
   for the seven operator productions and computed-name cases for `|=`,
   including the object literal and the separately gated class expression and declaration forms.
   Include the twelve bitwise cases in the `compound-assignment-operator-calls-putvalue-lref--v`
-  series (unsuffixed, 1 through 3, and 14 through 21).
+  series (unsuffixed, 1 through 3, and 14 through 21) in the disposition check.
+  All twelve are marked `noStrict` at this revision and retain their sloppy exclusions.
   Run the native release candidate with explicit `--script-profile 22` and the named
   `bitwise-development` shard, then run the full selected inventory with the same binary.
   Preserve the runner's strict directive wrapper and unchanged official harness.

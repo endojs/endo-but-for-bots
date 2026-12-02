@@ -9,7 +9,7 @@ use super::{
     lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding, BindingMode,
     CompileError::{
-        self, ArrowSyntax, BindingSyntax, CoalescingSyntax, ExponentiationSyntax,
+        self, ArrowSyntax, BindingSyntax, BitwiseSyntax, CoalescingSyntax, ExponentiationSyntax,
         ObjectMethodSyntax, SourceLimit, Syntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
@@ -21,7 +21,13 @@ use pattern::{Formals, Pattern, PatternLoop};
 
 type Parsed<T> = Result<T, CompileError>;
 const MAX_NESTING: usize = 64;
-const EXPONENTIATION_PRECEDENCE: u8 = 10;
+const BITWISE_OR_PRECEDENCE: u8 = 6;
+const EQUALITY_PRECEDENCE: u8 = 9;
+const RELATIONAL_PRECEDENCE: u8 = 10;
+const ADDITIVE_PRECEDENCE: u8 = 12;
+const MULTIPLICATIVE_PRECEDENCE: u8 = 13;
+const EXPONENTIATION_PRECEDENCE: u8 = 14;
+
 // Breaks are patched by their nearest enclosing breakable as it finishes lowering.
 // The marker survives both prologue insertion and relocation of clause bodies.
 const BREAK_TARGET: u32 = u32::MAX;
@@ -120,6 +126,14 @@ impl Expr {
                 self.form,
                 Form::Unary(..) | Form::Delete(..) | Form::SuperDelete(_) | Form::Await(_)
             )
+    }
+
+    fn is_bitwise_result(&self) -> bool {
+        match self.form {
+            Form::Unary(Unary::BitNot, _) => true,
+            Form::Binary(operator, ..) | Form::Assign(Some(operator), ..) => operator.is_bitwise(),
+            _ => false,
+        }
     }
 
     fn member(receiver: Self, key: Self) -> Parsed<Self> {
@@ -1100,6 +1114,9 @@ impl Parser {
                                 return Err(ExponentiationSyntax)
                             }
                             Form::Coalesce(..) if !for_in => return Err(CoalescingSyntax),
+                            _ if !for_in && initializer.is_bitwise_result() => {
+                                return Err(BitwiseSyntax);
+                            }
                             _ if for_in => {
                                 return Err(self.for_in_error(
                                     ForInError::InvalidAssignmentTarget,
@@ -2050,6 +2067,7 @@ impl Parser {
             Form::Member(_, _) | Form::SuperMember(_) => (),
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
+            _ if target.is_bitwise_result() => return Err(BitwiseSyntax),
             _ => return Err(Syntax),
         }
         let depth = target.depth;
@@ -2294,6 +2312,7 @@ impl Parser {
                             Form::Binary(Binary::Exponentiate, ..) => {
                                 return Err(ExponentiationSyntax)
                             }
+                            _ if left.is_bitwise_result() => return Err(BitwiseSyntax),
                             _ => {}
                         }
                     }
@@ -2325,6 +2344,11 @@ impl Parser {
                     _ if matches!(operator, Infix::Assign(Some(Binary::Exponentiate))) => {
                         return Err(ExponentiationSyntax);
                     }
+                    _ if matches!(operator, Infix::Assign(Some(op)) if op.is_bitwise())
+                        || left.is_bitwise_result() =>
+                    {
+                        return Err(BitwiseSyntax);
+                    }
                     Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
                     Form::Coalesce(..) => return Err(CoalescingSyntax),
                     _ => return Err(Syntax),
@@ -2332,14 +2356,14 @@ impl Parser {
             }
             let right_associative = exponentiation || assignment;
             // Coalescing binds at the short-circuit level, but its right
-            // operand begins at the bitwise-OR level (currently equality).
+            // operand begins at the bitwise-OR level.
             let right_minimum = if matches!(operator, Infix::Coalesce) {
                 match self.arrow_head() {
                     Ok(None) => (),
                     Ok(Some(_)) | Err(Syntax) => return Err(CoalescingSyntax),
                     Err(error) => return Err(error),
                 }
-                6
+                BITWISE_OR_PRECEDENCE
             } else {
                 precedence + u8::from(!right_associative)
             };
@@ -2387,16 +2411,17 @@ impl Parser {
     fn infix(&self) -> Option<(Infix, u8)> {
         if self.profile.has_bindings() {
             if self.is("instanceof") {
-                return Some((Infix::Binary(Binary::Instanceof), 7));
+                return Some((Infix::Binary(Binary::Instanceof), RELATIONAL_PRECEDENCE));
             }
             if self.in_allowed && self.is("in") {
-                return Some((Infix::Binary(Binary::In), 7));
+                return Some((Infix::Binary(Binary::In), RELATIONAL_PRECEDENCE));
             }
         }
         let Token::Punct(text) = self.token() else {
             return None;
         };
         use Binary::*;
+        let bitwise = self.profile.has_bitwise();
         Some(match *text {
             "," => (Infix::Sequence, 1),
             "=" => (Infix::Assign(None), 2),
@@ -2406,22 +2431,34 @@ impl Parser {
             "/=" => (Infix::Assign(Some(Divide)), 2),
             "%=" => (Infix::Assign(Some(Remainder)), 2),
             "**=" if self.profile.has_exponentiation() => (Infix::Assign(Some(Exponentiate)), 2),
+            "&=" if bitwise => (Infix::Assign(Some(BitAnd)), 2),
+            "|=" if bitwise => (Infix::Assign(Some(BitOr)), 2),
+            "^=" if bitwise => (Infix::Assign(Some(BitXor)), 2),
+            "<<=" if bitwise => (Infix::Assign(Some(ShiftLeft)), 2),
+            ">>=" if bitwise => (Infix::Assign(Some(ShiftRight)), 2),
+            ">>>=" if bitwise => (Infix::Assign(Some(UnsignedShiftRight)), 2),
             "||" => (Infix::Logical(true), 4),
             "??" if self.profile.has_coalescing() => (Infix::Coalesce, 4),
             "&&" => (Infix::Logical(false), 5),
-            "==" => (Infix::Binary(Equal), 6),
-            "!=" => (Infix::Binary(NotEqual), 6),
-            "===" => (Infix::Binary(StrictEqual), 6),
-            "!==" => (Infix::Binary(StrictNotEqual), 6),
-            "<" => (Infix::Binary(Less), 7),
-            "<=" => (Infix::Binary(LessEqual), 7),
-            ">" => (Infix::Binary(Greater), 7),
-            ">=" => (Infix::Binary(GreaterEqual), 7),
-            "+" => (Infix::Binary(Add), 8),
-            "-" => (Infix::Binary(Subtract), 8),
-            "*" => (Infix::Binary(Multiply), 9),
-            "/" => (Infix::Binary(Divide), 9),
-            "%" => (Infix::Binary(Remainder), 9),
+            "|" if bitwise => (Infix::Binary(BitOr), BITWISE_OR_PRECEDENCE),
+            "^" if bitwise => (Infix::Binary(BitXor), 7),
+            "&" if bitwise => (Infix::Binary(BitAnd), 8),
+            "==" => (Infix::Binary(Equal), EQUALITY_PRECEDENCE),
+            "!=" => (Infix::Binary(NotEqual), EQUALITY_PRECEDENCE),
+            "===" => (Infix::Binary(StrictEqual), EQUALITY_PRECEDENCE),
+            "!==" => (Infix::Binary(StrictNotEqual), EQUALITY_PRECEDENCE),
+            "<" => (Infix::Binary(Less), RELATIONAL_PRECEDENCE),
+            "<=" => (Infix::Binary(LessEqual), RELATIONAL_PRECEDENCE),
+            ">" => (Infix::Binary(Greater), RELATIONAL_PRECEDENCE),
+            ">=" => (Infix::Binary(GreaterEqual), RELATIONAL_PRECEDENCE),
+            "<<" if bitwise => (Infix::Binary(ShiftLeft), 11),
+            ">>" if bitwise => (Infix::Binary(ShiftRight), 11),
+            ">>>" if bitwise => (Infix::Binary(UnsignedShiftRight), 11),
+            "+" => (Infix::Binary(Add), ADDITIVE_PRECEDENCE),
+            "-" => (Infix::Binary(Subtract), ADDITIVE_PRECEDENCE),
+            "*" => (Infix::Binary(Multiply), MULTIPLICATIVE_PRECEDENCE),
+            "/" => (Infix::Binary(Divide), MULTIPLICATIVE_PRECEDENCE),
+            "%" => (Infix::Binary(Remainder), MULTIPLICATIVE_PRECEDENCE),
             "**" if self.profile.has_exponentiation() => {
                 (Infix::Binary(Exponentiate), EXPONENTIATION_PRECEDENCE)
             }
@@ -2550,6 +2587,7 @@ impl Parser {
             }
             Token::Punct("{") => self.object(),
             Token::Punct("[") => self.array(),
+            Token::Punct("~") if self.profile.has_bitwise() => self.unary(Unary::BitNot),
             Token::Punct("~") if self.profile.has_exponentiation() => {
                 // Recognize the unary production's early error before rejecting
                 // the unsupported bitwise operation.
@@ -2646,7 +2684,9 @@ impl Parser {
                     .depth
                     .max(arguments.iter().map(ListItem::depth).max().unwrap_or(0));
                 receiver = Expr::new(Form::Call(Box::new(receiver), arguments), depth)?;
-            } else if calls && self.for_target && self.eat("?.") {
+            } else if calls && (self.for_target || self.profile.has_bitwise()) && self.eat("?.") {
+                // Defer unsupported-feature disposition until the parser has
+                // checked whether the chain constitutes an assignment target.
                 self.unsupported_pattern = true;
                 optional = true;
                 if self.eat("(") {
@@ -3005,11 +3045,14 @@ impl Parser {
                     }
                     self.ops.push(Op::Store(name));
                 }
-                Form::Member(receiver, key) if operator == Some(Binary::Exponentiate) => {
+                Form::Member(receiver, key)
+                    if operator.is_some_and(|op| op == Binary::Exponentiate || op.is_bitwise()) =>
+                {
                     self.property(*receiver, *key);
                     self.ops.push(Op::GetMemberReference);
                     self.lower(*value);
-                    self.ops.push(Op::Binary(Binary::Exponentiate));
+                    self.ops
+                        .push(Op::Binary(operator.expect("compound assignment")));
                     self.ops.push(Op::SetMemberReference);
                 }
                 Form::Member(receiver, key) => {

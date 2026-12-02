@@ -6,7 +6,7 @@ use crate::{
     store::StoreGroup,
 };
 
-use super::{key_units, Stop, Vm, VmResult, MAX_STRING_UNITS};
+use super::{key_units, math::to_uint32, Stop, Vm, VmResult, MAX_STRING_UNITS};
 
 pub(super) fn truthy(value: &Value) -> bool {
     match value {
@@ -237,8 +237,18 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
+    pub(super) fn metered_number(&mut self, input: &Value) -> VmResult<f64> {
+        self.charge(1)?;
+        self.number(input)
+    }
+
     pub(super) fn unary(&mut self, operator: Unary, value: &Value) -> VmResult<Value> {
         Ok(match operator {
+            Unary::BitNot => {
+                let number = self.metered_number(value)?;
+                self.charge(1)?;
+                Value::Number(f64::from(!to_uint32(number) as i32))
+            }
             Unary::Not => Value::Bool(!truthy(value)),
             Unary::Plus => Value::Number(self.number(value)?),
             Unary::Minus => Value::Number(-self.number(value)?),
@@ -357,6 +367,31 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Binary::Subtract => Value::Number(self.number(left)? - self.number(right)?),
             Binary::Exponentiate => return self.number_power(left, right),
+            Binary::BitAnd
+            | Binary::BitOr
+            | Binary::BitXor
+            | Binary::ShiftLeft
+            | Binary::ShiftRight
+            | Binary::UnsignedShiftRight => {
+                let left = self.metered_number(left)?;
+                let right = self.metered_number(right)?;
+                self.charge(1)?;
+                let left = to_uint32(left);
+                let right = to_uint32(right);
+                let shift = right & 31;
+                let result = match operator {
+                    Binary::BitAnd => (left & right) as i32,
+                    Binary::BitOr => (left | right) as i32,
+                    Binary::BitXor => (left ^ right) as i32,
+                    Binary::ShiftLeft => (left << shift) as i32,
+                    Binary::ShiftRight => (left as i32) >> shift,
+                    Binary::UnsignedShiftRight => {
+                        return Ok(Value::Number(f64::from(left >> shift)));
+                    }
+                    _ => unreachable!("bitwise operator"),
+                };
+                Value::Number(f64::from(result))
+            }
             Binary::Multiply => Value::Number(self.number(left)? * self.number(right)?),
             Binary::Divide => Value::Number(self.number(left)? / self.number(right)?),
             Binary::Remainder => Value::Number(self.number(left)? % self.number(right)?),

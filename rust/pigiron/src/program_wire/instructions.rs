@@ -11,6 +11,7 @@ const UNARY: &[Unary] = &[
     Unary::Minus,
     Unary::Void,
     Unary::Typeof,
+    Unary::BitNot,
 ];
 const BINARY: &[Binary] = &[
     Binary::Add,
@@ -29,6 +30,12 @@ const BINARY: &[Binary] = &[
     Binary::Instanceof,
     Binary::In,
     Binary::Exponentiate,
+    Binary::BitAnd,
+    Binary::BitOr,
+    Binary::BitXor,
+    Binary::ShiftLeft,
+    Binary::ShiftRight,
+    Binary::UnsignedShiftRight,
 ];
 
 const UPDATE_MODES: &[UpdateMode] = &[
@@ -116,6 +123,12 @@ pub(super) fn encode_code(
             op,
             GetMemberReference | SetMemberReference | Binary(crate::compiler::Binary::Exponentiate)
         ) && !profile.has_exponentiation()
+        {
+            return Err(WireError::Incompatible);
+        }
+        if !profile.has_bitwise()
+            && (matches!(op, Unary(crate::compiler::Unary::BitNot))
+                || matches!(op, Binary(operator) if operator.is_bitwise()))
         {
             return Err(WireError::Incompatible);
         }
@@ -459,9 +472,19 @@ pub(super) fn decode_code(
             0x21 => Op::Dup,
             0x22 => Op::Dup2,
             0x23 => Op::Pop,
-            0x24 => Op::Unary(*UNARY.get(r.byte()? as usize).ok_or(WireError::Format)?),
+            0x24 => {
+                let op = *UNARY.get(r.byte()? as usize).ok_or(WireError::Format)?;
+                if op == Unary::BitNot && !profile.has_bitwise() {
+                    return Err(WireError::Incompatible);
+                }
+                Op::Unary(op)
+            }
             0x25 => {
-                let op = *BINARY.get(r.byte()? as usize).ok_or(WireError::Format)?;
+                let index = r.byte()? as usize;
+                let op = *BINARY.get(index).ok_or(WireError::Format)?;
+                if op.is_bitwise() && !profile.has_bitwise() {
+                    return Err(WireError::Incompatible);
+                }
                 if matches!(op, Binary::Instanceof | Binary::In) && !profile.has_bindings() {
                     return Err(WireError::Incompatible);
                 }

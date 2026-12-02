@@ -7,16 +7,16 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-        BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-        EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
-        MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT,
+        EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
+        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_array_methods_compartment, create_async_compartment,
         create_binding_pattern_compartment, create_bindings_compartment,
-        create_bound_functions_compartment, create_coalescing_compartment,
-        create_exact_math_compartment, create_exception_compartment,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_coalescing_compartment, create_exact_math_compartment, create_exception_compartment,
         create_exponentiation_compartment, create_for_in_compartment,
         create_guest_symbols_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_object_methods_compartment,
@@ -100,6 +100,10 @@ mod coalescing {
 }
 mod exponentiation {
     include!("exponentiation-fixture.rs");
+}
+
+mod bitwise {
+    include!("bitwise-fixture.rs");
 }
 
 struct Fixture {
@@ -257,6 +261,14 @@ const EXPONENTIATION: Fixture = Fixture {
     verify: exponentiation::VERIFY,
 };
 
+const BITWISE: Fixture = Fixture {
+    profile: ScriptProfile::Bitwise,
+    format: BITWISE_FORMAT,
+    setup: bitwise::SETUP,
+    settle: bitwise::SETTLE,
+    verify: bitwise::VERIFY,
+};
+
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
@@ -377,6 +389,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::Exponentiation => {
             create_exponentiation_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::Bitwise => create_bitwise_compartment(&mut group, COMPARTMENT, &endowments),
         _ => unreachable!(),
     }
     .unwrap();
@@ -411,6 +424,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::GuestSymbols
             | ScriptProfile::Coalescing
             | ScriptProfile::Exponentiation
+            | ScriptProfile::Bitwise
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -528,6 +542,7 @@ fn main() {
         Some("guest-symbols") => &GUEST_SYMBOLS,
         Some("coalescing") => &COALESCING,
         Some("exponentiation") => &EXPONENTIATION,
+        Some("bitwise") => &BITWISE,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -560,6 +575,7 @@ fn main() {
                             | ScriptProfile::GuestSymbols
                             | ScriptProfile::Coalescing
                             | ScriptProfile::Exponentiation
+                            | ScriptProfile::Bitwise
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -644,7 +660,7 @@ fn main() {
 }
 
 #[cfg(all(test, feature = "native-sqlite", not(target_arch = "wasm32")))]
-mod native_exponentiation_tests {
+mod native_checkpoint_tests {
     use std::{fs, path::PathBuf};
 
     use pigiron::sqlite::SqliteStore;
@@ -653,6 +669,47 @@ mod native_exponentiation_tests {
 
     #[test]
     fn exponentiation_reopens_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &EXPONENTIATION,
+            "exponentiation",
+            &[
+                &[&[230]],
+                &[&[8], &[231], &[232], &[233], &[234]],
+                &[&[235], &[236]],
+            ],
+        );
+    }
+
+    #[test]
+    fn bitwise_reopens_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &BITWISE,
+            "bitwise",
+            &[
+                &[&[240]],
+                &[
+                    &[8],
+                    &[127, 255, 255, 255],
+                    &[192, 0, 0, 0],
+                    &[241],
+                    &[128, 0, 0, 0],
+                    &[242],
+                ],
+                &[
+                    &[243],
+                    &[255, 255, 255, 255],
+                    &[128, 0, 0, 0],
+                    &[192, 0, 0, 0],
+                    &[255, 255, 255, 255],
+                    &[0, 0, 0, 0],
+                    &[128, 0, 0, 0],
+                    &[244],
+                ],
+            ],
+        );
+    }
+
+    fn check_restart(fixture: &Fixture, lineage: &str, expected_batches: &[&[&[u8]]]) {
         struct DatabaseDirectory(PathBuf);
         impl Drop for DatabaseDirectory {
             fn drop(&mut self) {
@@ -661,75 +718,67 @@ mod native_exponentiation_tests {
         }
 
         let control = MemoryStore::new();
-        let pending = seed(&control, &EXPONENTIATION, None);
-        let image = control
-            .export_checkpoint("exponentiation-restart")
-            .unwrap()
-            .to_json();
-        let resumed = resume(&control, &EXPONENTIATION, None);
-        let verified = verify(&control, &EXPONENTIATION);
-        for (observation, expected) in [
-            (&pending, vec![230]),
-            (&resumed, vec![8, 231, 232, 233, 234]),
-            (&verified, vec![235, 236]),
-        ] {
+        let pending = seed(&control, fixture, None);
+        let image = control.export_checkpoint(lineage).unwrap().to_json();
+        let resumed = resume(&control, fixture, None);
+        let verified = verify(&control, fixture);
+        for (observation, expected) in [&pending, &resumed, &verified]
+            .into_iter()
+            .zip(expected_batches)
+        {
             let batch = observation["state"]["batches"]
                 .as_array()
                 .unwrap()
                 .last()
-                .unwrap();
-            let bytes: Vec<_> = batch
-                .as_array()
                 .unwrap()
-                .iter()
-                .map(|row| row["payload"][0].as_u64().unwrap())
-                .collect();
-            assert_eq!(bytes, expected);
+                .as_array()
+                .unwrap();
+            let payloads: Vec<_> = batch.iter().map(|row| &row["payload"]).collect();
+            assert_eq!(json!(payloads), json!(expected));
         }
         drop(control);
 
-        let restored = LogicalCheckpoint::from_json(&image, "exponentiation-restart").unwrap();
+        let restored = LogicalCheckpoint::from_json(&image, lineage).unwrap();
         let memory = MemoryStore::from_checkpoint(restored);
         let budget = resumed["settle"]["consumed"].as_u64().unwrap();
         assert_eq!(
-            abort(&memory, &EXPONENTIATION, budget - 1)["state"],
+            abort(&memory, fixture, budget - 1)["state"],
             pending["state"]
         );
-        assert_eq!(
-            memory
-                .export_checkpoint("exponentiation-restart")
-                .unwrap()
-                .to_json(),
-            image
-        );
-        check_cold(&memory, &resumed, &verified);
+        assert_eq!(memory.export_checkpoint(lineage).unwrap().to_json(), image);
+        check_cold(fixture, &memory, &resumed, &verified);
 
         let directory =
-            std::env::temp_dir().join(format!("pigiron-power-restart-{}", std::process::id()));
+            std::env::temp_dir().join(format!("pigiron-{lineage}-restart-{}", std::process::id()));
         fs::create_dir(&directory).unwrap();
         let directory = DatabaseDirectory(directory);
-        let path = directory.0.join("power.sqlite");
+        let path = directory.0.join("checkpoint.sqlite");
         assert_eq!(
-            seed(&SqliteStore::open(&path).unwrap(), &EXPONENTIATION, None),
+            seed(&SqliteStore::open(&path).unwrap(), fixture, None),
             pending
         );
         let sqlite = SqliteStore::open(&path).unwrap();
         assert_eq!(
-            abort(&sqlite, &EXPONENTIATION, budget - 1)["state"],
+            abort(&sqlite, fixture, budget - 1)["state"],
             pending["state"]
         );
         drop(sqlite);
-        check_cold(&SqliteStore::open(&path).unwrap(), &resumed, &verified);
+        check_cold(
+            fixture,
+            &SqliteStore::open(&path).unwrap(),
+            &resumed,
+            &verified,
+        );
     }
 
-    fn check_cold(store: &impl Store, resumed: &Value, verified: &Value) {
+    fn check_cold(fixture: &Fixture, store: &impl Store, resumed: &Value, verified: &Value) {
         let budget = resumed["settle"]["consumed"].as_u64().unwrap();
-        let retried = resume(store, &EXPONENTIATION, Some(budget - 1));
+        let retried = resume(store, fixture, Some(budget - 1));
         assert_eq!(retried["earlier"], resumed["earlier"]);
         assert_eq!(retried["exhausted"]["consumed"], budget - 1);
         assert_eq!(retried["settle"]["consumed"], budget);
         assert_eq!(retried["settle"]["remaining"], 0);
         assert_eq!(retried["state"], resumed["state"]);
-        assert_eq!(&verify(store, &EXPONENTIATION), verified);
+        assert_eq!(&verify(store, fixture), verified);
     }
 }

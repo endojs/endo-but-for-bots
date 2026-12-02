@@ -267,6 +267,15 @@ pub fn create_exponentiation_compartment(
     )
 }
 
+/// Provision a compartment with Number bitwise operators.
+pub fn create_bitwise_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Bitwise)
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,

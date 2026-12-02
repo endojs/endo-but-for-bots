@@ -38,6 +38,7 @@ pub enum ScriptProfile {
     GuestSymbols = 19,
     Coalescing = 20,
     Exponentiation = 21,
+    Bitwise = 22,
 }
 
 impl ScriptProfile {
@@ -126,6 +127,10 @@ impl ScriptProfile {
         self.includes(Self::Exponentiation)
     }
 
+    pub const fn has_bitwise(self) -> bool {
+        self.includes(Self::Bitwise)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_exponentiation() {
             crate::realm_manifest::RealmManifest::V9
@@ -171,6 +176,7 @@ impl ScriptProfile {
             Self::GuestSymbols => "pigiron-script-work-19",
             Self::Coalescing => "pigiron-script-work-20",
             Self::Exponentiation => "pigiron-script-work-21",
+            Self::Bitwise => "pigiron-script-work-22",
         }
     }
 }
@@ -184,6 +190,8 @@ pub enum CompileError {
     CoalescingSyntax,
     /// A strict early error in the recognized exponentiation production.
     ExponentiationSyntax,
+    /// A strict early error proved by the bitwise grammar.
+    BitwiseSyntax,
     /// A syntax error proved by the recognized binding or formal grammar.
     BindingSyntax,
     /// A strict early error in a recognized production and its half-open source byte span.
@@ -222,6 +230,7 @@ pub enum Unary {
     Minus,
     Void,
     Typeof,
+    BitNot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,6 +251,26 @@ pub enum Binary {
     Instanceof,
     In,
     Exponentiate,
+    BitAnd,
+    BitOr,
+    BitXor,
+    ShiftLeft,
+    ShiftRight,
+    UnsignedShiftRight,
+}
+
+impl Binary {
+    pub(crate) const fn is_bitwise(self) -> bool {
+        matches!(
+            self,
+            Self::BitAnd
+                | Self::BitOr
+                | Self::BitXor
+                | Self::ShiftLeft
+                | Self::ShiftRight
+                | Self::UnsignedShiftRight
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

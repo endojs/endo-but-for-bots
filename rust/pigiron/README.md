@@ -393,6 +393,16 @@ outputs as the uninterrupted run.
 The IndexedDB transfer test repeats those observations and checks that the resumed operation
 reads none of 128 unrelated guest property records.
 
+The [Number bitwise profile](spec/registries/script-bitwise.md) adds unary complement,
+bitwise AND, OR and XOR, the three shifts, and their compound assignments.
+The [native runtime tests](tests/bitwise_runtime.rs) compare results at binary64 and integer
+boundaries and exhaust a delivery at each budget below the exact cost of a compound write.
+The [checkpoint fixture](browser/bitwise-fixture.rs) resumes six suspended frames with
+the original member reference, Super base, and retained operand values.
+Settlement exhausted at 761 credits and finished with 762 in MemoryStore, reopened SQLite
+and browser IndexedDB. The [native Test262 results](conformance/README.md) retain the
+dispositions of all selected variants and report the unchanged harness failures.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

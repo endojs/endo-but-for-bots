@@ -51,6 +51,7 @@ const coldReadPrefix = {
   'array-methods': encoder.encode('script-bound-function/'),
   'guest-symbols': encoder.encode('script-symbol-meta/'),
   exponentiation: framePrefix,
+  bitwise: framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -88,7 +89,7 @@ const unrelatedSuffix = Array.from('unrelatedPayload')
   .join('');
 
 /** @param {TraceEvent[]} trace */
-function checkExponentiationPointReads(trace) {
+function checkUnrelatedPointReads(trace) {
   if (
     trace.some(
       ({ op, key }) =>
@@ -99,7 +100,7 @@ function checkExponentiationPointReads(trace) {
         key[2].endsWith(unrelatedSuffix),
     )
   ) {
-    throw Error('cold exponentiation resume read unrelated heap properties');
+    throw Error('cold resume read unrelated heap properties');
   }
 }
 
@@ -612,6 +613,7 @@ try {
                 'guest-symbols',
                 'coalescing',
                 'exponentiation',
+                'bitwise',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -670,8 +672,11 @@ try {
             },
           },
         );
-        if (profile === 'exponentiation' && phase === 'resume') {
-          checkExponentiationPointReads(trace);
+        if (
+          ['exponentiation', 'bitwise'].includes(profile) &&
+          phase === 'resume'
+        ) {
+          checkUnrelatedPointReads(trace);
         }
         if (phase === 'resume' && vat !== 'immediate' && !delayed) {
           throw Error('fixture missed the cold point read');
@@ -745,6 +750,7 @@ try {
           'guest-symbols',
           'coalescing',
           'exponentiation',
+          'bitwise',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -787,6 +793,7 @@ try {
           'guest-symbols',
           'coalescing',
           'exponentiation',
+          'bitwise',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1091,7 +1098,7 @@ try {
         const prefix =
           profile === 'patterns'
             ? patternPrefix
-            : ['coalescing', 'exponentiation'].includes(profile)
+            : ['coalescing', 'exponentiation', 'bitwise'].includes(profile)
               ? framePrefix
               : pendingPrefix;
         const pending = before.points.filter(
@@ -1104,6 +1111,7 @@ try {
           protected: 2,
           coalescing: 4,
           exponentiation: 6,
+          bitwise: 6,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1139,6 +1147,7 @@ try {
             'guest-symbols',
             'coalescing',
             'exponentiation',
+            'bitwise',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
