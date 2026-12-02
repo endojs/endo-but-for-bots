@@ -20,7 +20,7 @@ Inherit profile 13 and use the same manifest and Value encoding.
 Select the successor at an administrative safe point for a fresh group.
 Require profile agreement across artifact admission, reopen and transfer.
 Profiles through 13 retain their syntax, decoders, stored frame forms and charges.
-The successor tuple and quotas below are proposed for review with this registry.
+The successor tuple and quotas below define this development profile.
 
 ## Source and evaluation
 
@@ -239,6 +239,8 @@ not depend on storage pages, cache hits or physical buffer copies.
   Cap each builder's canonical Value bytes at 8,388,608, including callee and receiver.
   Across builders in one activation, cap entries at 131,072 and canonical Value bytes
   at 16,777,216. Check with bounded arithmetic before storage or assembly.
+  Check activation totals in constant work per append, independent of nesting depth.
+  Restore can reconstruct those totals while it validates the fixed headers for live slots.
   Count builders against the inherited 256 combined private-region limit, and keep
   the 1,024 ordinary operand limit. Distinguish resource exhaustion from guest throws.
 - Pay one before allocating a builder identity and one before staging its header.
@@ -327,7 +329,7 @@ The success trace read the callee first, obtained next once, observed done befor
 value, exhausted the iterator, evaluated the following item, then invoked the method.
 
 The successor tuple, sidecar ownership layout, resource caps and work schedule are
-engineering choices proposed above. The semantics of evaluation, iterator close,
+the engineering choices for profile 14. The semantics of evaluation, iterator close,
 holes and abrupt propagation follow ES2025.
 
 [arguments]: https://262.ecma-international.org/16.0/#sec-argument-lists-runtime-semantics-argumentlistevaluation
