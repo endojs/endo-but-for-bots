@@ -5,7 +5,7 @@ source: ecmascript:spec.html
 section: %TypedArray%.prototype.entries
 lines: 41770-41778
 sha256: 21c58a921db26bc0a5d7eb81eebc5d5c7597219cd183395f5e6e77f28099a1b6
-affects: [LANG-BINARY-1, INTRINSIC-LIBRARY-1]
+affects: [LANG-BINARY-1, INTRINSIC-V15-SHAPE-1, UINT8ITER-CREATE-2]
 ---
 
 The method validates the typed-array receiver before it creates an entry Array Iterator.

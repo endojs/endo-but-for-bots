@@ -5,7 +5,7 @@ source: ecmascript:spec.html
 section: CreateArrayIterator
 lines: 41178-41196
 sha256: fc74e764c0f1089b0a95687f0faec0f18884dc6a6b5601b5e60127b9c1d8a788
-affects: [LANG-BINARY-1, INTRINSIC-LIBRARY-1]
+affects: [LANG-BINARY-1, UINT8ITER-CREATE-2]
 ---
 
 The shared prototype, receiver, next index zero and kind belong to a fresh Array Iterator.
