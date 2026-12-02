@@ -136,7 +136,7 @@ fn probe(fixture: &Fixture, index: usize, previous: &str) -> (u64, SqliteWork) {
         1
     );
     let writes = &group.trace.writes;
-    let duplicate = index % 2 != 0;
+    let duplicate = !index.is_multiple_of(2);
     for prefix in [AGGREGATE, SLOT, VALUE] {
         assert_eq!(
             writes

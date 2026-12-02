@@ -19,6 +19,7 @@ use pigiron::{
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
         PROMISE_METHODS_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+        TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT, TEMPLATE_LITERALS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -34,9 +35,9 @@ use pigiron::{
         create_object_rest_spread_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_set_composition_compartment,
         create_spread_compartment, create_string_iterator_compartment,
-        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
-        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
-        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_template_literals_compartment, initialize_consumer_for_profile, open_consumer,
+        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
+        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -393,6 +394,36 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const TEMPLATE_LITERALS: Fixture = Fixture {
+    profile: ScriptProfile::TemplateLiterals,
+    format: TEMPLATE_LITERALS_FORMAT,
+    setup: r#"
+        let finish, cooked, raw, latest, count = 0;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const token = {};
+        const receiver = { tag(parts, reference, value) {
+            if (this !== receiver || reference !== token) throw new Error();
+            return {parts, value};
+        }};
+        async function atSite(value) {
+            return receiver.tag`a${(++count, token)}b${await value}c`;
+        }
+        atSite(7).then(row => { cooked = row.parts; raw = row.parts.raw; });
+        atSite(gate).then(row => {
+            latest = row;
+            out(row.parts === cooked && row.parts.raw === raw && row.value === token ? 46 : 99);
+        });
+        out(45);
+    "#,
+    settle: "finish(token);",
+    verify: "
+        const descriptor = Object.getOwnPropertyDescriptor(cooked, 'raw');
+        out(latest.parts === cooked && descriptor.value === raw && !descriptor.writable
+            && !descriptor.configurable && !descriptor.enumerable && count === 2
+            && Object.isFrozen(raw) && cooked[1] === 'b' && raw[2] === 'c' ? 47 : 99);
+    ",
+};
+
 const PROMISE_COMBINATORS: Fixture = Fixture {
     profile: ScriptProfile::PromiseCombinators,
     format: PROMISE_COMBINATORS_FORMAT,
@@ -607,6 +638,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::AggregateError => {
             create_aggregate_error_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::TemplateLiterals => {
+            create_template_literals_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::PromiseCombinators => {
             create_promise_combinators_compartment(&mut group, COMPARTMENT, &endowments)
@@ -858,6 +892,20 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_TEMPLATE_SETUP: &str = r#"
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        const tag = (site, value) => ({site, value});
+        async function capture(value) { return tag`fixed${await value}end`; }
+        let cooked, raw;
+        capture(0).then(row => { cooked = row.site; raw = row.site.raw; });
+        capture(gate).then(row => {
+            emit(new Uint8Array([row.value === 42 && row.site === cooked
+                && row.site.raw === raw && Object.isFrozen(cooked) ? 50 : 99]));
+        });
+    }
+"#;
 const CONSUMER_COMBINATORS_SETUP: &str = "
     var reply;
     {
@@ -884,6 +932,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_AGGREGATE_SETUP,
             AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_aggregate_error_compartment,
+        ),
+        ScriptProfile::TemplateLiterals => (
+            CONSUMER_TEMPLATE_SETUP,
+            TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_template_literals_compartment,
         ),
         ScriptProfile::PromiseCombinators => (
             CONSUMER_COMBINATORS_SETUP,
@@ -1067,6 +1120,7 @@ fn main() {
         Some("native-errors") => &NATIVE_ERRORS,
         Some("aggregate-error") => &AGGREGATE_ERROR,
         Some("generators") => &GENERATORS,
+        Some("template-literals") => &TEMPLATE_LITERALS,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
@@ -1079,7 +1133,8 @@ fn main() {
         | ScriptProfile::NativeErrors
         | ScriptProfile::AggregateError
         | ScriptProfile::Generators
-        | ScriptProfile::PromiseCombinators => fixture.profile,
+        | ScriptProfile::PromiseCombinators
+        | ScriptProfile::TemplateLiterals => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -1140,6 +1195,7 @@ fn main() {
                             | ScriptProfile::AggregateError
                             | ScriptProfile::Generators
                             | ScriptProfile::PromiseCombinators
+                            | ScriptProfile::TemplateLiterals
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -1250,6 +1306,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn templates_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &TEMPLATE_LITERALS,
+            "template-literals",
+            &[&[&[45]], &[&[8], &[46]], &[&[47]]],
         );
     }
 

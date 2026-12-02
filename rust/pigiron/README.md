@@ -106,7 +106,8 @@ guest operations and work debits.
 The [registry gap](spec/holes/wire-registries.md) lists contracts still needed for release.
 Each generated unit has a blind implementer and an independent check writer.
 Use the [Rust verification record](spec/holes/rust-checks.md) before accepting a lock.
-Graph validation alone establishes neither Rust conformance nor browser or SQLite performance.
+Run the native Rust suite, native Test262 adapter and fresh-process SQLite checks first.
+Use the browser build to qualify Wasm execution, IndexedDB and cross-target checkpoint transfer.
 
 ## Current implementation evidence
 
@@ -486,6 +487,16 @@ The first `allSettled` callback read 34 records and used 13 credits at each size
 Calling its opposing callback for the same input read 27 records, used nine credits
 and wrote no records. Every measured delivery had zero SQLite full-scan steps.
 Finishing an aggregate separately materializes its result in input order.
+
+The [template literal profile](spec/registries/script-template-literals.md) compiles
+tagged and untagged templates, including substitutions that suspend at `await` or `yield`.
+Compartments sharing a Realm and the same admitted artifact see the same frozen template
+object when they execute the same site after restart.
+The [native SQLite fixture](tests/template_literals_sqlite.rs) measured 100 credits for
+a one-segment site's first call and 91 for a repeat call, even with unrelated sites cached.
+The repeat call read one eight-byte site record and one Array metadata record for the cache.
+The [qualification registry](spec/registries/template-literals-test262.md) identifies the
+89 strict Test262 cases and the upstream Promise harness that depend on these operations.
 
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost

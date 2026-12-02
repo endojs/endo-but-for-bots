@@ -59,6 +59,7 @@ const coldReadPrefix = {
   'aggregate-error': framePrefix,
   generators: framePrefix,
   'promise-combinators': framePrefix,
+  'template-literals': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -628,6 +629,7 @@ try {
                 'aggregate-error',
                 'generators',
                 'promise-combinators',
+                'template-literals',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -772,6 +774,7 @@ try {
           'aggregate-error',
           'generators',
           'promise-combinators',
+          'template-literals',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -822,6 +825,7 @@ try {
           'aggregate-error',
           'generators',
           'promise-combinators',
+          'template-literals',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1137,6 +1141,7 @@ try {
                   'aggregate-error',
                   'generators',
                   'promise-combinators',
+                  'template-literals',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1158,6 +1163,7 @@ try {
           'aggregate-error': 1,
           generators: 1,
           'promise-combinators': 1,
+          'template-literals': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1201,6 +1207,7 @@ try {
             'aggregate-error',
             'generators',
             'promise-combinators',
+            'template-literals',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
