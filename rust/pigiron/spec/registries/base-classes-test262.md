@@ -318,6 +318,21 @@ The doc-test target also passed.
 Run `cargo test --offline --locked -p pigiron --all-features -- --test-threads=1`
 on the frozen checkout to reproduce the suite.
 
+### Checkpoint portability
+
+After the native suite passed, Chrome 158.0.8127.37 ran the base-class checkpoint
+in both directions against the same frozen native SQLite host.
+Ordinary settlement used 244 credits and verification used 271.
+Both transfer directions reproduced the verification state and work recorded by
+the independent native control.
+Both retained-consumer transfers reproduced the same syscall batch and 1,112 credits.
+The verified Wasm SHA-256 is
+`f4a0c02c6dbac957f2421cbfa7ca6e55ea2854c7eaf098648554a8c3921b8c83`.
+The paired native host SHA-256 is
+`6d90706d69e57f7e55553a626670a63714cc732bc0fbeff754ad55590c2b4afa`.
+Build each frozen checkout in its own Cargo target directory to avoid reuse of
+executables from a different checkout with the same workspace package version.
+
 ### Replay
 
 The reports, adapter build log, comparison program and direct controls are in
