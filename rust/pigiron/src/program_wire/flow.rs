@@ -131,7 +131,15 @@ pub(super) fn verify(
             | ObjectLiteralDefine(_)
             | ObjectLiteralSpread
             | ObjectLiteralSetPrototype
-            | ObjectLiteralEnd => return Err(WireError::Incompatible),
+            | ObjectLiteralEnd
+            | ObjectLiteralKey
+            | ObjectLiteralDefineComputed
+            | ObjectLiteralMakeNamed(_)
+            | ObjectLiteralMethod(_)
+            | SuperReference(_)
+            | SuperGet(_)
+            | SuperFinish(_)
+            | SuperHeadBegin => return Err(WireError::Incompatible),
             _ => (),
         }
         let (take, give) = operand_effect(op)?;
@@ -204,7 +212,20 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         SpreadHoles(_) => (0, 0),
         SpreadEnd | ObjectLiteralBegin(_) => (0, 1),
         ObjectLiteralDefine(_) | ObjectLiteralSpread | ObjectLiteralSetPrototype => (1, 0),
-        ObjectLiteralEnd => (0, 0),
+        ObjectLiteralEnd | SuperHeadBegin => (0, 0),
+        ObjectLiteralKey => (1, 1),
+        ObjectLiteralDefineComputed => (2, 0),
+        ObjectLiteralMakeNamed(_) => (0, 1),
+        ObjectLiteralMethod(_) => (1, 0),
+        SuperReference(0 | 1) => (1, 2),
+        SuperGet(0) => (2, 1),
+        SuperGet(1) => (2, 2),
+        SuperGet(2) => (2, 3),
+        SuperFinish(0 | 1) => (3, 1),
+        SuperFinish(2) => (2, 0),
+        SuperFinish(3) => (3, 0),
+        SuperFinish(4) => (4, 1),
+        SuperReference(_) | SuperGet(_) | SuperFinish(_) => return Err(WireError::Format),
         PatternEnd | PatternResolve(..) | FinishFormals => (0, 0),
         EnterScope(_)
         | InstantiateBody(..)

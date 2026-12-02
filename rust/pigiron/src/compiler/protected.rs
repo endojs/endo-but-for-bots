@@ -29,9 +29,21 @@ pub(crate) struct Protection {
     pub(crate) regions: Vec<Region>,
     pub(crate) destinations: Vec<Destination>,
     pub(crate) loops: BTreeMap<usize, LoopInterval>,
+    pub(crate) canonical_super_keys: BTreeSet<usize>,
     pub(crate) object_literal_offsets: BTreeMap<usize, u32>,
     pub(crate) spread_offsets: BTreeMap<usize, u32>,
     pub(crate) destination_depths: Vec<Option<usize>>,
+}
+
+/// Expected representation of a private expression operand in a saved frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpressionOperandKind {
+    PropertyKey,
+    RawSuperBase,
+    CanonicalSuperBase,
+    RawSuperKey,
+    ForInYield,
+    ForOfYield,
 }
 
 /// Verified role and operand position of a private literal target.

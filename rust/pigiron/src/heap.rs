@@ -11,6 +11,9 @@ pub(crate) mod for_in;
 mod indexed_map;
 mod map;
 mod map_iterator;
+pub(crate) mod method_home;
+#[cfg(feature = "browser-cli")]
+pub(crate) mod method_transfer;
 pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
 pub(crate) mod promise_finally;
@@ -66,6 +69,7 @@ enum Object {
     Function,
     PromiseFinallyFunction,
     ConstructibleClosure,
+    MethodFunction,
     BoundFunction { constructible: bool },
     Uint8Array(Uint8View),
     ArrayBuffer(u32),
@@ -86,6 +90,7 @@ impl Object {
             Self::Function
             | Self::PromiseFinallyFunction
             | Self::ConstructibleClosure
+            | Self::MethodFunction
             | Self::BoundFunction { .. } => ObjectKind::Function,
             Self::Uint8Array(_) => ObjectKind::Uint8Array,
             Self::ArrayBuffer(_) => ObjectKind::ArrayBuffer,
@@ -111,6 +116,7 @@ impl Object {
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
             Self::ConstructibleClosure => vec![CONSTRUCTIBLE_CLOSURE_TAG],
+            Self::MethodFunction => vec![method_home::METHOD_FUNCTION_TAG],
             Self::BoundFunction { constructible } => {
                 vec![bound_function::OBJECT_TAG, u8::from(constructible)]
             }
@@ -148,6 +154,7 @@ impl Object {
             [3, rest @ ..] => Ok(Self::Array(u32_record(rest)?)),
             [4] => Ok(Self::Function),
             [CONSTRUCTIBLE_CLOSURE_TAG] => Ok(Self::ConstructibleClosure),
+            [method_home::METHOD_FUNCTION_TAG] => Ok(Self::MethodFunction),
             [bound_function::OBJECT_TAG, constructible @ (0 | 1)] => Ok(Self::BoundFunction {
                 constructible: *constructible == 1,
             }),
@@ -191,6 +198,9 @@ fn transfer_object(
     let object = Object::decode(record, true)?;
     if matches!(object, Object::BoundFunction { .. }) && !profile.has_bound_functions() {
         return Err(corrupt("bound function requires checkpoint format 13"));
+    }
+    if matches!(object, Object::MethodFunction) && !profile.has_object_methods() {
+        return Err(corrupt("method function requires checkpoint format 16"));
     }
     Ok(object)
 }
@@ -499,6 +509,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             && !self.script_profile().has_bound_functions()
         {
             return Err(corrupt("bound function requires checkpoint format 13"));
+        }
+        if matches!(object, Object::MethodFunction) && !self.script_profile().has_object_methods() {
+            return Err(corrupt("method function requires checkpoint format 16"));
         }
         Ok(object)
     }

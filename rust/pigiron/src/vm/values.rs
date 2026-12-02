@@ -31,28 +31,6 @@ fn primitive_type(value: &Value, profile: ScriptProfile) -> Value {
     }))
 }
 
-pub(super) fn number_string(value: f64) -> String {
-    if value.is_nan() {
-        "NaN".into()
-    } else if value == f64::INFINITY {
-        "Infinity".into()
-    } else if value == f64::NEG_INFINITY {
-        "-Infinity".into()
-    } else if value == 0.0 {
-        "0".into()
-    } else if value.abs() >= 1e21 || value.abs() < 1e-6 {
-        let exponent = format!("{value:e}");
-        if let Some((number, power)) = exponent.split_once('e') {
-            if !power.starts_with('-') {
-                return format!("{number}e+{power}");
-            }
-        }
-        exponent
-    } else {
-        value.to_string()
-    }
-}
-
 fn js_space(ch: char) -> bool {
     matches!(ch, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' |
         '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' |
@@ -209,7 +187,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Null => key_units("null"),
             Value::Bool(false) => key_units("false"),
             Value::Bool(true) => key_units("true"),
-            Value::Number(number) => key_units(&number_string(*number)),
+            Value::Number(number) => key_units(&crate::number::decimal(*number, self.profile)),
             Value::String(units) => {
                 self.charge_units(units.len())?;
                 units.clone()

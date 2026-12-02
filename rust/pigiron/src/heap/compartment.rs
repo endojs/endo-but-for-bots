@@ -112,6 +112,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         if !self.is_bindings_format() {
             return Ok(false);
         }
+        if self.script_profile().has_object_methods() && self.is_method_function(constructor)? {
+            return Ok(false);
+        }
         let record = self
             .group
             .read_bounded(&object_key(constructor, CONSTRUCTOR), 1)?;

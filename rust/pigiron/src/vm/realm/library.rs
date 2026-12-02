@@ -490,7 +490,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return self.define_array_length(*object, desc);
                 }
                 ObjectKind::Uint8Array => {
-                    if let Some(index) = index_key(key) {
+                    if let Some(index) = index_key_for_profile(key, self.profile) {
                         return self.define_uint8_index(*object, index, desc);
                     }
                 }

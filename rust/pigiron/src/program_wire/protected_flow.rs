@@ -1,5 +1,6 @@
 //! Verify protected phase structure and the reachable abstract unwind machine.
 mod bindings;
+mod expressions;
 mod pattern_states;
 mod private_intervals;
 use std::{
@@ -15,6 +16,7 @@ use crate::compiler::{
 };
 
 use super::{flow::operand_effect, WireError};
+use expressions::{ExpressionSlot, Role};
 
 const MAX_NESTING: usize = 256;
 const MAX_SLOTS: usize = 1024;
@@ -32,6 +34,8 @@ pub(super) struct FunctionContext<'a> {
     pub(super) has_patterns: bool,
     pub(super) has_spread: bool,
     pub(super) has_object_rest_spread: bool,
+    pub(super) has_object_methods: bool,
+    pub(super) has_home: bool,
     pub(super) formals: Option<FormalLayout>,
     pub(super) parameters: &'a [String],
 }
@@ -61,6 +65,7 @@ struct Structure<'a> {
     loops: LoopStructure,
     patterns: Vec<Option<usize>>,
     private_paths: Vec<Option<usize>>,
+    super_heads: Vec<Option<usize>>,
     body: usize,
 }
 
@@ -96,7 +101,8 @@ impl<'a> Structure<'a> {
                             if names.iter().all(|name| name.mutable))
                         }))
                 || !ordinary(&ops[r.end])
-                || matches!(ops[r.end], SpreadEnd | ObjectLiteralEnd)
+                || matches!(ops[r.end], SpreadEnd | ObjectLiteralEnd | SuperHeadBegin)
+                || (r.end > 0 && matches!(ops[r.end - 1], ObjectLiteralMakeNamed(_)))
             {
                 return Err(WireError::ControlFlow);
             }
@@ -136,6 +142,7 @@ impl<'a> Structure<'a> {
             loops: LoopStructure::default(),
             patterns: vec![None; ops.len()],
             private_paths: vec![None; ops.len()],
+            super_heads: vec![None; ops.len()],
             body,
         };
         let mut path: PhasePath = None;
@@ -217,6 +224,7 @@ impl<'a> Structure<'a> {
         result.loops = LoopStructure::check(ops, destinations, &result.paths, &depths, regions)?;
         result.check_patterns(ops, context, &depths)?;
         result.check_private_intervals(ops, context, &depths)?;
+        result.check_expression_instructions(ops, context)?;
         let catch_scopes: BTreeSet<_> = regions
             .iter()
             .filter(|r| r.patterned_catch)
@@ -282,7 +290,9 @@ impl<'a> Structure<'a> {
                     || to == body
                     || catch_scopes.contains(&to)
                     || result.private_paths[to] != result.private_paths[pc]
-                    || matches!(ops[to], SpreadEnd | ObjectLiteralEnd)
+                    || matches!(ops[to], SpreadEnd | ObjectLiteralEnd | SuperHeadBegin)
+                    || matches!(ops[to - 1], ObjectLiteralMakeNamed(_))
+                    || result.super_heads[to] != result.super_heads[pc]
                     || result.patterns[to] != result.patterns[pc]
                     || result.paths[to] != result.paths[pc]
                     || result.loops.paths[to] != result.loops.paths[pc]
@@ -299,6 +309,8 @@ impl<'a> Structure<'a> {
                         op,
                         SpreadBegin(..) | SpreadEnd | ObjectLiteralBegin(_) | ObjectLiteralEnd
                     ))
+                    || (result.super_heads[pc] != result.super_heads[pc + 1]
+                        && !matches!(op, SuperHeadBegin | SuperFinish(3)))
                     || (result.patterns[pc] != result.patterns[pc + 1]
                         && !matches!(op, PatternAcquire(_) | PatternEnd))
                     || result.loops.is_exit(pc + 1)
@@ -533,6 +545,7 @@ fn falls_through(op: &Op) -> bool {
             | Op::ForOfRepeat
             | Op::ForInStep
             | Op::ForInRepeat
+            | Op::SuperFinish(2)
     )
 }
 
@@ -565,7 +578,10 @@ fn can_throw(op: &Op) -> bool {
         | PatternBind
         | SpreadIterate
         | SpreadEnd
-        | ObjectLiteralSpread => true,
+        | ObjectLiteralSpread
+        | ObjectLiteralKey
+        | SuperGet(_)
+        | SuperFinish(0 | 2 | 3 | 4) => true,
         Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
         Binary(operator) => !matches!(
             operator,
@@ -583,6 +599,8 @@ struct Layout {
     kinds: usize,
     references: usize,
     private: usize,
+    expressions: usize,
+    super_head: Option<usize>,
     cursor: usize,
     bound_formals: usize,
     rest: bool,
@@ -690,6 +708,8 @@ struct Flow<'a> {
     kinds: Slots<(usize, PatternOperandKind)>,
     references: Slots<BindingReference>,
     private: Slots<PrivateSlot>,
+    expressions: Slots<ExpressionSlot>,
+    canonical_super_keys: BTreeSet<usize>,
     scopes: Vec<Option<Scope>>,
     pending: Pending,
     budget: &'a mut usize,
@@ -702,6 +722,7 @@ impl Flow<'_> {
         let slot = self.states.get_mut(pc).ok_or(WireError::ControlFlow)?;
         if self.private.pop(layout.private).map(|(_, slot)| slot.begin)
             != self.structure.private_paths[pc]
+            || layout.super_head != self.structure.super_heads[pc]
         {
             return Err(WireError::ControlFlow);
         }
@@ -765,6 +786,7 @@ impl Flow<'_> {
             || layout.completions < base.completions
             || !self.references.retains(layout.references, base.references)
             || !self.retains_private(layout.private, base)
+            || !self.retains_expressions(layout.expressions, base)
         {
             return false;
         }
@@ -897,6 +919,8 @@ impl Flow<'_> {
                         completions: d.completions,
                         scope: Some(d.scope),
                         private: self.private_prefix(layout.private, d.offset),
+                        expressions: self.expression_prefix(layout.expressions, d.operands),
+                        super_head: self.structure.super_heads[d.offset],
                         ..Layout::default()
                     };
                     if self.scopes[d.scope].is_none() || !self.retains(layout, trim) {
@@ -977,6 +1001,7 @@ pub(super) struct VerifiedFlow {
     pub(super) max_operands: u16,
     pub(super) suspensions: SuspensionMap,
     pub(super) destination_depths: Vec<Option<usize>>,
+    pub(super) canonical_super_keys: BTreeSet<usize>,
     pub(super) object_literal_offsets: BTreeMap<usize, u32>,
     pub(super) spread_offsets: BTreeMap<usize, u32>,
     pub(super) loops: BTreeMap<usize, LoopInterval>,
@@ -1002,6 +1027,8 @@ pub(super) fn verify(
         kinds: Slots::new(),
         references: Slots::new(),
         private: Slots::new(),
+        expressions: Slots::new(),
+        canonical_super_keys: BTreeSet::new(),
         scopes: vec![None; ops.len() + usize::from(context.formals.is_some()) * 2],
         pending: Pending::default(),
         budget,
@@ -1025,27 +1052,31 @@ pub(super) fn verify(
         let loop_path = flow.structure.loops.paths[pc];
         let (take, give) = operand_effect(op)?;
         let floor = flow.private_floor(layout.private);
-        let available = layout
-            .operands
-            .checked_sub(floor)
-            .ok_or(WireError::ControlFlow)?;
-        // Check inputs before the instruction can replace consumed slots.
-        let accessed = match op {
-            PatternGet(keys, _) => *keys as usize + 2,
-            _ => take,
-        };
-        if available < accessed
-            || matches!(
-                op,
-                SpreadAppend
-                    | SpreadIterate
-                    | ObjectLiteralDefine(_)
-                    | ObjectLiteralSpread
-                    | ObjectLiteralSetPrototype
-            ) && available != 1
-            || matches!(op, SpreadHoles(_) | SpreadEnd | ObjectLiteralEnd) && available != 0
+        let ordinary_floor = floor.max(flow.expression_floor(layout.expressions));
+        if matches!(
+            op,
+            SpreadAppend
+                | SpreadIterate
+                | ObjectLiteralDefine(_)
+                | ObjectLiteralSpread
+                | ObjectLiteralSetPrototype
+        ) && (ordinary_floor != floor || layout.operands != floor + 1)
+            || matches!(op, SpreadHoles(_) | SpreadEnd | ObjectLiteralEnd)
+                && (ordinary_floor != floor || layout.operands != floor)
         {
             return Err(WireError::ControlFlow);
+        }
+        let old_pair = flow.consume_expression(op, &mut layout, take, ordinary_floor)?;
+        if old_pair.is_some_and(|slot| {
+            matches!(
+                slot.role,
+                Role::Super {
+                    canonical: true,
+                    ..
+                }
+            )
+        }) {
+            flow.canonical_super_keys.insert(pc);
         }
         // Terminal dispatch can throw only after retiring its own builder.
         if matches!(op, SpreadEnd | ObjectLiteralEnd) {
@@ -1406,6 +1437,8 @@ pub(super) fn verify(
                         completions: d.completions,
                         scope: Some(d.scope),
                         private: layout.private,
+                        expressions: layout.expressions,
+                        super_head: layout.super_head,
                         ..Layout::default()
                     })
                 {
@@ -1428,6 +1461,7 @@ pub(super) fn verify(
             flow.preserve_phase(layout, path)?;
         }
         flow.preserve_loop(layout, loop_path)?;
+        flow.produce_expression(pc, op, &mut layout, old_pair)?;
         layout.operands += give - if matches!(op, Dup | Dup2) { take } else { 0 };
         if falls_through(op) {
             flow.edge(pc + 1, layout, tail)?;
@@ -1492,6 +1526,14 @@ pub(super) fn verify(
             None
         };
         for (pc, layout) in awaits {
+            if layout.expressions != 0 {
+                let expressions = flow.expression_operands(layout.expressions);
+                *flow.budget = flow
+                    .budget
+                    .checked_sub(expressions.len())
+                    .ok_or(WireError::Bounds)?;
+                result.expression_layouts.insert(pc, expressions);
+            }
             if layout.private != 0 {
                 *flow.budget = flow
                     .budget
@@ -1629,6 +1671,7 @@ pub(super) fn verify(
         destination_depths: depths,
         spread_offsets,
         object_literal_offsets,
+        canonical_super_keys: flow.canonical_super_keys,
         loops: flow.structure.loops.definitions,
     })
 }

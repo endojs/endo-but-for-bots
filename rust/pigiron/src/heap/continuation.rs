@@ -15,6 +15,25 @@ use crate::store::{
     STRING_ITERATORS_FORMAT,
 };
 
+/// Check a verifier-approved operand representation after normal Value decoding.
+pub(crate) fn check_expression_operand(
+    kind: crate::compiler::ExpressionOperandKind,
+    value: &Value,
+) -> Result<(), StoreError> {
+    use crate::compiler::ExpressionOperandKind::*;
+    let allowed = match kind {
+        PropertyKey => matches!(value, Value::String(_) | Value::Symbol(_)),
+        RawSuperBase => matches!(value, Value::Object(_) | Value::Native(_) | Value::Null),
+        CanonicalSuperBase => matches!(value, Value::Object(_) | Value::Native(_)),
+        ForInYield => matches!(value, Value::String(_)),
+        RawSuperKey | ForOfYield => true,
+    };
+    if !allowed {
+        return Err(corrupt("invalid continuation expression operand"));
+    }
+    Ok(())
+}
+
 const HEADER_BYTES: usize = 101;
 const PROTECTED_HEADER_BYTES: usize = HEADER_BYTES + 4;
 const ITERATOR_HEADER_BYTES: usize = PROTECTED_HEADER_BYTES + 4;

@@ -8,9 +8,11 @@ use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 use super::{
     lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding, BindingMode,
-    CompileError::{self, ArrowSyntax, BindingSyntax, SourceLimit, Syntax, Unsupported},
-    Destination, ForInError, FormalLayout, Function, Op, Protection, Region, ScriptProfile,
-    SpreadKind, TransferKind, Unary, UpdateMode,
+    CompileError::{
+        self, ArrowSyntax, BindingSyntax, ObjectMethodSyntax, SourceLimit, Syntax, Unsupported,
+    },
+    Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
+    ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
 };
 
 mod pattern;
@@ -31,6 +33,8 @@ enum Form {
     Literal(Op),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
+    SuperMember(Box<Expr>),
+    SuperDelete(Box<Expr>),
     OptionalChain,
     Delete(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<ListItem>),
@@ -47,16 +51,34 @@ enum Form {
     Array(Vec<ListItem>),
 }
 
+enum LiteralName {
+    Static(Vec<u16>),
+    Computed(Expr),
+}
+
+impl LiteralName {
+    fn key_expression(self) -> Parsed<Expr> {
+        match self {
+            Self::Static(name) => Expr::new(Form::Literal(Op::String(name)), 0),
+            Self::Computed(key) => Ok(key),
+        }
+    }
+}
+
 enum ObjectProperty {
     Data(Vec<u16>, Expr),
+    ComputedData(Expr, Expr),
+    Method(Expr, u32),
     Spread(Expr),
     Prototype(Expr),
 }
 
 impl ObjectProperty {
-    fn value(&self) -> &Expr {
+    fn depth(&self) -> usize {
         match self {
-            Self::Data(_, value) | Self::Spread(value) | Self::Prototype(value) => value,
+            Self::Data(_, value) | Self::Spread(value) | Self::Prototype(value) => value.depth,
+            Self::ComputedData(key, value) => key.depth.max(value.depth),
+            Self::Method(key, _) => key.depth,
         }
     }
 }
@@ -97,6 +119,7 @@ enum IterationTarget {
     Lexical(Binding),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
+    SuperMember(Box<Expr>),
     Pattern(Pattern, Option<Vec<Binding>>),
     Discard,
 }
@@ -123,11 +146,20 @@ enum FunctionKind {
     NonSimpleOrdinary,
     Arrow,
     NonSimpleArrow,
+    Method(MethodKind),
+    NonSimpleMethod(MethodKind),
 }
 
 impl FunctionKind {
     fn is_arrow(self) -> bool {
         matches!(self, Self::Arrow | Self::NonSimpleArrow)
+    }
+
+    fn method(self) -> Option<MethodKind> {
+        match self {
+            Self::Method(kind) | Self::NonSimpleMethod(kind) => Some(kind),
+            _ => None,
+        }
     }
 }
 
@@ -176,6 +208,7 @@ pub(super) struct Parser {
     functions: Vec<Function>,
     function_depth: usize,
     new_target_allowed: bool,
+    super_allowed: bool,
     formal_await_forbidden: bool,
     await_allowed: bool,
     in_allowed: bool,
@@ -216,6 +249,7 @@ impl Parser {
             functions: Vec::new(),
             function_depth: 0,
             new_target_allowed: false,
+            super_allowed: false,
             formal_await_forbidden: false,
             await_allowed: false,
             in_allowed: true,
@@ -324,7 +358,13 @@ impl Parser {
         }
         if let Scope::Function(parameters, kind) = scope {
             if !parameters.is_disjoint(&declarations.lexicals) {
-                return Err(if kind.is_arrow() { ArrowSyntax } else { Syntax });
+                return Err(if kind.is_arrow() {
+                    ArrowSyntax
+                } else if kind.method().is_some() {
+                    ObjectMethodSyntax
+                } else {
+                    Syntax
+                });
             }
             if !self.profile.has_bindings() && !parameters.is_disjoint(&declarations.functions) {
                 return Err(Unsupported);
@@ -385,7 +425,9 @@ impl Parser {
             scope,
             Scope::Function(
                 _,
-                FunctionKind::NonSimpleOrdinary | FunctionKind::NonSimpleArrow
+                FunctionKind::NonSimpleOrdinary
+                    | FunctionKind::NonSimpleArrow
+                    | FunctionKind::NonSimpleMethod(_)
             )
         );
         let mut reachable = true;
@@ -459,6 +501,11 @@ impl Parser {
                     return Err(
                         if matches!(scope, Scope::Function(_, FunctionKind::NonSimpleArrow)) {
                             ArrowSyntax
+                        } else if matches!(
+                            scope,
+                            Scope::Function(_, FunctionKind::NonSimpleMethod(_))
+                        ) {
+                            ObjectMethodSyntax
                         } else {
                             BindingSyntax
                         },
@@ -488,7 +535,7 @@ impl Parser {
         self.expect("var")?;
         loop {
             if self.starts_binding_pattern() {
-                let pattern = self.binding_pattern(false)?;
+                let pattern = self.binding_pattern()?;
                 self.vars.extend(pattern.bound_names());
                 self.pattern_declarator(pattern, BindingMode::Assign)?;
             } else {
@@ -904,7 +951,7 @@ impl Parser {
                     return Err(Syntax);
                 }
                 self.next();
-                let pattern = self.binding_pattern(false)?;
+                let pattern = self.binding_pattern()?;
                 let names = pattern.bound_names();
                 let bindings = if lexical {
                     let mut bindings = Vec::new();
@@ -1033,6 +1080,7 @@ impl Parser {
                                 IterationTarget::Name(name)
                             }
                             Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
+                            Form::SuperMember(key) => IterationTarget::SuperMember(key),
                             _ if for_in => {
                                 return Err(self.for_in_error(
                                     ForInError::InvalidAssignmentTarget,
@@ -1160,7 +1208,7 @@ impl Parser {
                 };
                 Pattern::Name(name)
             } else {
-                self.binding_pattern(false)?
+                self.binding_pattern()?
             };
             let initializer = if self.eat("=") {
                 Some(self.expression(2)?)
@@ -1373,6 +1421,12 @@ impl Parser {
                 self.ops.push(Op::ForOfSetMember);
                 None
             }
+            IterationTarget::SuperMember(key) => {
+                self.ops.push(Op::SuperHeadBegin);
+                self.prepare_super(*key, 1);
+                self.ops.push(Op::SuperFinish(3));
+                None
+            }
             IterationTarget::Discard => {
                 self.ops.push(Op::Pop);
                 None
@@ -1483,12 +1537,14 @@ impl Parser {
         if self.profile.has_patterns() {
             self.formal_await_forbidden = is_async;
             let outer_new_target = mem::replace(&mut self.new_target_allowed, true);
-            let formals = self.formal_parameters(false)?;
+            let enclosing_super = mem::take(&mut self.super_allowed);
+            let formals = self.formal_parameters(false, None)?;
+            self.super_allowed = enclosing_super;
             self.new_target_allowed = outer_new_target;
             self.await_allowed = enclosing_await;
             self.formal_await_forbidden = enclosing_formal_await;
             self.expect("{")?;
-            return self.patterned_function(formals, is_async, false, false);
+            return self.patterned_function(formals, is_async, false, false, None);
         }
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
@@ -1529,6 +1585,8 @@ impl Parser {
         formals: Option<Formals>,
     ) -> Parsed<u32> {
         let is_arrow = kind.is_arrow();
+        let method = kind.method();
+        let inherits_home = is_arrow && self.super_allowed;
         let index = self.functions.len();
         self.tables.push(Protection::default());
         self.functions.push(Function {
@@ -1539,6 +1597,8 @@ impl Parser {
             is_async,
             is_arrow,
             has_self_binding: false,
+            method,
+            inherits_home,
         });
         let enclosing_in = self.in_allowed;
         self.in_allowed = !concise || enclosing_in;
@@ -1547,6 +1607,8 @@ impl Parser {
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         let enclosing_new_target = self.new_target_allowed;
         self.new_target_allowed |= !is_arrow;
+        let enclosing_super =
+            mem::replace(&mut self.super_allowed, method.is_some() || inherits_home);
         let enclosing_ops = mem::take(&mut self.ops);
         let enclosing_protected = mem::take(&mut self.protected);
         let enclosing_loop_depth = mem::take(&mut self.loop_depth);
@@ -1561,6 +1623,7 @@ impl Parser {
         };
         self.function_depth -= 1;
         self.new_target_allowed = enclosing_new_target;
+        self.super_allowed = enclosing_super;
         self.formal_await_forbidden = enclosing_formal_await;
         self.await_allowed = enclosing_await;
         self.in_allowed = enclosing_in;
@@ -1583,6 +1646,8 @@ impl Parser {
             is_async,
             is_arrow,
             has_self_binding: false,
+            method,
+            inherits_home,
         };
         Ok(index as u32 + 1)
     }
@@ -1631,7 +1696,7 @@ impl Parser {
         }
         loop {
             if self.starts_binding_pattern() {
-                let pattern = self.binding_pattern(false)?;
+                let pattern = self.binding_pattern()?;
                 for name in pattern.bound_names() {
                     if !names.insert(name.clone()) {
                         return Err(Syntax);
@@ -1804,7 +1869,7 @@ impl Parser {
             let mut pattern = None;
             let parameter = self.eat("(");
             let binding = if parameter && self.starts_binding_pattern() {
-                pattern = Some(self.binding_pattern(false)?);
+                pattern = Some(self.binding_pattern()?);
                 self.expect(")")?;
                 None
             } else if parameter {
@@ -1963,7 +2028,7 @@ impl Parser {
     fn update_expression(&self, mode: UpdateMode, target: Expr) -> Parsed<Expr> {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
-            Form::Member(_, _) => (),
+            Form::Member(_, _) | Form::SuperMember(_) => (),
             _ => return Err(Syntax),
         }
         let depth = target.depth;
@@ -2019,13 +2084,14 @@ impl Parser {
         self.await_allowed |= is_async;
         self.formal_await_forbidden |= self.await_allowed;
         if self.profile.has_patterns() && self.eat("(") {
-            let formals = self.formal_parameters(true)?;
+            let formals = self.formal_parameters(true, None)?;
             self.expect("=>")?;
             self.await_allowed = enclosing_await;
             self.formal_await_forbidden = enclosing_formal_await;
             let concise = !self.eat("{");
-            let index =
-                self.nested(|parser| parser.patterned_function(formals, is_async, true, concise))?;
+            let index = self.nested(|parser| {
+                parser.patterned_function(formals, is_async, true, concise, None)
+            })?;
             return Expr::new(Form::Literal(Op::MakeFunction(index)), 0);
         }
         let mut parameters = Vec::new();
@@ -2213,7 +2279,7 @@ impl Parser {
             if right_associative {
                 match &left.form {
                     Form::Name(name) if !matches!(name.as_str(), "eval" | "arguments") => (),
-                    Form::Member(_, _) => (),
+                    Form::Member(_, _) | Form::SuperMember(_) => (),
                     _ => return Err(Syntax),
                 }
             }
@@ -2298,6 +2364,10 @@ impl Parser {
             Token::Name(name, escaped) => {
                 let op = match name.as_str() {
                     "this" if !escaped => Op::This,
+                    "super" if !escaped && self.profile.has_object_methods() => {
+                        return self.super_member();
+                    }
+
                     "null" if !escaped => Op::Null,
                     "true" if !escaped => Op::Bool(true),
                     "false" if !escaped => Op::Bool(false),
@@ -2308,6 +2378,9 @@ impl Parser {
                         let target = self.expression(10)?;
                         return match target.form {
                             Form::Name(_) => Err(Syntax),
+                            Form::SuperMember(key) => {
+                                Expr::new(Form::SuperDelete(key), target.depth)
+                            }
                             Form::Member(receiver, key) if self.profile.has_promises() => {
                                 Expr::new(Form::Delete(receiver, key), target.depth)
                             }
@@ -2407,6 +2480,26 @@ impl Parser {
             Token::Punct("~" | "++" | "--" | "/" | "...") => Err(Unsupported),
             _ => Err(Syntax),
         }
+    }
+
+    fn super_member(&mut self) -> Parsed<Expr> {
+        if !self.super_allowed {
+            return Err(ObjectMethodSyntax);
+        }
+        let key = if self.eat(".") {
+            let Token::Name(name, _) = self.next() else {
+                return Err(Syntax);
+            };
+            Expr::new(Form::Literal(Op::String(name.encode_utf16().collect())), 0)?
+        } else if self.eat("[") {
+            let key = self.expression_with_in(1)?;
+            self.expect("]")?;
+            key
+        } else {
+            return Err(ObjectMethodSyntax);
+        };
+        let depth = key.depth;
+        Expr::new(Form::SuperMember(Box::new(key)), depth)
     }
 
     fn unary(&mut self, op: Unary) -> Parsed<Expr> {
@@ -2525,58 +2618,14 @@ impl Parser {
     fn object(&mut self) -> Parsed<Expr> {
         let mut properties = Vec::new();
         let mut seen_proto_setter = false;
-        let has_object_rest_spread = self.profile.has_object_rest_spread();
         while !self.eat("}") {
-            let property = if has_object_rest_spread && self.eat("...") {
+            let property = if self.profile.has_object_rest_spread() && self.eat("...") {
                 if self.is("...") {
                     return Err(Syntax);
                 }
                 ObjectProperty::Spread(self.expression_with_in(2)?)
             } else {
-                let key_token = self.offset;
-                let (key, shorthand) = match self.next() {
-                    Token::Name(name, _) => (name.encode_utf16().collect(), Some(name)),
-                    Token::String(key) => (key, None),
-                    Token::Number(_) | Token::Punct("[" | "...") => return Err(Unsupported),
-                    _ => return Err(Syntax),
-                };
-                if self.eat(":") {
-                    if key.iter().copied().eq("__proto__".encode_utf16()) {
-                        if !has_object_rest_spread {
-                            return Err(Unsupported);
-                        }
-                        if seen_proto_setter {
-                            let token = &self.tokens[key_token];
-                            return Err(CompileError::DuplicateProtoSetter {
-                                start: token.start,
-                                end: token.end,
-                            });
-                        }
-                        seen_proto_setter = true;
-                        ObjectProperty::Prototype(self.expression_with_in(2)?)
-                    } else {
-                        let value = self.expression_with_in(2)?;
-                        self.infer_function_name(&value, key.iter().copied());
-                        ObjectProperty::Data(key, value)
-                    }
-                } else if self.is("(")
-                    || self.is("[")
-                    || shorthand
-                        .as_deref()
-                        .is_some_and(|name| matches!(name, "get" | "set" | "async"))
-                        && matches!(self.token(), Token::Name(..))
-                {
-                    return Err(Unsupported);
-                } else if let Some(name) = shorthand.filter(|name| {
-                    !reserved(name)
-                        && (!self.profile.has_bindings()
-                            || !(self.await_allowed || self.formal_await_forbidden)
-                            || name != "await")
-                }) {
-                    ObjectProperty::Data(key, Expr::new(Form::Name(name), 0)?)
-                } else {
-                    return Err(Syntax);
-                }
+                self.object_property(&mut seen_proto_setter)?
             };
             properties.push(property);
             if !self.eat(",") {
@@ -2584,8 +2633,136 @@ impl Parser {
                 break;
             }
         }
-        let depth = max_depth(properties.iter().map(ObjectProperty::value));
+        let depth = properties
+            .iter()
+            .map(ObjectProperty::depth)
+            .max()
+            .unwrap_or(0);
         Expr::new(Form::Object(properties), depth)
+    }
+
+    fn object_property(&mut self, seen_proto_setter: &mut bool) -> Parsed<ObjectProperty> {
+        let has_methods = self.profile.has_object_methods();
+        let mut prefix = None;
+        if has_methods {
+            if self.is("*") {
+                return Err(Unsupported);
+            }
+            if let Some(next) = self.tokens.get(self.offset + 1).filter(|next| {
+                matches!(
+                    next.token,
+                    Token::Name(..) | Token::String(_) | Token::Number(_) | Token::Punct("[" | "*")
+                )
+            }) {
+                if self.is("get") {
+                    prefix = Some((MethodKind::Getter, false));
+                } else if self.is("set") {
+                    prefix = Some((MethodKind::Setter, false));
+                } else if self.is("async") {
+                    if next.line_break {
+                        return Err(ObjectMethodSyntax);
+                    }
+                    if matches!(next.token, Token::Punct("*")) {
+                        return Err(Unsupported);
+                    }
+                    prefix = Some((MethodKind::Ordinary, true));
+                }
+            }
+            if prefix.is_some() {
+                self.next();
+            }
+        }
+        let key_token = self.offset;
+        let (key, shorthand) = match self.next() {
+            Token::Name(name, _) => (
+                LiteralName::Static(name.encode_utf16().collect()),
+                Some(name),
+            ),
+            Token::String(key) => (LiteralName::Static(key), None),
+            Token::Number(number) if has_methods => (
+                LiteralName::Static(
+                    crate::number::decimal(number, self.profile)
+                        .encode_utf16()
+                        .collect(),
+                ),
+                None,
+            ),
+            Token::Punct("[") if has_methods => {
+                let key = self.expression_with_in(2)?;
+                self.expect("]")?;
+                (LiteralName::Computed(key), None)
+            }
+            Token::Number(_) | Token::Punct("[" | "...") => return Err(Unsupported),
+            _ => return Err(Syntax),
+        };
+
+        if has_methods && (prefix.is_some() || self.is("(")) {
+            let (method, is_async) = prefix.unwrap_or((MethodKind::Ordinary, false));
+            self.expect("(")?;
+            let index = self.nested(|parser| parser.object_method(method, is_async))?;
+            return Ok(ObjectProperty::Method(key.key_expression()?, index));
+        }
+        if self.eat(":") {
+            return match key {
+                LiteralName::Static(key) if key.iter().copied().eq("__proto__".encode_utf16()) => {
+                    if !self.profile.has_object_rest_spread() {
+                        return Err(Unsupported);
+                    }
+                    if *seen_proto_setter {
+                        let token = &self.tokens[key_token];
+                        return Err(CompileError::DuplicateProtoSetter {
+                            start: token.start,
+                            end: token.end,
+                        });
+                    }
+                    *seen_proto_setter = true;
+                    Ok(ObjectProperty::Prototype(self.expression_with_in(2)?))
+                }
+                LiteralName::Static(key) => {
+                    let value = self.expression_with_in(2)?;
+                    self.infer_function_name(&value, key.iter().copied());
+                    Ok(ObjectProperty::Data(key, value))
+                }
+                LiteralName::Computed(key) => Ok(ObjectProperty::ComputedData(
+                    key,
+                    self.expression_with_in(2)?,
+                )),
+            };
+        }
+        if self.is("(")
+            || self.is("[")
+            || shorthand
+                .as_deref()
+                .is_some_and(|name| matches!(name, "get" | "set" | "async"))
+                && matches!(self.token(), Token::Name(..))
+        {
+            return Err(Unsupported);
+        }
+        if let (Some(name), LiteralName::Static(key)) = (shorthand, key) {
+            if !reserved(&name)
+                && (!self.profile.has_bindings()
+                    || !(self.await_allowed || self.formal_await_forbidden)
+                    || name != "await")
+            {
+                return Ok(ObjectProperty::Data(key, Expr::new(Form::Name(name), 0)?));
+            }
+        }
+        Err(Syntax)
+    }
+
+    fn object_method(&mut self, method: MethodKind, is_async: bool) -> Parsed<u32> {
+        let enclosing_super = mem::replace(&mut self.super_allowed, true);
+        let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
+        let enclosing_formal_await = mem::replace(&mut self.formal_await_forbidden, is_async);
+        let enclosing_new_target = mem::replace(&mut self.new_target_allowed, true);
+        let formals = self.formal_parameters(false, Some(method));
+        self.super_allowed = enclosing_super;
+        self.await_allowed = enclosing_await;
+        self.formal_await_forbidden = enclosing_formal_await;
+        self.new_target_allowed = enclosing_new_target;
+        let formals = formals?;
+        self.expect("{")?;
+        self.patterned_function(formals, is_async, false, false, Some(method))
     }
 
     fn jump(&mut self, op: Op) -> usize {
@@ -2618,20 +2795,35 @@ impl Parser {
                 self.property(*receiver, *key);
                 self.ops.push(Op::Get);
             }
+            Form::SuperMember(key) => {
+                self.prepare_super(*key, 0);
+                self.ops.push(Op::SuperGet(0));
+            }
+            Form::SuperDelete(key) => {
+                self.prepare_super(*key, 0);
+                self.ops.push(Op::SuperFinish(2));
+            }
             Form::Delete(receiver, key) => {
                 self.lower(*receiver);
                 self.lower(*key);
                 self.ops.push(Op::Delete);
             }
             Form::Call(target, arguments) => {
-                if let Form::Member(receiver, key) = target.form {
-                    self.lower(*receiver);
-                    self.ops.push(Op::Dup);
-                    self.lower(*key);
-                    self.ops.push(Op::Get);
-                } else {
-                    self.ops.push(Op::Undefined);
-                    self.lower(*target);
+                match target.form {
+                    Form::Member(receiver, key) => {
+                        self.lower(*receiver);
+                        self.ops.push(Op::Dup);
+                        self.lower(*key);
+                        self.ops.push(Op::Get);
+                    }
+                    Form::SuperMember(key) => {
+                        self.prepare_super(*key, 0);
+                        self.ops.push(Op::SuperGet(1));
+                    }
+                    _ => {
+                        self.ops.push(Op::Undefined);
+                        self.lower(*target);
+                    }
                 }
                 self.lower_list(SpreadKind::Call, arguments);
             }
@@ -2658,6 +2850,26 @@ impl Parser {
                 Form::Member(receiver, key) => {
                     self.property(*receiver, *key);
                     self.ops.push(Op::UpdateMember(mode));
+                }
+                Form::SuperMember(key) => {
+                    self.prepare_super(*key, 0);
+                    self.ops.push(Op::SuperGet(2));
+                    self.ops.push(Op::Unary(Unary::Plus));
+                    let postfix = matches!(
+                        mode,
+                        UpdateMode::PostfixIncrement | UpdateMode::PostfixDecrement
+                    );
+                    if postfix {
+                        self.ops.push(Op::Dup);
+                    }
+                    self.ops.push(Op::Number(1.0));
+                    self.ops.push(Op::Binary(match mode {
+                        UpdateMode::PrefixIncrement | UpdateMode::PostfixIncrement => Binary::Add,
+                        UpdateMode::PrefixDecrement | UpdateMode::PostfixDecrement => {
+                            Binary::Subtract
+                        }
+                    }));
+                    self.ops.push(Op::SuperFinish(if postfix { 4 } else { 0 }));
                 }
                 _ => unreachable!("update target was checked"),
             },
@@ -2710,6 +2922,17 @@ impl Parser {
                     }
                     self.ops.push(Op::Set);
                 }
+                Form::SuperMember(key) => {
+                    self.prepare_super(*key, 0);
+                    if let Some(operator) = operator {
+                        self.ops.push(Op::SuperGet(2));
+                        self.lower(*value);
+                        self.ops.push(Op::Binary(operator));
+                    } else {
+                        self.lower(*value);
+                    }
+                    self.ops.push(Op::SuperFinish(0));
+                }
                 _ => unreachable!("assignment target was checked"),
             },
             Form::Sequence(left, right) => {
@@ -2733,20 +2956,44 @@ impl Parser {
             None
         };
         for property in properties {
-            let (value, define) = match property {
-                ObjectProperty::Data(key, value) => (
-                    value,
-                    if uses_private_target {
+            match property {
+                ObjectProperty::Data(key, value) => {
+                    self.lower(value);
+                    self.ops.push(if uses_private_target {
                         Op::ObjectLiteralDefine(key)
                     } else {
                         Op::Define(key)
-                    },
-                ),
-                ObjectProperty::Spread(value) => (value, Op::ObjectLiteralSpread),
-                ObjectProperty::Prototype(value) => (value, Op::ObjectLiteralSetPrototype),
-            };
-            self.lower(value);
-            self.ops.push(define);
+                    });
+                }
+                ObjectProperty::ComputedData(key, value) => {
+                    self.lower(key);
+                    self.ops.push(Op::ObjectLiteralKey);
+                    if let Form::Literal(Op::MakeFunction(index)) = value.form {
+                        let function = &self.functions[(index - 1) as usize];
+                        if function.name.is_empty() && !function.has_self_binding {
+                            self.ops.push(Op::ObjectLiteralMakeNamed(index));
+                        } else {
+                            self.ops.push(Op::MakeFunction(index));
+                        }
+                    } else {
+                        self.lower(value);
+                    }
+                    self.ops.push(Op::ObjectLiteralDefineComputed);
+                }
+                ObjectProperty::Method(key, index) => {
+                    self.lower(key);
+                    self.ops.push(Op::ObjectLiteralKey);
+                    self.ops.push(Op::ObjectLiteralMethod(index));
+                }
+                ObjectProperty::Spread(value) => {
+                    self.lower(value);
+                    self.ops.push(Op::ObjectLiteralSpread);
+                }
+                ObjectProperty::Prototype(value) => {
+                    self.lower(value);
+                    self.ops.push(Op::ObjectLiteralSetPrototype);
+                }
+            }
         }
         if let Some(begin) = begin {
             self.patch(begin);
@@ -2794,17 +3041,15 @@ impl Parser {
         }
     }
 
+    fn prepare_super(&mut self, key: Expr, mode: u8) {
+        self.lower(key);
+        self.ops.push(Op::SuperReference(mode));
+    }
+
     fn property(&mut self, receiver: Expr, key: Expr) {
         self.lower(receiver);
         self.lower(key);
     }
-}
-
-fn max_depth<'a>(expressions: impl Iterator<Item = &'a Expr>) -> usize {
-    expressions
-        .map(|expression| expression.depth)
-        .max()
-        .unwrap_or(0)
 }
 
 pub(crate) fn strict_binding_name(name: &str, is_async: bool) -> bool {

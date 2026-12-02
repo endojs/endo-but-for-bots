@@ -6,8 +6,8 @@ use crate::{
 };
 
 use super::{
-    global_identity_key, immutable_global, invalid_code, key_units, read_point,
-    values::number_string, GuestError, Stop, Vm, VmResult,
+    global_identity_key, immutable_global, invalid_code, key_units, read_point, GuestError, Stop,
+    Vm, VmResult,
 };
 
 const MAX_VIEW_BYTES: u32 = 65_536;
@@ -28,7 +28,10 @@ pub(super) fn is_key(key: &[u16], name: &str) -> bool {
     name.encode_utf16().eq(key.iter().copied())
 }
 
-pub(super) fn index_key(key: &[u16]) -> Option<Option<u32>> {
+pub(super) fn index_key_for_profile(
+    key: &[u16],
+    profile: crate::compiler::ScriptProfile,
+) -> Option<Option<u32>> {
     let text = String::from_utf16(key).ok()?;
     if text == "-0" {
         return Some(None);
@@ -39,7 +42,7 @@ pub(super) fn index_key(key: &[u16]) -> Option<Option<u32>> {
         "-Infinity" => f64::NEG_INFINITY,
         _ => text.parse::<f64>().ok()?,
     };
-    if number_string(number) != text {
+    if crate::number::decimal(number, profile) != text {
         return None;
     }
     Some(
@@ -143,7 +146,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Value::Native(native) => {
                     return self.get_native_property(*native, key, meter_edges);
                 }
-                Value::String(units) => index_key(key)
+                Value::String(units) => index_key_for_profile(key, self.profile)
                     .flatten()
                     .and_then(|index| units.get(index as usize))
                     .map_or(Value::Undefined, |unit| Value::String(vec![*unit])),
@@ -152,7 +155,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let kind = self.checked_kind(*id)?;
         if kind == ObjectKind::Uint8Array {
-            if let Some(index) = index_key(key) {
+            if let Some(index) = index_key_for_profile(key, self.profile) {
                 let Some(index) = index else {
                     return Ok(Value::Undefined);
                 };
@@ -359,8 +362,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         let allowed = match receiver {
             Value::Object(id) => match self.checked_kind(*id)? {
                 ObjectKind::Array if is_key(key, "length") => false,
-                ObjectKind::Uint8Array if index_key(key).is_some() => {
-                    match index_key(key).flatten() {
+                ObjectKind::Uint8Array if index_key_for_profile(key, self.profile).is_some() => {
+                    match index_key_for_profile(key, self.profile).flatten() {
                         Some(index) => index >= self.heap.uint8_length(*id)?,
                         None => true,
                     }
@@ -409,7 +412,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::String(units) => {
                 !is_key(key, "length")
-                    && index_key(key)
+                    && index_key_for_profile(key, self.profile)
                         .flatten()
                         .is_none_or(|index| (index as usize) >= units.len())
             }
@@ -476,7 +479,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             ObjectKind::Map if is_key(key, "size") => Err(Stop::TYPE_ERROR),
             ObjectKind::Uint8Array => {
-                if let Some(index) = index_key(key) {
+                if let Some(index) = index_key_for_profile(key, self.profile) {
                     let byte = byte(self.number(value)?);
                     if let Some(index) = index {
                         self.heap.uint8_set(*id, index, byte)?;
@@ -514,6 +517,9 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
             if self.checked_kind(*id)? == ObjectKind::Function {
+                if self.profile.has_object_methods() && self.heap.is_method_function(*id)? {
+                    return self.call_function(*id, receiver, args);
+                }
                 if self.profile.has_bound_functions() {
                     if let Some(constructible) = self.heap.bound_constructible(*id)? {
                         return self.dispatch_bound(*id, constructible, args, None);
@@ -733,6 +739,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if self.checked_kind(*id)? != ObjectKind::Function {
                     return Ok(false);
                 }
+                if self.profile.has_object_methods() && self.heap.is_method_function(*id)? {
+                    return Ok(false);
+                }
                 if self.profile.has_bound_functions() {
                     if let Some(constructible) = self.heap.bound_constructible(*id)? {
                         return Ok(constructible);
@@ -776,6 +785,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             match callee {
                 Value::Object(id) => {
                     if self.checked_kind(*id)? != ObjectKind::Function {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    if self.profile.has_object_methods() && self.heap.is_method_function(*id)? {
                         return Err(Stop::TYPE_ERROR);
                     }
                     if self.profile.has_bound_functions() {

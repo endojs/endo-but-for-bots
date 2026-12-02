@@ -7,7 +7,7 @@ use pigiron_promise_jobs::{ContinuationId, JobKind, PromiseState, ReactionAction
 
 use super::{
     continuation::{self, ResumeOwner, SuspendedHeader, SuspendedSpread},
-    corrupt,
+    corrupt, decode_value_for_profile,
     for_in::validate_transfer_object,
     promise::{MAX_PROMISE_JOBS, MAX_PROMISE_REACTIONS},
     spread::{
@@ -156,10 +156,25 @@ impl<'a> ExpressionTransfer<'a> {
         if site.active_object_literals.len() != header.literal_count as usize {
             return Err(corrupt("incorrect object literal slot count in transfer"));
         }
-        if site.active_spreads.is_empty() && site.active_object_literals.is_empty() {
+        if site.active_spreads.is_empty()
+            && site.active_object_literals.is_empty()
+            && !self.profile.has_object_methods()
+        {
             return Ok(());
         }
         self.frame_owner(frame, header)?;
+        for &(position, kind) in &site.expression_operands {
+            let bytes = self.read(continuation::operand_key(
+                ContinuationId(frame),
+                position as u32,
+            ))?;
+            if bytes.len() > MAX_SPREAD_VALUE_BYTES {
+                return Err(corrupt("oversized continuation expression operand"));
+            }
+            let value = decode_value_for_profile(bytes, self.profile)?;
+            continuation::check_expression_operand(kind, &value)?;
+            validate_transfer_object(self.points, &value)?;
+        }
         self.check_literal_roles(ContinuationId(frame), &site.active_object_literals)?;
         let mut entries = 0u32;
         let mut bytes = 0u32;

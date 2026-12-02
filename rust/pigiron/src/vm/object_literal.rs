@@ -1,6 +1,10 @@
 //! Private literal targets and profile 15 CopyDataProperties.
 
-use crate::{compiler::ActiveObjectLiteral, realm_manifest::SymbolId};
+use crate::{
+    compiler::{ActiveObjectLiteral, MethodKind},
+    heap::OwnProperty,
+    realm_manifest::SymbolId,
+};
 
 use super::{
     invalid_code, realm::PropertyKey, ObjectId, ObjectKind, Stop, StoreGroup, Value, Vm, VmResult,
@@ -54,6 +58,83 @@ impl<G: StoreGroup> Vm<'_, G> {
         let target = self.object_literal_target(1)?;
         let value = self.pop()?;
         self.define_copy_property(target, CopyKey::String(key), &value)
+    }
+
+    pub(super) fn object_literal_key(&mut self) -> VmResult<()> {
+        self.object_literal_target(1)?;
+        let raw = self.pop()?;
+        let key = self.binding_property_key(&raw)?;
+        self.push(key.into_value())
+    }
+
+    pub(super) fn object_literal_define_computed(&mut self) -> VmResult<()> {
+        let target = self.object_literal_target(2)?;
+        let value = self.pop()?;
+        let key = PropertyKey::from_value(self.pop()?)?;
+        self.charge_computed_key(&key)?;
+        self.define_copy_property(target, CopyKey::from(&key), &value)
+    }
+
+    pub(super) fn object_literal_make_named(&mut self, function: u32) -> VmResult<()> {
+        self.object_literal_target(1)?;
+        let key = self
+            .frame
+            .operands
+            .last()
+            .ok_or_else(|| invalid_code("missing computed function name"))?;
+        let key = PropertyKey::from_value(key.clone())?;
+        let (function, method) = self.make_literal_callable(function, Some(&key), None)?;
+        if method.is_some() {
+            return Err(invalid_code("computed anonymous entry is a method"));
+        }
+        self.push(function)
+    }
+
+    pub(super) fn object_literal_method(&mut self, function: u32) -> VmResult<()> {
+        let target = self.object_literal_target(1)?;
+        let key = PropertyKey::from_value(self.pop()?)?;
+        let (method, kind) = self.make_literal_callable(function, Some(&key), Some(target))?;
+        self.charge_computed_key(&key)?;
+        match kind {
+            Some(MethodKind::Ordinary) => {
+                self.define_copy_property(target, CopyKey::from(&key), &method)
+            }
+            Some(kind @ (MethodKind::Getter | MethodKind::Setter)) => {
+                self.charge(1)?;
+                let old = self.binding_own_property(&Value::Object(target), &key)?;
+                let (get, set) = match (kind, old) {
+                    (MethodKind::Getter, Some(OwnProperty::Accessor { set, .. })) => {
+                        (Some(method), set)
+                    }
+                    (MethodKind::Setter, Some(OwnProperty::Accessor { get, .. })) => {
+                        (get, Some(method))
+                    }
+                    (MethodKind::Getter, _) => (Some(method), None),
+                    (MethodKind::Setter, _) => (None, Some(method)),
+                    (MethodKind::Ordinary, _) => unreachable!("accessor branch"),
+                };
+                let defined = match key {
+                    PropertyKey::String(key) => self
+                        .heap
+                        .define_accessor(target, &key, get, set, true, true)?,
+                    PropertyKey::Symbol(key) => self
+                        .heap
+                        .define_symbol_accessor(target, key, get, set, true, true)?,
+                };
+                if !defined {
+                    return Err(invalid_code("private object rejected an own accessor"));
+                }
+                Ok(())
+            }
+            None => Err(invalid_code("object method entry is not a method")),
+        }
+    }
+
+    fn charge_computed_key(&mut self, key: &PropertyKey) -> VmResult<()> {
+        if let PropertyKey::String(units) = key {
+            self.charge_units(units.len())?;
+        }
+        Ok(())
     }
 
     pub(super) fn object_literal_spread(&mut self) -> VmResult<()> {
@@ -129,11 +210,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             self.charge(1)?;
             let value = self.get_binding_property(source, &key, true)?;
-            let key = match &key {
-                PropertyKey::String(units) => CopyKey::String(units),
-                PropertyKey::Symbol(symbol) => CopyKey::Symbol(*symbol),
-            };
-            self.define_copy_property(target, key, &value)?;
+            self.define_copy_property(target, CopyKey::from(&key), &value)?;
         }
         Ok(())
     }
@@ -166,4 +243,13 @@ impl<G: StoreGroup> Vm<'_, G> {
 enum CopyKey<'a> {
     String(&'a [u16]),
     Symbol(SymbolId),
+}
+
+impl<'a> From<&'a PropertyKey> for CopyKey<'a> {
+    fn from(key: &'a PropertyKey) -> Self {
+        match key {
+            PropertyKey::String(units) => Self::String(units),
+            PropertyKey::Symbol(symbol) => Self::Symbol(*symbol),
+        }
+    }
 }

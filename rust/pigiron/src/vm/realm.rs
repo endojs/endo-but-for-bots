@@ -22,7 +22,7 @@ use crate::{
 
 use super::{
     invalid_code, key_units,
-    native::{index_key, is_key},
+    native::{index_key_for_profile, is_key},
     values::truthy,
     Stop, Vm, VmResult,
 };
@@ -33,6 +33,23 @@ const MAX_PROTOTYPE_DEPTH: usize = 256;
 pub(super) enum PropertyKey {
     String(Vec<u16>),
     Symbol(SymbolId),
+}
+
+impl PropertyKey {
+    pub(super) fn from_value(value: Value) -> VmResult<Self> {
+        match value {
+            Value::String(units) => Ok(Self::String(units)),
+            Value::Symbol(symbol) => Ok(Self::Symbol(symbol)),
+            _ => Err(invalid_code("invalid canonical property key")),
+        }
+    }
+
+    pub(super) fn into_value(self) -> Value {
+        match self {
+            Self::String(units) => Value::String(units),
+            Self::Symbol(symbol) => Value::Symbol(symbol),
+        }
+    }
 }
 
 impl From<&str> for PropertyKey {
@@ -249,7 +266,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .is_some_and(|descriptor| descriptor.enumerable))
             }
             (Value::Object(_) | Value::Native(_), PropertyKey::String(name)) => {
-                Ok(self.heap.own_string_enumerable(receiver, name, index_key)? == Some(true))
+                let profile = self.profile;
+                Ok(self.heap.own_string_enumerable(receiver, name, |name| {
+                    index_key_for_profile(name, profile)
+                })? == Some(true))
             }
             _ => Ok(false),
         }
@@ -294,8 +314,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Ok(self.heap.own_symbol_property(*id, *key)?);
                 };
                 match self.checked_kind(*id)? {
-                    ObjectKind::Uint8Array if index_key(key).is_some() => {
-                        let value = match index_key(key).flatten() {
+                    ObjectKind::Uint8Array
+                        if index_key_for_profile(key, self.profile).is_some() =>
+                    {
+                        let value = match index_key_for_profile(key, self.profile).flatten() {
                             Some(index) => self.heap.uint8_get(*id, index)?,
                             None => None,
                         };
@@ -348,7 +370,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             // Integer-indexed exotic misses never follow the prototype.
             if let (Value::Object(id), PropertyKey::String(key)) = (current.as_ref(), key) {
-                if index_key(key).is_some() && self.checked_kind(*id)? == ObjectKind::Uint8Array {
+                if index_key_for_profile(key, self.profile).is_some()
+                    && self.checked_kind(*id)? == ObjectKind::Uint8Array
+                {
                     return Ok(None);
                 }
             }
@@ -396,10 +420,20 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         meter_edges: bool,
     ) -> VmResult<Value> {
-        if matches!(receiver, Value::Null | Value::Undefined) {
+        self.get_binding_property_from(receiver, receiver, key, meter_edges)
+    }
+
+    pub(super) fn get_binding_property_from(
+        &mut self,
+        base: &Value,
+        receiver: &Value,
+        key: &PropertyKey,
+        meter_edges: bool,
+    ) -> VmResult<Value> {
+        if matches!(base, Value::Null | Value::Undefined) {
             return Err(Stop::TYPE_ERROR);
         }
-        match self.lookup_binding_property(receiver, key, meter_edges)? {
+        match self.lookup_binding_property(base, key, meter_edges)? {
             None | Some(OwnProperty::Accessor { get: None, .. }) => Ok(Value::Undefined),
             Some(OwnProperty::Accessor { get: Some(get), .. }) => {
                 self.invoke_getter(receiver, &get)
@@ -417,7 +451,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         value: &Value,
     ) -> VmResult<()> {
         if let (Value::Object(id), PropertyKey::String(key)) = (receiver, key) {
-            if self.checked_kind(*id)? == ObjectKind::Uint8Array && index_key(key).is_some() {
+            if self.checked_kind(*id)? == ObjectKind::Uint8Array
+                && index_key_for_profile(key, self.profile).is_some()
+            {
                 return self.set_legacy_property(receiver, key, value);
             }
         }
@@ -436,17 +472,97 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::TYPE_ERROR);
         };
         let own = self.binding_own_property(receiver, key)?;
-        if own.is_none() && !self.heap.is_extensible(*id)? {
+        self.write_receiver_data(*id, key, value, own.as_ref())
+    }
+
+    pub(super) fn set_binding_property_from(
+        &mut self,
+        base: &Value,
+        receiver: &Value,
+        key: &PropertyKey,
+        value: &Value,
+    ) -> VmResult<()> {
+        let mut current = Cow::Borrowed(base);
+        let mut seen = Vec::new();
+        loop {
+            if let (Value::Object(id), PropertyKey::String(units)) = (current.as_ref(), key) {
+                if let Some(index) = index_key_for_profile(units, self.profile) {
+                    if self.checked_kind(*id)? == ObjectKind::Uint8Array {
+                        if current.as_ref() == receiver {
+                            return self.set_legacy_property(receiver, units, value);
+                        }
+                        let length = self.heap.uint8_length(*id)?;
+                        if index.is_none_or(|index| index >= length) {
+                            return Ok(());
+                        }
+                        break;
+                    }
+                }
+            }
+            match self.binding_own_property(&current, key)? {
+                Some(OwnProperty::Accessor { set: Some(set), .. }) => {
+                    if !self.is_callable(&set)? {
+                        return Err(invalid_code("accessor setter is not callable"));
+                    }
+                    self.call(receiver, &set, std::slice::from_ref(value))?;
+                    return Ok(());
+                }
+                Some(property) if !property.writable() => return Err(Stop::TYPE_ERROR),
+                Some(_) => break,
+                None => {
+                    let next = self.next_prototype(&current, &mut seen, true)?;
+                    if next == Value::Null {
+                        break;
+                    }
+                    current = Cow::Owned(next);
+                }
+            }
+        }
+        let Value::Object(id) = receiver else {
+            return Err(Stop::TYPE_ERROR);
+        };
+        if let PropertyKey::String(units) = key {
+            if let Some(index) = index_key_for_profile(units, self.profile) {
+                if self.checked_kind(*id)? == ObjectKind::Uint8Array {
+                    return self.define_uint8_index(
+                        *id,
+                        index,
+                        indexed::IndexedDescriptor {
+                            value: Some(value),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
+        let own = self.binding_own_property(receiver, key)?;
+        if own
+            .as_ref()
+            .is_some_and(|descriptor| !descriptor.writable())
+        {
             return Err(Stop::TYPE_ERROR);
         }
-        let enumerable = own.as_ref().is_none_or(OwnProperty::enumerable);
-        let configurable = own.as_ref().is_none_or(OwnProperty::configurable);
+        self.write_receiver_data(*id, key, value, own.as_ref())
+    }
+
+    fn write_receiver_data(
+        &mut self,
+        id: ObjectId,
+        key: &PropertyKey,
+        value: &Value,
+        own: Option<&OwnProperty>,
+    ) -> VmResult<()> {
+        if own.is_none() && !self.heap.is_extensible(id)? {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let enumerable = own.is_none_or(OwnProperty::enumerable);
+        let configurable = own.is_none_or(OwnProperty::configurable);
         let accepted = match key {
             PropertyKey::String(key)
-                if is_key(key, "length") && self.checked_kind(*id)? == ObjectKind::Array =>
+                if is_key(key, "length") && self.checked_kind(id)? == ObjectKind::Array =>
             {
                 self.define_array_length(
-                    *id,
+                    id,
                     indexed::IndexedDescriptor {
                         value: Some(value),
                         ..Default::default()
@@ -456,10 +572,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             PropertyKey::String(key) => {
                 self.heap
-                    .define_data_property(*id, key, value, true, enumerable, configurable)?
+                    .define_data_property(id, key, value, true, enumerable, configurable)?
             }
             PropertyKey::Symbol(key) => self.heap.define_symbol_data_property(
-                *id,
+                id,
                 *key,
                 value,
                 true,

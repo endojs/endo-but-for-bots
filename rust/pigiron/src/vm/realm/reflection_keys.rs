@@ -142,7 +142,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 ));
                             }
                             // Older typed-array shapes could store shadow records.
-                            if !names || (shape.integer_indexed && index_key(&name).is_some()) {
+                            if !names
+                                || (shape.integer_indexed
+                                    && index_key_for_profile(&name, self.profile).is_some())
+                            {
                                 return Ok(());
                             }
                             let order = array_index(&name)

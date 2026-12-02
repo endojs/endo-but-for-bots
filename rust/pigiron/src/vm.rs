@@ -4,6 +4,8 @@ mod async_functions;
 mod bindings;
 mod bound_functions;
 mod closures;
+#[cfg(feature = "browser-cli")]
+pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
 mod compartment;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
 pub use compartment::admit_guest_compartment;
@@ -20,6 +22,7 @@ mod promises;
 mod protected;
 mod realm;
 mod spread;
+mod super_reference;
 mod values;
 
 use std::{
@@ -236,6 +239,15 @@ pub fn create_spread_compartment(
         endowments,
         ScriptProfile::IterableSpread,
     )
+}
+
+/// Provision a compartment with computed definitions and lexically homed object methods.
+pub fn create_object_methods_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::ObjectMethods)
 }
 
 /// Provision a compartment with object spread and object-rest bindings.
@@ -544,6 +556,7 @@ struct Frame {
     compartment: u64,
     global: ObjectId,
     receiver: Value,
+    method_home: Option<ObjectId>,
     code: Option<[u8; 32]>,
     operands: Vec<Value>,
     scopes: Vec<Option<ObjectId>>,
@@ -572,6 +585,7 @@ impl Frame {
             compartment,
             global,
             receiver,
+            method_home: None,
             code,
             operands: Vec::new(),
             scopes: scopes.into_iter().map(Some).collect(),
@@ -1096,6 +1110,35 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.object_literal_end(index)?;
                 return Ok(Instruction::Next);
             }
+            Op::ObjectLiteralKey => {
+                self.object_literal_key()?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralDefineComputed => {
+                self.object_literal_define_computed()?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralMakeNamed(function) => {
+                self.object_literal_make_named(*function)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralMethod(function) => {
+                self.object_literal_method(*function)?;
+                return Ok(Instruction::Next);
+            }
+            Op::SuperReference(mode) => {
+                self.super_reference(*mode)?;
+                return Ok(Instruction::Next);
+            }
+            Op::SuperGet(mode) => {
+                self.super_get(*mode, program.super_key_is_canonical(function, index))?;
+                return Ok(Instruction::Next);
+            }
+            Op::SuperFinish(mode) => {
+                self.super_finish(*mode, program.super_key_is_canonical(function, index))?;
+                return Ok(Instruction::Next);
+            }
+            Op::SuperHeadBegin => return Ok(Instruction::Next),
             Op::SpreadBegin(kind, end) => {
                 let offset = program
                     .spread_begin_offset(function, index)

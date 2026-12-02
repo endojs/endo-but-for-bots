@@ -135,11 +135,14 @@ pub const BOUND_FUNCTIONS_FORMAT: &str = "13";
 pub const SPREAD_FORMAT: &str = "14";
 /// Checkpoint format for object spread and object-rest bindings.
 pub const OBJECT_REST_SPREAD_FORMAT: &str = "15";
+/// Checkpoint format for computed property definitions and lexically homed methods.
+pub const OBJECT_METHODS_FORMAT: &str = "16";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
         Some(BOUND_FUNCTIONS_FORMAT) => BOUND_FUNCTIONS_FORMAT,
         Some(SPREAD_FORMAT) => SPREAD_FORMAT,
+        Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
         Some(OBJECT_REST_SPREAD_FORMAT) => OBJECT_REST_SPREAD_FORMAT,
         Some(REFLECTION_KEYS_FORMAT) => REFLECTION_KEYS_FORMAT,
         Some(FOR_IN_FORMAT) => FOR_IN_FORMAT,
@@ -313,6 +316,11 @@ pub trait StoreGroup {
 
     /// Select iterable spread at a fresh administrative safe point.
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select object methods at a fresh administrative safe point.
+    fn enable_object_methods_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

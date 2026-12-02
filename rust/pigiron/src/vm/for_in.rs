@@ -12,7 +12,7 @@ use crate::{
 use super::{
     for_of::{LiveLoop, LoopRecord},
     invalid_code,
-    native::index_key,
+    native::index_key_for_profile,
     Stop, Vm, VmResult,
 };
 
@@ -127,7 +127,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 cursor,
                 other_bytes,
                 |work| Self::debit(fuel, work),
-                index_key,
+                |name| index_key_for_profile(name, self.profile),
             )? {
                 ForInCandidate::Yield(name) => return Ok(Some(name)),
                 ForInCandidate::Skip => {}
@@ -155,7 +155,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             cursor,
             other_bytes,
             |work| Self::debit(fuel, work),
-            index_key,
+            |name| index_key_for_profile(name, self.profile),
         )
     }
 

@@ -85,7 +85,13 @@ impl Structure<'_> {
                         }
                         region.feature |= *op == SpreadIterate;
                     }
-                    ObjectLiteralDefine(_) | ObjectLiteralSpread | ObjectLiteralSetPrototype => {
+                    ObjectLiteralDefine(_)
+                    | ObjectLiteralSpread
+                    | ObjectLiteralSetPrototype
+                    | ObjectLiteralKey
+                    | ObjectLiteralDefineComputed
+                    | ObjectLiteralMakeNamed(_)
+                    | ObjectLiteralMethod(_) => {
                         let region = inner.ok_or(WireError::ControlFlow)?;
                         if !matches!(region.kind, Kind::Literal) {
                             return Err(WireError::ControlFlow);
@@ -96,7 +102,13 @@ impl Structure<'_> {
                             }
                             region.prototype_setter = true;
                         }
-                        region.feature |= !matches!(op, ObjectLiteralDefine(_));
+                        region.feature |= matches!(
+                            op,
+                            ObjectLiteralSpread
+                                | ObjectLiteralSetPrototype
+                                | ObjectLiteralDefineComputed
+                                | ObjectLiteralMethod(_)
+                        );
                     }
                     ReturnFunction | ReturnScript if inner.is_some() => {
                         return Err(WireError::ControlFlow);

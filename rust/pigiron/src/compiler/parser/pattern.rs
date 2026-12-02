@@ -1,6 +1,7 @@
 use super::{strict_binding_name, Expr, FunctionKind, Lexeme, Parsed, Parser, Token};
 use super::{
-    ArrowSyntax, Binary, BindingMode, BindingSyntax, Form, FormalLayout, Op, SourceLimit, Syntax,
+    ArrowSyntax, Binary, BindingMode, BindingSyntax, Form, FormalLayout, MethodKind,
+    ObjectMethodSyntax, Op, SourceLimit, Syntax,
 };
 use std::collections::BTreeSet;
 
@@ -41,6 +42,13 @@ pub(super) struct Formals {
 pub(super) enum PatternLoop {
     Of,
     In,
+}
+
+#[derive(Clone, Copy)]
+enum BindingOrigin {
+    Ordinary,
+    Arrow,
+    Method,
 }
 
 impl Pattern {
@@ -224,7 +232,7 @@ impl Parser {
         let target = self.suffix(prefix, true)?;
         match target.form {
             Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {}
-            Form::Member(..) => {}
+            Form::Member(..) | Form::SuperMember(_) => {}
             _ => {
                 invalid_target.get_or_insert((start, self.offset));
             }
@@ -232,32 +240,38 @@ impl Parser {
         Ok(())
     }
 
-    pub(super) fn binding_pattern(&mut self, arrow: bool) -> Parsed<Pattern> {
+    pub(super) fn binding_pattern(&mut self) -> Parsed<Pattern> {
+        self.binding_pattern_with_origin(BindingOrigin::Ordinary)
+    }
+
+    fn binding_pattern_with_origin(&mut self, origin: BindingOrigin) -> Parsed<Pattern> {
         self.nested(|parser| {
             if parser.eat("{") {
-                parser.object_binding(arrow)
+                parser.object_binding(origin)
             } else if parser.eat("[") {
-                parser.array_binding(arrow)
+                parser.array_binding(origin)
             } else {
-                parser.pattern_identifier(arrow).map(Pattern::Name)
+                parser.pattern_identifier(origin).map(Pattern::Name)
             }
         })
     }
 
-    fn pattern_identifier(&mut self, arrow: bool) -> Parsed<String> {
+    fn pattern_identifier(&mut self, origin: BindingOrigin) -> Parsed<String> {
         let Token::Name(name, _) = self.next() else {
             return Err(Syntax);
         };
-        self.check_pattern_identifier(name, arrow)
+        self.check_pattern_identifier(name, origin)
     }
 
-    fn check_pattern_identifier(&self, name: String, arrow: bool) -> Parsed<String> {
+    fn check_pattern_identifier(&self, name: String, origin: BindingOrigin) -> Parsed<String> {
         if strict_binding_name(&name, self.await_allowed) {
             Ok(name)
-        } else if arrow {
-            Err(ArrowSyntax)
         } else {
-            Err(Syntax)
+            Err(match origin {
+                BindingOrigin::Ordinary => Syntax,
+                BindingOrigin::Arrow => ArrowSyntax,
+                BindingOrigin::Method => ObjectMethodSyntax,
+            })
         }
     }
 
@@ -273,12 +287,12 @@ impl Parser {
         })
     }
 
-    fn object_binding(&mut self, arrow: bool) -> Parsed<Pattern> {
+    fn object_binding(&mut self, origin: BindingOrigin) -> Parsed<Pattern> {
         let mut properties = Vec::new();
         let mut rest = None;
         while !self.eat("}") {
             if self.eat("...") {
-                rest = Some(match self.pattern_identifier(arrow) {
+                rest = Some(match self.pattern_identifier(origin) {
                     Err(Syntax) if self.profile.has_object_rest_spread() => {
                         return Err(BindingSyntax);
                     }
@@ -307,9 +321,9 @@ impl Parser {
                 _ => return Err(Syntax),
             };
             let pattern = if self.eat(":") {
-                self.binding_pattern(arrow)?
+                self.binding_pattern_with_origin(origin)?
             } else if let Some(name) = shorthand {
-                Pattern::Name(self.check_pattern_identifier(name, arrow)?)
+                Pattern::Name(self.check_pattern_identifier(name, origin)?)
             } else {
                 return Err(Syntax);
             };
@@ -323,7 +337,7 @@ impl Parser {
         Ok(Pattern::Object(properties, rest))
     }
 
-    fn array_binding(&mut self, arrow: bool) -> Parsed<Pattern> {
+    fn array_binding(&mut self, origin: BindingOrigin) -> Parsed<Pattern> {
         let mut elements = Vec::new();
         let mut rest = None;
         while !self.eat("]") {
@@ -332,14 +346,14 @@ impl Parser {
                 continue;
             }
             if self.eat("...") {
-                rest = Some(Box::new(self.binding_pattern(arrow)?));
+                rest = Some(Box::new(self.binding_pattern_with_origin(origin)?));
                 if self.is(",") {
                     return Err(BindingSyntax);
                 }
                 self.expect("]")?;
                 break;
             }
-            let pattern = self.binding_pattern(arrow)?;
+            let pattern = self.binding_pattern_with_origin(origin)?;
             elements.push(Some(self.binding_element(pattern)?));
             if !self.eat(",") {
                 self.expect("]")?;
@@ -349,23 +363,50 @@ impl Parser {
         Ok(Pattern::Array(elements, rest))
     }
 
-    pub(super) fn formal_parameters(&mut self, arrow: bool) -> Parsed<Formals> {
+    pub(super) fn formal_parameters(
+        &mut self,
+        arrow: bool,
+        method: Option<MethodKind>,
+    ) -> Parsed<Formals> {
+        let origin = if method.is_some() {
+            BindingOrigin::Method
+        } else if arrow {
+            BindingOrigin::Arrow
+        } else {
+            BindingOrigin::Ordinary
+        };
         let mut fixed = Vec::new();
         let mut rest = None;
-        while !self.eat(")") {
-            if fixed.len() == MAX_FORMALS {
-                return Err(SourceLimit);
+        if method == Some(MethodKind::Getter) {
+            if !self.eat(")") {
+                return Err(ObjectMethodSyntax);
             }
-            if self.eat("...") {
-                rest = Some(self.binding_pattern(arrow)?);
-                self.expect(")")?;
-                break;
+        } else if method == Some(MethodKind::Setter) {
+            if self.is(")") || self.is("...") {
+                return Err(ObjectMethodSyntax);
             }
-            let pattern = self.binding_pattern(arrow)?;
+            let pattern = self.binding_pattern_with_origin(origin)?;
             fixed.push(self.binding_element(pattern)?);
-            if !self.eat(",") {
-                self.expect(")")?;
-                break;
+            if self.is(",") {
+                return Err(ObjectMethodSyntax);
+            }
+            self.expect(")")?;
+        } else {
+            while !self.eat(")") {
+                if fixed.len() == MAX_FORMALS {
+                    return Err(SourceLimit);
+                }
+                if self.eat("...") {
+                    rest = Some(self.binding_pattern_with_origin(origin)?);
+                    self.expect(")")?;
+                    break;
+                }
+                let pattern = self.binding_pattern_with_origin(origin)?;
+                fixed.push(self.binding_element(pattern)?);
+                if !self.eat(",") {
+                    self.expect(")")?;
+                    break;
+                }
             }
         }
         let mut bound_names = Vec::new();
@@ -413,6 +454,7 @@ impl Parser {
         is_async: bool,
         is_arrow: bool,
         concise: bool,
+        method: Option<MethodKind>,
     ) -> Parsed<u32> {
         let mut names = BTreeSet::new();
         if formals
@@ -420,13 +462,21 @@ impl Parser {
             .iter()
             .any(|name| !names.insert(name.clone()))
         {
-            return Err(if is_arrow { ArrowSyntax } else { Syntax });
+            return Err(if is_arrow {
+                ArrowSyntax
+            } else if method.is_some() {
+                ObjectMethodSyntax
+            } else {
+                Syntax
+            });
         }
-        let kind = match (is_arrow, formals.simple) {
-            (true, true) => FunctionKind::Arrow,
-            (true, false) => FunctionKind::NonSimpleArrow,
-            (false, true) => FunctionKind::Ordinary,
-            (false, false) => FunctionKind::NonSimpleOrdinary,
+        let kind = match (is_arrow, formals.simple, method) {
+            (_, true, Some(kind)) => FunctionKind::Method(kind),
+            (_, false, Some(kind)) => FunctionKind::NonSimpleMethod(kind),
+            (true, true, None) => FunctionKind::Arrow,
+            (true, false, None) => FunctionKind::NonSimpleArrow,
+            (false, true, None) => FunctionKind::Ordinary,
+            (false, false, None) => FunctionKind::NonSimpleOrdinary,
         };
         let parameters = formals.bound_names.clone();
         let formals = (!formals.simple).then_some(formals);

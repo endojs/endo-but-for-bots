@@ -9,11 +9,12 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT, EXCEPTION_FORMAT,
-    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-    PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 use crate::{
-    heap::validate_string_iterator_transfer_point,
+    heap::{method_transfer::MethodEntries, validate_string_iterator_transfer_point},
     program_wire::{load_artifact, ScriptProfile},
 };
 
@@ -94,7 +95,8 @@ fn check_history(head: &Head, history: &BTreeMap<String, HistoryEntry>) -> Resul
 fn check_artifacts(
     points: &BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
-) -> Result<(), StoreError> {
+) -> Result<MethodEntries, StoreError> {
+    let mut methods = MethodEntries::default();
     for (key, record) in points {
         if key.space == Space::Code {
             let program = load_artifact(record)
@@ -106,6 +108,9 @@ fn check_artifacts(
                 return Err(corrupt(
                     "transfer artifact profile or identity does not match",
                 ));
+            }
+            if profile.has_object_methods() {
+                methods.insert(&program)?;
             }
         } else if key.space == Space::Execution {
             let grant = if let Some(grant) = key.key.strip_prefix(b"admit-guest:") {
@@ -134,7 +139,7 @@ fn check_artifacts(
             }
         }
     }
-    Ok(())
+    Ok(methods)
 }
 
 impl LogicalCheckpoint {
@@ -156,6 +161,7 @@ impl LogicalCheckpoint {
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
             BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
             SPREAD_FORMAT => ScriptProfile::IterableSpread,
+            OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
             OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
             REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
             FOR_IN_FORMAT => ScriptProfile::ForIn,
@@ -225,7 +231,7 @@ impl LogicalCheckpoint {
             }
         }
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
-        check_artifacts(&points, profile)?;
+        check_artifacts(&points, profile)?.validate(&points, profile)?;
         crate::heap::for_in::validate_transfer(&points, profile)?;
         crate::heap::bound_function::validate_transfer(&points, profile)?;
         let mut batches = BTreeMap::new();
@@ -334,6 +340,7 @@ mod tests {
                 (BOUND_FUNCTIONS_FORMAT, ScriptProfile::BoundFunctions),
                 (SPREAD_FORMAT, ScriptProfile::IterableSpread),
                 (OBJECT_REST_SPREAD_FORMAT, ScriptProfile::ObjectRestSpread),
+                (OBJECT_METHODS_FORMAT, ScriptProfile::ObjectMethods),
             ] {
                 let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());

@@ -93,6 +93,8 @@ fn verify(
             has_patterns: true,
             has_spread: true,
             has_object_rest_spread: true,
+            has_object_methods: false,
+            has_home: false,
             formals: None,
             parameters: &[],
         },

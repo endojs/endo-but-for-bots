@@ -180,6 +180,14 @@ pub(super) fn encode_code(
             ObjectLiteralSpread => 0x5d,
             ObjectLiteralSetPrototype => 0x5e,
             ObjectLiteralEnd => 0x5f,
+            ObjectLiteralKey => 0x60,
+            ObjectLiteralDefineComputed => 0x61,
+            ObjectLiteralMakeNamed(_) => 0x62,
+            ObjectLiteralMethod(_) => 0x63,
+            SuperReference(_) => 0x64,
+            SuperGet(_) => 0x65,
+            SuperFinish(_) => 0x66,
+            SuperHeadBegin => 0x67,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -221,6 +229,21 @@ pub(super) fn encode_code(
             }
             UpdateMember(mode) => {
                 bytes.push(UPDATE_MODES.iter().position(|item| item == mode).unwrap() as u8);
+            }
+            ObjectLiteralMakeNamed(index) | ObjectLiteralMethod(index) => {
+                bytes.extend_from_slice(&index.to_le_bytes());
+            }
+            SuperReference(mode) | SuperGet(mode) | SuperFinish(mode) => {
+                let max = match op {
+                    SuperReference(_) => 1,
+                    SuperGet(_) => 2,
+                    SuperFinish(_) => 4,
+                    _ => unreachable!(),
+                };
+                if *mode > max {
+                    return Err(WireError::Format);
+                }
+                bytes.push(*mode);
             }
             Array(n) | Call(n) | Construct(n) | MakeFunction(n) | EnterTry(n) | CatchEntry(n)
             | FinallyEntry(n) | EndPhase(n) | Break(n) | Continue(n) | SpreadHoles(n) => {
@@ -315,6 +338,14 @@ fn read_flag(r: &mut Reader<'_>) -> Result<bool, WireError> {
         1 => Ok(true),
         _ => Err(WireError::Format),
     }
+}
+
+fn read_mode(r: &mut Reader<'_>, maximum: u8) -> Result<u8, WireError> {
+    let mode = r.byte()?;
+    if mode > maximum {
+        return Err(WireError::Format);
+    }
+    Ok(mode)
 }
 
 pub(super) fn decode_code(
@@ -526,7 +557,15 @@ pub(super) fn decode_code(
             0x5d if profile.has_object_rest_spread() => Op::ObjectLiteralSpread,
             0x5e if profile.has_object_rest_spread() => Op::ObjectLiteralSetPrototype,
             0x5f if profile.has_object_rest_spread() => Op::ObjectLiteralEnd,
-            0x32..=0x5f => return Err(WireError::Incompatible),
+            0x60 if profile.has_object_methods() => Op::ObjectLiteralKey,
+            0x61 if profile.has_object_methods() => Op::ObjectLiteralDefineComputed,
+            0x62 if profile.has_object_methods() => Op::ObjectLiteralMakeNamed(r.u32()?),
+            0x63 if profile.has_object_methods() => Op::ObjectLiteralMethod(r.u32()?),
+            0x64 if profile.has_object_methods() => Op::SuperReference(read_mode(&mut r, 1)?),
+            0x65 if profile.has_object_methods() => Op::SuperGet(read_mode(&mut r, 2)?),
+            0x66 if profile.has_object_methods() => Op::SuperFinish(read_mode(&mut r, 4)?),
+            0x67 if profile.has_object_methods() => Op::SuperHeadBegin,
+            0x32..=0x67 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -552,6 +591,42 @@ pub(super) fn decode_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_method_opcodes_keep_portable_indices_and_modes() {
+        let ops = [
+            Op::ObjectLiteralKey,
+            Op::ObjectLiteralMakeNamed(258),
+            Op::ObjectLiteralDefineComputed,
+            Op::ObjectLiteralMethod(260),
+            Op::SuperReference(1),
+            Op::SuperGet(2),
+            Op::SuperFinish(4),
+            Op::SuperHeadBegin,
+        ];
+        let (bytes, offsets) = encode_code(&ops, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            bytes,
+            [0x60, 0x62, 2, 1, 0, 0, 0x61, 0x63, 4, 1, 0, 0, 0x64, 1, 0x65, 2, 0x66, 4, 0x67]
+        );
+        let decode = |bytes: &[u8], profile| decode_code(bytes, &[], &mut 0, profile);
+        assert_eq!(
+            decode(&bytes, ScriptProfile::ObjectMethods),
+            Ok((ops.to_vec(), offsets))
+        );
+        assert_eq!(
+            decode(&bytes, ScriptProfile::ObjectRestSpread),
+            Err(WireError::Incompatible)
+        );
+        for index in [13, 15, 17] {
+            let mut invalid = bytes.clone();
+            invalid[index] = 5;
+            assert_eq!(
+                decode(&invalid, ScriptProfile::ObjectMethods),
+                Err(WireError::Format)
+            );
+        }
+    }
 
     #[test]
     fn object_literal_layout_and_immediates() {

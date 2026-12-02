@@ -184,7 +184,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .ok_or_else(|| invalid_code("own keys exceed their recorded count"))?;
         if self.checked_kind(object)? == ObjectKind::Uint8Array {
             // Skip legacy shadow records as well as the virtual byte-backed indices.
-            keys.retain(|key| !matches!(key, OwnKey::String(key) if index_key(key).is_some()));
+            keys.retain(|key| !matches!(key, OwnKey::String(key) if index_key_for_profile(key, self.profile).is_some()));
         }
         keys.sort_by_key(|key| match key {
             OwnKey::String(key) => array_index(key).map_or((1, 0), |index| (0, index)),
@@ -250,7 +250,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                         OwnKey::String(key) => {
                             // Older format-5 checkpoints can have shadow records
                             // from definitions that bypassed the byte view.
-                            if kind == ObjectKind::Uint8Array && index_key(&key).is_some() {
+                            if kind == ObjectKind::Uint8Array
+                                && index_key_for_profile(&key, self.profile).is_some()
+                            {
                                 continue;
                             }
                             if enumerable_only
@@ -261,8 +263,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                             {
                                 continue;
                             }
-                            if let Some(index) =
-                                index_key(&key).flatten().filter(|index| *index != u32::MAX)
+                            if let Some(index) = index_key_for_profile(&key, self.profile)
+                                .flatten()
+                                .filter(|index| *index != u32::MAX)
                             {
                                 indices.push((index, key));
                             } else {

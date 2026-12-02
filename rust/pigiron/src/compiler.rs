@@ -32,6 +32,7 @@ pub enum ScriptProfile {
     BoundFunctions = 13,
     IterableSpread = 14,
     ObjectRestSpread = 15,
+    ObjectMethods = 16,
 }
 
 impl ScriptProfile {
@@ -96,6 +97,10 @@ impl ScriptProfile {
         self.includes(Self::ObjectRestSpread)
     }
 
+    pub const fn has_object_methods(self) -> bool {
+        self.includes(Self::ObjectMethods)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_reflection_keys() {
             crate::realm_manifest::RealmManifest::V6
@@ -129,6 +134,7 @@ impl ScriptProfile {
             Self::BoundFunctions => "pigiron-script-work-13",
             Self::IterableSpread => "pigiron-script-work-14",
             Self::ObjectRestSpread => "pigiron-script-work-15",
+            Self::ObjectMethods => "pigiron-script-work-16",
         }
     }
 }
@@ -151,6 +157,8 @@ pub enum CompileError {
         start: usize,
         end: usize,
     },
+    /// An early error in a recognized method or Super production.
+    ObjectMethodSyntax,
     Unsupported,
     SourceLimit,
 }
@@ -228,6 +236,13 @@ pub enum SpreadKind {
     Call,
     Construct,
     Array,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MethodKind {
+    Ordinary,
+    Getter,
+    Setter,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -315,6 +330,14 @@ pub enum Op {
     ObjectLiteralSpread,
     ObjectLiteralSetPrototype,
     ObjectLiteralEnd,
+    ObjectLiteralKey,
+    ObjectLiteralDefineComputed,
+    ObjectLiteralMakeNamed(u32),
+    ObjectLiteralMethod(u32),
+    SuperReference(u8),
+    SuperGet(u8),
+    SuperFinish(u8),
+    SuperHeadBegin,
     Nop,
 }
 
@@ -330,6 +353,8 @@ pub struct Function {
     pub is_arrow: bool,
     /// Whether the name creates an immutable binding in the closure's capture.
     pub has_self_binding: bool,
+    pub method: Option<MethodKind>,
+    pub inherits_home: bool,
     pub ops: Vec<Op>,
 }
 
@@ -349,6 +374,7 @@ pub struct AwaitSite {
     pub active_patterns: Vec<ActivePattern>,
     pub active_spreads: Vec<ActiveSpread>,
     pub active_object_literals: Vec<ActiveObjectLiteral>,
+    pub expression_operands: Vec<(usize, ExpressionOperandKind)>,
     /// Outstanding private resolves in oldest-first order.
     pub binding_references: Vec<BindingReference>,
     /// Refined operand kinds indexed from the bottom of the ordinary operand stack.
@@ -372,6 +398,7 @@ pub(crate) struct SuspensionMap {
     pub(crate) phase_layouts: Vec<Option<(Option<usize>, ActiveRegion)>>,
     pub(crate) loop_paths: BTreeMap<usize, usize>,
     pub(crate) loop_layouts: BTreeMap<usize, (Option<usize>, ActiveLoop)>,
+    pub(crate) expression_layouts: BTreeMap<usize, Vec<(usize, ExpressionOperandKind)>>,
     pub(crate) object_literal_layouts: BTreeMap<usize, Vec<ActiveObjectLiteral>>,
     pub(crate) spread_layouts: BTreeMap<usize, Vec<ActiveSpread>>,
     pub(crate) binding_layouts: BTreeMap<usize, BindingSuspension>,
@@ -414,6 +441,11 @@ impl SuspensionMap {
             scope_entries,
             active_regions,
             active_loops,
+            expression_operands: self
+                .expression_layouts
+                .get(&site.op_index)
+                .cloned()
+                .unwrap_or_default(),
             active_object_literals: self
                 .object_literal_layouts
                 .get(&site.op_index)
@@ -508,6 +540,12 @@ impl ScriptProgram {
     pub fn for_of_loop(&self, function: usize, acquire: usize) -> Option<&ForOfLoop> {
         self.loop_interval(function, acquire)
             .filter(|interval| interval.kind == LoopKind::ForOf)
+    }
+
+    pub fn super_key_is_canonical(&self, function: usize, index: usize) -> bool {
+        self.protected
+            .get(function)
+            .is_some_and(|protection| protection.canonical_super_keys.contains(&index))
     }
 
     pub fn object_literal_begin_offset(&self, function: usize, begin: usize) -> Option<u32> {

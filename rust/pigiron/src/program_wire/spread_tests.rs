@@ -159,6 +159,8 @@ fn spread_floor_counts_peeks_and_nested_opening_groups() {
                 has_patterns: true,
                 has_spread: true,
                 has_object_rest_spread: false,
+                has_object_methods: false,
+                has_home: false,
                 formals: None,
                 parameters: &[],
             },
@@ -244,6 +246,8 @@ fn exceptional_edge_retires_inner_builder_and_preserves_outer_prefix() {
         has_patterns: true,
         has_spread: true,
         has_object_rest_spread: false,
+        has_object_methods: false,
+        has_home: false,
         formals: None,
         parameters: &[],
     };

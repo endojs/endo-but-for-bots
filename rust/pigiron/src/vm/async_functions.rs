@@ -13,9 +13,9 @@ use crate::{
     compiler::{ActiveLoop, ActiveObjectLiteral, LoopKind, Op, Phase},
     heap::{
         continuation::{
-            object_literal_key, object_literal_owner_key, ObjectLiteralOwner, ResumeOwner,
-            Suspended, SuspendedForIn, SuspendedHeader, SuspendedLoop, SuspendedObjectLiteral,
-            SuspendedSpread, MAX_FOR_OF_LOOPS,
+            check_expression_operand, object_literal_key, object_literal_owner_key,
+            ObjectLiteralOwner, ResumeOwner, Suspended, SuspendedForIn, SuspendedHeader,
+            SuspendedLoop, SuspendedObjectLiteral, SuspendedSpread, MAX_FOR_OF_LOOPS,
         },
         for_in::{ForInOwner, MAX_ACTIVATION_NAME_BYTES},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
@@ -545,6 +545,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(invalid_code("continuation callee realm mismatch"));
         }
+        let method_home = self.restore_method_home(header.callee, function)?;
         let parameter_index = closure.scopes.len();
         let scope_prefix = parameter_index + 1;
         let pending_count = site
@@ -747,6 +748,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             });
         }
         patterns::check_operands(&site, &operands)?;
+        for &(position, kind) in &site.expression_operands {
+            let value = operands
+                .get(position)
+                .ok_or_else(|| invalid_code("missing continuation expression operand"))?;
+            check_expression_operand(kind, value)?;
+        }
         let patterns = self.restore_patterns(id, scope_prefix, &site)?;
         let references =
             self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?;
@@ -810,6 +817,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             compartment: header.home.0,
             global: header.global,
             receiver,
+            method_home,
             code: Some(header.artifact),
             operands,
             scopes,

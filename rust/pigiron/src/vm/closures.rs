@@ -1,14 +1,18 @@
 use std::rc::Rc;
 
 use crate::{
-    heap::{decode_value_for_profile, encode_value, ObjectId, ObjectKind, Value, MAX_STRING_UNITS},
+    compiler::MethodKind,
+    heap::{
+        decode_value_for_profile, encode_value, method_home::method_home_key, ObjectId, ObjectKind,
+        Value, MAX_STRING_UNITS,
+    },
     program_wire::{resolve_identity_for_profile, ProgramError},
     store::{Change, PointKey, Space, StoreError, StoreGroup},
 };
 
 use super::{
-    compartment_global, corrupt, invalid_code, lexical_key, read_point, scoped_key, Cell, Frame,
-    Stop, Vm, VmResult, MAX_CALL_DEPTH,
+    compartment_global, corrupt, invalid_code, lexical_key, read_point, realm::PropertyKey,
+    scoped_key, Cell, Frame, Stop, Vm, VmResult, MAX_CALL_DEPTH,
 };
 
 const MAX_CAPTURE_SCOPES: usize = 256;
@@ -62,10 +66,18 @@ impl Closure {
     }
 }
 
-fn closure_key(id: ObjectId) -> PointKey {
+pub(crate) const CLOSURE_PREFIX: &[u8] = b"script-closure/";
+
+#[cfg(feature = "browser-cli")]
+pub(crate) fn transfer_closure_entry(record: &[u8]) -> Result<([u8; 32], u32), StoreError> {
+    let closure = Closure::decode(record)?;
+    Ok((closure.code, closure.function))
+}
+
+pub(crate) fn closure_key(id: ObjectId) -> PointKey {
     PointKey {
         space: Space::Execution,
-        key: [b"script-closure/".as_slice(), &id.to_bytes()].concat(),
+        key: [CLOSURE_PREFIX, &id.to_bytes()].concat(),
     }
 }
 
@@ -111,6 +123,16 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn make_function(&mut self, function: u32) -> VmResult<Value> {
+        self.make_literal_callable(function, None, None)
+            .map(|(value, _)| value)
+    }
+
+    pub(super) fn make_literal_callable(
+        &mut self,
+        function: u32,
+        property_name: Option<&PropertyKey>,
+        literal_home: Option<ObjectId>,
+    ) -> VmResult<(Value, Option<MethodKind>)> {
         let code = self
             .frame
             .code
@@ -129,6 +151,17 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .ok_or_else(|| invalid_code("missing function body"))
             })
             .transpose()?;
+        let method = entry.and_then(|entry| entry.method);
+        let home = match (method, literal_home) {
+            (Some(_), Some(home)) if property_name.is_some() => Some(home),
+            (None, None) if entry.is_some_and(|entry| entry.inherits_home) => Some(
+                self.frame
+                    .method_home
+                    .ok_or_else(|| invalid_code("missing active method home"))?,
+            ),
+            (None, None) => None,
+            _ => return Err(invalid_code("method definition has invalid home")),
+        };
         let has_self = entry.is_some_and(|entry| entry.has_self_binding);
         let count = self.frame.scopes.iter().flatten().count() + usize::from(has_self);
         if count > MAX_CAPTURE_SCOPES {
@@ -142,16 +175,25 @@ impl<G: StoreGroup> Vm<'_, G> {
             global: self.frame.global,
             scopes: self.frame.scopes.iter().flatten().copied().collect(),
         };
-        if let Some(entry) = entry {
-            self.charge_units(entry.name.len())?;
-        }
+        let name = match property_name {
+            Some(key) => literal_function_name(key, method)?,
+            None => entry.map_or_else(Vec::new, |entry| entry.name.clone()),
+        };
+        self.charge_units(name.len())?;
         if self.profile.has_bindings() {
             self.charge(1)?;
         }
-        let id = self
-            .heap
-            .allocate_guest_function(entry.is_some_and(|f| !f.is_async && !f.is_arrow))?;
-        let mut changes = Vec::with_capacity(2);
+        let constructible = entry.is_some_and(|f| !f.is_async && !f.is_arrow && f.method.is_none());
+        let id = if method.is_some() {
+            self.heap.allocate_method_function()?
+        } else {
+            self.heap.allocate_guest_function(constructible)?
+        };
+        let mut changes = Vec::with_capacity(3);
+        if let Some(home) = home {
+            self.charge(1)?;
+            changes.push(Change::Put(method_home_key(id), home.to_bytes().to_vec()));
+        }
         if let Some(entry) = entry {
             if has_self {
                 let self_name = String::from_utf16(&entry.name)
@@ -167,12 +209,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             self.heap.define_function_metadata(
                 id,
-                entry.name.clone(),
+                name,
                 entry
                     .formals
                     .map_or(entry.parameters.len(), |formals| formals.arity) as u16,
             )?;
-            if self.profile.has_bindings() && !entry.is_async && !entry.is_arrow {
+            if self.profile.has_bindings() && constructible {
                 self.charge(1)?;
                 let prototype = self.heap.allocate(ObjectKind::Ordinary)?;
                 self.charge(1)?;
@@ -219,7 +261,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         changes.push(Change::Put(closure_key(id), record.encode()));
         self.heap.group().stage(&changes, &[])?;
-        Ok(Value::Object(id))
+        Ok((Value::Object(id), method))
+    }
+
+    pub(super) fn restore_method_home(
+        &mut self,
+        id: ObjectId,
+        function: &crate::compiler::Function,
+    ) -> VmResult<Option<ObjectId>> {
+        if !self.profile.has_object_methods() {
+            return Ok(None);
+        }
+        if self.heap.is_method_function(id)? != function.method.is_some() {
+            return Err(invalid_code(
+                "closure metadata disagrees with verified method kind",
+            ));
+        }
+        if function.inherits_home && !self.heap.is_plain_function(id)? {
+            return Err(invalid_code(
+                "lexically homed arrow requires the plain function kind",
+            ));
+        }
+        if function.method.is_some() || function.inherits_home {
+            self.charge(1)?;
+            return Ok(Some(self.heap.read_method_home(id)?));
+        }
+        Ok(None)
     }
 
     // The fixed kind supports IsConstructor without fetching code. When execution
@@ -231,7 +298,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<()> {
         if self.profile.has_promise_methods()
             && self.heap.is_constructible_guest_function(id)?
-                != (!function.is_async && !function.is_arrow)
+                != (!function.is_async && !function.is_arrow && function.method.is_none())
         {
             return Err(invalid_code(
                 "closure metadata disagrees with verified constructor kind",
@@ -263,6 +330,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing function body"))?;
         self.check_guest_function_kind(id, function)?;
+        let method_home = self.restore_method_home(id, function)?;
         if self.profile.has_bindings() {
             self.charge(closure.scopes.len() as u64)?;
             self.validate_closure_scopes(id, &closure, function)?;
@@ -323,6 +391,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Some(closure.code),
             scopes,
         );
+        frame.method_home = method_home;
         frame.async_activation = asynchronous.map(|(activation, _)| activation);
         if function.formals.is_some() {
             frame.formal_arguments = Some(super::patterns::FormalArguments {
@@ -384,7 +453,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing constructor body"))?;
         self.check_guest_function_kind(id, function)?;
-        if function.is_async || function.is_arrow {
+        if function.is_async || function.is_arrow || function.method.is_some() {
             return Err(Stop::TYPE_ERROR);
         }
         if self.call_depth == MAX_CALL_DEPTH {
@@ -483,4 +552,33 @@ impl<G: StoreGroup> Vm<'_, G> {
             cell.encode(),
         ))
     }
+}
+
+fn literal_function_name(key: &PropertyKey, method: Option<MethodKind>) -> VmResult<Vec<u16>> {
+    let prefix = match method {
+        Some(MethodKind::Getter) => "get ",
+        Some(MethodKind::Setter) => "set ",
+        _ => "",
+    };
+    // Every currently admitted Symbol is a well-known Symbol with this description.
+    let symbol_prefix = "[Symbol.";
+    let width = prefix.len()
+        + match key {
+            PropertyKey::String(units) => units.len(),
+            PropertyKey::Symbol(symbol) => symbol_prefix.len() + symbol.name().len() + 1,
+        };
+    if width > MAX_STRING_UNITS {
+        return Err(Stop::Resource("string-code-units"));
+    }
+    let mut units = Vec::with_capacity(width);
+    units.extend(prefix.encode_utf16());
+    match key {
+        PropertyKey::String(key) => units.extend_from_slice(key),
+        PropertyKey::Symbol(symbol) => {
+            units.extend(symbol_prefix.encode_utf16());
+            units.extend(symbol.name().encode_utf16());
+            units.push(u16::from(b']'));
+        }
+    }
+    Ok(units)
 }
