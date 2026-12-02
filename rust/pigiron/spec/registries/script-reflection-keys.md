@@ -50,7 +50,12 @@ Keep exact UTF-16 names and symbol identities. A replacement keeps its ordinal a
 deletion followed by creation gets a fresh ordinal.
 Reflect the canonical key order of locked intrinsics and the established own-key
 semantics of admitted exotics, including virtual length and valid Uint8Array indices.
-A legacy Uint8Array shadow record for a canonical numeric index contributes no key.
+For a Uint8Array validate its backing object's kind and the view bounds using the
+buffer metadata. A legacy Uint8Array shadow record for a canonical numeric index
+contributes no key. A stored key colliding with an Array or String virtual own key
+is corrupt under either filter. A dynamic byte-output endowment exposes its
+established empty own-key list after validation of its function identity, tag and
+enrolled compartment. Both methods use bounded metadata reads for this validation.
 In a String object, merge virtual and explicit index keys in numeric order, followed by
 virtual length and other explicit string keys in creation order.
 
