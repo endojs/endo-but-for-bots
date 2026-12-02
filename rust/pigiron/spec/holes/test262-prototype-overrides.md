@@ -4,7 +4,8 @@ kind: hole
 about: [INTRINSIC-SHAPE-1, TEST262-RUN-1]
 found-by: checker
 class: decision
-status: open
+status: resolved
+applied: [intrinsic-manifest, test262]
 ---
 
 # Strict assignment to an inherited frozen method stops harness initialization
@@ -20,7 +21,11 @@ function T() {}
 T.prototype.toString = function () { return 'T'; };
 ```
 
-Measure the own descriptor on `Object.prototype`, the assignment outcome, the own
-descriptor on `T.prototype`, and the behavior of a second unrelated object in the same Realm.
-Check the result on a cold restart.
-See the [owner decision](../decisions/prototype-overrides.md) for the policy alternatives.
+## Resolution
+
+The [owner decision](../decisions/prototype-overrides.md) retains the frozen data
+property and the original conformance harness for the current profile.
+The [guest regression](../../tests/inherited_frozen_method.rs) checks the TypeError,
+the absence of an own method, the canonical prototype descriptor, and lookup by an
+unrelated object before and after reopening SQLite.
+The upstream harness failure remains visible in the [Test262 results](../../conformance/README.md).

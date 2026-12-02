@@ -69,8 +69,8 @@ which keys to keep and how to order them. A symbols-only consumer need not sort 
 Read the actual admitted target, including any canonical descriptors exposed by the
 selected manifest. For a descriptor returned by Object.getOwnPropertyDescriptor, reflect
 its own data fields. A frozen source can give rise to an ordinary mutable descriptor
-object. Profile 12 inherits lockdown and leaves the
-[prototype override decision](../decisions/prototype-overrides.md) open.
+object. Profile 12 preserves the [current lockdown decision](../decisions/prototype-overrides.md).
+`Object.prototype.toString` is a frozen data property. Reflection reports that descriptor.
 
 ## Persistent work and limits
 

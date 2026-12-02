@@ -149,6 +149,12 @@ A quiescent run without that string fails.
 An unsupported compiler feature, invalid reply, or missing harness execution cannot
 satisfy an expected throw.
 
+The locked profile retains the frozen data property for `Object.prototype.toString`.
+The upstream `sta.js` assignment to `Test262Error.prototype.toString` therefore
+throws during harness initialization. Count every affected selected variant as a
+harness error and preserve the original harness and test sources.
+See the [lockdown decision](../spec/decisions/prototype-overrides.md).
+
 ## Native and browser development results
 
 The pinned inventory contains 54,137 files and 103,719 variants or fixtures.

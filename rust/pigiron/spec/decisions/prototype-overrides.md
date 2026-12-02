@@ -1,7 +1,7 @@
 ---
 id: prototype-overrides
 kind: decision
-status: needs-owner
+status: decided
 affects: [INTRINSIC-SHAPE-1, TEST262-RUN-1]
 ---
 
@@ -9,20 +9,26 @@ affects: [INTRINSIC-SHAPE-1, TEST262-RUN-1]
 
 ## Decision
 
-The current manifest specifies frozen data properties on the shared Object prototype.
-The upstream Test262 support file `harness/sta.js` assigns to an inherited
-`toString` while defining its error helper.
-PigIron raises a strict-mode TypeError before the test body can run.
-The [reproducer](../holes/test262-prototype-overrides.md) records the public behavior.
+For the current PigIron lockdown profile, keep `Object.prototype.toString` as a
+nonwritable, nonconfigurable data property. A strict assignment to that inherited
+property on an ordinary descendant throws a guest `TypeError` and creates no own
+property. Reopening a checkpoint preserves this behavior. An extensible descendant
+can still define an own method explicitly with `Object.defineProperty`.
+
+The owner selected this behavior for now. A later lockdown profile can revisit
+inherited method overrides through a new decision.
 
 ## Alternatives
 
-- Install SES-style override accessors for selected methods.
-  Assignment on a descendant can create its own method while the shared intrinsic stays frozen.
-  This changes the observable own descriptor on the shared prototype.
-- Keep the data descriptors and adapt the harness assignment only.
-  Record the adaptation and its upstream revision in each conformance report.
-- Keep the data descriptors and upstream harness, report the hardened configuration's
-  incompatibility, and measure ordinary strict ECMAScript conformance separately.
+A later profile could install an accessor that lets assignment create an own
+property on the receiver. Its descriptor on the shared prototype would then
+be observable as an accessor. A separate conformance configuration could also
+measure ordinary strict ECMAScript using a different primordial setup.
 
-The owner determines which compatibility behavior the release exposes.
+## Conformance consequence
+
+The pinned Test262 `harness/sta.js` assigns to the inherited method when it defines
+`Test262Error`. Run the original harness and record its exception as a harness error.
+These cases stay in the selected denominator and contribute zero passing test bodies.
+The [reproducer and acceptance checks](../holes/test262-prototype-overrides.md)
+track the guest behavior independently of the upstream helper.
