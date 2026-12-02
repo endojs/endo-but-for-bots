@@ -1,0 +1,44 @@
+{
+  "id": "promise-jobs",
+  "nodeHash": "23a67b895187dc1c71c312cec5856e52002281a1191f7c08863d9606996d7ef4",
+  "requirements": {
+    "PROMISE-CLAIM-1": "a0b900bba1cc7ff00db5f92ce298b639e581d3816227968ad27f67400e445249",
+    "PROMISE-ENQUEUE-1": "dcb129298843e3185a60937a800dea3d191ce72d32f407729682c665d2f4e3b8",
+    "PROMISE-FANOUT-1": "aa9a16a4aaf2a284763cf9da2c194e3b8f46e98d33146f62be0bc1849fb08865",
+    "PROMISE-JOB-1": "0d750bcfc2c55b962d41effd8a57f6707bdb6ce31fa9b07478b64feeb882c817",
+    "PROMISE-POP-1": "1143bf1adb7af5dafdaba4071c0afac6bc21f4157199253a8957425a1d08e3f9",
+    "PROMISE-REGISTER-1": "4300a421284dbe848c0c8660a6e1d95444fcc45d89f0a92f227978d3b3b078fc",
+    "PROMISE-REGISTER-2": "9ecb968917ef05ece5048e3fc73117e2320d33afeede3cf8e15b43258b6fdd14",
+    "PROMISE-SETTLE-1": "a43308c124fd7f97f0e1205a491c4a593e18ebd1da389eeb049e8c89329b1e83",
+    "PROMISE-WORK-1": "97e89729b577da1048d608330ef92d27fa33c98b0db08ce9e85b1e2419258e71"
+  },
+  "sections": {
+    "contract": "f8331417d584a96b66d20a26f6a0ffe3bd6035684c71f19bfbc8ff78cafa294b",
+    "vectors": "ee3205da60559d6d5db876731c1f9e6d004eb2e6f91c3eaba54da3968d4c4c92",
+    "other": "b3d46cdf40920af5e9c9413202bdd34ec3125b0a6d94031f3d8be727473ab86c"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620",
+    "Cargo.toml": "4489d646c33958161e28ded359e157ec2de8b9cf65326a547641db62f17436bd",
+    "check/adv-additional-boundaries.rs": "6415786d24a1b19facb3e558f7e872fd358817a115c66d2bc38b650b2db22c7f",
+    "check/adv-job-field-preservation.rs": "3cb8fa5e1e8790e4a4546e2bd932d77df2318574c98042e53e5b1e61db9539ed",
+    "check/adv-promise-boundaries.rs": "086a7a8106ab6c82c7bce947f2613df6c2874c7af0d805f322088e46b5b78bcf",
+    "check/adv-thenable-identities.rs": "49c355d53b2b037700288454593a4cade83337fcf444a767bea222abfff2004b",
+    "check/adv-wide-fanout.rs": "c36adf798437ae57447b10fe832d1083cb285641607042fe9e286f28015ae8e5",
+    "check/checks.rs": "97bdc73f02006fbcd44c9f3a413a0e27989b26e84a681f31373d33cecc13ad97",
+    "check/inputs.sha256": "f131891a23f81b32bc05cbb954a98386e5c69e88f466b35d3a2c52a0a91b9400",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

@@ -23,4 +23,5 @@ The latter runs the public transition four billion times in an optimized checked
 build. It distinguishes an exact u64 cursor from one clamped at the 32-bit maximum.
 The [mutations](evidence/promise-jobs/semantic-mutants.json) identify the original probes.
 
-All eight formerly surviving changes were detected in the 56-mutant rerun.
+The [initial and post-port outcomes](evidence/promise-jobs/first-boundary-results.md)
+identify all eight mutations detected in the 56-mutant rerun.

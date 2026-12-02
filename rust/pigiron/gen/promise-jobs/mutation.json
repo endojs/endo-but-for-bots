@@ -1,7 +1,7 @@
 {
   "implHash": "b73e64c5e0bc1f2bc2a8028d8fad4747b2da5a6bd2b6b1667f8a2e4255686054",
-  "checkHash": "7bfd687546ac218b2fcfae4723fae108a34181f46fff07c4a6f8156d461f9d4a",
-  "baselineMs": 11644,
+  "checkHash": "2654e3e99b74962c034925e7b0c47de66f28279ffc93cf42b3037dbd369e357e",
+  "baselineMs": 11306,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -93,11 +93,11 @@
       "replacement": "reaction.on_rejected,\n        Completion::Reject(_) => reaction.on_fulfilled,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
-        "settled_registration_uses_current_script",
-        "rejection_fanout_uses_registration_order_and_settlement_script"
+        "settled_registration_uses_current_script"
       ],
       "class": null,
       "note": "Schedule the opposing completion branch"
@@ -111,6 +111,7 @@
       "replacement": "compartment: reaction.on_fulfilled.compartment,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "settled_registration_uses_current_script",
         "rejection_fanout_uses_registration_order_and_settlement_script",
         "checkpoint_keeps_an_uncalled_thenable_pair_open",
@@ -118,6 +119,20 @@
       ],
       "class": null,
       "note": "Retain successful compartment metadata for rejection"
+    },
+    {
+      "id": "T07",
+      "file": "src/lib.rs",
+      "line": 95,
+      "op": "extra",
+      "original": "compartment: branch.compartment,",
+      "replacement": "compartment: if branch.compartment.0 == 0 { reaction.on_fulfilled.compartment } else { branch.compartment },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields"
+      ],
+      "class": null,
+      "note": "Resolves a valid zero rejected-branch compartment as absent and falls back to fulfilled-branch metadata"
     },
     {
       "id": "P38",
@@ -128,11 +143,11 @@
       "replacement": "active_script: active_script.or(Some(ScriptId(0))),\n        kind:",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
         "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
         "settled_registration_uses_current_script",
-        "restored_promise_drains_fanout_before_late_job",
-        "checkpoint_keeps_an_uncalled_thenable_pair_open"
+        "restored_promise_drains_fanout_before_late_job"
       ],
       "class": null,
       "note": "Treat an absent active script as a zero identity"
@@ -146,6 +161,7 @@
       "replacement": "active_script: active_script.filter(|script| script.0 != 0),\n        kind:",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities"
       ],
       "class": null,
@@ -160,11 +176,11 @@
       "replacement": "action: reaction.on_rejected.action,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
         "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
         "settled_registration_uses_current_script",
-        "restored_promise_drains_fanout_before_late_job",
-        "huge_settlement_and_one_step_need_only_one_reaction_record"
+        "restored_promise_drains_fanout_before_late_job"
       ],
       "class": null,
       "note": "Cross the compartment and action at job construction"
@@ -178,6 +194,7 @@
       "replacement": "action: if reaction.on_fulfilled.compartment == reaction.on_rejected.compartment {\n                reaction.on_fulfilled.action\n            } else {\n                branch.action\n            },",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities"
       ],
       "class": null,
@@ -192,6 +209,7 @@
       "replacement": "action: match branch.action {\n                ReactionAction::Then { handler: Some(CallableId(0)), result } => ReactionAction::Then { handler: None, result },\n                action => action,\n            },",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities"
       ],
       "class": null,
@@ -206,6 +224,7 @@
       "replacement": "action: match branch.action {\n                ReactionAction::Then { handler, result } => ReactionAction::Then { handler, result: CapabilityId(result.0 as u32 as u64) },\n                action => action,\n            },",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "random_reaction_histories_match_the_indexed_record_model"
       ],
       "class": null,
@@ -220,14 +239,42 @@
       "replacement": "action: branch.action,\n            completion: match completion { Completion::Fulfill(value) => Completion::Reject(value), Completion::Reject(value) => Completion::Fulfill(value) },",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
-        "settled_registration_uses_current_script",
-        "rejection_fanout_uses_registration_order_and_settlement_script"
+        "settled_registration_uses_current_script"
       ],
       "class": null,
       "note": "Flip the completion tag in the assembled reaction job"
+    },
+    {
+      "id": "T08",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "action: branch.action,",
+      "replacement": "action: match branch.action { ReactionAction::Resume(ContinuationId(0)) => reaction.on_fulfilled.action, _ => branch.action },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields"
+      ],
+      "class": null,
+      "note": "Treats a zero continuation as absent and falls back to fulfillment action"
+    },
+    {
+      "id": "T12",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "action: branch.action,",
+      "replacement": "action: match branch.action {\n            ReactionAction::Then { handler: Some(_), result: CapabilityId(0) } => ReactionAction::Then { handler: None, result: CapabilityId(0) },\n            _ => branch.action,\n        },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields"
+      ],
+      "class": null,
+      "note": "Packed optional handler uses the capability id as its presence indicator"
     },
     {
       "id": "P05",
@@ -239,10 +286,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-additional-boundaries::retain_same_compartment_branches_at_wide_boundary",
+        "adv-job-field-preservation::retains_each_pair_of_branch_records_verbatim",
         "adv-promise-boundaries::registers_at_the_low_word_maximum",
         "pending_registration_retains_inputs_and_checks_capacity",
-        "rejection_fanout_uses_registration_order_and_settlement_script",
-        "restored_promise_drains_fanout_before_late_job"
+        "rejection_fanout_uses_registration_order_and_settlement_script"
       ],
       "class": null,
       "note": "Reserve the first index and skip the original tail"
@@ -346,6 +393,20 @@
       "note": "Reserve a 32-bit sentinel at the previous count"
     },
     {
+      "id": "T04",
+      "file": "src/lib.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+      "replacement": "*count = index.wrapping_add(1);\n                if *count == 0 { return Err(RecordLimit::Reactions); }",
+      "outcome": "killed",
+      "killedBy": [
+        "pending_registration_retains_inputs_and_checks_capacity"
+      ],
+      "class": null,
+      "note": "Updates pending count before reporting overflow"
+    },
+    {
       "id": "P12",
       "file": "src/lib.rs",
       "line": 133,
@@ -355,10 +416,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-additional-boundaries::retain_same_compartment_branches_at_wide_boundary",
+        "adv-job-field-preservation::retains_each_pair_of_branch_records_verbatim",
         "adv-promise-boundaries::registers_at_the_low_word_maximum",
         "pending_registration_retains_inputs_and_checks_capacity",
-        "rejection_fanout_uses_registration_order_and_settlement_script",
-        "restored_promise_drains_fanout_before_late_job"
+        "rejection_fanout_uses_registration_order_and_settlement_script"
       ],
       "class": null,
       "note": "Cross the retained branches before the VM persists them"
@@ -373,10 +434,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-additional-boundaries::retain_same_compartment_branches_at_wide_boundary",
+        "adv-job-field-preservation::retains_each_pair_of_branch_records_verbatim",
         "adv-promise-boundaries::registers_at_the_low_word_maximum",
         "pending_registration_retains_inputs_and_checks_capacity",
-        "rejection_fanout_uses_registration_order_and_settlement_script",
-        "restored_promise_drains_fanout_before_late_job"
+        "rejection_fanout_uses_registration_order_and_settlement_script"
       ],
       "class": null,
       "note": "Duplicate the fulfilled branch into both retained slots"
@@ -391,10 +452,26 @@
       "outcome": "killed",
       "killedBy": [
         "adv-additional-boundaries::retain_same_compartment_branches_at_wide_boundary",
+        "adv-job-field-preservation::retains_each_pair_of_branch_records_verbatim",
         "adv-promise-boundaries::registers_at_the_low_word_maximum"
       ],
       "class": null,
       "note": "Deduplicate retained reaction branches by compartment alone"
+    },
+    {
+      "id": "T13",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "            Self::Settled(completion) => Ok(Registration::Enqueue(reaction_job(\n                reaction,\n                *completion,\n                active_script,\n            ))),",
+      "replacement": "            Self::Settled(completion) => Ok(Registration::Enqueue(reaction_job(\n                reaction,\n                *completion,\n                active_script.filter(|script| script.0 != 0),\n            ))),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
+        "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities"
+      ],
+      "class": null,
+      "note": "Late scheduling decodes zero script identity as absent"
     },
     {
       "id": "P14",
@@ -405,6 +482,7 @@
       "replacement": "*completion,\n                None,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "settled_registration_uses_current_script",
         "random_reaction_histories_match_the_indexed_record_model"
@@ -421,6 +499,7 @@
       "replacement": "match *completion { Completion::Fulfill(value) | Completion::Reject(value) => Completion::Fulfill(value) },\n                active_script,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "settled_registration_uses_current_script",
         "random_reaction_histories_match_the_indexed_record_model"
@@ -490,6 +569,20 @@
       "note": "Skip the state update on the no-reactions fast path"
     },
     {
+      "id": "T11",
+      "file": "src/lib.rs",
+      "line": 152,
+      "op": "extra",
+      "original": "*self = Self::Settled(completion);",
+      "replacement": "*self = Self::Settled(match completion { Completion::Reject(ValueId(0)) => Completion::Fulfill(ValueId(0)), _ => completion });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields"
+      ],
+      "class": null,
+      "note": "Persisted completion encoding aliases rejection of zero with fulfillment of zero"
+    },
+    {
       "id": "P23",
       "file": "src/lib.rs",
       "line": 153,
@@ -510,11 +603,11 @@
       "replacement": "indices: 0..count.saturating_sub(1),",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
         "rejection_fanout_uses_registration_order_and_settlement_script",
-        "restored_promise_drains_fanout_before_late_job",
-        "checkpoint_keeps_an_uncalled_thenable_pair_open"
+        "restored_promise_drains_fanout_before_late_job"
       ],
       "class": null,
       "note": "Treat the count as including a final sentinel slot"
@@ -528,11 +621,11 @@
       "replacement": "indices: 1..count,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
-        "rejection_fanout_uses_registration_order_and_settlement_script",
-        "restored_promise_drains_fanout_before_late_job"
+        "rejection_fanout_uses_registration_order_and_settlement_script"
       ],
       "class": null,
       "note": "Start draining retained reactions at one"
@@ -575,14 +668,28 @@
       "replacement": "indices: 0..count,\n            completion,\n            active_script: None,",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
         "adv-promise-boundaries::shared_compartment_keeps_distinct_actions_and_zero_identities",
         "rejection_fanout_uses_registration_order_and_settlement_script",
         "restored_promise_drains_fanout_before_late_job",
-        "huge_settlement_and_one_step_need_only_one_reaction_record",
-        "random_reaction_histories_match_the_indexed_record_model"
+        "huge_settlement_and_one_step_need_only_one_reaction_record"
       ],
       "class": null,
       "note": "Drop the settlement-time script from the cursor"
+    },
+    {
+      "id": "T10",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "indices: 0..count,",
+      "replacement": "indices: 0..count.min(u64::from(u32::MAX)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit"
+      ],
+      "class": null,
+      "note": "Caps large fanouts to a legacy 32-bit array range"
     },
     {
       "id": "P25",
@@ -613,6 +720,24 @@
       ],
       "class": null,
       "note": "Peek the newest retained reaction instead of the oldest"
+    },
+    {
+      "id": "T01",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "Some(self.indices.start)",
+      "replacement": "self.indices.clone().last()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
+        "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
+        "rejection_fanout_uses_registration_order_and_settlement_script",
+        "restored_promise_drains_fanout_before_late_job",
+        "huge_settlement_and_one_step_need_only_one_reaction_record"
+      ],
+      "class": null,
+      "note": "Reports the newest pending reaction index, scanning the remaining range"
     },
     {
       "id": "P27",
@@ -707,6 +832,42 @@
       "note": "Reject a fanout index after the low-word maximum"
     },
     {
+      "id": "T02",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "self.indices.next()?;",
+      "replacement": "self.indices.next_back()?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
+        "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
+        "rejection_fanout_uses_registration_order_and_settlement_script",
+        "restored_promise_drains_fanout_before_late_job",
+        "huge_settlement_and_one_step_need_only_one_reaction_record"
+      ],
+      "class": null,
+      "note": "Advances from the opposite end from the advertised index"
+    },
+    {
+      "id": "T03",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "self.indices.next()?;",
+      "replacement": "if self.indices.is_empty() { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-promise-boundaries::a_zero_low_word_does_not_make_fanout_empty",
+        "adv-wide-fanout::fanout_includes_the_first_index_past_the_low_word_limit",
+        "rejection_fanout_uses_registration_order_and_settlement_script",
+        "restored_promise_drains_fanout_before_late_job",
+        "checkpoint_keeps_an_uncalled_thenable_pair_open"
+      ],
+      "class": null,
+      "note": "Scheduling emits without advancing its cursor"
+    },
+    {
       "id": "P41",
       "file": "src/lib.rs",
       "line": 200,
@@ -766,6 +927,21 @@
       "note": "Retain a legacy 32-bit queue limit check"
     },
     {
+      "id": "T05",
+      "file": "src/lib.rs",
+      "line": 200,
+      "op": "extra",
+      "original": "let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+      "replacement": "let count = self.count.wrapping_add(1);\n        if count == 0 { self.count = count; return Err(RecordLimit::Jobs); }",
+      "outcome": "killed",
+      "killedBy": [
+        "queue_wraps_at_the_unsigned_limit_and_rejects_a_full_enqueue",
+        "random_queue_transitions_match_a_wide_index_model"
+      ],
+      "class": null,
+      "note": "Stores the wrapped queue count even when enqueue fails"
+    },
+    {
       "id": "P44",
       "file": "src/lib.rs",
       "line": 201,
@@ -791,9 +967,9 @@
       "killedBy": [
         "adv-additional-boundaries::queue_crosses_the_low_word_capacity_boundary",
         "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds",
-        "adv-promise-boundaries::thenable_enqueue_preserves_an_absent_script",
-        "adv-thenable-identities::thenable_enqueue_preserves_full_width_identities",
-        "queue_wraps_at_the_unsigned_limit_and_rejects_a_full_enqueue"
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
+        "adv-job-field-preservation::thenable_jobs_preserve_independent_method_promise_receiver_and_script_fields",
+        "adv-promise-boundaries::thenable_enqueue_preserves_an_absent_script"
       ],
       "class": null,
       "note": "Append at the incremented count rather than the old count"
@@ -831,6 +1007,7 @@
       "replacement": "let job = if matches!(job.kind, JobKind::Thenable { .. }) {\n            Job { active_script: job.active_script.or(Some(ScriptId(0))), ..job }\n        } else {\n            job\n        };\n        Ok(JobWrite { index, job })",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::thenable_jobs_preserve_independent_method_promise_receiver_and_script_fields",
         "adv-promise-boundaries::thenable_enqueue_preserves_an_absent_script",
         "adv-thenable-identities::thenable_enqueue_preserves_full_width_identities"
       ],
@@ -861,6 +1038,7 @@
       "replacement": "let job = match job.kind {\n            JobKind::Thenable { promise, receiver, method } => Job {\n                kind: JobKind::Thenable {\n                    promise: PromiseId(u64::from(promise.0 as u32)),\n                    receiver: ValueId(u64::from(receiver.0 as u32)),\n                    method: CallableId(u64::from(method.0 as u32)),\n                },\n                ..job\n            },\n            _ => job,\n        };\n        Ok(JobWrite { index, job })",
       "outcome": "killed",
       "killedBy": [
+        "adv-job-field-preservation::thenable_jobs_preserve_independent_method_promise_receiver_and_script_fields",
         "adv-thenable-identities::thenable_enqueue_preserves_full_width_identities"
       ],
       "class": null,
@@ -875,7 +1053,8 @@
       "replacement": "let mut job = job;\n        if matches!(job.kind, JobKind::Reaction { completion: Completion::Reject(_), .. }) { job.active_script = None; }\n        Ok(JobWrite { index, job })",
       "outcome": "killed",
       "killedBy": [
-        "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds"
+        "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds",
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields"
       ],
       "class": null,
       "note": "Omit enclosing scripts on the rejection enqueue path"
@@ -889,7 +1068,8 @@
       "replacement": "let mut job = job;\n        if let JobKind::Thenable { .. } = job.kind {\n            job.active_script = job.active_script.map(|id| ScriptId(id.0 as u32 as u64));\n        }\n        Ok(JobWrite { index, job })",
       "outcome": "killed",
       "killedBy": [
-        "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds"
+        "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds",
+        "adv-job-field-preservation::thenable_jobs_preserve_independent_method_promise_receiver_and_script_fields"
       ],
       "class": null,
       "note": "Retain a narrow script identity on the thenable write path"
@@ -903,10 +1083,26 @@
       "replacement": "let mut job = job;\n        if job.active_script == Some(ScriptId(0)) { job.active_script = None; }\n        Ok(JobWrite { index, job })",
       "outcome": "killed",
       "killedBy": [
-        "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds"
+        "adv-additional-boundaries::enqueue_preserves_script_on_both_job_kinds",
+        "adv-job-field-preservation::reaction_jobs_preserve_independent_completion_branch_and_script_fields",
+        "adv-job-field-preservation::thenable_jobs_preserve_independent_method_promise_receiver_and_script_fields"
       ],
       "class": null,
       "note": "Interpret zero script as absence when preparing a queue record"
+    },
+    {
+      "id": "T09",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "Ok(JobWrite { index, job })",
+      "replacement": "let job = match job.kind {\n            JobKind::Thenable { .. } => Job { compartment: CompartmentId(u64::from(job.compartment.0 as u32)), ..job },\n            _ => job,\n        };\n        Ok(JobWrite { index, job })",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-job-field-preservation::thenable_jobs_preserve_independent_method_promise_receiver_and_script_fields"
+      ],
+      "class": null,
+      "note": "Stores thenable method compartment in a narrow legacy scheduler field"
     },
     {
       "id": "P49",
@@ -957,6 +1153,23 @@
       "note": "Use the low word for the queue emptiness fast path"
     },
     {
+      "id": "T14",
+      "file": "src/lib.rs",
+      "line": 208,
+      "op": "extra",
+      "original": "        if self.count == 0 {",
+      "replacement": "        if self.head == 0 || self.count == 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "queue_wraps_at_the_unsigned_limit_and_rejects_a_full_enqueue",
+        "restored_promise_drains_fanout_before_late_job",
+        "checkpoint_keeps_an_uncalled_thenable_pair_open",
+        "random_queue_transitions_match_a_wide_index_model"
+      ],
+      "class": null,
+      "note": "Uses zero head as an empty ring sentinel"
+    },
+    {
       "id": "P51",
       "file": "src/lib.rs",
       "line": 211,
@@ -987,6 +1200,23 @@
       ],
       "class": null,
       "note": "Saturate the pop head instead of wrapping"
+    },
+    {
+      "id": "T06",
+      "file": "src/lib.rs",
+      "line": 212,
+      "op": "extra",
+      "original": "self.head = self.head.wrapping_add(1);\n        self.count -= 1;",
+      "replacement": "self.count -= 1;\n        self.head = if self.count == 0 { 0 } else { self.head.wrapping_add(1) };",
+      "outcome": "killed",
+      "killedBy": [
+        "queue_wraps_at_the_unsigned_limit_and_rejects_a_full_enqueue",
+        "restored_promise_drains_fanout_before_late_job",
+        "checkpoint_keeps_an_uncalled_thenable_pair_open",
+        "random_queue_transitions_match_a_wide_index_model"
+      ],
+      "class": null,
+      "note": "Normalizes cursor when removing the last record"
     },
     {
       "id": "P53",

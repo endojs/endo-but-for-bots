@@ -453,5 +453,103 @@
     "find": "let index = self.head.wrapping_add(self.count);",
     "replace": "let index = if self.head == u64::MAX && self.count == 1 { 0 } else { self.head.wrapping_add(self.count) };",
     "note": "Special-case wrapping after a single queued record"
+  },
+  {
+    "id": "T01",
+    "file": "src/lib.rs",
+    "find": "Some(self.indices.start)",
+    "replace": "self.indices.clone().last()",
+    "note": "Reports the newest pending reaction index, scanning the remaining range"
+  },
+  {
+    "id": "T02",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "self.indices.next_back()?;",
+    "note": "Advances from the opposite end from the advertised index"
+  },
+  {
+    "id": "T03",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "if self.indices.is_empty() { return None; }",
+    "note": "Scheduling emits without advancing its cursor"
+  },
+  {
+    "id": "T04",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "*count = index.wrapping_add(1);\n                if *count == 0 { return Err(RecordLimit::Reactions); }",
+    "note": "Updates pending count before reporting overflow"
+  },
+  {
+    "id": "T05",
+    "file": "src/lib.rs",
+    "find": "let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "replace": "let count = self.count.wrapping_add(1);\n        if count == 0 { self.count = count; return Err(RecordLimit::Jobs); }",
+    "note": "Stores the wrapped queue count even when enqueue fails"
+  },
+  {
+    "id": "T06",
+    "file": "src/lib.rs",
+    "find": "self.head = self.head.wrapping_add(1);\n        self.count -= 1;",
+    "replace": "self.count -= 1;\n        self.head = if self.count == 0 { 0 } else { self.head.wrapping_add(1) };",
+    "note": "Normalizes cursor when removing the last record"
+  },
+  {
+    "id": "T07",
+    "file": "src/lib.rs",
+    "find": "compartment: branch.compartment,",
+    "replace": "compartment: if branch.compartment.0 == 0 { reaction.on_fulfilled.compartment } else { branch.compartment },",
+    "note": "Resolves a valid zero rejected-branch compartment as absent and falls back to fulfilled-branch metadata"
+  },
+  {
+    "id": "T08",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,",
+    "replace": "action: match branch.action { ReactionAction::Resume(ContinuationId(0)) => reaction.on_fulfilled.action, _ => branch.action },",
+    "note": "Treats a zero continuation as absent and falls back to fulfillment action"
+  },
+  {
+    "id": "T09",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let job = match job.kind {\n            JobKind::Thenable { .. } => Job { compartment: CompartmentId(u64::from(job.compartment.0 as u32)), ..job },\n            _ => job,\n        };\n        Ok(JobWrite { index, job })",
+    "note": "Stores thenable method compartment in a narrow legacy scheduler field"
+  },
+  {
+    "id": "T10",
+    "file": "src/lib.rs",
+    "find": "indices: 0..count,",
+    "replace": "indices: 0..count.min(u64::from(u32::MAX)),",
+    "note": "Caps large fanouts to a legacy 32-bit array range"
+  },
+  {
+    "id": "T11",
+    "file": "src/lib.rs",
+    "find": "*self = Self::Settled(completion);",
+    "replace": "*self = Self::Settled(match completion { Completion::Reject(ValueId(0)) => Completion::Fulfill(ValueId(0)), _ => completion });",
+    "note": "Persisted completion encoding aliases rejection of zero with fulfillment of zero"
+  },
+  {
+    "id": "T12",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,",
+    "replace": "action: match branch.action {\n            ReactionAction::Then { handler: Some(_), result: CapabilityId(0) } => ReactionAction::Then { handler: None, result: CapabilityId(0) },\n            _ => branch.action,\n        },",
+    "note": "Packed optional handler uses the capability id as its presence indicator"
+  },
+  {
+    "id": "T13",
+    "file": "src/lib.rs",
+    "find": "            Self::Settled(completion) => Ok(Registration::Enqueue(reaction_job(\n                reaction,\n                *completion,\n                active_script,\n            ))),",
+    "replace": "            Self::Settled(completion) => Ok(Registration::Enqueue(reaction_job(\n                reaction,\n                *completion,\n                active_script.filter(|script| script.0 != 0),\n            ))),",
+    "note": "Late scheduling decodes zero script identity as absent"
+  },
+  {
+    "id": "T14",
+    "file": "src/lib.rs",
+    "find": "        if self.count == 0 {",
+    "replace": "        if self.head == 0 || self.count == 0 {",
+    "note": "Uses zero head as an empty ring sentinel"
   }
 ]
