@@ -10,7 +10,7 @@ use super::{
     Binary, Binding, BindingMode,
     CompileError::{self, ArrowSyntax, BindingSyntax, SourceLimit, Syntax, Unsupported},
     Destination, ForInError, FormalLayout, Function, Op, Protection, Region, ScriptProfile,
-    TransferKind, Unary, UpdateMode,
+    SpreadKind, TransferKind, Unary, UpdateMode,
 };
 
 mod pattern;
@@ -33,8 +33,8 @@ enum Form {
     Member(Box<Expr>, Box<Expr>),
     OptionalChain,
     Delete(Box<Expr>, Box<Expr>),
-    Call(Box<Expr>, Vec<Expr>),
-    Construct(Box<Expr>, Vec<Expr>),
+    Call(Box<Expr>, Vec<ListItem>),
+    Construct(Box<Expr>, Vec<ListItem>),
     Unary(Unary, Box<Expr>),
     Update(UpdateMode, Box<Expr>),
     Await(Box<Expr>),
@@ -44,7 +44,22 @@ enum Form {
     Assign(Option<Binary>, Box<Expr>, Box<Expr>),
     Sequence(Box<Expr>, Box<Expr>),
     Object(Vec<(Vec<u16>, Expr)>),
-    Array(u32, Vec<(u32, Expr)>),
+    Array(Vec<ListItem>),
+}
+
+enum ListItem {
+    Value(Expr),
+    Spread(Expr),
+    Hole,
+}
+
+impl ListItem {
+    fn depth(&self) -> usize {
+        match self {
+            Self::Value(expr) | Self::Spread(expr) => expr.depth,
+            Self::Hole => 0,
+        }
+    }
 }
 
 impl Expr {
@@ -495,7 +510,8 @@ impl Parser {
             | Op::JumpIfTrue(target)
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
-            | Op::PatternAcquire(target) = op
+            | Op::PatternAcquire(target)
+            | Op::SpreadBegin(_, target) = op
             {
                 if *target != BREAK_TARGET && (*target as usize) >= offset {
                     *target += count;
@@ -2389,7 +2405,9 @@ impl Parser {
         } else {
             Vec::new()
         };
-        let depth = target.depth.max(max_depth(arguments.iter()));
+        let depth = target
+            .depth
+            .max(arguments.iter().map(ListItem::depth).max().unwrap_or(0));
         Expr::new(Form::Construct(Box::new(target), arguments), depth)
     }
 
@@ -2408,7 +2426,9 @@ impl Parser {
                 receiver = Expr::member(receiver, key)?;
             } else if calls && self.eat("(") {
                 let arguments = self.arguments()?;
-                let depth = receiver.depth.max(max_depth(arguments.iter()));
+                let depth = receiver
+                    .depth
+                    .max(arguments.iter().map(ListItem::depth).max().unwrap_or(0));
                 receiver = Expr::new(Form::Call(Box::new(receiver), arguments), depth)?;
             } else if calls && self.for_target && self.eat("?.") {
                 self.unsupported_pattern = true;
@@ -2431,35 +2451,39 @@ impl Parser {
         }
     }
 
-    fn arguments(&mut self) -> Parsed<Vec<Expr>> {
-        let mut arguments = Vec::new();
-        while !self.eat(")") {
-            arguments.push(self.expression_with_in(2)?);
-            if !self.eat(",") {
-                self.expect(")")?;
-                break;
-            }
-        }
-        Ok(arguments)
+    fn arguments(&mut self) -> Parsed<Vec<ListItem>> {
+        self.list(")", false)
     }
 
     fn array(&mut self) -> Parsed<Expr> {
-        let mut elements = Vec::new();
-        let mut length = 0;
-        while !self.eat("]") {
-            if self.eat(",") {
-                length += 1;
+        let elements = self.list("]", true)?;
+        let depth = elements.iter().map(ListItem::depth).max().unwrap_or(0);
+        Expr::new(Form::Array(elements), depth)
+    }
+
+    fn list(&mut self, end: &str, allow_holes: bool) -> Parsed<Vec<ListItem>> {
+        let mut items = Vec::new();
+        while !self.eat(end) {
+            if allow_holes && self.eat(",") {
+                items.push(ListItem::Hole);
                 continue;
             }
-            elements.push((length, self.expression_with_in(2)?));
-            length += 1;
+            let spread = self.profile.has_spread() && self.eat("...");
+            if spread && self.is("...") {
+                return Err(Syntax);
+            }
+            let value = self.expression_with_in(2)?;
+            items.push(if spread {
+                ListItem::Spread(value)
+            } else {
+                ListItem::Value(value)
+            });
             if !self.eat(",") {
-                self.expect("]")?;
+                self.expect(end)?;
                 break;
             }
         }
-        let depth = max_depth(elements.iter().map(|(_, value)| value));
-        Expr::new(Form::Array(length, elements), depth)
+        Ok(items)
     }
 
     fn object(&mut self) -> Parsed<Expr> {
@@ -2520,7 +2544,8 @@ impl Parser {
             | Op::JumpIfTrue(target)
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
-            | Op::PatternAcquire(target) => *target = next,
+            | Op::PatternAcquire(target)
+            | Op::SpreadBegin(_, target) => *target = next,
             _ => unreachable!("only branches have targets"),
         }
     }
@@ -2549,19 +2574,11 @@ impl Parser {
                     self.ops.push(Op::Undefined);
                     self.lower(*target);
                 }
-                let arity = arguments.len() as u32;
-                for argument in arguments {
-                    self.lower(argument);
-                }
-                self.ops.push(Op::Call(arity));
+                self.lower_list(SpreadKind::Call, arguments);
             }
             Form::Construct(target, arguments) => {
                 self.lower(*target);
-                let arity = arguments.len() as u32;
-                for argument in arguments {
-                    self.lower(argument);
-                }
-                self.ops.push(Op::Construct(arity));
+                self.lower_list(SpreadKind::Construct, arguments);
             }
             Form::Await(operand) => {
                 self.lower(*operand);
@@ -2648,14 +2665,47 @@ impl Parser {
                     self.ops.push(Op::Define(key));
                 }
             }
-            Form::Array(length, elements) => {
-                self.ops.push(Op::Array(length));
-                for (index, value) in elements {
-                    self.lower(value);
+            Form::Array(elements) => self.lower_list(SpreadKind::Array, elements),
+        }
+    }
+
+    fn lower_list(&mut self, kind: SpreadKind, items: Vec<ListItem>) {
+        if items.iter().any(|item| matches!(item, ListItem::Spread(_))) {
+            let begin = self.jump(Op::SpreadBegin(kind, 0));
+            for item in items {
+                match item {
+                    ListItem::Value(value) => {
+                        self.lower(value);
+                        self.ops.push(Op::SpreadAppend);
+                    }
+                    ListItem::Spread(value) => {
+                        self.lower(value);
+                        self.ops.push(Op::SpreadIterate);
+                    }
+                    ListItem::Hole => self.ops.push(Op::SpreadHoles(1)),
+                }
+            }
+            self.patch(begin);
+            self.ops.push(Op::SpreadEnd);
+            return;
+        }
+        let length = items.len() as u32;
+        if kind == SpreadKind::Array {
+            self.ops.push(Op::Array(length));
+        }
+        for (index, item) in items.into_iter().enumerate() {
+            if let ListItem::Value(value) = item {
+                self.lower(value);
+                if kind == SpreadKind::Array {
                     self.ops
                         .push(Op::Define(index.to_string().encode_utf16().collect()));
                 }
             }
+        }
+        match kind {
+            SpreadKind::Call => self.ops.push(Op::Call(length)),
+            SpreadKind::Construct => self.ops.push(Op::Construct(length)),
+            SpreadKind::Array => {}
         }
     }
 

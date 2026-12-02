@@ -655,6 +655,7 @@ pub(crate) fn validate_transfer(
 
     super::property::validate_enumerable_transfer(points, profile)?;
 
+    let mut spreads = super::spread_transfer::SpreadTransfer::new(points, profile)?;
     let enabled = profile.has_for_in();
     let last = points
         .get(&allocation_key())
@@ -684,6 +685,9 @@ pub(crate) fn validate_transfer(
         };
         if key.space != Space::Execution {
             continue;
+        }
+        if record.len() == 125 && !profile.has_spread() {
+            return Err(corrupt("spread frame requires checkpoint format 14"));
         }
         if !enabled && record.len() != 121 {
             continue;
@@ -717,6 +721,7 @@ pub(crate) fn validate_transfer(
         let site = program
             .await_site_at_offset(header.function as usize, header.await_offset)
             .ok_or_else(|| corrupt("missing verified Await for for-in frame in transfer"))?;
+        spreads.validate_frame(frame, &header, &site)?;
         let layouts: Vec<_> = site
             .active_loops
             .iter()
@@ -780,11 +785,11 @@ pub(crate) fn validate_transfer(
     if private_points != validated_points {
         return Err(corrupt("orphaned for-in records in transfer"));
     }
-    Ok(())
+    spreads.finish()
 }
 
 #[cfg(feature = "browser-cli")]
-fn validate_transfer_object(
+pub(super) fn validate_transfer_object(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     object: &Value,
 ) -> Result<(), StoreError> {

@@ -14,13 +14,16 @@ use crate::{
     heap::{
         continuation::{
             ResumeOwner, Suspended, SuspendedForIn, SuspendedHeader, SuspendedLoop,
-            MAX_FOR_OF_LOOPS,
+            SuspendedSpread, MAX_FOR_OF_LOOPS,
         },
         for_in::{ForInOwner, MAX_ACTIVATION_NAME_BYTES},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
+        spread::{
+            spread_header_change, SpreadOwner, MAX_SPREAD_TOTAL_BYTES, MAX_SPREAD_TOTAL_ENTRIES,
+        },
         Heap, Native, ObjectId, ObjectKind, Value,
     },
-    store::StoreGroup,
+    store::{Change, StoreGroup},
 };
 
 use super::{
@@ -30,7 +33,9 @@ use super::{
     iterators::IteratorRecord,
     promises::promise_object,
     protected::{pending_signature, with_scope_prefix, ProtectedFrame},
-    read_point, scoped_key, Frame, Stop, Vm, VmResult,
+    read_point, scoped_key,
+    spread::ActiveSpread,
+    Frame, Stop, Vm, VmResult,
 };
 
 #[derive(Clone, Copy)]
@@ -38,6 +43,23 @@ pub(super) struct Activation {
     callee: ObjectId,
     function: u32,
     result: CapabilityId,
+}
+
+#[derive(Default)]
+struct SpreadTotals {
+    entries: u32,
+    bytes: u32,
+}
+
+impl SpreadTotals {
+    fn add(&mut self, entries: u32, bytes: u32) -> VmResult<()> {
+        self.entries += entries;
+        self.bytes += bytes;
+        if self.entries > MAX_SPREAD_TOTAL_ENTRIES || self.bytes > MAX_SPREAD_TOTAL_BYTES {
+            return Err(invalid_code("invalid continuation spread totals"));
+        }
+        Ok(())
+    }
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -164,6 +186,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || self.frame.saved_completions.len() != site.saved_completion_count
             || self.frame.scopes.len() != scope_prefix + site.scope_entries.len()
             || self.frame.loops.len() != site.active_loops.len()
+            || self.frame.spreads.len() != site.active_spreads.len()
             || self.frame.loops.len() > MAX_FOR_OF_LOOPS as usize
             || self
                 .frame
@@ -225,6 +248,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             for_in_count,
             pattern_count: site.active_patterns.len() as u32,
             reference_count: site.binding_references.len() as u32,
+            spread_count: site.active_spreads.len() as u32,
         };
         self.charge_capture_slots()?;
         let (patterns, references) = self.capture_patterns(&site)?;
@@ -253,6 +277,40 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
         }
+        let mut spreads = Vec::with_capacity(site.active_spreads.len());
+        let mut seen = BTreeSet::new();
+        let mut totals = SpreadTotals::default();
+        for (slot, (live, layout)) in std::mem::take(&mut self.frame.spreads)
+            .into_iter()
+            .zip(&site.active_spreads)
+            .enumerate()
+        {
+            self.charge(1)?;
+            let mut record = self.heap.spread_header(live.id)?;
+            if !seen.insert(live.id)
+                || record != live.header
+                || record.owner != SpreadOwner::Active
+                || record.begin != layout.byte_offset
+                || record.kind != layout.kind
+                || live.begin != layout.begin
+                || live.end != layout.end
+                || live.enclosing_entries != totals.entries
+                || live.enclosing_bytes != totals.bytes
+                || live.base != layout.base
+            {
+                return Err(invalid_code("active spread does not match verified Await"));
+            }
+            totals.add(record.entries, record.bytes)?;
+            record.owner = SpreadOwner::Suspended {
+                frame: id.0,
+                slot: slot as u32,
+            };
+            ownership.push(spread_header_change(live.id, record));
+            spreads.push(SuspendedSpread {
+                begin_offset: record.begin,
+                builder: live.id,
+            });
+        }
         let frame = Suspended {
             patterns,
             references,
@@ -265,6 +323,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             pending: std::mem::take(&mut self.frame.protected.pending),
             loops,
             for_in,
+            spreads,
         };
         let mut changes = frame.changes(id)?;
         changes.extend(ownership);
@@ -280,6 +339,46 @@ impl<G: StoreGroup> Vm<'_, G> {
             _ => return Err(invalid_code("async registration changed during capture")),
         }
         Ok(())
+    }
+
+    fn restore_spreads(
+        &mut self,
+        id: ContinuationId,
+        layouts: &[crate::compiler::ActiveSpread],
+        ownership: &mut Vec<Change>,
+    ) -> VmResult<Vec<ActiveSpread>> {
+        let mut spreads = Vec::with_capacity(layouts.len());
+        let mut seen = BTreeSet::new();
+        let mut totals = SpreadTotals::default();
+        for (slot, layout) in (0..).zip(layouts) {
+            self.charge(1)?;
+            let slot_record = self.heap.continuation_spread(id, slot)?;
+            if slot_record.begin_offset != layout.byte_offset || !seen.insert(slot_record.builder) {
+                return Err(invalid_code("invalid continuation spread slot"));
+            }
+            let mut header = self.heap.spread_header(slot_record.builder)?;
+            if header.begin != layout.byte_offset
+                || header.kind != layout.kind
+                || header.owner != (SpreadOwner::Suspended { frame: id.0, slot })
+            {
+                return Err(invalid_code("invalid continuation spread owner or site"));
+            }
+            let enclosing_entries = totals.entries;
+            let enclosing_bytes = totals.bytes;
+            totals.add(header.entries, header.bytes)?;
+            header.owner = SpreadOwner::Active;
+            ownership.push(spread_header_change(slot_record.builder, header));
+            spreads.push(ActiveSpread {
+                id: slot_record.builder,
+                enclosing_entries,
+                enclosing_bytes,
+                header,
+                begin: layout.begin,
+                end: layout.end,
+                base: layout.base,
+            });
+        }
+        Ok(spreads)
     }
 
     fn charge_capture_slots(&mut self) -> VmResult<()> {
@@ -392,6 +491,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || header.for_in_count as usize != for_in_layouts.len()
             || header.pattern_count as usize != site.active_patterns.len()
             || header.reference_count as usize != site.binding_references.len()
+            || header.spread_count as usize != site.active_spreads.len()
         {
             return Err(invalid_code(
                 "continuation dimensions do not match verified Await",
@@ -619,6 +719,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 },
             })
             .collect();
+        let spreads = self.restore_spreads(id, &site.active_spreads, &mut ownership)?;
         let (value, fulfilled) = match completion {
             Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
             Completion::Reject(id) => (self.heap.promise_value(id)?, false),
@@ -640,6 +741,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             saved_completions,
             protected,
             loops,
+            spreads,
             patterns,
             references,
             formal_arguments: None,

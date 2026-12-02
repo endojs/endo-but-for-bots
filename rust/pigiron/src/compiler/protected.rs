@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::AwaitSite;
+use super::{AwaitSite, SpreadKind};
 
 /// Protected-region locations are instruction indices in the decoded function body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +29,18 @@ pub(crate) struct Protection {
     pub(crate) regions: Vec<Region>,
     pub(crate) destinations: Vec<Destination>,
     pub(crate) loops: BTreeMap<usize, LoopInterval>,
+    pub(crate) spread_offsets: BTreeMap<usize, u32>,
     pub(crate) destination_depths: Vec<Option<usize>>,
+}
+
+/// Verified private spread builder retained at a suspension site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveSpread {
+    pub begin: usize,
+    pub end: usize,
+    pub byte_offset: u32,
+    pub kind: SpreadKind,
+    pub base: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

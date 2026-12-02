@@ -1,15 +1,16 @@
 //! Verify protected phase structure and the reachable abstract unwind machine.
 mod bindings;
 mod pattern_states;
+mod spreads;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
 use crate::compiler::{
-    ActiveLoop, ActivePattern, ActiveRegion, Binary as BinaryKind, BindingMode, BindingReference,
-    BindingSuspension, CompletionKind, Destination, FormalLayout, LoopInterval, LoopKind, Op,
-    PatternOperandKind, PendingRelation, PendingSignature, Phase, Region, Suspension,
+    ActiveLoop, ActivePattern, ActiveRegion, ActiveSpread, Binary as BinaryKind, BindingMode,
+    BindingReference, BindingSuspension, CompletionKind, Destination, FormalLayout, LoopInterval,
+    LoopKind, Op, PatternOperandKind, PendingRelation, PendingSignature, Phase, Region, Suspension,
     SuspensionMap, TransferKind, Unary as UnaryKind,
 };
 
@@ -29,6 +30,7 @@ pub(super) struct FunctionContext<'a> {
     pub(super) functions: usize,
     pub(super) is_async: bool,
     pub(super) has_patterns: bool,
+    pub(super) has_spread: bool,
     pub(super) formals: Option<FormalLayout>,
     pub(super) parameters: &'a [String],
 }
@@ -57,6 +59,7 @@ struct Structure<'a> {
     parents: Vec<PhasePath>,
     loops: LoopStructure,
     patterns: Vec<Option<usize>>,
+    spreads: Vec<Option<usize>>,
     body: usize,
 }
 
@@ -92,6 +95,7 @@ impl<'a> Structure<'a> {
                             if names.iter().all(|name| name.mutable))
                         }))
                 || !ordinary(&ops[r.end])
+                || matches!(ops[r.end], SpreadEnd)
             {
                 return Err(WireError::ControlFlow);
             }
@@ -130,6 +134,7 @@ impl<'a> Structure<'a> {
             parents: vec![None; regions.len()],
             loops: LoopStructure::default(),
             patterns: vec![None; ops.len()],
+            spreads: vec![None; ops.len()],
             body,
         };
         let mut path: PhasePath = None;
@@ -210,6 +215,7 @@ impl<'a> Structure<'a> {
         }
         result.loops = LoopStructure::check(ops, destinations, &result.paths, &depths, regions)?;
         result.check_patterns(ops, context, &depths)?;
+        result.check_spreads(ops, context.has_spread, &depths)?;
         let catch_scopes: BTreeSet<_> = regions
             .iter()
             .filter(|r| r.patterned_catch)
@@ -250,6 +256,8 @@ impl<'a> Structure<'a> {
                 };
                 if ops[destination.offset] != ReceiveTransfer(*id, kind)
                     || !result.is_prefix(result.paths[destination.offset], result.paths[pc])
+                    || !result
+                        .is_spread_prefix(result.spreads[destination.offset], result.spreads[pc])
                     || !result.loops.is_prefix(
                         result.loops.paths[destination.offset],
                         result.loops.paths[pc],
@@ -270,6 +278,8 @@ impl<'a> Structure<'a> {
                     || (pc < body) != (to < body)
                     || to == body
                     || catch_scopes.contains(&to)
+                    || result.spreads[to] != result.spreads[pc]
+                    || matches!(ops[to], SpreadEnd)
                     || result.patterns[to] != result.patterns[pc]
                     || result.paths[to] != result.paths[pc]
                     || result.loops.paths[to] != result.loops.paths[pc]
@@ -281,8 +291,10 @@ impl<'a> Structure<'a> {
             }
             if falls_through(op) {
                 let next = *result.paths.get(pc + 1).ok_or(WireError::ControlFlow)?;
-                if (result.patterns[pc] != result.patterns[pc + 1]
-                    && !matches!(op, PatternAcquire(_) | PatternEnd))
+                if (result.spreads[pc] != result.spreads[pc + 1]
+                    && !matches!(op, SpreadBegin(..) | SpreadEnd))
+                    || (result.patterns[pc] != result.patterns[pc + 1]
+                        && !matches!(op, PatternAcquire(_) | PatternEnd))
                     || result.loops.is_exit(pc + 1)
                     || (result.loops.paths[pc] != result.loops.paths[pc + 1]
                         && !matches!(op, ForOfAcquire(_) | ForInAcquire(_)))
@@ -297,6 +309,14 @@ impl<'a> Structure<'a> {
             }
         }
         Ok(result)
+    }
+
+    fn is_spread_prefix(&self, prefix: Option<usize>, mut path: Option<usize>) -> bool {
+        while path != prefix {
+            let Some(begin) = path else { return false };
+            path = self.spreads[begin];
+        }
+        true
     }
 
     fn phase_entry(&self, phase: PhaseId) -> usize {
@@ -536,7 +556,9 @@ fn can_throw(op: &Op) -> bool {
         | PatternKey
         | PatternGet(..)
         | PatternObjectRest(_)
-        | PatternBind => true,
+        | PatternBind
+        | SpreadIterate
+        | SpreadEnd => true,
         Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
         Binary(operator) => !matches!(
             operator,
@@ -553,6 +575,7 @@ struct Layout {
     scope: Option<usize>,
     kinds: usize,
     references: usize,
+    spreads: usize,
     cursor: usize,
     bound_formals: usize,
     rest: bool,
@@ -652,6 +675,8 @@ struct Flow<'a> {
     pattern_bases: BTreeMap<usize, Layout>,
     kinds: Slots<(usize, PatternOperandKind)>,
     references: Slots<BindingReference>,
+    // Intern (begin instruction, ordinary operand base) pairs.
+    spreads: Slots<(usize, usize)>,
     scopes: Vec<Option<Scope>>,
     pending: Pending,
     budget: &'a mut usize,
@@ -662,6 +687,14 @@ struct Flow<'a> {
 impl Flow<'_> {
     fn edge(&mut self, pc: usize, layout: Layout, tail: usize) -> Result<(), WireError> {
         let slot = self.states.get_mut(pc).ok_or(WireError::ControlFlow)?;
+        if self
+            .spreads
+            .pop(layout.spreads)
+            .map(|(_, (begin, _))| begin)
+            != self.structure.spreads[pc]
+        {
+            return Err(WireError::ControlFlow);
+        }
         if layout.operands > MAX_SLOTS || layout.completions > MAX_SLOTS {
             return Err(WireError::Bounds);
         }
@@ -685,10 +718,27 @@ impl Flow<'_> {
         scope.map_or(0, |id| self.scopes[id].unwrap().depth)
     }
 
+    fn spread_floor(&self, spreads: usize) -> usize {
+        self.spreads.pop(spreads).map_or(0, |(_, (_, base))| base)
+    }
+
+    fn spread_prefix(&self, mut spreads: usize, pc: usize) -> usize {
+        let wanted = self.structure.spreads[pc];
+        while let Some((parent, (begin, _))) = self.spreads.pop(spreads) {
+            if Some(begin) == wanted {
+                return spreads;
+            }
+            spreads = parent;
+        }
+        0
+    }
+
     fn retains(&self, layout: Layout, base: Layout) -> bool {
         if layout.operands < base.operands
             || layout.completions < base.completions
             || !self.references.retains(layout.references, base.references)
+            || !self.spreads.retains(layout.spreads, base.spreads)
+            || base.operands < self.spread_floor(base.spreads)
         {
             return false;
         }
@@ -820,6 +870,7 @@ impl Flow<'_> {
                         operands: d.operands,
                         completions: d.completions,
                         scope: Some(d.scope),
+                        spreads: self.spread_prefix(layout.spreads, d.offset),
                         ..Layout::default()
                     };
                     if self.scopes[d.scope].is_none() || !self.retains(layout, trim) {
@@ -900,6 +951,7 @@ pub(super) struct VerifiedFlow {
     pub(super) max_operands: u16,
     pub(super) suspensions: SuspensionMap,
     pub(super) destination_depths: Vec<Option<usize>>,
+    pub(super) spread_offsets: BTreeMap<usize, u32>,
     pub(super) loops: BTreeMap<usize, LoopInterval>,
 }
 
@@ -922,6 +974,7 @@ pub(super) fn verify(
         pattern_bases: BTreeMap::new(),
         kinds: Slots::new(),
         references: Slots::new(),
+        spreads: Slots::new(),
         scopes: vec![None; ops.len() + usize::from(context.formals.is_some()) * 2],
         pending: Pending::default(),
         budget,
@@ -944,8 +997,29 @@ pub(super) fn verify(
         let path = flow.structure.paths[pc];
         let loop_path = flow.structure.loops.paths[pc];
         let (take, give) = operand_effect(op)?;
-        if layout.operands < take {
+        let floor = flow.spread_floor(layout.spreads);
+        let available = layout
+            .operands
+            .checked_sub(floor)
+            .ok_or(WireError::ControlFlow)?;
+        // Check inputs before the instruction can replace consumed slots.
+        let accessed = match op {
+            PatternGet(keys, _) => *keys as usize + 2,
+            _ => take,
+        };
+        if available < accessed
+            || matches!(op, SpreadAppend | SpreadIterate) && available != 1
+            || matches!(op, SpreadHoles(_) | SpreadEnd) && available != 0
+        {
             return Err(WireError::ControlFlow);
+        }
+        // Terminal dispatch can throw only after retiring its own builder.
+        if matches!(op, SpreadEnd) {
+            layout.spreads = flow
+                .spreads
+                .pop(layout.spreads)
+                .ok_or(WireError::ControlFlow)?
+                .0;
         }
         let input = layout.operands;
         flow.take_pattern_operands(op, &mut layout, take)?;
@@ -1052,6 +1126,9 @@ pub(super) fn verify(
                     flow.preserve_loop(layout, loop_path)?;
                     flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
                 }
+            }
+            SpreadBegin(_, _) => {
+                layout.spreads = flow.spreads.push(layout.spreads, (pc, layout.operands));
             }
             PatternAcquire(_) => {
                 flow.pattern_bases.insert(pc, layout);
@@ -1286,6 +1363,7 @@ pub(super) fn verify(
                         operands: d.operands,
                         completions: d.completions,
                         scope: Some(d.scope),
+                        spreads: layout.spreads,
                         ..Layout::default()
                     })
                 {
@@ -1372,6 +1450,30 @@ pub(super) fn verify(
             None
         };
         for (pc, layout) in awaits {
+            if layout.spreads != 0 {
+                *flow.budget = flow
+                    .budget
+                    .checked_sub(flow.spreads.depth(layout.spreads))
+                    .ok_or(WireError::Bounds)?;
+                let spreads = flow
+                    .spreads
+                    .materialize(layout.spreads)
+                    .into_iter()
+                    .map(|(begin, base)| {
+                        let SpreadBegin(kind, end) = ops[begin] else {
+                            unreachable!()
+                        };
+                        ActiveSpread {
+                            begin,
+                            end: end as usize,
+                            byte_offset: offsets[begin],
+                            kind,
+                            base,
+                        }
+                    })
+                    .collect();
+                result.spread_layouts.insert(pc, spreads);
+            }
             if let Some(states) = &record_states {
                 let mut patterns = Vec::new();
                 let mut current = flow.structure.patterns[pc];
@@ -1457,10 +1559,17 @@ pub(super) fn verify(
                 .map(|state| flow.depth(state.layout.scope))
         })
         .collect();
+    let spread_offsets = offsets.map_or_else(BTreeMap::new, |offsets| {
+        ops.iter()
+            .enumerate()
+            .filter_map(|(pc, op)| matches!(op, SpreadBegin(..)).then_some((pc, offsets[pc])))
+            .collect()
+    });
     Ok(VerifiedFlow {
         max_operands: flow.max_operands as u16,
         suspensions: result,
         destination_depths: depths,
+        spread_offsets,
         loops: flow.structure.loops.definitions,
     })
 }

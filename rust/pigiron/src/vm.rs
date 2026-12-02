@@ -18,6 +18,7 @@ mod promise_methods;
 mod promises;
 mod protected;
 mod realm;
+mod spread;
 mod values;
 
 use std::{
@@ -219,6 +220,20 @@ pub fn create_bound_functions_compartment(
         compartment,
         endowments,
         ScriptProfile::BoundFunctions,
+    )
+}
+
+/// Provision a compartment with iterable spread in calls, construction and Array literals.
+pub fn create_spread_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::IterableSpread,
     )
 }
 
@@ -522,6 +537,7 @@ struct Frame {
     async_activation: Option<async_functions::Activation>,
     protected: protected::ProtectedFrame,
     loops: Vec<for_of::LiveLoop>,
+    spreads: Vec<spread::ActiveSpread>,
     patterns: Vec<patterns::LivePattern>,
     references: Vec<patterns::LiveReference>,
     formal_arguments: Option<patterns::FormalArguments>,
@@ -548,6 +564,7 @@ impl Frame {
             async_activation: None,
             protected,
             loops: Vec::new(),
+            spreads: Vec::new(),
             patterns: Vec::new(),
             references: Vec::new(),
             formal_arguments: None,
@@ -1039,6 +1056,26 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let callee = self.pop()?;
                 self.construct(&callee, &args)?
             }
+            Op::SpreadBegin(kind, end) => {
+                let offset = program
+                    .spread_begin_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified spread begin"))?;
+                self.spread_begin(*kind, index, offset, *end as usize)?;
+                return Ok(Instruction::Next);
+            }
+            Op::SpreadAppend => {
+                self.spread_append()?;
+                return Ok(Instruction::Next);
+            }
+            Op::SpreadIterate => {
+                self.spread_iterate()?;
+                return Ok(Instruction::Next);
+            }
+            Op::SpreadHoles(count) => {
+                self.spread_holes(*count)?;
+                return Ok(Instruction::Next);
+            }
+            Op::SpreadEnd => self.spread_end(index)?,
             Op::Dup | Op::Dup2 => {
                 let count = if matches!(op, Op::Dup) { 1 } else { 2 };
                 let start = self
@@ -1131,6 +1168,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     || !self.frame.saved_completions.is_empty()
                     || !self.frame.scopes.is_empty()
                     || !self.frame.loops.is_empty()
+                    || !self.frame.spreads.is_empty()
                     || !self.frame.patterns.is_empty()
                     || !self.frame.references.is_empty()
                 {

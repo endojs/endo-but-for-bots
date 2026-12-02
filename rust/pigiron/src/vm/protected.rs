@@ -82,6 +82,14 @@ fn transfer_target(kind: PendingKind) -> Option<usize> {
     }
 }
 
+fn phase_entry(region: &Region, phase: Phase) -> usize {
+    match phase {
+        Phase::Try => region.try_entry,
+        Phase::Catch => region.catch_entry.expect("verified catch phase"),
+        Phase::Finally => region.finally_entry.expect("verified finally phase"),
+    }
+}
+
 fn contains(region: &Region, phase: Phase, instruction: usize) -> bool {
     let (start, end) = match phase {
         Phase::Try => (
@@ -162,8 +170,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             .filter(|active| active.region == region as usize)
             .ok_or_else(|| invalid_code("ending an inactive protected phase"))?;
         let mut value = self.frame.completion.take();
-        self.trim_phase(active, false, &mut value)?;
         let definition = &program.regions(function)[active.region];
+        self.retire_spreads_to(Some(phase_entry(definition, active.phase)))?;
+        self.trim_phase(active, false, &mut value)?;
         let kind = if active.phase == Phase::Finally {
             let pending = self.pop_pending(active)?;
             value = pending.value;
@@ -177,6 +186,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         self.exit_region(&mut value)?;
         if kind == PendingKind::Normal {
+            self.retire_spreads_to(Some(definition.end))?;
             self.frame.completion = value;
             *pc = definition.end;
             Ok(None)
@@ -258,6 +268,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         while !self.frame.patterns.is_empty() {
             self.charge(1)?;
             let mut pattern = self.pop_pattern()?;
+            self.retire_spreads_to(Some(pattern.acquire))?;
             self.trim(
                 pattern.scope_depth,
                 pattern.operand_depth,
@@ -312,6 +323,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }) {
                     break;
                 }
+                self.retire_spreads_to(Some(acquire))?;
                 // The saved loop value is the lowest discarded completion.
                 // Transfers first inherit any value from an exited body list.
                 self.trim(scopes, operands, completions, target.is_some(), &mut value)?;
@@ -353,9 +365,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             {
                 break;
             }
+            self.retire_spreads_to(Some(phase_entry(region, active.phase)))?;
             self.trim_phase(active, target.is_some(), &mut value)?;
             if active.phase == Phase::Try && kind == PendingKind::Throw {
                 if let Some(entry) = region.catch_entry {
+                    self.retire_spreads_to(Some(entry))?;
                     if let Some(Value::Object(id)) = &value {
                         self.frame.protected.typed_errors.remove(id);
                     }
@@ -397,6 +411,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             } else {
                 self.frame.protected.scope_prefix + depth
             };
+            self.retire_spreads_to(Some(destination.offset))?;
             self.trim(
                 scope_depth,
                 destination.operands,
@@ -439,6 +454,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         value: Option<Value>,
     ) -> VmResult<()> {
         self.charge(1)?;
+        self.retire_spreads_to(Some(entry))?;
         self.frame.protected.pending.push(PendingCompletion {
             region: active.region as u32,
             kind,
@@ -496,6 +512,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn trim_terminal(&mut self) -> VmResult<()> {
+        self.retire_spreads_to(None)?;
         self.trim(self.frame.protected.scope_prefix, 0, 0, false, &mut None)?;
         self.trim_references(0)
     }
@@ -524,6 +541,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             || self.frame.saved_completions.len() < completions
         {
             return Err(invalid_code("protected trim exceeds the active layout"));
+        }
+        if self
+            .frame
+            .spreads
+            .last()
+            .is_some_and(|spread| operands < spread.base)
+        {
+            return Err(invalid_code("protected trim crosses a live spread floor"));
         }
         while self.frame.scopes.len() > scopes {
             self.charge(1)?;

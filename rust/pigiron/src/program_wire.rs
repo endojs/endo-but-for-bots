@@ -8,6 +8,8 @@ mod for_in_tests;
 mod instructions;
 mod protected_flow;
 mod protection;
+#[cfg(test)]
+mod spread_tests;
 
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
@@ -19,7 +21,8 @@ use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
     EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, STRING_ITERATORS_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -39,6 +42,7 @@ const BINDING_PATTERNS_HEADER: [u8; 12] = [1, 0, 8, 0, 1, 0, 0, 0, 255, 0, 0, 0]
 const STRING_ITERATORS_HEADER: [u8; 12] = [1, 0, 9, 0, 1, 0, 0, 0, 255, 1, 0, 0];
 const PROMISE_METHODS_HEADER: [u8; 12] = [1, 0, 10, 0, 1, 0, 0, 0, 255, 3, 0, 0];
 const BOUND_FUNCTIONS_HEADER: [u8; 12] = [1, 0, 13, 0, 1, 0, 0, 0, 255, 31, 0, 0];
+const SPREAD_HEADER: [u8; 12] = [1, 0, 14, 0, 1, 0, 0, 0, 255, 63, 0, 0];
 const REFLECTION_KEYS_HEADER: [u8; 12] = [1, 0, 12, 0, 1, 0, 0, 0, 255, 15, 0, 0];
 const FOR_IN_HEADER: [u8; 12] = [1, 0, 11, 0, 1, 0, 0, 0, 255, 7, 0, 0];
 const FORMALS_FLAG: u16 = 8;
@@ -68,6 +72,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
         FOR_IN_FORMAT => ScriptProfile::ForIn,
         BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
+        SPREAD_FORMAT => ScriptProfile::IterableSpread,
         REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
         PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
@@ -94,6 +99,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::BoundFunctions) => {
             group.enable_bound_functions_format()
         }
+        (ScriptProfile::Core, ScriptProfile::IterableSpread) => group.enable_spread_format(),
         (ScriptProfile::Core, ScriptProfile::ReflectionKeys) => {
             group.enable_reflection_keys_format()
         }
@@ -126,6 +132,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
         ScriptProfile::BoundFunctions => &BOUND_FUNCTIONS_HEADER,
+        ScriptProfile::IterableSpread => &SPREAD_HEADER,
     }
 }
 
@@ -451,6 +458,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     functions: entries - 1,
                     is_async,
                     has_patterns: program.profile().has_patterns(),
+                    has_spread: program.profile().has_spread(),
                     formals,
                     parameters: params,
                 },
@@ -535,6 +543,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
         header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
         header if header == BOUND_FUNCTIONS_HEADER => ScriptProfile::BoundFunctions,
+        header if header == SPREAD_HEADER => ScriptProfile::IterableSpread,
         header if header == REFLECTION_KEYS_HEADER => ScriptProfile::ReflectionKeys,
         header if header == FOR_IN_HEADER => ScriptProfile::ForIn,
         header if header == PROMISE_METHODS_HEADER => ScriptProfile::PromiseMethods,
@@ -714,6 +723,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                     functions: entries - 1,
                     is_async,
                     has_patterns: profile.has_patterns(),
+                    has_spread: profile.has_spread(),
                     formals,
                     parameters: &parameters,
                 },
@@ -722,6 +732,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             )?;
             tables.destination_depths = verified.destination_depths;
             tables.loops = verified.loops;
+            tables.spread_offsets = verified.spread_offsets;
             protected.push(tables);
             (verified.max_operands, verified.suspensions)
         } else {

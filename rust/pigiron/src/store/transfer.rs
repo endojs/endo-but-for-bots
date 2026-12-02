@@ -10,7 +10,7 @@ use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT, EXCEPTION_FORMAT,
     FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, STRING_ITERATORS_FORMAT,
+    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use crate::{
     heap::validate_string_iterator_transfer_point,
@@ -155,6 +155,7 @@ impl LogicalCheckpoint {
             ITERATORS_FORMAT => ScriptProfile::Iterators,
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
             BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
+            SPREAD_FORMAT => ScriptProfile::IterableSpread,
             REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
             FOR_IN_FORMAT => ScriptProfile::ForIn,
             PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
@@ -330,6 +331,7 @@ mod tests {
                 (FOR_IN_FORMAT, ScriptProfile::ForIn),
                 (REFLECTION_KEYS_FORMAT, ScriptProfile::ReflectionKeys),
                 (BOUND_FUNCTIONS_FORMAT, ScriptProfile::BoundFunctions),
+                (SPREAD_FORMAT, ScriptProfile::IterableSpread),
             ] {
                 let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());

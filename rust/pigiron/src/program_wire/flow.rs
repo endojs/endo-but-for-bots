@@ -121,7 +121,12 @@ pub(super) fn verify(
             | Break(_)
             | Continue(_)
             | ReceiveTransfer(_, _)
-            | Nop => return Err(WireError::Incompatible),
+            | Nop
+            | SpreadBegin(..)
+            | SpreadAppend
+            | SpreadIterate
+            | SpreadHoles(_)
+            | SpreadEnd => return Err(WireError::Incompatible),
             _ => (),
         }
         let (take, give) = operand_effect(op)?;
@@ -182,6 +187,17 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         PatternArrayRest | FormalValue | FormalRest => (0, 1),
         PatternGet(_, retain) => (1, 1 + usize::from(*retain)),
         PatternObjectRest(keys) => (keys.checked_add(1).ok_or(WireError::Bounds)? as usize, 1),
+        SpreadBegin(kind, _) => (
+            match kind {
+                crate::compiler::SpreadKind::Call => 2,
+                crate::compiler::SpreadKind::Construct => 1,
+                crate::compiler::SpreadKind::Array => 0,
+            },
+            0,
+        ),
+        SpreadAppend | SpreadIterate => (1, 0),
+        SpreadHoles(_) => (0, 0),
+        SpreadEnd => (0, 1),
         PatternEnd | PatternResolve(..) | FinishFormals => (0, 0),
         EnterScope(_)
         | InstantiateBody(..)

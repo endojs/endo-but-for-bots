@@ -20,6 +20,8 @@ const PROTECTED_HEADER_BYTES: usize = HEADER_BYTES + 4;
 const ITERATOR_HEADER_BYTES: usize = PROTECTED_HEADER_BYTES + 4;
 const PATTERN_HEADER_BYTES: usize = ITERATOR_HEADER_BYTES + 8;
 const FOR_IN_HEADER_BYTES: usize = PATTERN_HEADER_BYTES + 4;
+const SPREAD_HEADER_BYTES: usize = FOR_IN_HEADER_BYTES + 4;
+const SPREAD_SLOT_BYTES: usize = 12;
 const FOR_IN_SLOT_BYTES: usize = 12;
 const FOR_OF_PREFIX_BYTES: usize = 9;
 pub(crate) const MAX_FOR_OF_LOOPS: u32 = 256;
@@ -56,6 +58,7 @@ pub(crate) struct SuspendedHeader {
     pub for_in_count: u32,
     pub pattern_count: u32,
     pub reference_count: u32,
+    pub spread_count: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,6 +121,33 @@ pub(crate) enum ReferenceBase {
     Unresolvable,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SuspendedSpread {
+    pub begin_offset: u32,
+    pub builder: u64,
+}
+
+impl SuspendedSpread {
+    fn encode(self) -> Result<Vec<u8>, StoreError> {
+        let mut record = Vec::with_capacity(SPREAD_SLOT_BYTES);
+        record.extend(self.begin_offset.to_be_bytes());
+        record.extend(self.builder.to_be_bytes());
+        Self::decode(&record)?;
+        Ok(record)
+    }
+
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != SPREAD_SLOT_BYTES {
+            return Err(corrupt("invalid continuation spread slot length"));
+        }
+        Ok(Self {
+            begin_offset: u32_record(&record[..4])?,
+            builder: nonzero_word(&record[4..])?,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SuspendedReference {
     pub resolve_offset: u32,
     pub base: ReferenceBase,
@@ -150,6 +180,7 @@ pub(crate) struct Suspended {
     pub pending: Vec<PendingCompletion>,
     pub loops: Vec<SuspendedLoop>,
     pub for_in: Vec<SuspendedForIn>,
+    pub spreads: Vec<SuspendedSpread>,
     pub patterns: Vec<SuspendedPattern>,
     pub references: Vec<SuspendedReference>,
 }
@@ -157,8 +188,11 @@ pub(crate) struct Suspended {
 impl SuspendedHeader {
     fn encode(self) -> Vec<u8> {
         let patterns = self.pattern_count != 0 || self.reference_count != 0;
-        let has_for_in = self.for_in_count != 0;
-        let mut record = Vec::with_capacity(if has_for_in {
+        let spreads = self.spread_count != 0;
+        let has_for_in = self.for_in_count != 0 || spreads;
+        let mut record = Vec::with_capacity(if spreads {
+            SPREAD_HEADER_BYTES
+        } else if has_for_in {
             FOR_IN_HEADER_BYTES
         } else if patterns {
             PATTERN_HEADER_BYTES
@@ -199,6 +233,9 @@ impl SuspendedHeader {
         if has_for_in {
             record.extend(self.for_in_count.to_be_bytes());
         }
+        if spreads {
+            record.extend(self.spread_count.to_be_bytes());
+        }
         record
     }
 
@@ -209,13 +246,18 @@ impl SuspendedHeader {
                 | ITERATOR_HEADER_BYTES
                 | PATTERN_HEADER_BYTES
                 | FOR_IN_HEADER_BYTES
+                | SPREAD_HEADER_BYTES
         );
-        let has_for_in = bytes.len() == FOR_IN_HEADER_BYTES;
+        let spreads = bytes.len() == SPREAD_HEADER_BYTES;
+        let has_for_in = bytes.len() == FOR_IN_HEADER_BYTES || spreads;
         let has_loops = matches!(
             bytes.len(),
-            ITERATOR_HEADER_BYTES | PATTERN_HEADER_BYTES | FOR_IN_HEADER_BYTES
+            ITERATOR_HEADER_BYTES
+                | PATTERN_HEADER_BYTES
+                | FOR_IN_HEADER_BYTES
+                | SPREAD_HEADER_BYTES
         );
-        let patterns = matches!(bytes.len(), PATTERN_HEADER_BYTES | FOR_IN_HEADER_BYTES);
+        let patterns = bytes.len() == PATTERN_HEADER_BYTES || has_for_in;
         if !protected && bytes.len() != HEADER_BYTES {
             return Err(corrupt("invalid async frame header length"));
         }
@@ -239,9 +281,15 @@ impl SuspendedHeader {
         } else {
             0
         };
+        let spread_count = if spreads {
+            u32_record(&bytes[121..125])?
+        } else {
+            0
+        };
         if loop_count > MAX_FOR_OF_LOOPS
+            || (spreads && !(1..=MAX_PENDING).contains(&spread_count))
             || for_in_count > MAX_FOR_OF_LOOPS
-            || (has_for_in && for_in_count == 0)
+            || (bytes.len() == FOR_IN_HEADER_BYTES && for_in_count == 0)
             || pattern_count > MAX_PENDING
             || reference_count > MAX_PENDING
             || (bytes.len() == ITERATOR_HEADER_BYTES && loop_count == 0)
@@ -275,6 +323,7 @@ impl SuspendedHeader {
             for_in_count,
             pattern_count,
             reference_count,
+            spread_count,
         };
         if header.function == 0
             || header.scope_count > MAX_SCOPES
@@ -282,7 +331,8 @@ impl SuspendedHeader {
             || header.saved_completion_count > MAX_COMPLETIONS
             || header.pending_count.is_some_and(|count| {
                 count > MAX_PENDING
-                    || count + loop_count + pattern_count + for_in_count > MAX_PENDING
+                    || count + loop_count + pattern_count + for_in_count + spread_count
+                        > MAX_PENDING
             })
         {
             return Err(corrupt("invalid async frame dimensions"));
@@ -304,6 +354,7 @@ impl SuspendedHeader {
         changes.extend((0..self.for_in_count).map(|index| Change::Delete(for_in_key(id, index))));
         changes.extend((0..self.loop_count).map(|index| Change::Delete(for_of_key(id, index))));
         changes.extend((0..self.pattern_count).map(|i| Change::Delete(pattern_key(id, i))));
+        changes.extend((0..self.spread_count).map(|i| Change::Delete(spread_key(id, i))));
         changes.extend((0..self.reference_count).map(|i| Change::Delete(reference_key(id, i))));
         changes
     }
@@ -322,10 +373,12 @@ impl Suspended {
             || self.loops.len() != self.header.loop_count as usize
             || self.patterns.len() != self.header.pattern_count as usize
             || self.references.len() != self.header.reference_count as usize
+            || self.spreads.len() != self.header.spread_count as usize
             || ((self.header.for_in_count != 0
                 || self.header.loop_count != 0
                 || self.header.pattern_count != 0
-                || self.header.reference_count != 0)
+                || self.header.reference_count != 0
+                || self.header.spread_count != 0)
                 && self.header.pending_count.is_none())
         {
             return Err(corrupt("async frame slot counts differ from header"));
@@ -382,6 +435,9 @@ impl Suspended {
             }
             changes.push(Change::Put(reference_key(id, index), bytes));
         }
+        for (index, slot) in (0..).zip(&self.spreads) {
+            changes.push(Change::Put(spread_key(id, index), slot.encode()?));
+        }
         for (index, live) in (0..).zip(&self.for_in) {
             changes.push(Change::Put(for_in_key(id, index), live.encode()?));
         }
@@ -406,7 +462,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         let profile = self.script_profile();
-        let size = if profile.has_for_in() {
+        let size = if profile.has_spread() {
+            SPREAD_HEADER_BYTES
+        } else if profile.has_for_in() {
             FOR_IN_HEADER_BYTES
         } else if profile.has_patterns() {
             PATTERN_HEADER_BYTES
@@ -421,7 +479,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         if record.len() != size
             && !(size >= ITERATOR_HEADER_BYTES && record.len() == PROTECTED_HEADER_BYTES)
             && !(size >= PATTERN_HEADER_BYTES && record.len() == ITERATOR_HEADER_BYTES)
-            && !(size == FOR_IN_HEADER_BYTES && record.len() == PATTERN_HEADER_BYTES)
+            && !(size >= FOR_IN_HEADER_BYTES && record.len() == PATTERN_HEADER_BYTES)
+            && !(size == SPREAD_HEADER_BYTES && record.len() == FOR_IN_HEADER_BYTES)
         {
             return Err(corrupt(
                 "async frame header does not match checkpoint format",
@@ -535,6 +594,19 @@ impl<G: StoreGroup> Heap<'_, G> {
             FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
         )?;
         Self::decode_open_iterator(record, acquire_offset)
+    }
+
+    pub(crate) fn continuation_spread(
+        &mut self,
+        id: ContinuationId,
+        slot: u32,
+    ) -> Result<SuspendedSpread, StoreError> {
+        require_continuation_id(id)?;
+        if !self.script_profile().has_spread() || slot >= MAX_PENDING {
+            return Err(corrupt("invalid continuation spread slot"));
+        }
+        let record = self.required_frame_record(spread_key(id, slot), SPREAD_SLOT_BYTES)?;
+        SuspendedSpread::decode(&record)
     }
 
     pub(crate) fn continuation_for_in(
@@ -872,6 +944,10 @@ fn reference_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-binding-reference/", id, index)
 }
 
+pub(crate) fn spread_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-spread/", id, index)
+}
+
 pub(crate) fn for_in_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-for-in/", id, index)
 }
@@ -906,6 +982,7 @@ mod tests {
                 for_in_count: 0,
                 pattern_count: 0,
                 reference_count: 0,
+                spread_count: 0,
             },
             receiver: Value::Object(global),
             scopes: vec![Some(global), None],
@@ -915,6 +992,7 @@ mod tests {
             pending: vec![],
             loops: vec![],
             for_in: vec![],
+            spreads: vec![],
             patterns: vec![],
             references: vec![],
         }

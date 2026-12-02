@@ -1,7 +1,7 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
 use crate::compiler::{
-    Binary, Binding, BindingMode, Op, ScriptProfile, TransferKind, Unary, UpdateMode,
+    Binary, Binding, BindingMode, Op, ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -170,6 +170,11 @@ pub(super) fn encode_code(
             ForInAcquire(_) => 0x53,
             ForInStep => 0x54,
             ForInRepeat => 0x55,
+            SpreadBegin(..) => 0x56,
+            SpreadAppend => 0x57,
+            SpreadIterate => 0x58,
+            SpreadHoles(_) => 0x59,
+            SpreadEnd => 0x5a,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -213,8 +218,17 @@ pub(super) fn encode_code(
                 bytes.push(UPDATE_MODES.iter().position(|item| item == mode).unwrap() as u8);
             }
             Array(n) | Call(n) | Construct(n) | MakeFunction(n) | EnterTry(n) | CatchEntry(n)
-            | FinallyEntry(n) | EndPhase(n) | Break(n) | Continue(n) => {
+            | FinallyEntry(n) | EndPhase(n) | Break(n) | Continue(n) | SpreadHoles(n) => {
                 bytes.extend_from_slice(&n.to_le_bytes())
+            }
+            SpreadBegin(kind, target) => {
+                bytes.push(match kind {
+                    SpreadKind::Call => 0,
+                    SpreadKind::Construct => 1,
+                    SpreadKind::Array => 2,
+                });
+                jumps.push((bytes.len(), *target as usize));
+                count(&mut bytes, 0);
             }
             ReceiveTransfer(index, kind) => {
                 bytes.extend_from_slice(&index.to_le_bytes());
@@ -480,7 +494,26 @@ pub(super) fn decode_code(
             0x53 if profile.has_for_in() => Op::ForInAcquire(r.u32()?),
             0x54 if profile.has_for_in() => Op::ForInStep,
             0x55 if profile.has_for_in() => Op::ForInRepeat,
-            0x32..=0x55 => return Err(WireError::Incompatible),
+            0x56 if profile.has_spread() => Op::SpreadBegin(
+                match r.byte()? {
+                    0 => SpreadKind::Call,
+                    1 => SpreadKind::Construct,
+                    2 => SpreadKind::Array,
+                    _ => return Err(WireError::Format),
+                },
+                r.u32()?,
+            ),
+            0x57 if profile.has_spread() => Op::SpreadAppend,
+            0x58 if profile.has_spread() => Op::SpreadIterate,
+            0x59 if profile.has_spread() => {
+                let holes = r.u32()?;
+                if holes == 0 {
+                    return Err(WireError::Format);
+                }
+                Op::SpreadHoles(holes)
+            }
+            0x5a if profile.has_spread() => Op::SpreadEnd,
+            0x32..=0x5a => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -491,7 +524,8 @@ pub(super) fn decode_code(
         | Op::JumpIfTrue(target)
         | Op::ForInAcquire(target)
         | Op::ForOfAcquire(target)
-        | Op::PatternAcquire(target) = op
+        | Op::PatternAcquire(target)
+        | Op::SpreadBegin(_, target) = op
         {
             *target = offsets
                 .binary_search(target)
@@ -499,4 +533,43 @@ pub(super) fn decode_code(
         }
     }
     Ok((ops, offsets))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spread_instruction_layout_and_immediates() {
+        let ops = [
+            Op::SpreadBegin(SpreadKind::Array, 5),
+            Op::Undefined,
+            Op::SpreadAppend,
+            Op::SpreadIterate,
+            Op::SpreadHoles(2),
+            Op::SpreadEnd,
+        ];
+        let (bytes, offsets) = encode_code(&ops, &BTreeMap::new()).unwrap();
+        // The matching end is at byte 14 in the wire image and instruction 5 in IR.
+        assert_eq!(
+            bytes,
+            [0x56, 2, 14, 0, 0, 0, 0x10, 0x57, 0x58, 0x59, 2, 0, 0, 0, 0x5a]
+        );
+        let profile = ScriptProfile::IterableSpread;
+        let decode = |bytes: &[u8]| decode_code(bytes, &[], &mut 0, profile);
+        assert_eq!(decode(&bytes), Ok((ops.to_vec(), offsets)));
+        assert_eq!(
+            decode_code(&bytes, &[], &mut 0, ScriptProfile::BoundFunctions),
+            Err(WireError::Incompatible)
+        );
+        for (at, byte, error) in [
+            (1, 3, WireError::Format),
+            (2, 13, WireError::ControlFlow),
+            (10, 0, WireError::Format),
+        ] {
+            let mut changed = bytes.clone();
+            changed[at] = byte;
+            assert_eq!(decode(&changed), Err(error));
+        }
+    }
 }

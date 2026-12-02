@@ -131,10 +131,13 @@ pub const FOR_IN_FORMAT: &str = "11";
 pub const REFLECTION_KEYS_FORMAT: &str = "12";
 /// Checkpoint format for durable bound functions.
 pub const BOUND_FUNCTIONS_FORMAT: &str = "13";
+/// Checkpoint format for synchronous iterable spread and suspended builders.
+pub const SPREAD_FORMAT: &str = "14";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
         Some(BOUND_FUNCTIONS_FORMAT) => BOUND_FUNCTIONS_FORMAT,
+        Some(SPREAD_FORMAT) => SPREAD_FORMAT,
         Some(REFLECTION_KEYS_FORMAT) => REFLECTION_KEYS_FORMAT,
         Some(FOR_IN_FORMAT) => FOR_IN_FORMAT,
         Some(PROMISE_METHODS_FORMAT) => PROMISE_METHODS_FORMAT,
@@ -302,6 +305,11 @@ pub trait StoreGroup {
 
     /// Select bound-function records at a fresh administrative safe point.
     fn enable_bound_functions_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select iterable spread at a fresh administrative safe point.
+    fn enable_spread_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 
