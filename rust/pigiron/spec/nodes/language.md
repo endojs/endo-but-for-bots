@@ -57,6 +57,8 @@ The [durable Set registry](../registries/script-durable-set.md) specifies profil
 construction, membership, iteration and persistence.
 The [Set composition registry](../registries/script-set-composition.md) adds
 the seven ECMAScript 2025 composition methods in profile 25.
+The [Native Errors registry](../registries/script-native-errors.md) adds profile 26
+construction, cause installation, canonical Error identity and persistence.
 
 ## Requirements
 

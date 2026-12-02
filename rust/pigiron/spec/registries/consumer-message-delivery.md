@@ -2,7 +2,7 @@
 id: consumer-message-delivery
 kind: registry
 target: rust
-depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-boxed-scalars, script-durable-set, script-set-composition, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
+depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-boxed-scalars, script-durable-set, script-set-composition, script-native-errors, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
 affects: [TURN-DELIVERY-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-PUBLISH-1, TURN-REPLAY-1, HEAP-ROOTS-1, HEAP-LAZY-1, HEAP-EXECUTION-1, REALM-CAPABILITY-1, REALM-REENTRY-1, AOT-RESTART-1, STORE-SNAPSHOT-1, STORE-COMMIT-1, STORE-FAILURE-1, STORE-COMPATIBILITY-1, STORE-POINT-LOOKUP-1, METER-SCHEDULE-1, METER-NATIVE-1, METER-RESOURCE-1, METER-BOUNDARY-1, METER-HOST-1, BROWSER-PARITY-1]
 ---
 
@@ -34,6 +34,7 @@ a compartment.
 | `23+consumer-invoke-1` | [Boxed Scalars (23)](script-boxed-scalars.md) | `pigiron-script-work-23` | `pigiron-script-work-23+consumer-invoke-1` |
 | `24+consumer-invoke-1` | [Durable Set (24)](script-durable-set.md) | `pigiron-script-work-24` | `pigiron-script-work-24+consumer-invoke-1` |
 | `25+consumer-invoke-1` | [Set Composition (25)](script-set-composition.md) | `pigiron-script-work-25` | `pigiron-script-work-25+consumer-invoke-1` |
+| `26+consumer-invoke-1` | [Native Errors (26)](script-native-errors.md) | `pigiron-script-work-26` | `pigiron-script-work-26+consumer-invoke-1` |
 
 The initial `NextHead` publishes the exact selected format with the lineage and issuance
 records described below.

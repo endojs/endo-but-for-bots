@@ -271,6 +271,8 @@ export interface NativeHarden<GuestValue> {
 
 The [persistent Script compartment registry](../registries/script-compartments.md) specifies
 operation ordering and integration vectors for checkpoint, async, and browser execution.
+The [Native Errors registry](../registries/script-native-errors.md) specifies shared
+error identities and their behavior across reopen in profile 26.
 
 ## Decisions
 
