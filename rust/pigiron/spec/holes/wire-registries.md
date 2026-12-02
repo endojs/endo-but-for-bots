@@ -28,6 +28,8 @@ The [Script wire](../registries/script-wire.md), [execution](../registries/scrip
 and [heap point records](../registries/heap-point-records.md) registries extend coverage to
 ordinary closures, lexical cells, compartment grants, byte storage and native Map lookups.
 The [Promise codec](../nodes/promise-codec.md) specifies records for pending reactions and jobs.
+The [closure checkpoint vectors](../registries/closure-checkpoint-vectors.md) define the
+artifact, retained closure and captured-cell comparisons for profile 26.
 Full v1 compatibility still requires the remaining instructions, builtin manifest, persistent
 continuation records and release-profile fuel vectors.
 
