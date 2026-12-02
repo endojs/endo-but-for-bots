@@ -2,7 +2,7 @@
 id: consumer-message-delivery
 kind: registry
 target: rust
-depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
+depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
 affects: [TURN-DELIVERY-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-PUBLISH-1, TURN-REPLAY-1, HEAP-ROOTS-1, HEAP-LAZY-1, HEAP-EXECUTION-1, REALM-CAPABILITY-1, REALM-REENTRY-1, AOT-RESTART-1, STORE-SNAPSHOT-1, STORE-COMMIT-1, STORE-FAILURE-1, STORE-COMPATIBILITY-1, STORE-POINT-LOOKUP-1, METER-SCHEDULE-1, METER-NATIVE-1, METER-RESOURCE-1, METER-BOUNDARY-1, METER-HOST-1, BROWSER-PARITY-1]
 ---
 
@@ -24,20 +24,30 @@ references.
 
 ## Compatibility
 
-Select checkpoint format `21+consumer-invoke-1` on a fresh administrative group before
-provisioning a compartment. The initial `NextHead` uses this exact format and publishes it
-with the lineage and issuance records described below.
-The format pairs the [Number Exponentiation Script profile](script-exponentiation.md) and
-its `pigiron-script-work-21` schedule with the host ingress defined here.
+Select one of these checkpoint formats on a fresh administrative group before provisioning
+a compartment.
+
+| Checkpoint format | Base Script profile | Script delivery work schedule | Resolver delivery work schedule |
+| --- | --- | --- | --- |
+| `21+consumer-invoke-1` | [Number Exponentiation (21)](script-exponentiation.md) | `pigiron-script-work-21` | `pigiron-script-work-21+consumer-invoke-1` |
+| `22+consumer-invoke-1` | [Number Bitwise (22)](script-bitwise.md) | `pigiron-script-work-22` | `pigiron-script-work-22+consumer-invoke-1` |
+
+The initial `NextHead` publishes the exact selected format with the lineage and issuance
+records described below.
+Open, commit and transfer recognize each complete tuple and preserve its exact format.
 The underlying Script profile ID, artifact ABI, feature mask, intrinsics and point record
 encodings retain their existing values.
+Both extended formats use exactly the same closed pin codec and lineage and issuance records.
 Parse the complete checkpoint format before using its base profile for the heap, compilation,
 admission, and executable verification.
-Existing Script deliveries, including their reported schedule, keep their original semantics.
-The `22` base format remains separate for the [Number Bitwise profile](script-bitwise.md).
-There is no upgrade path from an existing checkpoint in this increment.
-Older readers and readers lacking this extension return unsupported format before exposing
-any snapshot or transfer, including after the final pin is removed.
+The plain `21` and `22` formats continue to support Script deliveries with their existing
+schedules. Consumer ingress is available only on the two registered extended tuples.
+Readers treat unregistered combinations as unsupported.
+An existing group cannot switch base profiles or enable the extension.
+Existing checkpoints retain their selected format across publication and transfer, including
+after the final pin is removed.
+Readers that lack support for the selected format return unsupported format before exposing
+a snapshot or transfer.
 
 A Script delivery still selects an exact admitted source in an authorized compartment.
 The trusted compiler establishes the source-to-artifact binding and the executor verifies
@@ -212,8 +222,8 @@ Script association under the existing rules. Jobs newly queued by ingress carry 
 Script association from the host. Unresolved promises and suspended continuations can remain
 at quiescence.
 
-Report invocation fuel under `pigiron-script-work-21+consumer-invoke-1`. All amounts are
-checked `u64` fuel units. Debit the following under one delivery budget and discard the
+Report invocation fuel under the resolver delivery work schedule for the exact checkpoint
+format in the compatibility table. All amounts are checked `u64` fuel units. Debit the following under one delivery budget and discard the
 delivery on exhaustion without applying the failed debit.
 
 | Units | Debit before |
@@ -283,6 +293,10 @@ original IDs, order and bytes.
   and have the parent put it on its own global. Retain through the host-known parent origin. Verify that a reply resumes the saved child frame with its
   original globals and Script association. Reject a lexical-only name, accessor, ordinary
   function and bound wrapper without running guest code.
+- On a fresh `22+consumer-invoke-1` SQLite checkpoint, save an async continuation whose
+  first operation after the await applies a Number bitwise operator to the reply.
+  Cold-reopen and invoke the retained resolver with a typed Number. Verify the bitwise
+  result in the published bytes and the profile 22 resolver delivery work schedule.
 - Check fixed ingress thresholds with Number, empty String, a String containing isolated
   surrogates, and lengths 65,536 and 65,537. Include negative zero, positive and negative
   infinity, and distinct NaN bit patterns. Compare the exact scalar debit and the one-unit-short
