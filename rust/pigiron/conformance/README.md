@@ -142,8 +142,17 @@ satisfy an expected throw.
 ## Native and browser development results
 
 The pinned inventory contains 54,137 files and 103,719 variant or fixture records.
-The selector currently identifies 38,297 runnable variants, 64,542 exclusions, and 880
-unclassified variants awaiting review.
+The selector currently identifies 38,353 runnable variants, 64,571 exclusions, and 795
+unclassified variants awaiting review. A source-level review of 87 host-dependent cases
+admitted 56, excluded 29, and left two mixed species cases open.
+The other 793 outstanding cases concern runtime string compilation.
+
+At commit `8440021f6` the profile 6 native adapter attempted all 38,353 selected variants.
+It passed 88 parse negatives, returned unimplemented for 22,784 cases, and recorded
+15,481 harness failures. Of these, 15,435 stopped at the inherited `toString` assignment
+in the upstream `sta.js`, 44 reached the source limit, and two reached the artifact limit.
+On the 18-case `language-development` shard, Chrome matched the native outcomes case by
+case, with two passes, three unimplemented cases and 13 harness failures.
 
 The profile 2 and profile 3 native and headless Chrome 158.0.8127.37 `language-development` runs attempted
 the same 18 variants and agreed case by case.
@@ -161,7 +170,7 @@ The profile 5 adapter compiled the unmodified upstream `assert.js`, `sta.js` and
 With ordinary and async arrow lowering and verified early-error diagnostics, the full
 native run produced 88 passes, 22,747 unimplemented results, and 15,462 harness errors
 across the same 38,297 selected variants. All 88 passes were parse-negative cases.
-The first profile 6 native run against that selection produced the same totals.
+The first profile 6 native run against the earlier 38,297-case selection produced the same totals.
 Of the harness errors, 15,416 stopped in `sta.js` at its assignment to an inherited
 frozen `toString`. The rest reached a source limit (44) or artifact limit (2).
 The [open lockdown decision](../spec/decisions/prototype-overrides.md) records this
