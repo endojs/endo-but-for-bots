@@ -27,12 +27,12 @@ use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, S
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
     Head, StoreError, StoreGroup, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    TEMPLATE_LITERALS_FORMAT,
+    NEW_TARGET_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_bound_functions_compartment, create_compartment,
-    create_iterator_compartment, create_map_iteration_compartment,
-    create_template_literals_compartment, run_delivery, DeliveryProgress, Endowment,
+    create_iterator_compartment, create_map_iteration_compartment, create_new_target_compartment,
+    run_delivery, DeliveryProgress, Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -242,9 +242,9 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_bound_functions_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::BoundFunctions
         }
-        TEMPLATE_LITERALS_FORMAT => {
-            create_template_literals_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
-            ScriptProfile::TemplateLiterals
+        NEW_TARGET_FORMAT => {
+            create_new_target_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::NewTarget
         }
         _ => panic!("unrecognized fixture format {format}"),
     };
@@ -261,7 +261,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
         let artifact = compile_artifact_for_profile(UPDATE_ENTRY, profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
-    if matches!(format, BOUND_FUNCTIONS_FORMAT | TEMPLATE_LITERALS_FORMAT) {
+    if matches!(format, BOUND_FUNCTIONS_FORMAT | NEW_TARGET_FORMAT) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
             install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
@@ -318,7 +318,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
     if format == MAP_ITERATION_FORMAT {
         seed_key_histories(&mut heap, global, path);
     }
-    if matches!(format, BOUND_FUNCTIONS_FORMAT | TEMPLATE_LITERALS_FORMAT) {
+    if matches!(format, BOUND_FUNCTIONS_FORMAT | NEW_TARGET_FORMAT) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
                 .unwrap();
@@ -965,21 +965,15 @@ fn cold_bound_map_lookup_reads_the_same_records_at_both_scales() {
 }
 
 #[test]
-fn cold_bound_object_map_profile30_at_two_scales() {
+fn cold_bound_object_map_current_profile_at_two_scales() {
     // Advance this current-release fixture when its checkpoint tuple changes.
     // Keep the profile 13 case as the historical control.
     let mut previous = None;
     for size in [1_024, 1_000_000] {
         let fixture = Fixture::new();
-        fixture.profile_child("seed-objects", size, 0, "seed", TEMPLATE_LITERALS_FORMAT);
+        fixture.profile_child("seed-objects", size, 0, "seed", NEW_TARGET_FORMAT);
         let (value, marker) = fixture.expected(size / 2);
-        let result = fixture.profile_child(
-            "bound-object-hit",
-            size,
-            0,
-            "found",
-            TEMPLATE_LITERALS_FORMAT,
-        );
+        let result = fixture.profile_child("bound-object-hit", size, 0, "found", NEW_TARGET_FORMAT);
         check_output(&result, &marker.to_le_bytes());
         assert_eq!(
             result
@@ -995,7 +989,7 @@ fn cold_bound_object_map_profile30_at_two_scales() {
             assert_eq!(counts, small, "logical point reads, bytes and guest fuel");
         }
         previous = Some(counts.to_owned());
-        println!("profile 30 bound Map.get at {size}: {counts}");
+        println!("profile {NEW_TARGET_FORMAT} bound Map.get at {size}: {counts}");
     }
 }
 
@@ -1257,7 +1251,7 @@ struct Observed<'a, G> {
 
 impl<G: StoreGroup> Observed<'_, G> {
     fn record_read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
-        if self.trace.format == TEMPLATE_LITERALS_FORMAT
+        if self.trace.format == NEW_TARGET_FORMAT
             && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1284,14 +1278,12 @@ impl<G: StoreGroup> Observed<'_, G> {
         }
         if class == "entry" && self.trace.phase != "control" {
             assert_eq!(Some(identity_in(key)), self.trace.map);
-            let prefix_bytes = if matches!(
-                self.trace.format,
-                MAP_ITERATION_FORMAT | TEMPLATE_LITERALS_FORMAT
-            ) {
-                17
-            } else {
-                9
-            };
+            let prefix_bytes =
+                if matches!(self.trace.format, MAP_ITERATION_FORMAT | NEW_TARGET_FORMAT) {
+                    17
+                } else {
+                    9
+                };
             assert_eq!(
                 key.key.len(),
                 prefix_bytes + 9,
@@ -1672,7 +1664,7 @@ fn update_child(
 fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &str) {
     let mut trace = Trace {
         phase: "discover",
-        format: TEMPLATE_LITERALS_FORMAT,
+        format: NEW_TARGET_FORMAT,
         ..Trace::default()
     };
     let mut group = Observed {
@@ -1697,11 +1689,11 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
     else {
         panic!("saved Map.get did not quiesce")
     };
-    assert_eq!(fuel.schedule, ScriptProfile::TemplateLiterals.schedule());
+    assert_eq!(fuel.schedule, ScriptProfile::NewTarget.schedule());
     assert!(store.batch(&before, revision).unwrap().is_none());
     group.trace.phase = "publish";
     assert!(matches!(
-        group.commit(next(revision, TEMPLATE_LITERALS_FORMAT), &[]),
+        group.commit(next(revision, NEW_TARGET_FORMAT), &[]),
         Publication::Committed(_)
     ));
     let head = store.snapshot().unwrap().unwrap();
