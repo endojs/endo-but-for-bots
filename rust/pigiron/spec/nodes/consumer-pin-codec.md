@@ -83,8 +83,9 @@ pub fn decode_issued(bytes: &[u8]) -> Option<u128>;
 
 ## Decisions
 
-The [consumer message registry](../registries/consumer-message-delivery.md) assigns the
-byte layouts in the consumer invocation format and defines how the embedding uses each field.
+The [pin format decision](../decisions/consumer-pin-format.md) records the key, metadata,
+record and bounded-work conventions. The [consumer message registry](../registries/consumer-message-delivery.md)
+defines how the embedding uses each field.
 
 ## Open questions
 

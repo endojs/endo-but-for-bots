@@ -1,6 +1,6 @@
 {
   "id": "consumer-pin-codec",
-  "nodeHash": "ed89c30207f99b052a70baa279001f2db557b039a9290604f4f1a016a6efb28d",
+  "nodeHash": "2aeaf47b72eeef794df1d00cab74809f93da25192d26765cb57d244269329e0f",
   "requirements": {
     "PIN-CODEC-BOUNDS-1": "ccf7c9cf15ed02ee00f938616d2e99a54afc969903ce0f16b019ae125c754b3f",
     "PIN-CODEC-KEY-1": "2b5f78a7162e64158a86573b4cca3c599a2e31d094e8ab7607717bba9ca723a9",
@@ -10,7 +10,7 @@
   "sections": {
     "contract": "2a78f1b8673e1d7fa4a94036385b5bbcab6a01de9bccffd1b3813e83ce5e7b2e",
     "vectors": "bc03bd7feac19870d2e988eed2c9f29a6d5407b9925ab6462379e54a70df2628",
-    "other": "8e8891b73a68cf39d3568961342bafdbb744daca8564cc06110efe74ecc56cb8"
+    "other": "499f7190d6a12cc567b77f9ad9f8b20d0327c98896fce6836707ce825cad8ba7"
   },
   "deps": {},
   "constraints": {
@@ -24,7 +24,7 @@
     "Cargo.toml": "fa12d4361836fd1d2d16791a918a9be2f32bd8c2359786795db1cf1f5dc33750",
     "check/adv-wire-boundaries.rs": "42b83c98d15f83be3f7b74407be59a76a8626509392fa458b60bc39ce511af98",
     "check/checks.rs": "a015862ab503ef06d359d0a3f7c3b0734f4a1a86228b3754536b82e575407e79",
-    "check/inputs.sha256": "41c4aaf29040559b26983858407d3d3d4d714ab6cd1bb9b19a540db56ef52aa4",
+    "check/inputs.sha256": "33728825dc2eced91a012f587b2902aec5fd154485f058d2d783b343f59b36d0",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "cfb49e01f8309b3df31705057d2d9f0f4db5a945ca0d5db966b9bc9561f81d08"
   },
