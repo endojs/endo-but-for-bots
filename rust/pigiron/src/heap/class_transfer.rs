@@ -15,7 +15,13 @@ use super::{
         CLASS_MEMBER_PREFIX,
     },
     continuation::{GeneratorHeader, SuspendedHeader},
-    corrupt, u64_record, ObjectId,
+    corrupt,
+    derived::{
+        derived_binding_key, derived_heritage_key, derived_heritage_owner_key, SavedHeritage,
+        DERIVED_ARROW_PREFIX, DERIVED_BINDING_PREFIX, DERIVED_HERITAGE_OWNER_PREFIX,
+        DERIVED_HERITAGE_PREFIX, DERIVED_SCOPE_TAG,
+    },
+    object_key, u64_record, ObjectId,
 };
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
@@ -26,6 +32,42 @@ use crate::{
 type Points = BTreeMap<PointKey, Vec<u8>>;
 const ASYNC_FRAME: &[u8] = b"script-async-frame/";
 const GENERATOR_FRAME: &[u8] = b"script-generator-frame/";
+
+#[derive(Clone, Copy)]
+enum ClassPoint {
+    Constructor,
+    Member,
+    Builder,
+    BuilderOwner,
+    Binding,
+    ReceiverArrow,
+    Heritage,
+    HeritageOwner,
+}
+
+impl ClassPoint {
+    fn recognize(key: &[u8]) -> Option<(Self, &[u8])> {
+        [
+            (Self::Constructor, CLASS_CONSTRUCTOR_PREFIX),
+            (Self::Member, CLASS_MEMBER_PREFIX),
+            (Self::Builder, CLASS_BUILDER_PREFIX),
+            (Self::BuilderOwner, CLASS_BUILDER_OWNER_PREFIX),
+            (Self::Binding, DERIVED_BINDING_PREFIX),
+            (Self::ReceiverArrow, DERIVED_ARROW_PREFIX),
+            (Self::Heritage, DERIVED_HERITAGE_PREFIX),
+            (Self::HeritageOwner, DERIVED_HERITAGE_OWNER_PREFIX),
+        ]
+        .into_iter()
+        .find_map(|(family, prefix)| key.strip_prefix(prefix).map(|suffix| (family, suffix)))
+    }
+
+    fn requires_derived(self) -> bool {
+        matches!(
+            self,
+            Self::Binding | Self::ReceiverArrow | Self::Heritage | Self::HeritageOwner
+        )
+    }
+}
 
 fn record(points: &Points, key: PointKey) -> Result<&[u8], StoreError> {
     points
@@ -54,13 +96,12 @@ fn check_object(id: ObjectId, frontier: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn validate_owner(
+fn frame_slot_offset(
     points: &Points,
-    constructor: ObjectId,
     owner: ClassBuilderOwner,
     async_frontier: u64,
     object_frontier: u64,
-) -> Result<(u32, u32), StoreError> {
+) -> Result<u32, StoreError> {
     let (prefix, frontier) = if owner.kind == 0 {
         (ASYNC_FRAME, async_frontier)
     } else {
@@ -86,6 +127,17 @@ fn validate_owner(
     if count.is_none_or(|count| owner.slot >= count) {
         return Err(corrupt("class builder slot exceeds transferred frame"));
     }
+    Ok(offset)
+}
+
+fn validate_owner(
+    points: &Points,
+    constructor: ObjectId,
+    owner: ClassBuilderOwner,
+    async_frontier: u64,
+    object_frontier: u64,
+) -> Result<(u32, u32), StoreError> {
+    let offset = frame_slot_offset(points, owner, async_frontier, object_frontier)?;
     let slot = ClassBuilder::decode(record(
         points,
         class_builder_key(owner.kind, owner.id, owner.slot),
@@ -119,22 +171,26 @@ pub(crate) fn validate_transfer(
     let mut member_sites = BTreeMap::<ObjectId, BTreeSet<u32>>::new();
     let mut suspended = BTreeMap::new();
     for (key, bytes) in points {
-        let families = [
-            CLASS_CONSTRUCTOR_PREFIX,
-            CLASS_MEMBER_PREFIX,
-            CLASS_BUILDER_PREFIX,
-            CLASS_BUILDER_OWNER_PREFIX,
-        ];
-        if let Some((family, suffix)) = families
-            .iter()
-            .enumerate()
-            .find_map(|(index, prefix)| key.key.strip_prefix(*prefix).map(|suffix| (index, suffix)))
+        if key.space == Space::Heap
+            && key.key.first() == Some(&1)
+            && bytes.first() == Some(&DERIVED_SCOPE_TAG)
         {
-            if !enabled || key.space != Space::Execution {
+            let scope = ObjectId::read(&key.key[1..])?;
+            if !profile.supports_derived_classes() || bytes.as_slice() != [DERIVED_SCOPE_TAG] {
+                return Err(corrupt("unavailable derived activation scope"));
+            }
+            check_object(scope, object_frontier)?;
+            record(points, derived_binding_key(scope))?;
+        }
+        if let Some((family, suffix)) = ClassPoint::recognize(&key.key) {
+            if !enabled
+                || key.space != Space::Execution
+                || family.requires_derived() && !profile.supports_derived_classes()
+            {
                 return Err(corrupt("unavailable class point in transfer"));
             }
             match family {
-                0 => {
+                ClassPoint::Constructor => {
                     let id = ObjectId::read(suffix)?;
                     let class = ClassConstructor::decode(bytes)?;
                     check_object(id, object_frontier)?;
@@ -150,7 +206,7 @@ pub(crate) fn validate_transfer(
                         return Err(corrupt("class ownership disagrees with lifecycle"));
                     }
                 }
-                1 => {
+                ClassPoint::Member => {
                     let id = ObjectId::read(suffix)?;
                     let member = ClassMember::decode(bytes)?;
                     check_object(id, object_frontier)?;
@@ -164,7 +220,7 @@ pub(crate) fn validate_transfer(
                         return Err(corrupt("duplicate transferred class member association"));
                     }
                 }
-                2 => {
+                ClassPoint::Builder => {
                     let owner = ClassBuilderOwner::decode(suffix)?;
                     let slot = ClassBuilder::decode(bytes)?;
                     let reverse = record(points, class_builder_owner_key(slot.constructor))?;
@@ -172,7 +228,7 @@ pub(crate) fn validate_transfer(
                         return Err(corrupt("orphan or duplicate transferred class builder"));
                     }
                 }
-                3 => {
+                ClassPoint::BuilderOwner => {
                     let id = ObjectId::read(suffix)?;
                     let owner = ClassBuilderOwner::decode(bytes)?;
                     record(points, class_constructor_key(id))?;
@@ -180,7 +236,47 @@ pub(crate) fn validate_transfer(
                         validate_owner(points, id, owner, async_frontier, object_frontier)?;
                     suspended.insert(id, progress);
                 }
-                _ => unreachable!(),
+                ClassPoint::Binding => {
+                    let scope = ObjectId::read(suffix)?;
+                    check_object(scope, object_frontier)?;
+                    if record(points, object_key(scope, 1))? != [DERIVED_SCOPE_TAG] {
+                        return Err(corrupt("receiver binding on an untagged scope"));
+                    }
+                    crate::vm::class_transfer::validate_derived_binding_transfer(
+                        view, scope, profile, &mut cache,
+                    )?;
+                }
+                ClassPoint::ReceiverArrow => {
+                    let arrow = ObjectId::read(suffix)?;
+                    check_object(arrow, object_frontier)?;
+                    record(points, closure_key(arrow))?;
+                    record(points, derived_binding_key(ObjectId::read(bytes)?))?;
+                }
+                ClassPoint::Heritage => {
+                    let owner = ClassBuilderOwner::decode(suffix)?;
+                    let slot = SavedHeritage::decode(bytes)?;
+                    check_object(slot.scope, object_frontier)?;
+                    let offset = frame_slot_offset(points, owner, async_frontier, object_frontier)?;
+                    let reverse = record(points, derived_heritage_owner_key(slot.scope))?;
+                    if owner != ClassBuilderOwner::decode(reverse)?
+                        || slot.opener >= offset
+                        || !class_objects.insert(slot.scope)
+                        || points.contains_key(&class_builder_key(owner.kind, owner.id, owner.slot))
+                    {
+                        return Err(corrupt(
+                            "inconsistent suspended heritage ownership or stage",
+                        ));
+                    }
+                }
+                ClassPoint::HeritageOwner => {
+                    let scope = ObjectId::read(suffix)?;
+                    let owner = ClassBuilderOwner::decode(bytes)?;
+                    let forward =
+                        SavedHeritage::decode(record(points, derived_heritage_key(owner))?)?;
+                    if forward.scope != scope {
+                        return Err(corrupt("orphan suspended heritage owner"));
+                    }
+                }
             }
         } else if enabled && key.space == Space::Execution {
             if let Some(suffix) = key.key.strip_prefix(ASYNC_FRAME) {

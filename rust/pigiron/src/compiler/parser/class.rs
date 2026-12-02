@@ -10,6 +10,7 @@ pub(super) struct ClassDefinition {
     name: ClassName,
     constructor: u32,
     members: Vec<ClassMember>,
+    heritage: Option<Box<Expr>>,
 }
 
 struct ClassMember {
@@ -56,14 +57,40 @@ impl Parser {
     }
 
     pub(super) fn class_definition(&mut self, binding: Option<String>) -> Parsed<Expr> {
-        if self.is("extends") {
+        let derived = self.eat("extends");
+        if derived && !self.profile.supports_derived_classes() {
             return Err(Unsupported);
         }
+        // Reserve the constructor before heritage and member expressions.
+        let role = if derived {
+            ClassRole::DefaultDerivedConstructor
+        } else {
+            ClassRole::DefaultConstructor
+        };
+        let constructor = self.reserve_function(Some(role));
+        let heritage = if derived {
+            let expression = self.nested(Self::prefix).map_err(class_error)?;
+            if !expression.grouped
+                && matches!(
+                    expression.form,
+                    Form::Unary(..)
+                        | Form::Update(..)
+                        | Form::Await(..)
+                        | Form::Delete(..)
+                        | Form::DeleteValue(..)
+                        | Form::SuperDelete(..)
+                )
+            {
+                return Err(ClassSyntax);
+            }
+            Some(Box::new(
+                self.suffix(expression, true).map_err(class_error)?,
+            ))
+        } else {
+            None
+        };
         self.expect("{").map_err(class_error)?;
 
-        // Reserve the constructor before parsing elements, including any entries
-        // produced by computed names or explicit constructor parameters.
-        let constructor = self.reserve_function(Some(ClassRole::DefaultConstructor));
         self.functions[(constructor - 1) as usize].ops = vec![
             Op::InstantiateBody(Vec::new(), Vec::new(), Vec::new()),
             Op::Undefined,
@@ -71,7 +98,7 @@ impl Parser {
         ];
         let mut explicit_constructor = false;
         let mut members = Vec::new();
-        let mut depth = 0;
+        let mut depth = heritage.as_ref().map_or(0, |expression| expression.depth);
         while !self.eat("}") {
             if self.eat(";") {
                 continue;
@@ -137,6 +164,7 @@ impl Parser {
                 name: ClassName::Binding,
                 constructor,
                 members,
+                heritage,
             }),
             depth,
         )
@@ -212,12 +240,31 @@ impl Parser {
     }
 
     pub(super) fn lower_class(&mut self, class: ClassDefinition) {
-        let begin = self.jump(Op::ClassBegin {
-            end: 0,
-            constructor: class.constructor,
-            binding: class.binding,
-            name: class.name,
-        });
+        let begin = if let Some(heritage) = class.heritage {
+            let begin = self.jump(Op::DerivedClassBegin {
+                end: 0,
+                constructor: class.constructor,
+                binding: class.binding,
+                name: class.name,
+                heritage: 0,
+            });
+            self.lower(*heritage);
+            self.keep_private_finish_sequential(begin);
+            let commit = self.ops.len() as u32;
+            let Op::DerivedClassBegin { heritage, .. } = &mut self.ops[begin] else {
+                unreachable!()
+            };
+            *heritage = commit;
+            self.ops.push(Op::DerivedClassHeritage);
+            begin
+        } else {
+            self.jump(Op::ClassBegin {
+                end: 0,
+                constructor: class.constructor,
+                binding: class.binding,
+                name: class.name,
+            })
+        };
         for ClassMember {
             key,
             is_static,

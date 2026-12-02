@@ -63,6 +63,7 @@ const coldReadPrefix = {
   'uint8array-iteration': framePrefix,
   'base-classes': framePrefix,
   'new-target': framePrefix,
+  'derived-classes': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -636,6 +637,7 @@ try {
                 'uint8array-iteration',
                 'base-classes',
                 'new-target',
+                'derived-classes',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -784,6 +786,7 @@ try {
           'uint8array-iteration',
           'base-classes',
           'new-target',
+          'derived-classes',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -838,6 +841,7 @@ try {
           'uint8array-iteration',
           'base-classes',
           'new-target',
+          'derived-classes',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1157,6 +1161,7 @@ try {
                   'uint8array-iteration',
                   'base-classes',
                   'new-target',
+                  'derived-classes',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1182,6 +1187,7 @@ try {
           'uint8array-iteration': 1,
           'base-classes': 1,
           'new-target': 1,
+          'derived-classes': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1229,6 +1235,7 @@ try {
             'uint8array-iteration',
             'base-classes',
             'new-target',
+            'derived-classes',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

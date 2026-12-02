@@ -774,10 +774,50 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
+    pub(in crate::vm) fn distinct_native_target(&self, callee: &Value, new_target: &Value) -> bool {
+        self.profile.supports_derived_classes()
+            && !super::new_target::same_target(callee, new_target)
+    }
+
+    pub(in crate::vm) fn native_allocation_prototype(
+        &mut self,
+        new_target: &Value,
+        fallback: &str,
+    ) -> VmResult<Value> {
+        self.charge(1)?;
+        let prototype = self.get_property_with_edges(new_target, &key_units("prototype"), true)?;
+        Ok(match prototype {
+            Value::Object(_) | Value::Native(_) => prototype,
+            // All authenticated constructor realms share this frozen intrinsic table.
+            _ => self.realm_intrinsic(fallback),
+        })
+    }
+
+    pub(in crate::vm) fn install_native_prototype(
+        &mut self,
+        receiver: ObjectId,
+        prototype: Option<&Value>,
+        default: &str,
+    ) -> VmResult<()> {
+        if let Some(prototype) = prototype {
+            if *prototype != self.realm_intrinsic(default) {
+                self.charge(1)?;
+                self.write_binding_prototype(receiver, prototype)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn is_constructor(&mut self, constructor: &Value) -> VmResult<bool> {
         match constructor {
             Value::Native(native) => {
                 self.check_native(*native)?;
+                if self.profile.supports_derived_classes() {
+                    return Ok(crate::heap::arrow_new_target::is_manifest_constructor(
+                        *native,
+                        self.profile,
+                    ));
+                }
                 Ok(match native {
                     Native::Promise
                     | Native::Map
@@ -861,6 +901,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         new_target: &Value,
         args: &[Value],
     ) -> VmResult<Value> {
+        let canonical;
+        let callee = if self.profile.supports_derived_classes() {
+            if let Value::Native(native) = callee {
+                self.check_native(*native)?;
+                canonical = Value::Native(
+                    native
+                        .intrinsic_identity()
+                        .map_or(*native, Native::from_manifest_id),
+                );
+                &canonical
+            } else {
+                callee
+            }
+        } else {
+            callee
+        };
         if self.profile.has_bindings() {
             match callee {
                 Value::Object(id) => {
@@ -887,7 +943,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     if self.heap.is_compartment_constructor(*id)? {
                         return self.with_call_depth(|vm| {
                             vm.charge(1)?;
-                            vm.construct_compartment(new_target, args)
+                            vm.construct_compartment(callee, new_target, args)
                         });
                     }
                     return self.construct_function(*id, new_target, args);
@@ -942,6 +998,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         match native {
             Native::Map => {
+                if let ConstructorArgument::Guest(args) = input {
+                    if self.distinct_native_target(callee, new_target) {
+                        return self.construct_distinct_map(new_target, argument(args, 0));
+                    }
+                }
                 let map = self.heap.allocate(ObjectKind::Map)?;
                 match input {
                     ConstructorArgument::Guest([] | [Value::Undefined | Value::Null, ..]) => {}
@@ -978,7 +1039,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Object(map))
             }
             Native::Uint8Array => match input {
-                ConstructorArgument::Guest(args) => self.construct_bytes(args),
+                ConstructorArgument::Guest(args) => {
+                    let target = self
+                        .distinct_native_target(callee, new_target)
+                        .then_some(new_target);
+                    self.construct_bytes(target, args)
+                }
                 ConstructorArgument::CapabilityExecutor => {
                     // The built-in executor has length 2 and no indexed properties.
                     self.charge_byte_allocation(2)?;
@@ -987,7 +1053,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             },
             Native::Promise => match input {
-                ConstructorArgument::Guest(args) => self.construct_promise(argument(args, 0)),
+                ConstructorArgument::Guest(args) => {
+                    let target = self
+                        .distinct_native_target(callee, new_target)
+                        .then_some(new_target);
+                    self.construct_promise(target, argument(args, 0))
+                }
                 ConstructorArgument::CapabilityExecutor => Err(invalid_code(
                     "intrinsic Promise species uses a native capability",
                 )),
@@ -1002,27 +1073,59 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn construct_bytes(&mut self, args: &[Value]) -> VmResult<Value> {
+    fn construct_distinct_map(&mut self, target: &Value, iterable: &Value) -> VmResult<Value> {
+        let prototype = self.native_allocation_prototype(target, "Map.prototype")?;
+        let map = self.heap.allocate(ObjectKind::Map)?;
+        self.install_native_prototype(map, Some(&prototype), "Map.prototype")?;
+        let map = Value::Object(map);
+        if matches!(iterable, Value::Undefined | Value::Null) {
+            return Ok(map);
+        }
+        let adder = self.iterator_get(&map, &super::realm::PropertyKey::from("set"))?;
+        if !self.is_callable(&adder)? {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let mut iterator = self.get_iterator(iterable)?;
+        while let Some(entry) = self.iterator_step_value(&mut iterator)? {
+            let result = (|| {
+                if !matches!(entry, Value::Object(_) | Value::Native(_)) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let key = self.iterator_get(&entry, &super::realm::PropertyKey::from("0"))?;
+                let value = self.iterator_get(&entry, &super::realm::PropertyKey::from("1"))?;
+                self.call(&map, &adder, &[key, value])?;
+                Ok(())
+            })();
+            if let Err(stop) = result {
+                return self.iterator_close(&mut iterator, Err(stop));
+            }
+        }
+        Ok(map)
+    }
+
+    fn construct_bytes(&mut self, target: Option<&Value>, args: &[Value]) -> VmResult<Value> {
         let input = argument(args, 0);
         if let Value::Object(source) = input {
+            let prototype = target
+                .map(|target| self.native_allocation_prototype(target, "Uint8Array.prototype"))
+                .transpose()?;
             let length = match self.heap.kind(*source)? {
                 ObjectKind::Uint8Array => {
                     let length = self.heap.uint8_length(*source)?;
                     self.charge_byte_allocation(length)?;
                     let bytes = self.heap.uint8_bytes(*source)?;
                     let id = self.heap.allocate_uint8_bytes(&bytes)?;
+                    self.install_native_prototype(id, prototype.as_ref(), "Uint8Array.prototype")?;
                     return Ok(Value::Object(id));
                 }
                 ObjectKind::Array => {
-                    let Value::Number(length) =
-                        self.heap.get_property(*source, &key_units("length"))?
-                    else {
-                        return Err(super::invalid_code("invalid array length"));
-                    };
-                    length as u32
+                    if let Some(prototype) = prototype.as_ref() {
+                        return self.construct_uint8_from_array(*source, input, prototype);
+                    }
+                    self.byte_input_array_length(*source)?
                 }
                 ObjectKind::ArrayBuffer if self.profile.has_iterators() => {
-                    return self.construct_buffer_view(*source, args)
+                    return self.construct_buffer_view(*source, prototype.as_ref(), args)
                 }
                 _ => return Err(Stop::UNSUPPORTED),
             };
@@ -1046,14 +1149,90 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .map(|value| self.number(value).map(byte))
                 .collect::<VmResult<_>>()?;
             let id = self.heap.allocate_uint8_bytes(&bytes)?;
+            self.install_native_prototype(id, prototype.as_ref(), "Uint8Array.prototype")?;
             return Ok(Value::Object(id));
         }
+        if let Some(target) = target {
+            if matches!(input, Value::Native(_)) {
+                self.native_allocation_prototype(target, "Uint8Array.prototype")?;
+                return Err(Stop::UNSUPPORTED);
+            }
+        }
         let length = self.coerce_byte_index(input)?;
+        let prototype = target
+            .map(|target| self.native_allocation_prototype(target, "Uint8Array.prototype"))
+            .transpose()?;
         let length = self.byte_allocation_length(length)?;
-        Ok(Value::Object(self.heap.allocate_uint8_array(length)?))
+        let view = self.heap.allocate_uint8_array(length)?;
+        self.install_native_prototype(view, prototype.as_ref(), "Uint8Array.prototype")?;
+        Ok(Value::Object(view))
     }
 
-    fn construct_buffer_view(&mut self, buffer: ObjectId, args: &[Value]) -> VmResult<Value> {
+    fn byte_input_array_length(&mut self, source: ObjectId) -> VmResult<u32> {
+        let Value::Number(length) = self.heap.get_property(source, &key_units("length"))? else {
+            return Err(invalid_code("invalid array length"));
+        };
+        Ok(length as u32)
+    }
+
+    fn construct_uint8_from_array(
+        &mut self,
+        source: ObjectId,
+        input: &Value,
+        prototype: &Value,
+    ) -> VmResult<Value> {
+        let method = self.iterator_get_method(input, &self.well_known_key("iterator")?)?;
+        let (length, values) = if let Some(method) = method {
+            self.charge(1)?;
+            let iterator = self.call(input, &method, &[])?;
+            let mut iterator = self.get_iterator_direct(iterator)?;
+            let mut values = Vec::new();
+            let mut string_units = 0;
+            while let Some(value) = self.iterator_step_value(&mut iterator)? {
+                if values.len() == MAX_VIEW_BYTES as usize {
+                    return Err(Stop::Resource("view-bytes"));
+                }
+                self.charge(1)?;
+                if let Value::String(units) = &value {
+                    string_units += units.len();
+                    if string_units > MAX_INITIALIZER_STRING_UNITS {
+                        return Err(Stop::Resource("initializer-string-code-units"));
+                    }
+                    self.charge_units(units.len())?;
+                }
+                values.push(value);
+            }
+            (values.len() as u32, Some(values))
+        } else {
+            (self.byte_input_array_length(source)?, None)
+        };
+        self.charge_byte_allocation(length)?;
+        if values.is_none() {
+            self.charge(u64::from(length))?;
+        }
+        let view = self.heap.allocate_uint8_array(length)?;
+        self.install_native_prototype(view, Some(prototype), "Uint8Array.prototype")?;
+        let mut bytes = Vec::with_capacity(length as usize);
+        if let Some(values) = values {
+            for value in values {
+                bytes.push(byte(self.number(&value)?));
+            }
+        } else {
+            for index in 0..length {
+                let value = self.get_property(input, &key_units(&index.to_string()))?;
+                bytes.push(byte(self.number(&value)?));
+            }
+        }
+        self.heap.initialize_uint8_bytes(view, &bytes)?;
+        Ok(Value::Object(view))
+    }
+
+    fn construct_buffer_view(
+        &mut self,
+        buffer: ObjectId,
+        prototype: Option<&Value>,
+        args: &[Value],
+    ) -> VmResult<Value> {
         let offset = self.coerce_byte_index(argument(args, 1))?;
         let length = match argument(args, 2) {
             Value::Undefined => None,
@@ -1068,10 +1247,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         let view = self
             .heap
             .allocate_uint8_view(buffer, offset as u32, length as u32)?;
+        self.install_native_prototype(view, prototype, "Uint8Array.prototype")?;
         Ok(Value::Object(view))
     }
 
-    pub(super) fn construct_array_buffer(&mut self, args: &[Value]) -> VmResult<Value> {
+    pub(super) fn construct_array_buffer(
+        &mut self,
+        target: Option<&Value>,
+        args: &[Value],
+    ) -> VmResult<Value> {
         let length = self.coerce_byte_index(argument(args, 0))?;
         let options = argument(args, 1);
         if matches!(options, Value::Object(_) | Value::Native(_)) {
@@ -1083,8 +1267,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(Stop::UNSUPPORTED);
             }
         }
+        let prototype = target
+            .map(|target| self.native_allocation_prototype(target, "ArrayBuffer.prototype"))
+            .transpose()?;
         let length = self.byte_allocation_length(length)?;
-        Ok(Value::Object(self.heap.allocate_array_buffer(length)?))
+        let buffer = self.heap.allocate_array_buffer(length)?;
+        self.install_native_prototype(buffer, prototype.as_ref(), "ArrayBuffer.prototype")?;
+        Ok(Value::Object(buffer))
     }
 
     fn coerce_byte_index(&mut self, value: &Value) -> VmResult<f64> {
@@ -1112,3 +1301,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge_units(length as usize)
     }
 }
+
+#[cfg(test)]
+#[path = "native_constructor_tests.rs"]
+mod native_constructor_tests;

@@ -283,7 +283,7 @@ impl From<&str> for Value {
 // generated graph inserts, removes or rearranges an unrelated entry.
 pub(super) const MAX_MANIFEST_NAME_BYTES: usize = 128;
 pub(super) const MAX_REFERENCE_BYTES: usize = 2 + MAX_MANIFEST_NAME_BYTES;
-const INTRINSIC_SELECTOR: u8 = 17;
+pub(super) const INTRINSIC_SELECTOR: u8 = 17;
 
 pub(super) fn encode_intrinsic_reference(id: ManifestId) -> Vec<u8> {
     let mut record = vec![7, INTRINSIC_SELECTOR];

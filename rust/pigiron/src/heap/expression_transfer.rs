@@ -284,7 +284,7 @@ impl<'a> ExpressionTransfer<'a> {
 
     fn check_values(&mut self, id: u64, h: SpreadHeader) -> Result<(), StoreError> {
         let mut left = h.bytes as usize;
-        if h.kind != SpreadKind::Array {
+        if matches!(h.kind, SpreadKind::Call | SpreadKind::Construct) {
             self.check_value(
                 self.read(spread_key(SPREAD_CALLEE_PREFIX, id, None))?,
                 &mut left,

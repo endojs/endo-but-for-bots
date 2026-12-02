@@ -235,6 +235,9 @@ pub fn initialize_consumer_for_profile(
             group.enable_base_classes_consumer_message_delivery_format()?
         }
         ScriptProfile::NewTarget => group.enable_new_target_consumer_message_delivery_format()?,
+        ScriptProfile::DerivedClasses => {
+            group.enable_derived_classes_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

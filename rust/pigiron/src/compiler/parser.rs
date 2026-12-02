@@ -47,6 +47,7 @@ enum Form {
     Name(String),
     Member(Box<Expr>, Box<Expr>),
     SuperMember(Box<Expr>),
+    SuperCall(Vec<ListItem>),
     SuperDelete(Box<Expr>),
     OptionalChain,
     Delete(Box<Expr>, Box<Expr>),
@@ -266,6 +267,7 @@ pub(super) struct Parser {
     function_depth: usize,
     new_target_allowed: bool,
     super_allowed: bool,
+    derived_receiver: bool,
     formal_await_forbidden: bool,
     await_allowed: bool,
     yield_allowed: bool,
@@ -309,6 +311,7 @@ impl Parser {
             function_depth: 0,
             new_target_allowed: false,
             super_allowed: false,
+            derived_receiver: false,
             formal_await_forbidden: false,
             await_allowed: false,
             yield_allowed: false,
@@ -675,21 +678,30 @@ impl Parser {
     }
 
     fn relocate_branches(ops: &mut [Op], offset: usize, count: u32) {
+        let relocate = |target: &mut u32| {
+            if *target != BREAK_TARGET && (*target as usize) >= offset {
+                *target += count;
+            }
+        };
         for op in ops {
-            if let Op::Jump(target)
-            | Op::JumpIfFalse(target)
-            | Op::JumpIfTrue(target)
-            | Op::JumpIfNotNullish(target)
-            | Op::ForInAcquire(target)
-            | Op::ForOfAcquire(target)
-            | Op::PatternAcquire(target)
-            | Op::SpreadBegin(_, target)
-            | Op::ObjectLiteralBegin(target)
-            | Op::ClassBegin { end: target, .. } = op
-            {
-                if *target != BREAK_TARGET && (*target as usize) >= offset {
-                    *target += count;
+            match op {
+                Op::DerivedClassBegin { end, heritage, .. } => {
+                    relocate(end);
+                    relocate(heritage);
                 }
+                Op::Jump(target)
+                | Op::JumpIfFalse(target)
+                | Op::JumpIfTrue(target)
+                | Op::JumpIfNotNullish(target)
+                | Op::ForInAcquire(target)
+                | Op::ForOfAcquire(target)
+                | Op::PatternAcquire(target)
+                | Op::SpreadBegin(_, target)
+                | Op::ObjectLiteralBegin(target)
+                | Op::ClassBegin { end: target, .. }
+                | Op::SuperCallBegin { end: target }
+                | Op::SuperReceiverBegin { end: target } => relocate(target),
+                _ => {}
             }
         }
     }
@@ -1690,8 +1702,11 @@ impl Parser {
             self.formal_await_forbidden = is_async;
             let outer_new_target = mem::replace(&mut self.new_target_allowed, true);
             let enclosing_super = mem::take(&mut self.super_allowed);
-            let formals = self.formal_parameters(false, None)?;
+            let enclosing_derived = mem::take(&mut self.derived_receiver);
+            let formals = self.formal_parameters(false, None);
+            self.derived_receiver = enclosing_derived;
             self.super_allowed = enclosing_super;
+            let formals = formals?;
             self.new_target_allowed = outer_new_target;
             self.await_allowed = enclosing_await;
             self.formal_await_forbidden = enclosing_formal_await;
@@ -1742,6 +1757,7 @@ impl Parser {
             is_generator: false,
             is_arrow: false,
             captures_new_target: false,
+            captures_derived_receiver: false,
             has_self_binding: false,
             method: None,
             inherits_home: false,
@@ -1765,7 +1781,12 @@ impl Parser {
         let method = kind.method();
         let inherits_home = is_arrow && self.super_allowed;
         let (index, class_role) = if let FunctionKind::ClassConstructor { entry, .. } = kind {
-            (entry, Some(ClassRole::ExplicitConstructor))
+            let role = if self.is_derived_constructor(entry) {
+                ClassRole::ExplicitDerivedConstructor
+            } else {
+                ClassRole::ExplicitConstructor
+            };
+            (entry, Some(role))
         } else {
             (self.reserve_function(None), None)
         };
@@ -1778,6 +1799,9 @@ impl Parser {
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         let enclosing_new_target = self.new_target_allowed;
         self.new_target_allowed |= !is_arrow;
+        let derived_receiver = is_arrow && self.derived_receiver
+            || class_role == Some(ClassRole::ExplicitDerivedConstructor);
+        let enclosing_derived = mem::replace(&mut self.derived_receiver, derived_receiver);
         let enclosing_super = mem::replace(
             &mut self.super_allowed,
             method.is_some() || inherits_home || class_role.is_some(),
@@ -1796,6 +1820,7 @@ impl Parser {
         };
         self.function_depth -= 1;
         self.new_target_allowed = enclosing_new_target;
+        self.derived_receiver = enclosing_derived;
         self.super_allowed = enclosing_super;
         self.formal_await_forbidden = enclosing_formal_await;
         self.await_allowed = enclosing_await;
@@ -1821,6 +1846,24 @@ impl Parser {
                 }
                 _ => false,
             });
+        let captures_derived_receiver = is_arrow
+            && derived_receiver
+            && self.ops.iter().any(|op| match op {
+                Op::This | Op::SuperReceiverBegin { .. } | Op::SuperCallBegin { .. } => true,
+                Op::MakeFunction(child) | Op::ObjectLiteralMakeNamed(child) => {
+                    self.functions[(*child - 1) as usize].captures_derived_receiver
+                }
+                _ => false,
+            });
+        let inherits_home = inherits_home
+            && (!derived_receiver
+                || self.ops.iter().any(|op| match op {
+                    Op::SuperReference(_) => true,
+                    Op::MakeFunction(child) | Op::ObjectLiteralMakeNamed(child) => {
+                        self.functions[(*child - 1) as usize].inherits_home
+                    }
+                    _ => false,
+                }));
         self.functions[(index - 1) as usize] = Function {
             name: Vec::new(),
             parameters,
@@ -1830,6 +1873,7 @@ impl Parser {
             is_generator,
             is_arrow,
             captures_new_target,
+            captures_derived_receiver,
             has_self_binding: false,
             method,
             inherits_home,
@@ -2872,6 +2916,14 @@ impl Parser {
     }
 
     fn super_member(&mut self) -> Parsed<Expr> {
+        if self.profile.supports_derived_classes() && self.eat("(") {
+            if !self.derived_receiver {
+                return Err(ClassSyntax);
+            }
+            let arguments = self.arguments()?;
+            let depth = arguments.iter().map(ListItem::depth).max().unwrap_or(0);
+            return Expr::new(Form::SuperCall(arguments), depth);
+        }
         if !self.super_allowed {
             return Err(ObjectMethodSyntax);
         }
@@ -2931,6 +2983,9 @@ impl Parser {
             return Err(Syntax);
         }
         let target = self.prefix()?;
+        if !target.grouped && matches!(target.form, Form::SuperCall(_)) {
+            return Err(ClassSyntax);
+        }
         let target = self.suffix(target, false)?;
         let arguments = if self.eat("(") {
             self.arguments()?
@@ -3212,6 +3267,11 @@ impl Parser {
         Err(Syntax)
     }
 
+    fn is_derived_constructor(&self, entry: u32) -> bool {
+        self.functions[(entry - 1) as usize].class_role
+            == Some(ClassRole::DefaultDerivedConstructor)
+    }
+
     fn method_definition(
         &mut self,
         method: MethodKind,
@@ -3227,7 +3287,10 @@ impl Parser {
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         let enclosing_formal_await = mem::replace(&mut self.formal_await_forbidden, is_async);
         let enclosing_new_target = mem::replace(&mut self.new_target_allowed, true);
+        let derived_receiver = constructor.is_some_and(|entry| self.is_derived_constructor(entry));
+        let enclosing_derived = mem::replace(&mut self.derived_receiver, derived_receiver);
         let formals = self.formal_parameters(false, Some(method));
+        self.derived_receiver = enclosing_derived;
         self.super_allowed = enclosing_super;
         self.await_allowed = enclosing_await;
         self.formal_await_forbidden = enclosing_formal_await;
@@ -3257,8 +3320,21 @@ impl Parser {
             | Op::PatternAcquire(target)
             | Op::SpreadBegin(_, target)
             | Op::ObjectLiteralBegin(target)
-            | Op::ClassBegin { end: target, .. } => *target = next,
+            | Op::ClassBegin { end: target, .. }
+            | Op::DerivedClassBegin { end: target, .. }
+            | Op::SuperCallBegin { end: target }
+            | Op::SuperReceiverBegin { end: target } => *target = next,
             _ => unreachable!("only branches have targets"),
+        }
+    }
+
+    fn keep_private_finish_sequential(&mut self, begin: usize) {
+        let finish = self.ops.len() as u32;
+        if self.ops[begin + 1..].iter().any(|op| {
+            matches!(op, Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target)
+                | Op::JumpIfNotNullish(target) if *target == finish)
+        }) {
+            self.ops.push(Op::Nop);
         }
     }
 
@@ -3293,6 +3369,15 @@ impl Parser {
             Form::SuperMember(key) => {
                 self.prepare_super(*key, 0);
                 self.ops.push(Op::SuperGet(0));
+            }
+            Form::SuperCall(arguments) => {
+                let begin = self.jump(Op::SuperCallBegin { end: 0 });
+                self.lower_list(SpreadKind::SuperCall, arguments);
+                let finish = (self.ops.len() - 1) as u32;
+                let Op::SuperCallBegin { end } = &mut self.ops[begin] else {
+                    unreachable!()
+                };
+                *end = finish;
             }
             Form::SuperDelete(key) => {
                 self.prepare_super(*key, 0);
@@ -3584,6 +3669,7 @@ impl Parser {
             self.ops.push(Op::SpreadEnd);
             return;
         }
+        let argument_start = self.ops.len();
         let length = items.len() as u32;
         if kind == SpreadKind::Array {
             self.ops.push(Op::Array(length));
@@ -3600,12 +3686,23 @@ impl Parser {
         match kind {
             SpreadKind::Call => self.ops.push(Op::Call(length)),
             SpreadKind::Construct => self.ops.push(Op::Construct(length)),
+            SpreadKind::SuperCall => {
+                self.keep_private_finish_sequential(argument_start - 1);
+                self.ops.push(Op::SuperCall(length));
+            }
             SpreadKind::Array => {}
         }
     }
 
     fn prepare_super(&mut self, key: Expr, mode: u8) {
+        let begin = self
+            .derived_receiver
+            .then(|| self.jump(Op::SuperReceiverBegin { end: 0 }));
         self.lower(key);
+        if let Some(begin) = begin {
+            self.keep_private_finish_sequential(begin);
+            self.patch(begin);
+        }
         self.ops.push(Op::SuperReference(mode));
     }
 

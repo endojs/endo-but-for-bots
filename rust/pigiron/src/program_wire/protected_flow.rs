@@ -1,5 +1,6 @@
 //! Verify protected phase structure and the reachable abstract unwind machine.
 mod bindings;
+mod dead_private;
 mod expressions;
 mod pattern_states;
 mod private_intervals;
@@ -39,6 +40,8 @@ pub(super) struct FunctionContext<'a> {
     pub(super) has_object_methods: bool,
     pub(super) has_home: bool,
     pub(super) has_base_classes: bool,
+    pub(super) has_derived_classes: bool,
+    pub(super) derived_receiver: bool,
     pub(super) formals: Option<FormalLayout>,
     pub(super) parameters: &'a [String],
 }
@@ -68,9 +71,14 @@ struct Structure<'a> {
     loops: LoopStructure,
     patterns: Vec<Option<usize>>,
     private_paths: Vec<Option<usize>>,
+    builder_paths: Vec<Option<usize>>,
+    derived_paths: Vec<bool>,
+    region_counts: Vec<usize>,
     class_progress: Vec<usize>,
     class_method_owners: BTreeMap<usize, usize>,
     sequential_entries: BTreeSet<usize>,
+    super_consumers: BTreeMap<usize, usize>,
+    super_spread_finishes: BTreeSet<usize>,
     super_heads: Vec<Option<usize>>,
     body: usize,
     generator_start: Option<usize>,
@@ -163,9 +171,14 @@ impl<'a> Structure<'a> {
             loops: LoopStructure::default(),
             patterns: vec![None; ops.len()],
             private_paths: vec![None; ops.len()],
+            builder_paths: vec![None; ops.len()],
+            derived_paths: vec![false; ops.len() * usize::from(context.has_derived_classes)],
+            region_counts: vec![0; ops.len() * usize::from(context.has_derived_classes)],
             class_progress: vec![0; ops.len() * usize::from(context.has_base_classes)],
             class_method_owners: BTreeMap::new(),
             sequential_entries: BTreeSet::new(),
+            super_consumers: BTreeMap::new(),
+            super_spread_finishes: BTreeSet::new(),
             super_heads: vec![None; ops.len()],
             body,
             generator_start,
@@ -227,7 +240,7 @@ impl<'a> Structure<'a> {
                 MakeFunction(id) if *id == 0 || *id as usize > context.functions => {
                     return Err(WireError::Format)
                 }
-                Call(_) | Construct(_) if operand_effect(op)?.0 > MAX_SLOTS => {
+                Call(_) | Construct(_) | SuperCall(_) if operand_effect(op)?.0 > MAX_SLOTS => {
                     return Err(WireError::Bounds)
                 }
                 _ => {}
@@ -341,6 +354,7 @@ impl<'a> Structure<'a> {
                     || to == body
                     || generator_start.is_some_and(|start| (pc > start) != (to > start))
                     || catch_scopes.contains(&to)
+                    || to <= pc && result.derived_paths.get(pc) == Some(&true)
                     || result.private_paths[to] != result.private_paths[pc]
                     || result.class_progress.get(to) != result.class_progress.get(pc)
                     || result.sequential_entries.contains(&to)
@@ -366,6 +380,11 @@ impl<'a> Structure<'a> {
                             | ObjectLiteralBegin(_)
                             | ObjectLiteralEnd
                             | ClassBegin { .. }
+                            | DerivedClassBegin { .. }
+                            | SuperCallBegin { .. }
+                            | SuperCall(_)
+                            | SuperReceiverBegin { .. }
+                            | SuperReference(_)
                             | ClassEnd
                     ))
                     || (result.super_heads[pc] != result.super_heads[pc + 1]
@@ -645,6 +664,9 @@ fn can_throw(op: &Op) -> bool {
         | ObjectLiteralSpread
         | ObjectLiteralKey
         | ClassBegin { .. }
+        | DerivedClassHeritage
+        | SuperCall(_)
+        | SuperReceiverBegin { .. }
         | ClassKey
         | ClassMethod { .. }
         | SuperGet(_)
@@ -691,7 +713,10 @@ struct PrivateSlot {
 enum PrivateRole {
     Spread,
     Literal,
-    Class { next_member: usize },
+    Class {
+        next_member: usize,
+        preformation: bool,
+    },
 }
 
 /// Intern sparse operand and private reference stack prefixes at control-flow joins.
@@ -801,9 +826,10 @@ struct Flow<'a> {
 
 impl Flow<'_> {
     fn edge(&mut self, pc: usize, layout: Layout, tail: usize) -> Result<(), WireError> {
+        self.check_extended_reference_depth(pc, layout.expressions)?;
         let slot = self.states.get_mut(pc).ok_or(WireError::ControlFlow)?;
         if self.private.pop(layout.private).map(|(_, slot)| slot.begin)
-            != self.structure.private_paths[pc]
+            != self.structure.builder_paths[pc]
             || layout.super_head != self.structure.super_heads[pc]
         {
             return Err(WireError::ControlFlow);
@@ -819,30 +845,8 @@ impl Flow<'_> {
             return Err(WireError::ControlFlow);
         }
         let previous = state.layout.strings;
-        let mut a = previous;
-        let mut b = layout.strings;
-        let mut suffix = Vec::new();
-        // The sparse prefixes are interned. Once both cursors agree, all
-        // remaining positions are already shared by both incoming edges.
-        while a != b && a != 0 && b != 0 {
-            *self.budget = self.budget.checked_sub(1).ok_or(WireError::Bounds)?;
-            let (a_parent, a_slot) = self.strings.pop(a).unwrap();
-            let (b_parent, b_slot) = self.strings.pop(b).unwrap();
-            if a_slot == b_slot {
-                suffix.push(a_slot);
-            }
-            if a_slot >= b_slot {
-                a = a_parent;
-            }
-            if b_slot >= a_slot {
-                b = b_parent;
-            }
-        }
-        let shared = if a == b { a } else { 0 };
-        state.layout.strings = suffix
-            .into_iter()
-            .rev()
-            .fold(shared, |parent, slot| self.strings.push(parent, slot));
+        state.layout.strings =
+            Self::join_strings(&mut self.strings, self.budget, previous, layout.strings)?;
         let new_tail = state.tails.insert(tail);
         if previous != state.layout.strings {
             *self.budget = self
@@ -858,6 +862,36 @@ impl Flow<'_> {
         }
         self.max_operands = self.max_operands.max(layout.operands);
         Ok(())
+    }
+
+    fn join_strings(
+        strings: &mut Slots<usize>,
+        budget: &mut usize,
+        mut a: usize,
+        mut b: usize,
+    ) -> Result<usize, WireError> {
+        let mut suffix = Vec::new();
+        // The sparse prefixes are interned. Once both cursors agree, all
+        // remaining positions are already shared by both incoming edges.
+        while a != b && a != 0 && b != 0 {
+            *budget = budget.checked_sub(1).ok_or(WireError::Bounds)?;
+            let (a_parent, a_slot) = strings.pop(a).unwrap();
+            let (b_parent, b_slot) = strings.pop(b).unwrap();
+            if a_slot == b_slot {
+                suffix.push(a_slot);
+            }
+            if a_slot >= b_slot {
+                a = a_parent;
+            }
+            if b_slot >= a_slot {
+                b = b_parent;
+            }
+        }
+        let shared = if a == b { a } else { 0 };
+        Ok(suffix
+            .into_iter()
+            .rev()
+            .fold(shared, |parent, slot| strings.push(parent, slot)))
     }
 
     fn string_prefix(&self, mut strings: usize, depth: usize) -> usize {
@@ -923,7 +957,7 @@ impl Flow<'_> {
     }
 
     fn private_prefix(&self, mut path: usize, pc: usize) -> usize {
-        let wanted = self.structure.private_paths[pc];
+        let wanted = self.structure.builder_paths[pc];
         while let Some((parent, slot)) = self.private.pop(path) {
             if Some(slot.begin) == wanted {
                 return path;
@@ -1024,6 +1058,169 @@ impl Flow<'_> {
             depth,
         });
         layout.scope = Some(pc);
+        Ok(())
+    }
+
+    fn consume_private(
+        &self,
+        pc: usize,
+        op: &Op,
+        layout: &mut Layout,
+        derived: bool,
+    ) -> Result<(usize, usize, Option<ExpressionSlot>), WireError> {
+        use Op::*;
+        if derived
+            && private_intervals::leaves_private_expression(op)
+            && self.extended_reference_depth(layout.expressions) != 0
+        {
+            return Err(WireError::ControlFlow);
+        }
+        let (mut take, mut give) = operand_effect(op)?;
+        if self.structure.super_spread_finishes.contains(&pc) {
+            take += 1;
+        }
+        if derived {
+            match op {
+                SuperReference(_) | SuperGet(2) => {
+                    take += 1;
+                    give += 1;
+                }
+                SuperGet(_) | SuperFinish(_) => take += 1,
+                _ => {}
+            }
+        }
+        let floor = self.private_floor(layout.private);
+        let ordinary_floor = floor.max(self.expression_floor(layout.expressions));
+        if matches!(
+            op,
+            SpreadAppend
+                | SpreadIterate
+                | ObjectLiteralDefine(_)
+                | ObjectLiteralSpread
+                | ObjectLiteralSetPrototype
+        ) && (ordinary_floor != floor || layout.operands != floor + 1)
+            || matches!(op, SpreadHoles(_) | SpreadEnd | ObjectLiteralEnd)
+                && (ordinary_floor != floor || layout.operands != floor)
+        {
+            return Err(WireError::ControlFlow);
+        }
+        if matches!(
+            op,
+            ClassKey | ClassMethod { .. } | ClassEnd | DerivedClassHeritage
+        ) {
+            let (_, slot) = self
+                .private
+                .pop(layout.private)
+                .ok_or(WireError::ControlFlow)?;
+            let preformation = matches!(op, DerivedClassHeritage);
+            let next_member = if preformation {
+                0
+            } else {
+                self.structure.class_progress[pc]
+            };
+            if layout.scope != Some(slot.begin)
+                || slot.role
+                    != (PrivateRole::Class {
+                        next_member,
+                        preformation,
+                    })
+                || ordinary_floor != floor
+                || layout.operands != floor + take
+            {
+                return Err(WireError::ControlFlow);
+            }
+        }
+        let old_pair = self.consume_expression(pc, op, layout, take, ordinary_floor, derived)?;
+        if matches!(op, SpreadEnd | ObjectLiteralEnd) {
+            layout.private = self
+                .private
+                .pop(layout.private)
+                .ok_or(WireError::ControlFlow)?
+                .0;
+        }
+        Ok((take, give, old_pair))
+    }
+
+    fn transition_builder(
+        &mut self,
+        pc: usize,
+        op: &Op,
+        layout: &mut Layout,
+        shadow: bool,
+    ) -> Result<(), WireError> {
+        use Op::*;
+        match op {
+            SpreadBegin(..) | ObjectLiteralBegin(_) => {
+                let literal = matches!(op, ObjectLiteralBegin(_));
+                layout.private = self.private.push(
+                    layout.private,
+                    PrivateSlot {
+                        begin: pc,
+                        floor: layout.operands + usize::from(literal),
+                        role: if literal {
+                            PrivateRole::Literal
+                        } else {
+                            PrivateRole::Spread
+                        },
+                    },
+                );
+            }
+            ClassBegin { .. } | DerivedClassBegin { .. } => {
+                if shadow {
+                    layout.scope = Some(pc);
+                } else {
+                    self.open_scope(pc, layout)?;
+                }
+                layout.private = self.private.push(
+                    layout.private,
+                    PrivateSlot {
+                        begin: pc,
+                        floor: layout.operands,
+                        role: PrivateRole::Class {
+                            next_member: 0,
+                            preformation: matches!(op, DerivedClassBegin { .. }),
+                        },
+                    },
+                );
+            }
+            ClassMethod { .. } | DerivedClassHeritage => {
+                let (parent, mut slot) = self
+                    .private
+                    .pop(layout.private)
+                    .ok_or(WireError::ControlFlow)?;
+                slot.role = PrivateRole::Class {
+                    next_member: if matches!(op, DerivedClassHeritage) {
+                        0
+                    } else {
+                        self.structure.class_progress[pc] + 1
+                    },
+                    preformation: false,
+                };
+                layout.private = self.private.push(parent, slot);
+            }
+            ClassEnd => {
+                let (parent, slot) = self
+                    .private
+                    .pop(layout.private)
+                    .ok_or(WireError::ControlFlow)?;
+                layout.scope = if shadow {
+                    let mut path = parent;
+                    let mut scope = None;
+                    while let Some((previous, ancestor)) = self.private.pop(path) {
+                        if matches!(ancestor.role, PrivateRole::Class { .. }) {
+                            scope = Some(ancestor.begin);
+                            break;
+                        }
+                        path = previous;
+                    }
+                    scope
+                } else {
+                    self.scopes[slot.begin].unwrap().parent
+                };
+                layout.private = parent;
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -1227,37 +1424,8 @@ pub(super) fn verify(
         let pattern = flow.structure.patterns[pc];
         let path = flow.structure.paths[pc];
         let loop_path = flow.structure.loops.paths[pc];
-        let (take, give) = operand_effect(op)?;
-        let floor = flow.private_floor(layout.private);
-        let ordinary_floor = floor.max(flow.expression_floor(layout.expressions));
-        if matches!(
-            op,
-            SpreadAppend
-                | SpreadIterate
-                | ObjectLiteralDefine(_)
-                | ObjectLiteralSpread
-                | ObjectLiteralSetPrototype
-        ) && (ordinary_floor != floor || layout.operands != floor + 1)
-            || matches!(op, SpreadHoles(_) | SpreadEnd | ObjectLiteralEnd)
-                && (ordinary_floor != floor || layout.operands != floor)
-        {
-            return Err(WireError::ControlFlow);
-        }
-        if matches!(op, ClassKey | ClassMethod { .. } | ClassEnd) {
-            let (_, slot) = flow
-                .private
-                .pop(layout.private)
-                .ok_or(WireError::ControlFlow)?;
-            let next_member = flow.structure.class_progress[pc];
-            if layout.scope != Some(slot.begin)
-                || slot.role != (PrivateRole::Class { next_member })
-                || ordinary_floor != floor
-                || layout.operands != floor + take
-            {
-                return Err(WireError::ControlFlow);
-            }
-        }
-        let old_pair = flow.consume_expression(op, &mut layout, take, ordinary_floor)?;
+        let (take, give, old_pair) =
+            flow.consume_private(pc, op, &mut layout, context.derived_receiver)?;
         if old_pair.is_some_and(|slot| {
             matches!(
                 slot.role,
@@ -1268,14 +1436,6 @@ pub(super) fn verify(
             )
         }) {
             flow.canonical_super_keys.insert(pc);
-        }
-        // Terminal dispatch can throw only after retiring its own builder.
-        if matches!(op, SpreadEnd | ObjectLiteralEnd) {
-            layout.private = flow
-                .private
-                .pop(layout.private)
-                .ok_or(WireError::ControlFlow)?
-                .0;
         }
         let input = layout.operands;
         if context.has_templates {
@@ -1337,7 +1497,7 @@ pub(super) fn verify(
             return Err(WireError::ControlFlow);
         }
         flow.preserve_pattern(layout, pattern)?;
-        if can_throw(op) {
+        if can_throw(op) || context.derived_receiver && matches!(op, This) {
             flow.route_at(
                 pc,
                 !matches!(op, PatternEnd),
@@ -1347,6 +1507,7 @@ pub(super) fn verify(
                 None,
             )?;
         }
+        flow.transition_builder(pc, op, &mut layout, false)?;
         layout.bound_formals += usize::from(formal_bind);
         match op {
             EnterScope(_) | InstantiateBody(..) => {
@@ -1387,50 +1548,6 @@ pub(super) fn verify(
                     flow.preserve_loop(layout, loop_path)?;
                     flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
                 }
-            }
-            SpreadBegin(..) | ObjectLiteralBegin(_) => {
-                let literal = matches!(op, ObjectLiteralBegin(_));
-                layout.private = flow.private.push(
-                    layout.private,
-                    PrivateSlot {
-                        begin: pc,
-                        floor: layout.operands + usize::from(literal),
-                        role: if literal {
-                            PrivateRole::Literal
-                        } else {
-                            PrivateRole::Spread
-                        },
-                    },
-                );
-            }
-            ClassBegin { .. } => {
-                flow.open_scope(pc, &mut layout)?;
-                layout.private = flow.private.push(
-                    layout.private,
-                    PrivateSlot {
-                        begin: pc,
-                        floor: layout.operands,
-                        role: PrivateRole::Class { next_member: 0 },
-                    },
-                );
-            }
-            ClassMethod { .. } => {
-                let (parent, mut slot) = flow
-                    .private
-                    .pop(layout.private)
-                    .ok_or(WireError::ControlFlow)?;
-                slot.role = PrivateRole::Class {
-                    next_member: flow.structure.class_progress[pc] + 1,
-                };
-                layout.private = flow.private.push(parent, slot);
-            }
-            ClassEnd => {
-                let (parent, slot) = flow
-                    .private
-                    .pop(layout.private)
-                    .ok_or(WireError::ControlFlow)?;
-                layout.scope = flow.scopes[slot.begin].unwrap().parent;
-                layout.private = parent;
             }
             PatternAcquire(_) => {
                 flow.pattern_bases.insert(pc, layout);
@@ -1716,7 +1833,7 @@ pub(super) fn verify(
             flow.preserve_phase(layout, path)?;
         }
         flow.preserve_loop(layout, loop_path)?;
-        flow.produce_expression(pc, op, &mut layout, old_pair)?;
+        flow.produce_expression(pc, op, &mut layout, old_pair, context.derived_receiver)?;
         if context.has_templates {
             flow.give_strings(op, &mut layout);
         }
@@ -1729,6 +1846,10 @@ pub(super) fn verify(
         {
             flow.edge(*target as usize, layout, tail)?;
         }
+    }
+
+    if context.has_derived_classes {
+        flow.check_dead_private(ops, context.derived_receiver)?;
     }
 
     if flow
@@ -1835,8 +1956,12 @@ pub(super) fn verify(
                             byte_offset,
                             operand: slot.floor - 1,
                         }),
-                        ClassBegin { end, .. } => {
-                            let PrivateRole::Class { next_member } = slot.role else {
+                        ClassBegin { end, .. } | DerivedClassBegin { end, .. } => {
+                            let PrivateRole::Class {
+                                next_member,
+                                preformation,
+                            } = slot.role
+                            else {
                                 unreachable!()
                             };
                             classes.push(ActiveClass {
@@ -1844,6 +1969,7 @@ pub(super) fn verify(
                                 end: end as usize,
                                 byte_offset,
                                 next_member,
+                                preformation,
                                 operand_floor: slot.floor,
                                 scope_depth: flow.depth(Some(begin)),
                             });
@@ -1963,7 +2089,11 @@ pub(super) fn verify(
         ops.iter()
             .enumerate()
             .filter_map(|(pc, op)| {
-                matches!(op, ClassBegin { .. } | ClassMethod { .. }).then_some((pc, offsets[pc]))
+                matches!(
+                    op,
+                    ClassBegin { .. } | DerivedClassBegin { .. } | ClassMethod { .. }
+                )
+                .then_some((pc, offsets[pc]))
             })
             .collect()
     });

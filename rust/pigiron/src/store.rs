@@ -171,6 +171,8 @@ pub const UINT8ARRAY_ITERATION_FORMAT: &str = "31";
 pub const BASE_CLASSES_FORMAT: &str = "32";
 /// Checkpoint format for lexical new.target.
 pub const NEW_TARGET_FORMAT: &str = "33";
+/// Checkpoint format for public derived classes.
+pub const DERIVED_CLASSES_FORMAT: &str = "34";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -197,6 +199,8 @@ pub const UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "31+cons
 pub const BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "32+consumer-invoke-1";
 /// lexical new.target with retained consumer invocation.
 pub const NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "33+consumer-invoke-1";
+/// public derived classes with retained consumer invocation.
+pub const DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "34+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -223,6 +227,8 @@ pub(crate) const BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-32+consumer-invoke-1";
 pub(crate) const NEW_TARGET_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-33+consumer-invoke-1";
+pub(crate) const DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-34+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -297,6 +303,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: NEW_TARGET_FORMAT,
             schedule: NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
         },
+        DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: DERIVED_CLASSES_FORMAT,
+            schedule: DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -345,6 +356,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(UINT8ARRAY_ITERATION_FORMAT) => UINT8ARRAY_ITERATION_FORMAT,
         Some(BASE_CLASSES_FORMAT) => BASE_CLASSES_FORMAT,
         Some(NEW_TARGET_FORMAT) => NEW_TARGET_FORMAT,
+        Some(DERIVED_CLASSES_FORMAT) => DERIVED_CLASSES_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -588,6 +600,10 @@ pub trait StoreGroup {
     fn enable_new_target_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select public derived classes at a fresh administrative safe point.
+    fn enable_derived_classes_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -677,6 +693,12 @@ pub trait StoreGroup {
     }
     /// Select lexical new.target and retained consumer invocation on a fresh group.
     fn enable_new_target_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select public derived classes and retained invocation on a fresh group.
+    fn enable_derived_classes_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

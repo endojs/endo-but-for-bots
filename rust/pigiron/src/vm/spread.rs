@@ -34,7 +34,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.private_region_count() >= 256 {
             return Err(Stop::Resource("private-regions"));
         }
-        let callee = if kind != SpreadKind::Array {
+        let callee = if matches!(kind, SpreadKind::Call | SpreadKind::Construct) {
             Some(self.pop()?)
         } else {
             None
@@ -227,7 +227,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let ActiveSpread { id, header, .. } =
             self.frame.spreads.pop().expect("checked active spread");
         let mut remaining = header.bytes as usize;
-        let callee = if header.kind != SpreadKind::Array {
+        let callee = if matches!(header.kind, SpreadKind::Call | SpreadKind::Construct) {
             self.read_spread_value(id, SPREAD_CALLEE_PREFIX, None, &mut remaining)?
                 .1
         } else {
@@ -282,6 +282,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         match header.kind {
             SpreadKind::Call => self.call(&receiver, &callee, &args),
             SpreadKind::Construct => self.construct(&callee, &args),
+            SpreadKind::SuperCall => {
+                let superclass = self.pop()?;
+                self.super_call(superclass, &args)
+            }
             SpreadKind::Array => unreachable!("array already materialized"),
         }
     }
@@ -310,7 +314,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(1)?;
             changes.push(Change::Delete(spread_key(SPREAD_RECEIVER_PREFIX, id, None)));
         }
-        if header.kind != SpreadKind::Array {
+        if matches!(header.kind, SpreadKind::Call | SpreadKind::Construct) {
             self.charge(1)?;
             changes.push(Change::Delete(spread_key(SPREAD_CALLEE_PREFIX, id, None)));
         }

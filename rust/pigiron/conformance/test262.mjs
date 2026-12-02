@@ -55,9 +55,27 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name */
 const developmentShard = name => {
-  if (name !== 'base-classes-development') return profile.shards[name];
+  const inventories = new Map([
+    [
+      'base-classes-development',
+      [
+        'base-classes',
+        '20c8ad78916a2c3ee438a0dbc4d9f878f7e01268f2eaf07d7640724beae7be53',
+      ],
+    ],
+    [
+      'derived-classes-development',
+      [
+        'derived-classes',
+        'd0ab0560eee13403ea26ef8f4ec9ae59c82c8facfc12f8e36548dd137fb5ce30',
+      ],
+    ],
+  ]);
+  const inventory = inventories.get(name);
+  if (!inventory) return profile.shards[name];
+  const [catalog, expected] = inventory;
   const path = new URL(
-    '../spec/registries/base-classes-test262-cases.tsv',
+    `../spec/registries/${catalog}-test262-cases.tsv`,
     import.meta.url,
   );
   const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
@@ -65,13 +83,8 @@ const developmentShard = name => {
   const digest = sha256()
     .update(`${ids.join('\n')}\n`)
     .digest('hex');
-  if (
-    digest !==
-    '20c8ad78916a2c3ee438a0dbc4d9f878f7e01268f2eaf07d7640724beae7be53'
-  ) {
-    throw Error(
-      'Class development shard differs from the reviewed case inventory',
-    );
+  if (digest !== expected) {
+    throw Error(`${name} differs from its reviewed case inventory`);
   }
   return ids;
 };
@@ -571,6 +584,7 @@ const main = async () => {
     '31',
     '32',
     '33',
+    '34',
   ];
   const { values } = parseArgs({
     options: {

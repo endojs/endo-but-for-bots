@@ -98,6 +98,9 @@ mod boxed_scalar_tests;
 mod classes32_tests;
 #[cfg(test)]
 mod coalescing_tests;
+mod derived_arrows;
+#[cfg(test)]
+mod derived_classes_tests;
 #[cfg(test)]
 mod durable_set_tests;
 #[cfg(test)]
@@ -125,20 +128,21 @@ use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
 use crate::compiler::{
     compile_script_for_profile, strict_binding_name, strict_reference_name, BindingMode, ClassRole,
-    CompileError, FormalLayout, Function, MethodKind, Op, ScriptProgram,
+    CompileError, DerivedArrowSite, FormalLayout, Function, MethodKind, Op, ScriptProgram,
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BASE_CLASSES_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
-    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
-    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT,
-    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT,
-    NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT,
+    EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
+    GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
     SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
     UINT8ARRAY_ITERATION_FORMAT,
 };
+use derived_arrows::verify_derived_arrows;
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
 
@@ -171,6 +175,7 @@ const PROMISE_COMBINATORS_HEADER: [u8; 12] = [1, 0, 29, 0, 1, 0, 0, 0, 255, 255,
 const TEMPLATE_LITERALS_HEADER: [u8; 12] = [1, 0, 30, 0, 1, 0, 0, 0, 255, 255, 255, 63];
 const UINT8ARRAY_ITERATION_HEADER: [u8; 12] = [1, 0, 31, 0, 1, 0, 0, 0, 255, 255, 255, 127];
 const NEW_TARGET_HEADER: [u8; 12] = [2, 0, 33, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const DERIVED_CLASSES_HEADER: [u8; 12] = [2, 0, 34, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -195,8 +200,23 @@ const EXPLICIT_CONSTRUCTOR_FLAG: u16 = 1 << 11;
 const DEFAULT_CONSTRUCTOR_FLAG: u16 = 1 << 12;
 const CLASS_MEMBER_FLAG: u16 = 1 << 13;
 const NEW_TARGET_FLAG: u16 = 1 << 14;
+const DERIVED_RECEIVER_FLAG: u16 = 1 << 15;
 const CLASS_FLAGS: u16 = EXPLICIT_CONSTRUCTOR_FLAG | DEFAULT_CONSTRUCTOR_FLAG | CLASS_MEMBER_FLAG;
 const DEFAULT_CONSTRUCTOR_BODY: [u8; 15] = [0x3e, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x31];
+
+fn is_explicit_constructor(role: Option<ClassRole>) -> bool {
+    matches!(
+        role,
+        Some(ClassRole::ExplicitConstructor | ClassRole::ExplicitDerivedConstructor)
+    )
+}
+
+fn is_default_constructor(role: Option<ClassRole>) -> bool {
+    matches!(
+        role,
+        Some(ClassRole::DefaultConstructor | ClassRole::DefaultDerivedConstructor)
+    )
+}
 
 fn class_flag(role: Option<ClassRole>) -> u16 {
     match role {
@@ -204,23 +224,42 @@ fn class_flag(role: Option<ClassRole>) -> u16 {
         Some(ClassRole::ExplicitConstructor) => EXPLICIT_CONSTRUCTOR_FLAG,
         Some(ClassRole::DefaultConstructor) => DEFAULT_CONSTRUCTOR_FLAG,
         Some(ClassRole::Member) => CLASS_MEMBER_FLAG,
+        Some(ClassRole::ExplicitDerivedConstructor) => {
+            EXPLICIT_CONSTRUCTOR_FLAG | DERIVED_RECEIVER_FLAG
+        }
+        Some(ClassRole::DefaultDerivedConstructor) => {
+            DEFAULT_CONSTRUCTOR_FLAG | DERIVED_RECEIVER_FLAG
+        }
     }
 }
 
 fn decode_class_flags(flags: u16, has_name: bool) -> Result<Option<ClassRole>, WireError> {
+    let derived = flags & DERIVED_RECEIVER_FLAG != 0;
     let role = match flags & CLASS_FLAGS {
-        0 => return Ok(None),
+        0 if !derived || flags & ARROW_FLAG != 0 => return Ok(None),
         EXPLICIT_CONSTRUCTOR_FLAG
             if flags
-                & !(EXPLICIT_CONSTRUCTOR_FLAG | FORMALS_FLAG | EXPRESSIONS_FLAG | REST_FLAG)
+                & !(EXPLICIT_CONSTRUCTOR_FLAG
+                    | FORMALS_FLAG
+                    | EXPRESSIONS_FLAG
+                    | REST_FLAG
+                    | DERIVED_RECEIVER_FLAG)
                 == 0 =>
         {
-            ClassRole::ExplicitConstructor
+            if derived {
+                ClassRole::ExplicitDerivedConstructor
+            } else {
+                ClassRole::ExplicitConstructor
+            }
         }
-        DEFAULT_CONSTRUCTOR_FLAG if flags == DEFAULT_CONSTRUCTOR_FLAG => {
-            ClassRole::DefaultConstructor
+        DEFAULT_CONSTRUCTOR_FLAG if flags & !DERIVED_RECEIVER_FLAG == DEFAULT_CONSTRUCTOR_FLAG => {
+            if derived {
+                ClassRole::DefaultDerivedConstructor
+            } else {
+                ClassRole::DefaultConstructor
+            }
         }
-        CLASS_MEMBER_FLAG if flags & METHOD_FLAG != 0 => ClassRole::Member,
+        CLASS_MEMBER_FLAG if !derived && flags & METHOD_FLAG != 0 => ClassRole::Member,
         _ => return Err(WireError::Format),
     };
     if has_name {
@@ -235,7 +274,9 @@ fn verify_class_references(program: &ScriptProgram) -> Result<(), WireError> {
     for ops in std::iter::once(program.ops()).chain(functions.iter().map(|f| f.ops.as_slice())) {
         for op in ops {
             let id = match op {
-                Op::ClassBegin { constructor, .. } => *constructor,
+                Op::ClassBegin { constructor, .. } | Op::DerivedClassBegin { constructor, .. } => {
+                    *constructor
+                }
                 Op::ClassMethod { function, .. } => *function,
                 _ => continue,
             };
@@ -248,6 +289,16 @@ fn verify_class_references(program: &ScriptProgram) -> Result<(), WireError> {
                     role,
                     Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
                 ),
+                Op::DerivedClassBegin { .. } => {
+                    program.profile().supports_derived_classes()
+                        && matches!(
+                            role,
+                            Some(
+                                ClassRole::ExplicitDerivedConstructor
+                                    | ClassRole::DefaultDerivedConstructor
+                            )
+                        )
+                }
                 Op::ClassMethod { .. } => role == Some(ClassRole::Member),
                 _ => unreachable!(),
             };
@@ -389,6 +440,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
         BASE_CLASSES_FORMAT => ScriptProfile::BaseClasses,
         NEW_TARGET_FORMAT => ScriptProfile::NewTarget,
+        DERIVED_CLASSES_FORMAT => ScriptProfile::DerivedClasses,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -415,6 +467,9 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::IterableSpread) => group.enable_spread_format(),
         (ScriptProfile::Core, ScriptProfile::BaseClasses) => group.enable_base_classes_format(),
         (ScriptProfile::Core, ScriptProfile::NewTarget) => group.enable_new_target_format(),
+        (ScriptProfile::Core, ScriptProfile::DerivedClasses) => {
+            group.enable_derived_classes_format()
+        }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -476,6 +531,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::StringIterators => &STRING_ITERATORS_HEADER,
         ScriptProfile::BaseClasses => &BASE_CLASSES_HEADER,
         ScriptProfile::NewTarget => &NEW_TARGET_HEADER,
+        ScriptProfile::DerivedClasses => &DERIVED_CLASSES_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -611,7 +667,7 @@ pub fn compile_artifact_for_profile(
 ) -> Result<CompiledArtifact, ProgramError> {
     let program = compile_script_for_profile(source, profile).map_err(ProgramError::Compile)?;
     let source = source_digest(source, profile)?;
-    let bytes = encode(&program, &source)?;
+    let (bytes, _) = encode(&program, &source)?;
     let identity = sha256(&bytes);
     Ok(CompiledArtifact {
         bytes,
@@ -694,6 +750,10 @@ fn verify_body_bindings(
             Op::ClassBegin {
                 binding: Some(name),
                 ..
+            }
+            | Op::DerivedClassBegin {
+                binding: Some(name),
+                ..
             } if !strict(name) => {
                 return Err(WireError::Format);
             }
@@ -761,8 +821,7 @@ fn verify_new_target(program: &ScriptProgram) -> Result<(), WireError> {
         let is_arrow = entry.is_some_and(|function| function.is_arrow);
         let captures = entry.is_some_and(|function| function.captures_new_target);
         let has_context = entry.is_some_and(|function| {
-            function.class_role != Some(ClassRole::DefaultConstructor)
-                && (!function.is_arrow || captures)
+            !is_default_constructor(function.class_role) && (!function.is_arrow || captures)
         });
         let mut needs_capture = false;
         for op in ops {
@@ -822,10 +881,14 @@ fn verify_new_target(program: &ScriptProgram) -> Result<(), WireError> {
     Ok(())
 }
 
-fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireError> {
+fn encode(
+    program: &ScriptProgram,
+    source: &[u8; 32],
+) -> Result<(Vec<u8>, Vec<Option<DerivedArrowSite>>), WireError> {
     let bodies = std::iter::once((
         &[][..],
         program.ops(),
+        false,
         false,
         false,
         false,
@@ -846,6 +909,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             f.has_self_binding,
             f.is_arrow,
             f.captures_new_target,
+            f.captures_derived_receiver,
             f.name.as_slice(),
             f.formals,
             f.method,
@@ -875,6 +939,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             has_self_binding,
             is_arrow,
             _captures_new_target,
+            _captures_derived_receiver,
             name,
             formals,
             method,
@@ -883,8 +948,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         ),
     ) in bodies.clone().enumerate()
     {
-        let has_home =
-            method.is_some() || inherits_home || class_role == Some(ClassRole::ExplicitConstructor);
+        let has_home = method.is_some() || inherits_home || is_explicit_constructor(class_role);
         if is_generator && !program.profile().supports_generators() {
             return Err(WireError::Incompatible);
         }
@@ -936,6 +1000,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         }
     }
     verify_new_target(program)?;
+    let derived_arrow_sites = verify_derived_arrows(program)?;
     let mut constants = Vec::new();
     count(&mut constants, keys.len());
     let mut indexes = BTreeMap::new();
@@ -957,6 +1022,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             has_self_binding,
             is_arrow,
             captures_new_target,
+            captures_derived_receiver,
             name,
             formals,
             method,
@@ -988,9 +1054,12 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     has_object_rest_spread: program.profile().has_object_rest_spread(),
                     has_object_methods: program.profile().has_object_methods(),
                     has_base_classes: program.profile().supports_base_classes(),
+                    has_derived_classes: program.profile().supports_derived_classes(),
+                    derived_receiver: captures_derived_receiver
+                        || class_role == Some(ClassRole::ExplicitDerivedConstructor),
                     has_home: method.is_some()
                         || inherits_home
-                        || class_role == Some(ClassRole::ExplicitConstructor),
+                        || is_explicit_constructor(class_role),
                     formals,
                     parameters: params,
                 },
@@ -1018,6 +1087,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             | (u16::from(has_self_binding) * SELF_FLAG)
             | (u16::from(is_arrow) * ARROW_FLAG)
             | (u16::from(captures_new_target) * NEW_TARGET_FLAG)
+            | (u16::from(captures_derived_receiver) * DERIVED_RECEIVER_FLAG)
             | formals.map_or(0, |layout| {
                 FORMALS_FLAG
                     | (u16::from(layout.contains_expression) * EXPRESSIONS_FLAG)
@@ -1030,7 +1100,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             formals.is_some_and(|layout| layout.has_rest),
         )?;
         if decode_class_flags(flags, name != 0)? != class_role
-            || class_role == Some(ClassRole::DefaultConstructor)
+            || is_default_constructor(class_role)
                 && (arity != 0
                     || depth != 1
                     || body != DEFAULT_CONSTRUCTOR_BODY
@@ -1066,7 +1136,8 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     for field in [&constants[..], &functions[..], &[0; 4], &code[..]] {
         section(&mut body, field);
     }
-    encode_envelope(profile_header(program.profile()), source, &body)
+    let envelope = encode_envelope(profile_header(program.profile()), source, &body)?;
+    Ok((envelope, derived_arrow_sites))
 }
 
 fn encode_envelope(
@@ -1198,6 +1269,9 @@ fn decode_artifact(
         if profile.supports_new_target() {
             allowed_flags |= NEW_TARGET_FLAG;
         }
+        if profile.supports_derived_classes() {
+            allowed_flags |= DERIVED_RECEIVER_FLAG;
+        }
         if flags & !allowed_flags != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
@@ -1207,6 +1281,7 @@ fn decode_artifact(
         let has_self_binding = flags & SELF_FLAG != 0;
         let is_arrow = flags & ARROW_FLAG != 0;
         let captures_new_target = flags & NEW_TARGET_FLAG != 0;
+        let captures_derived_receiver = is_arrow && flags & DERIVED_RECEIVER_FLAG != 0;
         if captures_new_target && !is_arrow {
             return Err(WireError::Format);
         }
@@ -1261,6 +1336,7 @@ fn decode_artifact(
             has_self_binding,
             is_arrow,
             captures_new_target,
+            captures_derived_receiver,
             name,
             formals,
             method,
@@ -1297,6 +1373,7 @@ fn decode_artifact(
             has_self_binding,
             is_arrow,
             captures_new_target,
+            captures_derived_receiver,
             name,
             formals,
             method,
@@ -1306,7 +1383,7 @@ fn decode_artifact(
         ),
     ) in ranges.into_iter().enumerate()
     {
-        if class_role == Some(ClassRole::DefaultConstructor)
+        if is_default_constructor(class_role)
             && (!parameters.is_empty()
                 || depth != 1
                 || code[range.clone()] != DEFAULT_CONSTRUCTOR_BODY)
@@ -1341,9 +1418,12 @@ fn decode_artifact(
                     has_object_rest_spread: profile.has_object_rest_spread(),
                     has_object_methods: profile.has_object_methods(),
                     has_base_classes: profile.supports_base_classes(),
+                    has_derived_classes: profile.supports_derived_classes(),
+                    derived_receiver: captures_derived_receiver
+                        || class_role == Some(ClassRole::ExplicitDerivedConstructor),
                     has_home: method.is_some()
                         || inherits_home
-                        || class_role == Some(ClassRole::ExplicitConstructor),
+                        || is_explicit_constructor(class_role),
                     formals,
                     parameters: &parameters,
                 },
@@ -1373,7 +1453,10 @@ fn decode_artifact(
                 if ops.iter().any(|op| {
                     matches!(
                         op,
-                        Op::TemplateObject(_) | Op::ClassBegin { .. } | Op::ClassMethod { .. }
+                        Op::TemplateObject(_)
+                            | Op::ClassBegin { .. }
+                            | Op::DerivedClassBegin { .. }
+                            | Op::ClassMethod { .. }
                     )
                 }) {
                     offsets
@@ -1395,6 +1478,7 @@ fn decode_artifact(
                 has_self_binding,
                 is_arrow,
                 captures_new_target,
+                captures_derived_receiver,
                 method,
                 inherits_home,
                 class_role,
@@ -1402,12 +1486,14 @@ fn decode_artifact(
         }
     }
     let program = ScriptProgram::from_parts(script, functions, profile, suspensions, protected);
-    if encode(&program, source)? != bytes {
+    let (canonical, derived_arrow_sites) = encode(&program, source)?;
+    if canonical != bytes {
         return Err(WireError::Noncanonical);
     }
     Ok(program
+        .with_derived_arrow_sites(derived_arrow_sites)
         .with_template_offsets(template_offsets)
-        .with_identity(sha256(bytes)))
+        .with_identity(sha256(bytes), *source))
 }
 
 fn grant_key(compartment: u64, source: &[u8; 32]) -> PointKey {
@@ -1587,6 +1673,26 @@ pub(crate) fn resolve_grant(
         .ok_or(ProgramError::Ungranted)?;
     let id: [u8; 32] = id.try_into().map_err(|_| ProgramError::MissingCode)?;
     Ok(GrantedArtifact { digest, id })
+}
+
+/// Check the exact source grant of a verified closure's defining compartment.
+pub(crate) fn validate_closure_grant(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    program: &ScriptProgram,
+) -> Result<(), ProgramError> {
+    let profile = program.profile();
+    if execution_profile(group)? != profile {
+        return Err(WireError::Incompatible.into());
+    }
+    let digest = program.source_digest().ok_or(ProgramError::MissingCode)?;
+    let id = program.identity().ok_or(ProgramError::MissingCode)?;
+    let key = target_grant_key(group, compartment, &digest, profile)?;
+    let grant = group.read_bounded(&key, id.len())?;
+    if grant.as_deref() != Some(id.as_slice()) {
+        return Err(ProgramError::Ungranted);
+    }
+    Ok(())
 }
 
 pub(crate) fn read_granted_code(

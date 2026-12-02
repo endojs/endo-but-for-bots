@@ -22,13 +22,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         let raw = self.pop()?;
         let base = self.pop()?;
         let key = self.super_property_key(&base, raw, canonical)?;
-        let receiver = self.frame.receiver.clone();
+        let receiver = self.super_receiver()?;
         self.charge(1)?;
         let value = self.get_binding_property_from(&base, &receiver, &key, true)?;
         match mode {
             0 => {}
             1 => self.push(receiver)?,
             2 => {
+                if self.frame.derived.is_some() {
+                    self.push(receiver)?;
+                }
                 self.push(base)?;
                 self.push(key.into_value())?;
             }
@@ -41,6 +44,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if mode == 2 {
             self.pop()?;
             self.pop()?;
+            self.super_receiver()?;
             return Err(Stop::REFERENCE_ERROR);
         }
         let (value, prior) = match mode {
@@ -51,6 +55,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let raw = self.pop()?;
         let base = self.pop()?;
+        let receiver = self.super_receiver()?;
         let value = match value {
             Some(value) => value,
             None => self.pop()?,
@@ -59,13 +64,20 @@ impl<G: StoreGroup> Vm<'_, G> {
             return self.push(value);
         }
         let key = self.super_property_key(&base, raw, canonical || mode == 4)?;
-        let receiver = self.frame.receiver.clone();
         self.charge(1)?;
         self.set_binding_property_from(&base, &receiver, &key, &value)?;
         if mode != 3 {
             self.push(prior.unwrap_or(value))?;
         }
         Ok(())
+    }
+
+    fn super_receiver(&mut self) -> VmResult<Value> {
+        if self.frame.derived.is_some() {
+            self.pop()
+        } else {
+            Ok(self.frame.receiver.clone())
+        }
     }
 
     fn super_property_key(

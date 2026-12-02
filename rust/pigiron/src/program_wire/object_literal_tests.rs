@@ -97,6 +97,8 @@ fn verify(
             has_object_rest_spread: true,
             has_object_methods: false,
             has_base_classes: false,
+            has_derived_classes: false,
+            derived_receiver: false,
             has_home: false,
             formals: None,
             parameters: &[],

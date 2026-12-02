@@ -77,7 +77,7 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             Define(s) | ObjectLiteralDefine(s) | String(s) => {
                 keys.insert(text_key(s.iter().copied()));
             }
-            ClassBegin { binding, name, .. } => {
+            ClassBegin { binding, name, .. } | DerivedClassBegin { binding, name, .. } => {
                 if let Some(binding) = binding {
                     keys.insert(text_key(binding.encode_utf16()));
                 }
@@ -167,6 +167,18 @@ pub(super) fn encode_code(
         if matches!(op, LoadNewTarget) && !profile.supports_new_target() {
             return Err(WireError::Incompatible);
         }
+        if matches!(
+            op,
+            DerivedClassBegin { .. }
+                | DerivedClassHeritage
+                | SuperCallBegin { .. }
+                | SuperCall(_)
+                | SuperReceiverBegin { .. }
+                | SpreadBegin(SpreadKind::SuperCall, _)
+        ) && !profile.supports_derived_classes()
+        {
+            return Err(WireError::Incompatible);
+        }
         offsets.push(bytes.len() as u32);
         let tag = match op {
             Number(_) | String(_) => 1,
@@ -243,6 +255,11 @@ pub(super) fn encode_code(
             ClassMethod { .. } => 0x73,
             ClassEnd => 0x74,
             LoadNewTarget => 0x75,
+            DerivedClassBegin { .. } => 0x76,
+            DerivedClassHeritage => 0x77,
+            SuperCallBegin { .. } => 0x78,
+            SuperCall(_) => 0x79,
+            SuperReceiverBegin { .. } => 0x7a,
             ObjectLiteralBegin(_) => 0x5b,
             ObjectLiteralDefine(_) => 0x5c,
             ObjectLiteralSpread => 0x5d,
@@ -343,6 +360,7 @@ pub(super) fn encode_code(
                     SpreadKind::Call => 0,
                     SpreadKind::Construct => 1,
                     SpreadKind::Array => 2,
+                    SpreadKind::SuperCall => 3,
                 });
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
@@ -373,7 +391,9 @@ pub(super) fn encode_code(
             | ForInAcquire(target)
             | ForOfAcquire(target)
             | PatternAcquire(target)
-            | ObjectLiteralBegin(target) => {
+            | ObjectLiteralBegin(target)
+            | SuperCallBegin { end: target }
+            | SuperReceiverBegin { end: target } => {
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
             }
@@ -382,6 +402,13 @@ pub(super) fn encode_code(
                 constructor,
                 binding,
                 name,
+            }
+            | DerivedClassBegin {
+                end,
+                constructor,
+                binding,
+                name,
+                ..
             } => {
                 jumps.push((bytes.len(), *end as usize));
                 count(&mut bytes, 0);
@@ -400,7 +427,12 @@ pub(super) fn encode_code(
                 }
                 bytes.push(mode);
                 bytes.extend_from_slice(&inferred.to_le_bytes());
+                if let DerivedClassBegin { heritage, .. } = op {
+                    jumps.push((bytes.len(), *heritage as usize));
+                    count(&mut bytes, 0);
+                }
             }
+            SuperCall(n) => bytes.extend_from_slice(&n.to_le_bytes()),
             ClassMethod {
                 function,
                 is_static,
@@ -690,6 +722,7 @@ pub(super) fn decode_code(
                     0 => SpreadKind::Call,
                     1 => SpreadKind::Construct,
                     2 => SpreadKind::Array,
+                    3 if profile.supports_derived_classes() => SpreadKind::SuperCall,
                     _ => return Err(WireError::Format),
                 },
                 r.u32()?,
@@ -748,7 +781,10 @@ pub(super) fn decode_code(
                 }
                 Op::TemplateObject(segments)
             }
-            0x71 if profile.supports_base_classes() => {
+            0x71 | 0x76
+                if tag == 0x71 && profile.supports_base_classes()
+                    || tag == 0x76 && profile.supports_derived_classes() =>
+            {
                 let end = r.u32()?;
                 let constructor = r.u32()?;
                 let binding = match r.u32()? {
@@ -771,11 +807,21 @@ pub(super) fn decode_code(
                     (2, 0, false) => ClassName::Computed,
                     _ => return Err(WireError::Format),
                 };
-                Op::ClassBegin {
-                    end,
-                    constructor,
-                    binding,
-                    name,
+                if tag == 0x76 {
+                    Op::DerivedClassBegin {
+                        end,
+                        constructor,
+                        binding,
+                        name,
+                        heritage: r.u32()?,
+                    }
+                } else {
+                    Op::ClassBegin {
+                        end,
+                        constructor,
+                        binding,
+                        name,
+                    }
                 }
             }
             0x72 if profile.supports_base_classes() => Op::ClassKey,
@@ -799,26 +845,40 @@ pub(super) fn decode_code(
             }
             0x74 if profile.supports_base_classes() => Op::ClassEnd,
             0x75 if profile.supports_new_target() => Op::LoadNewTarget,
-            0x32..=0x75 => return Err(WireError::Incompatible),
+            0x77 if profile.supports_derived_classes() => Op::DerivedClassHeritage,
+            0x78 if profile.supports_derived_classes() => Op::SuperCallBegin { end: r.u32()? },
+            0x79 if profile.supports_derived_classes() => Op::SuperCall(r.u32()?),
+            0x7a if profile.supports_derived_classes() => Op::SuperReceiverBegin { end: r.u32()? },
+            0x32..=0x7a => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
     }
+    let resolve = |target: &mut u32| -> Result<(), WireError> {
+        *target = offsets
+            .binary_search(target)
+            .map_err(|_| WireError::ControlFlow)? as u32;
+        Ok(())
+    };
     for op in &mut ops {
-        if let Op::Jump(target)
-        | Op::JumpIfFalse(target)
-        | Op::JumpIfTrue(target)
-        | Op::JumpIfNotNullish(target)
-        | Op::ForInAcquire(target)
-        | Op::ForOfAcquire(target)
-        | Op::PatternAcquire(target)
-        | Op::SpreadBegin(_, target)
-        | Op::ObjectLiteralBegin(target)
-        | Op::ClassBegin { end: target, .. } = op
-        {
-            *target = offsets
-                .binary_search(target)
-                .map_err(|_| WireError::ControlFlow)? as u32;
+        match op {
+            Op::DerivedClassBegin { end, heritage, .. } => {
+                resolve(end)?;
+                resolve(heritage)?;
+            }
+            Op::Jump(target)
+            | Op::JumpIfFalse(target)
+            | Op::JumpIfTrue(target)
+            | Op::JumpIfNotNullish(target)
+            | Op::ForInAcquire(target)
+            | Op::ForOfAcquire(target)
+            | Op::PatternAcquire(target)
+            | Op::SpreadBegin(_, target)
+            | Op::ObjectLiteralBegin(target)
+            | Op::ClassBegin { end: target, .. }
+            | Op::SuperCallBegin { end: target }
+            | Op::SuperReceiverBegin { end: target } => resolve(target)?,
+            _ => {}
         }
     }
     Ok((ops, offsets))

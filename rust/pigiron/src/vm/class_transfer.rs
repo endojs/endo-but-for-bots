@@ -61,7 +61,10 @@ pub(crate) fn validate_class_closure(
         }
         let program = vm.load_closure_program(closure.code)?;
         match role {
-            ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor => {
+            ClassRole::ExplicitConstructor
+            | ClassRole::DefaultConstructor
+            | ClassRole::ExplicitDerivedConstructor
+            | ClassRole::DefaultDerivedConstructor => {
                 vm.validate_class_constructor(id, &closure, &program, None)?;
             }
             ClassRole::Member => {
@@ -113,6 +116,49 @@ pub(crate) fn validate_new_target_transfer(
         vm.validate_ordinary_closure_realm(&closure)?;
         vm.validate_closure_scopes(id, &closure, function)?;
         vm.read_new_target(id, function)?;
+        Ok(())
+    })
+}
+
+pub(crate) fn validate_derived_binding_transfer(
+    group: &mut impl StoreGroup,
+    id: ObjectId,
+    profile: ScriptProfile,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let binding = vm.read_derived_binding(id)?;
+        vm.validate_derived_binding_authority(id, &binding, None)?;
+        Ok(())
+    })
+}
+
+pub(crate) fn validate_derived_arrow_transfer(
+    group: &mut impl StoreGroup,
+    id: ObjectId,
+    profile: ScriptProfile,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let closure = vm.read_closure(id)?;
+        let program = vm.load_closure_program(closure.code)?;
+        let function = program
+            .functions()
+            .get((closure.function - 1) as usize)
+            .ok_or_else(|| super::invalid_code("missing transferred derived arrow entry"))?;
+        if !profile.supports_derived_classes()
+            || !function.is_arrow
+            || !function.captures_derived_receiver
+        {
+            return Err(super::invalid_code(
+                "invalid transferred derived arrow owner",
+            ));
+        }
+        vm.check_guest_function_kind(id, function)?;
+        vm.validate_ordinary_closure_realm(&closure)?;
+        vm.validate_closure_scopes(id, &closure, function)?;
+        let target = vm.read_new_target(id, function)?;
+        vm.restore_derived_arrow(id, &closure, &program, target.as_ref())?;
         Ok(())
     })
 }

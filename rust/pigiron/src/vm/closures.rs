@@ -25,6 +25,7 @@ struct CallContext<'a> {
     method_home: Option<ObjectId>,
     receiver: &'a Value,
     new_target: Value,
+    derived: Option<super::derived::DerivedContext>,
 }
 
 const MAX_ARROW_THIS_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
@@ -164,7 +165,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             (None, None) | (Some(ClassFormation::Member(..)), Some(ClassRole::Member)) => None,
             (
                 Some(ClassFormation::Constructor(companion, ..)),
-                Some(ClassRole::DefaultConstructor | ClassRole::ExplicitConstructor),
+                Some(
+                    ClassRole::DefaultConstructor
+                    | ClassRole::ExplicitConstructor
+                    | ClassRole::DefaultDerivedConstructor
+                    | ClassRole::ExplicitDerivedConstructor,
+                ),
             ) => Some(companion),
             _ => {
                 return Err(invalid_code(
@@ -174,7 +180,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let method = entry.and_then(|entry| entry.method);
         let home = match (method, literal_home) {
-            (None, None) if role == Some(ClassRole::ExplicitConstructor) => {
+            (None, None)
+                if matches!(
+                    role,
+                    Some(ClassRole::ExplicitConstructor | ClassRole::ExplicitDerivedConstructor)
+                ) =>
+            {
                 class_constructor.map(|companion| companion.prototype)
             }
             (Some(_), Some(home)) if property_name.is_some() || role == Some(ClassRole::Member) => {
@@ -338,7 +349,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                     ));
                 }
             }
-            if entry.is_arrow {
+            if entry.captures_derived_receiver {
+                changes.push(self.capture_derived_arrow(id)?);
+            } else if entry.is_arrow {
                 self.charge(1)?;
                 if let Value::String(units) = &self.frame.receiver {
                     let length = units.len();
@@ -609,7 +622,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         if matches!(
             function.class_role,
-            Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
+            Some(
+                ClassRole::ExplicitConstructor
+                    | ClassRole::DefaultConstructor
+                    | ClassRole::ExplicitDerivedConstructor
+                    | ClassRole::DefaultDerivedConstructor
+            )
         ) {
             let error = self.guest_error_object(super::GuestError::TypeError)?;
             return Err(Stop::Throw(error));
@@ -618,6 +636,19 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(closure.scopes.len() as u64)?;
             self.validate_closure_scopes(id, &closure, function)?;
         }
+        let derived = if function.captures_derived_receiver {
+            Some(
+                self.restore_derived_arrow(
+                    id,
+                    &closure,
+                    &program,
+                    function.captures_new_target.then_some(&new_target),
+                )?
+                .0,
+            )
+        } else {
+            None
+        };
         self.activate_function(
             closure,
             &program,
@@ -626,6 +657,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 method_home,
                 receiver,
                 new_target,
+                derived,
             },
             args,
         )
@@ -649,7 +681,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         args: &[Value],
     ) -> VmResult<Value> {
         let function = &program.functions()[(closure.function - 1) as usize];
-        let captured_receiver = if function.is_arrow {
+        let captured_receiver = if function.captures_derived_receiver {
+            Some(Value::Undefined)
+        } else if function.is_arrow {
             Some(self.read_arrow_this(id)?)
         } else {
             None
@@ -666,7 +700,25 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.profile.has_bindings() {
             self.charge(1)?;
         }
-        let parameter_scope = self.heap.allocate(ObjectKind::Ordinary)?;
+        let mut derived = context.derived;
+        let parameter_scope = if function.class_role == Some(ClassRole::ExplicitDerivedConstructor)
+        {
+            let binding = crate::heap::derived::DerivedBinding {
+                constructor: id,
+                target: context.new_target.clone(),
+                receiver: None,
+            };
+            self.charge(1 + binding.width() as u64)?;
+            let scope = self.heap.allocate_derived_scope(&binding)?;
+            derived = Some(super::derived::DerivedContext {
+                scope,
+                constructor: id,
+                target: context.new_target.clone(),
+            });
+            scope
+        } else {
+            self.heap.allocate(ObjectKind::Ordinary)?
+        };
         let mut changes = Vec::with_capacity(function.parameters.len());
         for (index, name) in function.parameters.iter().enumerate() {
             if self.profile.has_bindings() {
@@ -707,6 +759,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         );
         frame.method_home = context.method_home;
         frame.new_target = context.new_target;
+        frame.derived = derived;
         frame.async_activation = asynchronous.map(|(activation, _)| activation);
         if function.is_generator {
             frame.generator_activation =
@@ -721,9 +774,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         let caller = std::mem::replace(&mut self.frame, frame);
         self.call_depth += 1;
         let completion = self.execute(program, closure.function as usize);
-        let result = match asynchronous {
-            Some((_, pair)) => self.finish_async(completion, pair),
-            None => completion,
+        let result = match (asynchronous, function.class_role) {
+            (Some((_, pair)), _) => self.finish_async(completion, pair),
+            (None, Some(ClassRole::ExplicitDerivedConstructor)) => {
+                completion.and_then(|value| match value {
+                    Value::Object(_) | Value::Native(_) => Ok(value),
+                    Value::Undefined => self.load_derived_receiver(),
+                    _ => Err(Stop::TYPE_ERROR),
+                })
+            }
+            (None, _) => completion,
         };
         self.call_depth -= 1;
         self.frame = caller;
@@ -794,6 +854,33 @@ impl<G: StoreGroup> Vm<'_, G> {
             None
         };
         self.read_new_target(id, function)?;
+        if matches!(
+            class_role,
+            Some(ClassRole::DefaultDerivedConstructor | ClassRole::ExplicitDerivedConstructor)
+        ) {
+            self.check_no_derived_arrow_capture(id)?;
+        }
+        if class_role == Some(ClassRole::DefaultDerivedConstructor) {
+            return self.with_call_depth(|vm| {
+                let superclass = vm.super_class_snapshot(id)?;
+                vm.super_class_construct(&superclass, new_target, args)
+            });
+        }
+        if class_role == Some(ClassRole::ExplicitDerivedConstructor) {
+            self.charge(1)?;
+            return self.activate_function(
+                closure,
+                &program,
+                id,
+                CallContext {
+                    method_home: class_home,
+                    receiver: &Value::Undefined,
+                    new_target: new_target.clone(),
+                    derived: None,
+                },
+                args,
+            );
+        }
         self.charge(1)?;
         let prototype =
             self.get_property_with_edges(new_target, &super::key_units("prototype"), true)?;
@@ -817,11 +904,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                         method_home: class_home,
                         receiver: &receiver,
                         new_target: new_target.clone(),
+                        derived: None,
                     },
                     args,
                 )?
             }
-            Some(ClassRole::Member) => return Err(invalid_code("constructible class member")),
+            Some(_) => return Err(invalid_code("wrong class construction dispatch")),
             None => {
                 self.call_function_with_target(id, &receiver, Some(new_target.clone()), args)?
             }

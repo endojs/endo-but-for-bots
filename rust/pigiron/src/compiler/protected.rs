@@ -43,6 +43,8 @@ pub enum ExpressionOperandKind {
     PropertyKey,
     MemberReceiver,
     MemberKey,
+    SuperClassSnapshot,
+    DerivedSuperReceiver,
     RawSuperBase,
     CanonicalSuperBase,
     RawSuperKey,
@@ -66,6 +68,7 @@ pub struct ActiveClass {
     pub byte_offset: u32,
     pub end: usize,
     pub next_member: usize,
+    pub preformation: bool,
     pub operand_floor: usize,
     pub scope_depth: usize,
 }

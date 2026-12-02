@@ -152,3 +152,31 @@ coercion and exception priority for array lengths and byte overloads.
   and grant combinations before decoding candidate state.
 - After native Rust and SQLite acceptance, require the same semantic and
   exact-row transfer controls for the browser adapter before claiming parity.
+
+## Native SQLite receiver and heritage measurements
+
+The [cold-process fixture](../../tests/derived_classes_sqlite.rs) compares two stores
+with 1 and 256 additional live derived activations. Each retains its own receiver
+through a reachable arrow. A separate constructor returns an object before its
+async arrow finishes a pending `super(await gate)`. The fixture changes the
+constructor's parent while it is suspended. A generator is also parked inside
+a second class's heritage expression.
+
+| Fresh-process delivery | Guest credits | Successful reads of derived records | SQLite records read | SQLite bytes read |
+| --- | ---: | ---: | ---: | ---: |
+| Resume the saved superclass call and advance the generator to a computed key | 292 | 5 | 294 | 14,836 |
+| Finish the class, construct it, and read both receivers | 440 | 6 | 370 | 17,296 |
+
+Each column matched at both sizes. Both deliveries recorded zero SQLite
+full-scan steps. A restart with 291 credits left the parked revision intact
+and published no batch. A second process replayed with exactly 292 credits
+and emitted the value from the original superclass. Injecting a failure on
+the receiver-binding write left the same revision available for replay.
+Removing the parked heritage's reverse owner caused the next cold delivery
+to reject the checkpoint before publication.
+
+Reproduce these measurements from the repository root.
+
+```sh
+cargo test --locked -p pigiron --features native-sqlite --test derived_classes_sqlite -- --nocapture
+```

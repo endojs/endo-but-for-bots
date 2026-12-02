@@ -704,6 +704,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         let new_target = self
             .read_new_target(header.callee, function)?
             .unwrap_or(Value::Undefined);
+        if !function.captures_derived_receiver
+            && site.active_classes.iter().any(|class| class.preformation)
+        {
+            self.validate_derived_closure_grant(closure.compartment, program)?;
+        }
+        let (derived, derived_receiver) = if function.captures_derived_receiver {
+            let (context, receiver) = self.restore_derived_arrow(
+                header.callee,
+                &closure,
+                program,
+                function.captures_new_target.then_some(&new_target),
+            )?;
+            (Some(context), receiver)
+        } else {
+            (None, None)
+        };
         if generator {
             self.validate_closure_scopes(header.callee, &closure, function)?;
         }
@@ -840,7 +856,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     (Some(Op::EnterScope(bindings) | Op::InstantiateBody(bindings, ..)), None)
                         if bindings.is_empty() => {}
                     // Class companion validation authenticates this materialized scope and its name cell.
-                    (Some(Op::ClassBegin { .. }), Some(_)) => {}
+                    (Some(Op::ClassBegin { .. } | Op::DerivedClassBegin { .. }), Some(_)) => {}
                     (Some(Op::CatchEntry(region)), Some(scope)) => {
                         let name = program
                             .regions(header.function as usize)
@@ -950,6 +966,21 @@ impl<G: StoreGroup> Vm<'_, G> {
             let value = operands
                 .get(position)
                 .ok_or_else(|| invalid_code("missing continuation expression operand"))?;
+            if matches!(
+                kind,
+                ExpressionOperandKind::SuperClassSnapshot
+                    | ExpressionOperandKind::DerivedSuperReceiver
+            ) {
+                self.charge(1)?;
+                if derived.is_none()
+                    || (kind == ExpressionOperandKind::DerivedSuperReceiver
+                        && Some(value) != derived_receiver.as_ref())
+                {
+                    return Err(invalid_code(
+                        "invalid continuation derived receiver operand",
+                    ));
+                }
+            }
             check_expression_operand(kind, value)?;
             if let (
                 ExpressionOperandKind::MemberReceiver | ExpressionOperandKind::MemberKey,
@@ -1037,6 +1068,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             global: header.global,
             receiver,
             new_target,
+            derived,
             method_home,
             code: Some(header.artifact),
             operands,
@@ -1063,7 +1095,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         function: &crate::compiler::Function,
         receiver: &Value,
     ) -> VmResult<()> {
-        if function.is_arrow {
+        if function.captures_derived_receiver {
+            if *receiver != Value::Undefined {
+                return Err(invalid_code("derived arrow has a scalar frame receiver"));
+            }
+        } else if function.is_arrow {
             let captured = self.read_arrow_this(callee)?;
             let matches = match (receiver, &captured) {
                 (Value::String(left), Value::String(right)) => {

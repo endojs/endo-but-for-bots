@@ -73,6 +73,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn create_guest_compartment(
         &mut self,
         endowments: &[(String, Value)],
+        prototype: Option<&Value>,
     ) -> VmResult<Value> {
         let allocation = PointKey {
             space: Space::Allocation,
@@ -125,6 +126,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Change::Put(global_identity_key(global), vec![1]),
             ],
         )?;
+        self.install_native_prototype(receiver, prototype, "Compartment.prototype")?;
         Ok(Value::Object(receiver))
     }
 }

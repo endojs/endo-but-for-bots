@@ -136,6 +136,7 @@ const expectedOutputs = {
   'uint8array-iteration': [[48], [8, 49], [50]],
   'base-classes': [[52], [8, 53], [54]],
   'new-target': [[56], [8, 57], [58]],
+  'derived-classes': [[60], [8, 61], [62]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -228,6 +229,7 @@ const profiles = [
   'uint8array-iteration',
   'base-classes',
   'new-target',
+  'derived-classes',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
@@ -243,6 +245,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-uint8array-iteration', 'uint8array-iteration'],
   ['consumer-invoke-base-classes', 'base-classes'],
   ['consumer-invoke-new-target', 'new-target'],
+  ['consumer-invoke-derived-classes', 'derived-classes'],
 ]);
 const sqliteScriptProfiles = new Set([
   'set-composition',
@@ -254,6 +257,7 @@ const sqliteScriptProfiles = new Set([
   'uint8array-iteration',
   'base-classes',
   'new-target',
+  'derived-classes',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -316,6 +320,7 @@ const fixtures = new Map(
         'uint8array-iteration',
         'base-classes',
         'new-target',
+        'derived-classes',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -474,6 +479,7 @@ try {
             'uint8array-iteration',
             'base-classes',
             'new-target',
+            'derived-classes',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {

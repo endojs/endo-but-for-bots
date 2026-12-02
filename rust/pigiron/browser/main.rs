@@ -11,18 +11,18 @@ use pigiron::{
         BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
         BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
-        CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
-        FOR_IN_FORMAT, GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT,
-        GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-        NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
-        NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
-        OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        PROMISE_COMBINATORS_FORMAT, PROMISE_METHODS_FORMAT,
-        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
-        STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        UINT8ARRAY_ITERATION_FORMAT,
+        CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        DERIVED_CLASSES_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT,
+        EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT,
+        GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
+        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
+        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
+        PROMISE_METHODS_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+        TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT, TEMPLATE_LITERALS_FORMAT,
+        UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -30,9 +30,9 @@ use pigiron::{
         create_base_classes_compartment, create_binding_pattern_compartment,
         create_bindings_compartment, create_bitwise_compartment,
         create_bound_functions_compartment, create_boxed_scalars_compartment,
-        create_coalescing_compartment, create_durable_set_compartment,
-        create_exact_math_compartment, create_exception_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
+        create_coalescing_compartment, create_derived_classes_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_new_target_compartment,
@@ -399,6 +399,34 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const DERIVED_CLASSES: Fixture = Fixture {
+    profile: ScriptProfile::DerivedClasses,
+    format: DERIVED_CLASSES_FORMAT,
+    setup: "
+        let finish, read, instance;
+        const gate = new Promise(resolve => { finish = resolve; });
+        class Base { constructor(value) { this.value = value; this.target = new.target; } }
+        class Other { constructor() { this.value = 0; } }
+        class Child extends Base {
+            constructor() {
+                read = () => this;
+                const later = async () => {
+                    instance = super(await gate);
+                    out(read() === instance && instance.value === 41 ? 61 : 99);
+                };
+                later();
+                return {};
+            }
+        }
+        new Child();
+        Object.setPrototypeOf(Child, Other);
+        try { read(); out(99); } catch (error) { out(error instanceof ReferenceError ? 60 : 99); }
+    ",
+    settle: "finish(41);",
+    verify: "out(read() === instance && instance.target === Child
+        && Object.getPrototypeOf(instance) === Child.prototype ? 62 : 99);",
+};
+
 const NEW_TARGET: Fixture = Fixture {
     profile: ScriptProfile::NewTarget,
     format: NEW_TARGET_FORMAT,
@@ -727,6 +755,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::TemplateLiterals => {
             create_template_literals_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::DerivedClasses => {
+            create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::NewTarget => {
             create_new_target_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -986,6 +1017,18 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_DERIVED_CLASSES_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        class Base { constructor(value) { this.value = value; } }
+        (async function () {
+            class Child extends (await gate, Base) {}
+            const instance = new Child(41);
+            emit(new Uint8Array([instance.value === 41 && instance instanceof Child ? 63 : 99]));
+        })();
+    }
+";
 const CONSUMER_NEW_TARGET_SETUP: &str = "
     var reply;
     {
@@ -1075,6 +1118,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_TEMPLATE_SETUP,
             TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_template_literals_compartment,
+        ),
+        ScriptProfile::DerivedClasses => (
+            CONSUMER_DERIVED_CLASSES_SETUP,
+            DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_derived_classes_compartment,
         ),
         ScriptProfile::NewTarget => (
             CONSUMER_NEW_TARGET_SETUP,
@@ -1276,6 +1324,7 @@ fn main() {
         Some("template-literals") => &TEMPLATE_LITERALS,
         Some("uint8array-iteration") => &UINT8ARRAY_ITERATION,
         Some("base-classes") => &BASE_CLASSES,
+        Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
         Some("async") | None => &ASYNC,
@@ -1293,7 +1342,8 @@ fn main() {
         | ScriptProfile::TemplateLiterals
         | ScriptProfile::Uint8ArrayIteration
         | ScriptProfile::BaseClasses
-        | ScriptProfile::NewTarget => fixture.profile,
+        | ScriptProfile::NewTarget
+        | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -1358,6 +1408,7 @@ fn main() {
                             | ScriptProfile::Uint8ArrayIteration
                             | ScriptProfile::BaseClasses
                             | ScriptProfile::NewTarget
+                            | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -1468,6 +1519,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn derived_classes_reopen_shared_receiver_and_superclass_snapshot() {
+        check_restart(
+            &DERIVED_CLASSES,
+            "derived-classes",
+            &[&[&[60]], &[&[8], &[61]], &[&[62]]],
         );
     }
 

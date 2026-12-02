@@ -177,8 +177,21 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn new_promise(&mut self, home: CompartmentId) -> VmResult<IntrinsicCapability> {
+        self.new_promise_with_prototype(home, None)
+    }
+
+    fn new_promise_with_prototype(
+        &mut self,
+        home: CompartmentId,
+        prototype: Option<&Value>,
+    ) -> VmResult<IntrinsicCapability> {
         self.charge(1)?;
         let promise = self.heap.allocate_promise()?;
+        self.install_native_prototype(
+            ObjectId::from_bytes(promise.0.to_be_bytes()),
+            prototype,
+            "Promise.prototype",
+        )?;
         self.new_resolvers(promise, home)
     }
 
@@ -250,11 +263,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    pub(super) fn construct_promise(&mut self, executor: &Value) -> VmResult<Value> {
+    pub(super) fn construct_promise(
+        &mut self,
+        new_target: Option<&Value>,
+        executor: &Value,
+    ) -> VmResult<Value> {
         if !self.is_callable(executor)? {
             return Err(Stop::TYPE_ERROR);
         }
-        let pair = self.new_promise(CompartmentId(self.frame.compartment))?;
+        let prototype = new_target
+            .map(|target| self.native_allocation_prototype(target, "Promise.prototype"))
+            .transpose()?;
+        let pair = self.new_promise_with_prototype(
+            CompartmentId(self.frame.compartment),
+            prototype.as_ref(),
+        )?;
         self.invoke_executor(executor, &Value::Undefined, pair)?;
         Ok(promise_object(pair.promise))
     }

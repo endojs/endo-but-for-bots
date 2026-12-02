@@ -38,7 +38,20 @@ impl<G: StoreGroup> Heap<'_, G> {
         let length = u32::try_from(bytes.len())
             .map_err(|_| problem(StoreErrorKind::Storage, "byte array too large"))?;
         let id = self.allocate_uint8_array(length)?;
+        self.initialize_uint8_bytes(id, bytes)?;
+        Ok(id)
+    }
+
+    /// Bulk-fill a newly allocated, whole Uint8Array backing buffer.
+    pub(crate) fn initialize_uint8_bytes(
+        &mut self,
+        id: ObjectId,
+        bytes: &[u8],
+    ) -> Result<(), StoreError> {
         let view = self.uint8_view(id)?;
+        if view.offset != 0 || view.length as usize != bytes.len() {
+            return Err(corrupt("incorrect whole-view initializer"));
+        }
         for (index, chunk) in bytes.chunks(PAGE_BYTES as usize).enumerate() {
             if chunk.iter().any(|byte| *byte != 0) {
                 let mut page = vec![0; PAGE_BYTES as usize];
@@ -46,7 +59,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 self.stage(&[Change::Put(page_key(view.buffer, index as u32), page)])?;
             }
         }
-        Ok(id)
+        Ok(())
     }
 
     pub fn uint8_subarray(

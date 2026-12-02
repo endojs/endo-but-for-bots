@@ -23,6 +23,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         let id = self.heap.allocate(ObjectKind::Set)?;
         if is_object(&prototype) && prototype != self.realm_intrinsic("Set.prototype") {
+            if self.distinct_native_target(&self.realm_intrinsic("Set"), new_target) {
+                self.charge(1)?;
+            }
             self.write_binding_prototype(id, &prototype)?;
         }
         let set = Value::Object(id);

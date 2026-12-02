@@ -54,6 +54,7 @@ pub enum ScriptProfile {
     Uint8ArrayIteration = 31,
     BaseClasses = 32,
     NewTarget = 33,
+    DerivedClasses = 34,
 }
 
 impl ScriptProfile {
@@ -92,6 +93,7 @@ impl ScriptProfile {
             31 => Self::Uint8ArrayIteration,
             32 => Self::BaseClasses,
             33 => Self::NewTarget,
+            34 => Self::DerivedClasses,
             _ => return None,
         })
     }
@@ -224,6 +226,10 @@ impl ScriptProfile {
         self.includes(Self::NewTarget)
     }
 
+    pub const fn supports_derived_classes(self) -> bool {
+        self.includes(Self::DerivedClasses)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_uint8array_iteration() {
             crate::realm_manifest::RealmManifest::V15
@@ -293,6 +299,7 @@ impl ScriptProfile {
             Self::Uint8ArrayIteration => "pigiron-script-work-31",
             Self::BaseClasses => "pigiron-script-work-32",
             Self::NewTarget => "pigiron-script-work-33",
+            Self::DerivedClasses => "pigiron-script-work-34",
         }
     }
 }
@@ -431,6 +438,7 @@ pub enum SpreadKind {
     Call,
     Construct,
     Array,
+    SuperCall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -444,6 +452,8 @@ pub enum MethodKind {
 pub enum ClassRole {
     ExplicitConstructor,
     DefaultConstructor,
+    ExplicitDerivedConstructor,
+    DefaultDerivedConstructor,
     Member,
 }
 
@@ -563,6 +573,21 @@ pub enum Op {
         binding: Option<String>,
         name: ClassName,
     },
+    DerivedClassBegin {
+        end: u32,
+        constructor: u32,
+        binding: Option<String>,
+        name: ClassName,
+        heritage: u32,
+    },
+    DerivedClassHeritage,
+    SuperCallBegin {
+        end: u32,
+    },
+    SuperCall(u32),
+    SuperReceiverBegin {
+        end: u32,
+    },
     ClassKey,
     ClassMethod {
         function: u32,
@@ -589,6 +614,8 @@ pub struct Function {
     pub is_arrow: bool,
     /// Whether an arrow needs the enclosing activation’s new.target value.
     pub captures_new_target: bool,
+    /// Whether an arrow uses or forwards a derived activation receiver binding.
+    pub captures_derived_receiver: bool,
     /// Whether the name creates an immutable binding in the closure's capture.
     pub has_self_binding: bool,
     pub method: Option<MethodKind>,
@@ -728,10 +755,20 @@ pub struct ScriptProgram {
     ops: Vec<Op>,
     functions: Vec<Function>,
     identity: Option<[u8; 32]>,
+    source_digest: Option<[u8; 32]>,
     profile: ScriptProfile,
     suspensions: BTreeMap<usize, SuspensionMap>,
     protected: Vec<Protection>,
     template_offsets: Vec<Vec<u32>>,
+    derived_arrow_sites: Vec<Option<DerivedArrowSite>>,
+}
+
+/// Verified lexical creation site and explicit derived constructor of an arrow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DerivedArrowSite {
+    pub owner: u32,
+    pub op_index: usize,
+    pub constructor: u32,
 }
 
 impl ScriptProgram {
@@ -746,16 +783,31 @@ impl ScriptProgram {
             ops,
             functions,
             identity: None,
+            source_digest: None,
             profile,
             suspensions,
             protected,
             template_offsets: Vec::new(),
+            derived_arrow_sites: Vec::new(),
         }
     }
 
     pub(crate) fn with_template_offsets(mut self, offsets: Vec<Vec<u32>>) -> Self {
         self.template_offsets = offsets;
         self
+    }
+
+    pub(crate) fn with_derived_arrow_sites(mut self, sites: Vec<Option<DerivedArrowSite>>) -> Self {
+        self.derived_arrow_sites = sites;
+        self
+    }
+
+    /// Find the verified creation site of a receiver-capturing arrow.
+    pub fn derived_arrow_site(&self, entry: u32) -> Option<DerivedArrowSite> {
+        self.derived_arrow_sites
+            .get(entry as usize)
+            .copied()
+            .flatten()
     }
 
     fn function_ops(&self, function: u32) -> Option<&[Op]> {
@@ -791,9 +843,14 @@ impl ScriptProgram {
         Some(segments)
     }
 
-    pub(crate) fn with_identity(mut self, identity: [u8; 32]) -> Self {
+    pub(crate) fn with_identity(mut self, identity: [u8; 32], source: [u8; 32]) -> Self {
         self.identity = Some(identity);
+        self.source_digest = Some(source);
         self
+    }
+
+    pub(crate) fn source_digest(&self) -> Option<[u8; 32]> {
+        self.source_digest
     }
 
     pub fn identity(&self) -> Option<[u8; 32]> {

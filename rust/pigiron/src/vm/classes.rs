@@ -24,8 +24,8 @@ use super::{
 #[derive(Clone, Copy)]
 pub(super) struct LiveClass {
     pub(super) layout: ActiveClass,
-    pub(super) constructor: ObjectId,
-    pub(super) companion: ClassConstructor,
+    pub(super) scope: ObjectId,
+    pub(super) formed: Option<(ObjectId, ClassConstructor)>,
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -46,6 +46,17 @@ impl<G: StoreGroup> Vm<'_, G> {
         binding: Option<&str>,
         name: &ClassName,
     ) -> VmResult<()> {
+        self.class_scope(site, end, binding, false)?;
+        self.form_class(site.0, entry, binding, name, None)
+    }
+
+    pub(super) fn class_scope(
+        &mut self,
+        (_, opener, byte_offset): (u32, usize, u32),
+        end: usize,
+        binding: Option<&str>,
+        preformation: bool,
+    ) -> VmResult<()> {
         if self.private_region_count() >= 256 {
             return Err(Stop::Resource("private-regions"));
         }
@@ -55,14 +66,44 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.add_cell(scoped_key(scope, binding), false, None)?;
         }
         self.frame.scopes.push(Some(scope));
+        self.frame.classes.push(LiveClass {
+            scope,
+            formed: None,
+            layout: ActiveClass {
+                opener,
+                byte_offset,
+                end,
+                preformation,
+                next_member: 0,
+                operand_floor: self.frame.operands.len(),
+                scope_depth: self.frame.scopes.len() - self.frame.protected.scope_prefix,
+            },
+        });
+        Ok(())
+    }
+
+    fn form_class(
+        &mut self,
+        function: u32,
+        entry: u32,
+        binding: Option<&str>,
+        name: &ClassName,
+        parents: Option<(Value, Value)>,
+    ) -> VmResult<()> {
+        let class = self.active_class(0)?;
         self.charge(1)?;
         let prototype = self.heap.allocate(ObjectKind::Ordinary)?;
-        let (function, opener, byte_offset) = site;
+        if let Some((_, parent)) = &parents {
+            if *parent != self.realm_intrinsic("Object.prototype") {
+                self.charge(1)?;
+                self.heap.set_prototype_override(prototype, parent)?;
+            }
+        }
         let companion = ClassConstructor {
             function,
-            opener: byte_offset,
+            opener: class.layout.byte_offset,
             prototype,
-            scope,
+            scope: class.scope,
             lifecycle: ClassLifecycle::Building,
         };
         let (constructor, _) = self.make_guest_callable(
@@ -74,23 +115,68 @@ impl<G: StoreGroup> Vm<'_, G> {
         let Value::Object(constructor) = constructor else {
             return Err(invalid_code("class constructor is not an object"));
         };
-        self.frame.classes.push(LiveClass {
-            constructor,
-            companion,
-            layout: ActiveClass {
-                opener,
-                byte_offset,
-                end,
-                next_member: 0,
-                operand_floor: self.frame.operands.len(),
-                scope_depth: self.frame.scopes.len() - self.frame.protected.scope_prefix,
-            },
-        });
+        if let Some((parent, _)) = &parents {
+            if *parent != self.realm_intrinsic("Function.prototype") {
+                self.charge(1)?;
+                self.heap.set_prototype_override(constructor, parent)?;
+            }
+        }
+        let class = self.frame.classes.last_mut().expect("active builder");
+        class.formed = Some((constructor, companion));
+        class.layout.preformation = false;
         Ok(())
     }
 
+    pub(super) fn class_heritage(
+        &mut self,
+        function: usize,
+        index: usize,
+        ops: &[Op],
+    ) -> VmResult<()> {
+        let class = self.active_class(1)?;
+        let Some(Op::DerivedClassBegin {
+            constructor,
+            binding,
+            name,
+            heritage,
+            ..
+        }) = ops.get(class.layout.opener)
+        else {
+            return Err(invalid_code("missing derived class opener"));
+        };
+        if !class.layout.preformation || *heritage as usize != index {
+            return Err(invalid_code("invalid class heritage stage"));
+        }
+        let superclass = self.pop()?;
+        self.charge(1)?;
+        let parents = if superclass == Value::Null {
+            (self.realm_intrinsic("Function.prototype"), Value::Null)
+        } else {
+            self.charge(1)?;
+            if !self.is_constructor(&superclass)? {
+                return Err(Stop::TYPE_ERROR);
+            }
+            self.charge(1)?;
+            let parent =
+                self.get_property_with_edges(&superclass, &super::key_units("prototype"), true)?;
+            if !matches!(parent, Value::Null | Value::Object(_) | Value::Native(_)) {
+                return Err(Stop::TYPE_ERROR);
+            }
+            (superclass, parent)
+        };
+        self.form_class(
+            function as u32,
+            *constructor,
+            binding.as_deref(),
+            name,
+            Some(parents),
+        )
+    }
+
     pub(super) fn class_key(&mut self) -> VmResult<()> {
-        self.active_class(1)?;
+        if self.active_class(1)?.formed.is_none() {
+            return Err(invalid_code("class key before heritage commit"));
+        }
         let operand = self.pop()?;
         let key = self.binding_property_key(&operand)?;
         self.push(key.into_value())
@@ -106,7 +192,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if class.layout.operand_floor + extra_operands != self.frame.operands.len()
             || self.frame.scopes.len()
                 != self.frame.protected.scope_prefix + class.layout.scope_depth
-            || self.frame.scopes.last() != Some(&Some(class.companion.scope))
+            || self.frame.scopes.last() != Some(&Some(class.scope))
         {
             return Err(invalid_code("invalid active class layout"));
         }
@@ -125,13 +211,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         let computed_key = computed
             .then(|| self.pop().and_then(PropertyKey::from_value))
             .transpose()?;
+        let (constructor, companion) = class
+            .formed
+            .ok_or_else(|| invalid_code("class member before heritage commit"))?;
         let home = if is_static {
-            class.constructor
+            constructor
         } else {
-            class.companion.prototype
+            companion.prototype
         };
         let companion = ClassMember {
-            constructor: class.constructor,
+            constructor,
             offset,
         };
         let (method, kind) = self.make_guest_callable(
@@ -189,33 +278,42 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn class_end(&mut self, end: usize, ops: &[Op]) -> VmResult<Value> {
-        let mut class = self.active_class(0)?;
+        let class = self.active_class(0)?;
+        let (constructor, mut companion) = class
+            .formed
+            .ok_or_else(|| invalid_code("class end before heritage commit"))?;
         if class.layout.end != end {
             return Err(invalid_code("incorrect class end"));
         }
-        let Some(Op::ClassBegin { binding, .. }) = ops.get(class.layout.opener) else {
+        let Some(Op::ClassBegin { binding, .. } | Op::DerivedClassBegin { binding, .. }) =
+            ops.get(class.layout.opener)
+        else {
             return Err(invalid_code("missing active class opener"));
         };
         self.leave_scope()?;
         if let Some(binding) = binding {
             self.add_cell(
-                scoped_key(class.companion.scope, binding),
+                scoped_key(class.scope, binding),
                 false,
-                Some(Value::Object(class.constructor)),
+                Some(Value::Object(constructor)),
             )?;
         }
-        class.companion.lifecycle = ClassLifecycle::Complete;
-        self.write_class_companion(class)?;
+        companion.lifecycle = ClassLifecycle::Complete;
+        self.write_class_companion(constructor, companion)?;
         self.frame.classes.pop();
-        Ok(Value::Object(class.constructor))
+        Ok(Value::Object(constructor))
     }
 
-    fn write_class_companion(&mut self, class: LiveClass) -> VmResult<()> {
+    fn write_class_companion(
+        &mut self,
+        constructor: ObjectId,
+        companion: ClassConstructor,
+    ) -> VmResult<()> {
         self.charge(1)?;
         self.heap.group().stage(
             &[Change::Put(
-                class_constructor_key(class.constructor),
-                class.companion.encode(),
+                class_constructor_key(constructor),
+                companion.encode(),
             )],
             &[],
         )?;
@@ -229,9 +327,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             {
                 break;
             }
-            let mut class = class;
-            class.companion.lifecycle = ClassLifecycle::Abandoned;
-            self.write_class_companion(class)?;
+            if let Some((constructor, mut companion)) = class.formed {
+                companion.lifecycle = ClassLifecycle::Abandoned;
+                self.write_class_companion(constructor, companion)?;
+            }
             self.frame.classes.pop();
         }
         Ok(())
@@ -247,7 +346,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Option<ObjectId>> {
         match function.class_role {
             None => self.restore_method_home(id, function, charge_home),
-            Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor) => {
+            Some(
+                ClassRole::ExplicitConstructor
+                | ClassRole::DefaultConstructor
+                | ClassRole::ExplicitDerivedConstructor
+                | ClassRole::DefaultDerivedConstructor,
+            ) => {
                 let (_, home) = self.validate_class_constructor(
                     id,
                     closure,
@@ -281,16 +385,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         let (_, op) = program
             .class_site_at_offset(companion.function, companion.opener)
             .ok_or_else(|| invalid_code("missing class constructor site"))?;
-        let Op::ClassBegin {
-            constructor,
-            binding,
-            ..
-        } = op
-        else {
-            return Err(invalid_code(
-                "class constructor does not point to ClassBegin",
-            ));
+        let (constructor, binding, derived) = match op {
+            Op::ClassBegin {
+                constructor,
+                binding,
+                ..
+            } => (constructor, binding, false),
+            Op::DerivedClassBegin {
+                constructor,
+                binding,
+                ..
+            } => (constructor, binding, true),
+            _ => return Err(invalid_code("invalid class constructor formation site")),
         };
+        if derived {
+            self.validate_derived_closure_grant(closure.compartment, program)?;
+        }
         if *constructor != closure.function
             || lifecycle.is_some_and(|expected| companion.lifecycle != expected)
             || program.identity() != Some(closure.code)
@@ -328,7 +438,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(invalid_code("invalid class scope order or identity"));
             }
             self.charge(1)?;
-            if !self.heap.is_bare_ordinary(*captured)? {
+            if self.heap.kind(*captured)? != ObjectKind::Ordinary {
                 return Err(invalid_code("invalid class capture kind"));
             }
         }
@@ -356,15 +466,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("invalid fixed class prototype descriptor"));
         }
         self.charge(1)?;
-        let home = match function.class_role {
-            Some(ClassRole::ExplicitConstructor) => {
+        let home = match (function.class_role, derived) {
+            (Some(ClassRole::ExplicitConstructor), false)
+            | (Some(ClassRole::ExplicitDerivedConstructor), true) => {
                 let home = self.heap.read_method_home_identity(id)?;
                 if home != companion.prototype {
                     return Err(invalid_code("incorrect explicit class constructor home"));
                 }
                 Some(home)
             }
-            Some(ClassRole::DefaultConstructor) => {
+            (Some(ClassRole::DefaultConstructor), false)
+            | (Some(ClassRole::DefaultDerivedConstructor), true) => {
                 if read_point(self.heap.group(), method_home_key(id), 8)?.is_some() {
                     return Err(invalid_code("default class constructor has a home"));
                 }
@@ -508,8 +620,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.compare_class_captures(&closure.scopes, captures.iter().flatten().copied())?;
         Ok(LiveClass {
             layout,
-            constructor,
-            companion,
+            scope: companion.scope,
+            formed: Some((constructor, companion)),
         })
     }
 }

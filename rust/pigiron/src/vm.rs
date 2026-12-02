@@ -10,6 +10,7 @@ pub(crate) mod class_transfer;
 pub(crate) use class_transfer::validate_new_target_transfer;
 mod classes;
 mod closures;
+mod derived;
 #[cfg(feature = "browser-cli")]
 pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
 mod compartment;
@@ -22,10 +23,11 @@ pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
     BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
-    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
-    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
-    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
+    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
+    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
+    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
+    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -419,6 +421,19 @@ pub fn create_new_target_compartment(
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::NewTarget)
 }
+/// Provision a compartment with public derived classes.
+pub fn create_derived_classes_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::DerivedClasses,
+    )
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -810,6 +825,7 @@ struct Frame {
     global: ObjectId,
     receiver: Value,
     new_target: Value,
+    derived: Option<derived::DerivedContext>,
     method_home: Option<ObjectId>,
     code: Option<[u8; 32]>,
     operands: Vec<Value>,
@@ -842,6 +858,7 @@ impl Frame {
             global,
             receiver,
             new_target: Value::Undefined,
+            derived: None,
             method_home: None,
             code,
             operands: Vec::new(),
@@ -1269,7 +1286,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::TemplateObject(segments) => {
                 self.template_object(program, function, index, segments)?
             }
-            Op::This => self.frame.receiver.clone(),
+            Op::This => {
+                if self.frame.derived.is_some() {
+                    self.load_derived_receiver()?
+                } else {
+                    self.frame.receiver.clone()
+                }
+            }
             Op::LoadNewTarget => self.frame.new_target.clone(),
             Op::Load(name) => self.load(name)?.ok_or(Stop::REFERENCE_ERROR)?,
             Op::ResolveTypeof(name) => {
@@ -1395,6 +1418,37 @@ impl<G: StoreGroup> Vm<'_, G> {
                 )?;
                 return Ok(Instruction::Next);
             }
+            Op::DerivedClassBegin { end, binding, .. } => {
+                let offset = program
+                    .class_site_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified derived class begin"))?;
+                self.class_scope(
+                    (function as u32, index, offset),
+                    *end as usize,
+                    binding.as_deref(),
+                    true,
+                )?;
+                return Ok(Instruction::Next);
+            }
+            Op::DerivedClassHeritage => {
+                self.class_heritage(function, index, ops)?;
+                return Ok(Instruction::Next);
+            }
+            Op::SuperCallBegin { .. } => {
+                let constructor = self
+                    .frame
+                    .derived
+                    .as_ref()
+                    .ok_or_else(|| invalid_code("super call lacks a derived context"))?
+                    .constructor;
+                self.super_class_snapshot(constructor)?
+            }
+            Op::SuperCall(arity) => {
+                let args = self.take(*arity as usize)?;
+                let superclass = self.pop()?;
+                self.super_call(superclass, &args)?
+            }
+            Op::SuperReceiverBegin { .. } => self.load_derived_receiver()?,
             Op::ClassKey => {
                 self.class_key()?;
                 return Ok(Instruction::Next);

@@ -44,6 +44,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         new_target: &Value,
         args: &[Value],
     ) -> VmResult<Value> {
+        let id_name = id.name();
         let primitive = self.scalar_constructor_value(id, args)?;
         self.charge(1)?;
         let prototype =
@@ -57,6 +58,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             let Value::Object(id) = object else {
                 unreachable!();
             };
+            if self.distinct_native_target(&self.realm_intrinsic(id_name), new_target) {
+                self.charge(1)?;
+            }
             self.write_binding_prototype(id, &prototype)?;
         }
         Ok(object)

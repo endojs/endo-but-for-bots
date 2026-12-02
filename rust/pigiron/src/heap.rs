@@ -10,6 +10,7 @@ pub(crate) mod class_transfer;
 pub(crate) mod classes;
 mod compartment;
 pub(crate) mod continuation;
+pub(crate) mod derived;
 #[cfg(feature = "browser-cli")]
 mod expression_transfer;
 pub(crate) mod for_in;
@@ -96,6 +97,7 @@ pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
 #[derive(Clone, Copy)]
 enum Object {
     Ordinary,
+    DerivedScope,
     SymbolWrapper,
     BoxedScalar(BoxedScalarData),
     Map { size: u64, next_ordinal: u64 },
@@ -123,7 +125,7 @@ enum Object {
 impl Object {
     fn kind(self) -> ObjectKind {
         match self {
-            Self::Ordinary => ObjectKind::Ordinary,
+            Self::Ordinary | Self::DerivedScope => ObjectKind::Ordinary,
             Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
             Self::BoxedScalar(BoxedScalarData::Boolean(_)) => ObjectKind::BooleanWrapper,
@@ -152,6 +154,7 @@ impl Object {
     fn encode(self) -> Vec<u8> {
         match self {
             Self::Ordinary => vec![1],
+            Self::DerivedScope => vec![derived::DERIVED_SCOPE_TAG],
             Self::Generator(status) => vec![0x1a, status as u8],
             Self::SymbolWrapper => vec![symbol::WRAPPER_TAG],
             Self::BoxedScalar(data) => data.encode(),
@@ -199,6 +202,9 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [derived::DERIVED_SCOPE_TAG] if profile.supports_derived_classes() => {
+                Ok(Self::DerivedScope)
+            }
             [0x1a, status] if profile.supports_generators() => Ok(Self::Generator(match status {
                 0 => GeneratorStatus::Start,
                 1 => GeneratorStatus::Yield,

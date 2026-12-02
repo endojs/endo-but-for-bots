@@ -433,9 +433,19 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             manifest::Dispatch::Native => {}
         }
+        let target = self
+            .distinct_native_target(&manifest_object(id), new_target)
+            .then_some(new_target);
         match id.name() {
             "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
             "Set" => self.construct_set(Some(new_target), argument(args, 0)),
+            "Object" if target.is_some() => {
+                let prototype = self.native_allocation_prototype(new_target, "Object.prototype")?;
+                self.charge(1)?;
+                let object = self.heap.allocate(ObjectKind::Ordinary)?;
+                self.install_native_prototype(object, Some(&prototype), "Object.prototype")?;
+                Ok(Value::Object(object))
+            }
             "Object" => match argument(args, 0) {
                 value @ (Value::Number(_) | Value::Bool(_)) if self.profile.has_boxed_scalars() => {
                     self.box_scalar(value)
@@ -453,19 +463,34 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 _ => Err(Stop::UNSUPPORTED),
             },
-            "String" => self.construct_string(args),
-            "ArrayBuffer" if self.profile.has_iterators() => self.construct_array_buffer(args),
-            "Iterator" => Err(Stop::TYPE_ERROR),
+            "String" => self.construct_string(target, args),
+            "ArrayBuffer" if self.profile.has_iterators() => {
+                self.construct_array_buffer(target, args)
+            }
+            "Iterator" => {
+                let target = target.ok_or(Stop::TYPE_ERROR)?;
+                let prototype = self.native_allocation_prototype(target, "Iterator.prototype")?;
+                self.charge(1)?;
+                let object = self.heap.allocate(ObjectKind::Ordinary)?;
+                self.install_native_prototype(object, Some(&prototype), "Object.prototype")?;
+                Ok(Value::Object(object))
+            }
             "Array" => {
+                let prototype = target
+                    .map(|target| self.native_allocation_prototype(target, "Array.prototype"))
+                    .transpose()?;
                 if let [Value::Number(length)] = args {
                     if !(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0 {
                         return Err(Stop::RANGE_ERROR);
                     }
                     self.charge(1)?;
-                    return Ok(Value::Object(self.heap.allocate_array(*length as u32)?));
+                    let array = self.heap.allocate_array(*length as u32)?;
+                    self.install_native_prototype(array, prototype.as_ref(), "Array.prototype")?;
+                    return Ok(Value::Object(array));
                 }
                 self.charge(1)?;
                 let array = self.heap.allocate_array(args.len() as u32)?;
+                self.install_native_prototype(array, prototype.as_ref(), "Array.prototype")?;
                 for (index, item) in args.iter().enumerate() {
                     self.charge(1)?;
                     self.heap

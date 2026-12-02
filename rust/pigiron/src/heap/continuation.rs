@@ -27,8 +27,12 @@ pub(crate) fn check_expression_operand(
             value,
             Value::String(_) | Value::Symbol(_) | Value::DynamicSymbol(_)
         ),
-        RawSuperBase => matches!(value, Value::Object(_) | Value::Native(_) | Value::Null),
-        CanonicalSuperBase => matches!(value, Value::Object(_) | Value::Native(_)),
+        RawSuperBase | SuperClassSnapshot => {
+            matches!(value, Value::Object(_) | Value::Native(_) | Value::Null)
+        }
+        CanonicalSuperBase | DerivedSuperReceiver => {
+            matches!(value, Value::Object(_) | Value::Native(_))
+        }
         ForInYield => matches!(value, Value::String(_)),
         RawSuperKey | ForOfYield => true,
     };

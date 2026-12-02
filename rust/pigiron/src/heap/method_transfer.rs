@@ -17,6 +17,7 @@ use super::{
     classes::{class_constructor_key, class_member_key},
     compartment::CONSTRUCTOR,
     corrupt,
+    derived::derived_arrow_key,
     method_home::{decode_method_home, method_home_key, METHOD_FUNCTION_TAG, METHOD_HOME_PREFIX},
     object_key, Heap, ObjectId, CONSTRUCTIBLE_CLOSURE_TAG,
 };
@@ -34,6 +35,7 @@ struct EntryKind {
     generator: bool,
     class_role: Option<ClassRole>,
     captures_new_target: bool,
+    captures_derived_receiver: bool,
 }
 
 /// Retain only the flags needed to validate closures after the artifact pass.
@@ -61,6 +63,7 @@ impl MethodEntries {
                     generator: function.is_generator,
                     class_role: function.class_role,
                     captures_new_target: function.captures_new_target,
+                    captures_derived_receiver: function.captures_derived_receiver,
                 })
                 .collect(),
         );
@@ -173,6 +176,20 @@ impl MethodEntries {
                 "closure entry disagrees with method brand in transfer",
             ));
         }
+        if profile.supports_derived_classes() {
+            let captured = points.contains_key(&derived_arrow_key(closure));
+            if captured != kind.captures_derived_receiver {
+                return Err(corrupt("receiver capture differs from verified arrow flag"));
+            }
+            if captured {
+                if points.contains_key(&arrow_this_key(closure)) {
+                    return Err(corrupt("derived arrow has an independent receiver"));
+                }
+                crate::vm::class_transfer::validate_derived_arrow_transfer(
+                    view, closure, profile, class_code,
+                )?;
+            }
+        }
         if kind.generator {
             let expected = if kind.home == HomeKind::Method {
                 METHOD_FUNCTION_TAG
@@ -190,7 +207,12 @@ impl MethodEntries {
         if profile.supports_base_classes() {
             let constructor = matches!(
                 kind.class_role,
-                Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
+                Some(
+                    ClassRole::ExplicitConstructor
+                        | ClassRole::DefaultConstructor
+                        | ClassRole::ExplicitDerivedConstructor
+                        | ClassRole::DefaultDerivedConstructor
+                )
             );
             let member = kind.class_role == Some(ClassRole::Member);
             if points.contains_key(&class_constructor_key(closure)) != constructor

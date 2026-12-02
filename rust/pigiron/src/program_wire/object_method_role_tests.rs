@@ -117,6 +117,8 @@ fn forged_loop_head_cannot_replace_yield_or_use_an_expression_pair() {
                 has_object_rest_spread: true,
                 has_object_methods: true,
                 has_base_classes: false,
+                has_derived_classes: false,
+                derived_receiver: false,
                 has_home: true,
                 formals: None,
                 parameters: &[],

@@ -68,9 +68,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.string_argument(args).map(Value::String)
     }
 
-    pub(super) fn construct_string(&mut self, args: &[Value]) -> VmResult<Value> {
+    pub(super) fn construct_string(
+        &mut self,
+        target: Option<&Value>,
+        args: &[Value],
+    ) -> VmResult<Value> {
         let units = self.string_argument(args)?;
-        // Native construction currently supplies the callee itself as NewTarget.
+        if let Some(target) = target {
+            let prototype = self.native_allocation_prototype(target, "String.prototype")?;
+            let object = self.box_string(&units)?;
+            let Value::Object(id) = object else {
+                unreachable!()
+            };
+            self.install_native_prototype(id, Some(&prototype), "String.prototype")?;
+            return Ok(object);
+        }
         self.charge(1)?;
         let prototype = self.get_binding_property(
             &self.realm_intrinsic("String"),

@@ -28,14 +28,21 @@ pub(in crate::vm) fn valid_compartment_binding_name(
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    // Every branded compartment uses the realm's shared Compartment.prototype.
     pub(in crate::vm) fn construct_compartment(
         &mut self,
-        _new_target: &Value,
+        callee: &Value,
+        new_target: &Value,
         args: &[Value],
     ) -> VmResult<Value> {
+        let allocation_prototype = if self.distinct_native_target(callee, new_target) {
+            Some(self.native_allocation_prototype(new_target, "Object.prototype")?)
+        } else {
+            None
+        };
         let bag = match args {
-            [] | [Value::Undefined] => return self.create_guest_compartment(&[]),
+            [] | [Value::Undefined] => {
+                return self.create_guest_compartment(&[], allocation_prototype.as_ref())
+            }
             [Value::Object(bag)] if self.checked_kind(*bag)? == ObjectKind::Ordinary => *bag,
             _ => return Err(Stop::TYPE_ERROR),
         };
@@ -74,7 +81,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             endowments.push((name, value));
         }
-        self.create_guest_compartment(&endowments)
+        self.create_guest_compartment(&endowments, allocation_prototype.as_ref())
     }
 
     fn require_compartment(&mut self, receiver: &Value) -> VmResult<crate::heap::GuestCompartment> {

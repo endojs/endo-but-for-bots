@@ -17,6 +17,13 @@ pub(super) enum Role {
         prep: usize,
         canonical: bool,
         head: bool,
+        derived: bool,
+    },
+    SuperCall {
+        begin: usize,
+    },
+    SuperReceiver {
+        begin: usize,
     },
     Head {
         begin: usize,
@@ -27,15 +34,16 @@ pub(super) enum Role {
 pub(super) struct ExpressionSlot {
     position: usize,
     pub(super) role: Role,
+    extended_references: usize,
 }
 
 impl ExpressionSlot {
     pub(super) fn floor(self) -> usize {
         self.position
-            + if matches!(self.role, Role::Member { .. } | Role::Super { .. }) {
-                2
-            } else {
-                1
+            + match self.role {
+                Role::Super { derived: true, .. } => 3,
+                Role::Member { .. } | Role::Super { .. } => 2,
+                _ => 1,
             }
     }
 }
@@ -53,7 +61,11 @@ impl Structure<'_> {
             self.super_heads[pc] = head;
             let super_op = matches!(
                 op,
-                SuperReference(_) | SuperGet(_) | SuperFinish(_) | SuperHeadBegin
+                SuperReference(_)
+                    | SuperGet(_)
+                    | SuperFinish(_)
+                    | SuperHeadBegin
+                    | SuperReceiverBegin { .. }
             );
             if super_op
                 || matches!(
@@ -158,20 +170,58 @@ impl Flow<'_> {
         path
     }
 
-    fn push_expression(&mut self, layout: &mut Layout, position: usize, role: Role) {
-        layout.expressions = self
+    pub(super) fn push_expression(&mut self, layout: &mut Layout, position: usize, role: Role) {
+        let extended_references = self
             .expressions
-            .push(layout.expressions, ExpressionSlot { position, role });
+            .pop(layout.expressions)
+            .map_or(0, |(_, slot)| slot.extended_references)
+            + usize::from(matches!(role, Role::Super { derived: true, .. }));
+        layout.expressions = self.expressions.push(
+            layout.expressions,
+            ExpressionSlot {
+                position,
+                role,
+                extended_references,
+            },
+        );
+    }
+
+    pub(super) fn extended_reference_depth(&self, path: usize) -> usize {
+        self.expressions
+            .pop(path)
+            .map_or(0, |(_, slot)| slot.extended_references)
+    }
+
+    pub(super) fn check_extended_reference_depth(
+        &self,
+        pc: usize,
+        path: usize,
+    ) -> Result<(), WireError> {
+        let depth = self.extended_reference_depth(path);
+        if depth != 0
+            && self
+                .structure
+                .region_counts
+                .get(pc)
+                .ok_or(WireError::ControlFlow)?
+                + depth
+                > super::MAX_NESTING
+        {
+            return Err(WireError::Bounds);
+        }
+        Ok(())
     }
 
     /// Prepare post-consume shape for exceptional edges. Reinstatement of a
     /// canonical pair or new key takes place only on the normal successor.
     pub(super) fn consume_expression(
         &self,
+        pc: usize,
         op: &Op,
         layout: &mut Layout,
         take: usize,
         ordinary_floor: usize,
+        derived: bool,
     ) -> Result<Option<ExpressionSlot>, WireError> {
         use Op::*;
         let private_floor = self.private_floor(layout.private);
@@ -189,6 +239,10 @@ impl Flow<'_> {
             | ClassBegin {
                 name: ClassName::Computed,
                 ..
+            }
+            | DerivedClassBegin {
+                name: ClassName::Computed,
+                ..
             } => {
                 let owner = self
                     .private
@@ -204,9 +258,57 @@ impl Flow<'_> {
                 {
                     return Err(WireError::ControlFlow);
                 }
-                if !matches!(op, ObjectLiteralMakeNamed(_) | ClassBegin { .. }) {
+                if !matches!(
+                    op,
+                    ObjectLiteralMakeNamed(_) | ClassBegin { .. } | DerivedClassBegin { .. }
+                ) {
                     layout.expressions = parent;
                 }
+                Ok(None)
+            }
+            SuperReference(mode) if derived => {
+                let (parent, receiver) = top.ok_or(WireError::ControlFlow)?;
+                if !matches!(receiver.role, Role::SuperReceiver { begin }
+                    if self.structure.super_consumers.get(&pc) == Some(&begin))
+                    || receiver.position < private_floor
+                    || layout.operands != receiver.floor() + 1
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                if *mode == 1 {
+                    let (_, head) = self.expressions.pop(parent).ok_or(WireError::ControlFlow)?;
+                    if !matches!(head.role, Role::Head { begin } if Some(begin) == layout.super_head)
+                        || receiver.position != head.floor()
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                }
+                layout.expressions = parent;
+                Ok(None)
+            }
+            SuperCall(_) | SpreadEnd if self.structure.super_consumers.contains_key(&pc) => {
+                let (parent, snapshot) = top.ok_or(WireError::ControlFlow)?;
+                let spread = matches!(op, SpreadEnd);
+                let minimum = if spread {
+                    let (parent, slot) = self
+                        .private
+                        .pop(layout.private)
+                        .ok_or(WireError::ControlFlow)?;
+                    if slot.role != PrivateRole::Spread || slot.floor != snapshot.floor() {
+                        return Err(WireError::ControlFlow);
+                    }
+                    self.private_floor(parent)
+                } else {
+                    private_floor
+                };
+                if !matches!(snapshot.role, Role::SuperCall { begin }
+                    if self.structure.super_consumers.get(&pc) == Some(&begin))
+                    || snapshot.position < minimum
+                    || layout.operands != snapshot.position + take
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.expressions = parent;
                 Ok(None)
             }
             SuperReference(1) => {
@@ -233,7 +335,10 @@ impl Flow<'_> {
             SuperGet(mode) | SuperFinish(mode) => {
                 let (parent, pair) = top.ok_or(WireError::ControlFlow)?;
                 let Role::Super {
-                    canonical, head, ..
+                    canonical,
+                    head,
+                    derived,
+                    ..
                 } = pair.role
                 else {
                     return Err(WireError::ControlFlow);
@@ -245,7 +350,7 @@ impl Flow<'_> {
                     _ => None,
                 };
                 let yielded = !get && *mode == 3;
-                let above = take - 2 - usize::from(yielded);
+                let above = take - 2 - usize::from(derived) - usize::from(yielded);
                 if head != yielded
                     || required.is_some_and(|required| canonical != required)
                     || pair.position < private_floor
@@ -299,6 +404,7 @@ impl Flow<'_> {
         op: &Op,
         layout: &mut Layout,
         old_pair: Option<ExpressionSlot>,
+        derived: bool,
     ) -> Result<(), WireError> {
         use Op::*;
         match op {
@@ -318,6 +424,12 @@ impl Flow<'_> {
             GetMemberReference => {
                 self.push_expression(layout, layout.operands, Role::Member { prep: pc });
             }
+            SuperCallBegin { .. } => {
+                self.push_expression(layout, layout.operands, Role::SuperCall { begin: pc });
+            }
+            SuperReceiverBegin { .. } => {
+                self.push_expression(layout, layout.operands, Role::SuperReceiver { begin: pc });
+            }
             SuperReference(mode) => {
                 self.push_expression(
                     layout,
@@ -326,6 +438,7 @@ impl Flow<'_> {
                         prep: pc,
                         head: *mode == 1,
                         canonical: false,
+                        derived,
                     },
                 );
             }
@@ -341,6 +454,7 @@ impl Flow<'_> {
                         prep,
                         head: false,
                         canonical: true,
+                        derived,
                     },
                 );
             }
@@ -382,7 +496,17 @@ impl Flow<'_> {
                     result.push((position, MemberReceiver));
                     result.push((position + 1, MemberKey));
                 }
-                Role::Super { canonical, .. } => {
+                Role::SuperCall { .. } => result.push((position, SuperClassSnapshot)),
+                Role::SuperReceiver { .. } => result.push((position, DerivedSuperReceiver)),
+                Role::Super {
+                    canonical, derived, ..
+                } => {
+                    let position = if derived {
+                        result.push((position, DerivedSuperReceiver));
+                        position + 1
+                    } else {
+                        position
+                    };
                     result.push((
                         position,
                         if canonical {

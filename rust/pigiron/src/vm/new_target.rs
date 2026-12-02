@@ -78,6 +78,18 @@ impl<G: StoreGroup> Vm<'_, G> {
     // Walking the bound target identities is bounded by the dispatch depth;
     // it never loads bound arguments or reads the public prototype property.
     pub(super) fn authenticate_new_target(&mut self, target: &Value) -> VmResult<bool> {
+        self.authenticate_constructor_target(target, false)
+    }
+
+    pub(super) fn authenticate_derived_new_target(&mut self, target: &Value) -> VmResult<bool> {
+        self.authenticate_constructor_target(target, true)
+    }
+
+    fn authenticate_constructor_target(
+        &mut self,
+        target: &Value,
+        check_grant: bool,
+    ) -> VmResult<bool> {
         let mut target = match target {
             Value::Object(id) => Value::Object(*id),
             Value::Native(native) => Value::Native(*native),
@@ -111,7 +123,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     if !self.heap.is_constructible_guest_function(id)? {
                         return Ok(false);
                     }
-                    return self.authenticate_guest_constructor(id);
+                    return self.authenticate_guest_constructor(id, check_grant);
                 }
                 _ => return Ok(false),
             }
@@ -119,7 +131,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         Err(Stop::Resource("call-depth"))
     }
 
-    fn authenticate_guest_constructor(&mut self, id: ObjectId) -> VmResult<bool> {
+    fn authenticate_guest_constructor(
+        &mut self,
+        id: ObjectId,
+        check_grant: bool,
+    ) -> VmResult<bool> {
         self.charge(1)?;
         let closure = self.read_closure(id)?;
         let program = self.load_closure_program(closure.code)?;
@@ -127,9 +143,22 @@ impl<G: StoreGroup> Vm<'_, G> {
             .functions()
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing new.target constructor entry"))?;
+        if check_grant
+            && !matches!(
+                function.class_role,
+                Some(ClassRole::ExplicitDerivedConstructor | ClassRole::DefaultDerivedConstructor)
+            )
+        {
+            self.validate_derived_closure_grant(closure.compartment, &program)?;
+        }
         self.check_guest_function_kind(id, function)?;
         match function.class_role {
-            Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor) => {
+            Some(
+                ClassRole::ExplicitConstructor
+                | ClassRole::DefaultConstructor
+                | ClassRole::ExplicitDerivedConstructor
+                | ClassRole::DefaultDerivedConstructor,
+            ) => {
                 self.invocation_method_home(id, &closure, &program, function, true)?;
             }
             Some(ClassRole::Member) => return Ok(false),

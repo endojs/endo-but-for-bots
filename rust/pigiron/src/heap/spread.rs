@@ -47,6 +47,7 @@ impl SpreadHeader {
             SpreadKind::Call => 0,
             SpreadKind::Construct => 1,
             SpreadKind::Array => 2,
+            SpreadKind::SuperCall => 3,
         });
         let (tag, frame, slot) = match self.owner {
             SpreadOwner::Active => (0, 0, 0),
@@ -71,6 +72,7 @@ impl SpreadHeader {
             0 => (SpreadKind::Call, 2),
             1 => (SpreadKind::Construct, 1),
             2 => (SpreadKind::Array, 0),
+            3 => (SpreadKind::SuperCall, 0),
             _ => return Err(corrupt("invalid spread kind")),
         };
         let frame = u64_record(&record[6..14])?;
@@ -233,6 +235,10 @@ impl<G: StoreGroup> Heap<'_, G> {
             && !self.script_profile().supports_generators()
         {
             return Err(corrupt("generator spread owner requires profile 28"));
+        }
+        if header.kind == SpreadKind::SuperCall && !self.script_profile().supports_derived_classes()
+        {
+            return Err(corrupt("super call spread requires profile 34"));
         }
         Ok(header)
     }
