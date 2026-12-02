@@ -125,7 +125,11 @@ million distinct mapped objects in fresh processes.
 Guest scripts look up numeric or object identity keys and stage an observable syscall.
 The checks count adapter reads, bytes, and SQLite statement work through publication.
 They detect enumeration and unrelated value reads.
-SQLite internal page visits and the provisional fixture page ceilings still need measurement.
+The [SQLite page probe](tests/support/README.md) counted 10 page acquisitions attributable
+to the Map point and its metadata at 1,024 keys and 20 at one million keys.
+Repeated point lookups over the full million instead incurred eight million acquisitions.
+Accounting for repeated processing of retained pages and attributing remaining SQLite
+work are still needed to certify the full wake budget.
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
 before embedding this adapter.
 
@@ -158,8 +162,10 @@ breaks and continues while a finally clause awaits, then compare reopened and un
 execution. The browser fixture also exercises pending returns and throws in both transfer directions.
 Its profile 5 fixture reopens strict Script checkpoints containing a constructor with captured
 bindings and an instance whose original prototype survives reassignment.
-It checks symbol key order, sparse Array operations, ordered output, and fuel across both
-transfer directions and across fresh Chrome processes.
+It also retains a guest-created compartment and its exact CRLF source grant.
+An arrow created by the admitted Script keeps the child's global receiver when called from
+the parent. A separate async arrow retains its enclosing receiver and arguments across
+`await`. Both transfer directions preserve output order and the precise fuel boundary.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

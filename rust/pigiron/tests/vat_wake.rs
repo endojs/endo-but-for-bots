@@ -6,7 +6,8 @@
 //! These counters do not expose cache-served page visits, intra-page key comparisons,
 //! internal SQLite payload inspection or all open-time work. They cannot certify the
 //! SQLite page-visit ceilings. The negative controls show why even zero SQLite
-//! full-scan steps alone cannot certify a bounded wake.
+//! full-scan steps alone cannot certify a bounded wake. The optional
+//! support/sqlite-page-probe.py run independently checks pager acquisitions.
 
 #![forbid(unsafe_code)]
 #![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
@@ -71,7 +72,20 @@ impl Fixture {
     }
 
     fn child(&self, mode: &str, count: u32, input: u32, revision: &str) -> String {
-        let output = Command::new(env::current_exe().unwrap())
+        let mut command = Command::new(env::current_exe().unwrap());
+        let probe = env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some();
+        if probe && !matches!(mode, "seed" | "seed-objects") {
+            let map = fs::read_to_string(self.0.join("probe-map-id")).unwrap();
+            command.env("PIGIRON_SQLITE_PROBE_MAP", map);
+        }
+        if matches!(
+            mode,
+            "seed" | "seed-objects" | "indexed-range" | "repeated-points"
+        ) {
+            // Per-page events are intended for bounded wakes only.
+            command.env_remove("PIGIRON_SQLITE_PAGE_EVENTS");
+        }
+        let output = command
             .args(["--exact", CHILD_TEST, "--ignored", "--nocapture"])
             .env("PIGIRON_VAT_DIR", &self.0)
             .env("PIGIRON_VAT_MODE", mode)
@@ -86,7 +100,11 @@ impl Fixture {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        String::from_utf8(output.stdout).unwrap()
+        let report = String::from_utf8(output.stdout).unwrap();
+        if probe && !matches!(mode, "seed" | "seed-objects") {
+            check_page_probe(&report, mode, count);
+        }
+        report
     }
 
     fn expected(&self, ordinal: u32) -> (ObjectId, u32) {
@@ -151,6 +169,10 @@ fn seed(path: &Path, count: u32, object_keys: bool) {
         .unwrap();
     let mut heap = Heap::for_initialization(&mut group);
     let map = heap.allocate(ObjectKind::Map).unwrap();
+    if env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some() {
+        // Only the C diagnostic uses this identity to label its counters.
+        fs::write(path.join("probe-map-id"), hex(&map.to_bytes())).unwrap();
+    }
     heap.set_property(global, &units("items"), &Value::Object(map))
         .unwrap();
     let mut records = BufWriter::new(File::create(path.join("expected")).unwrap());
@@ -207,6 +229,55 @@ fn payload(child: &str) -> &str {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+// Each bucket reports successful pager gets, successful cache-only lookups,
+// direct overflow reads, and full-page bytes, including cache-served repeats.
+fn page_bucket(child: &str, bucket: &str) -> (u64, u64) {
+    let prefix = format!("sqlite-pages {bucket} ");
+    let mut lines = child.lines().filter_map(|line| line.strip_prefix(&prefix));
+    let counters: Vec<u64> = lines
+        .next()
+        .unwrap_or_else(|| panic!("missing SQLite probe bucket {bucket}: {child}"))
+        .split_whitespace()
+        .map(|field| field.parse().unwrap())
+        .collect();
+    assert!(lines.next().is_none(), "{bucket}: {child}");
+    let [get, lookup, direct, bytes] = counters[..] else {
+        panic!("invalid SQLite probe bucket {bucket}: {counters:?}");
+    };
+    (get + lookup + direct, bytes)
+}
+
+fn check_page_probe(child: &str, mode: &str, size: u32) {
+    let (points, point_bytes) = page_bucket(child, "map-point");
+    let (metadata, metadata_bytes) = page_bucket(child, "map-metadata");
+    let (range, range_bytes) = page_bucket(child, "range");
+    let (other, _) = page_bucket(child, "other");
+    assert!(other > 0, "probe missed open and metadata work: {child}");
+    assert_eq!(point_bytes, points * PAGE_BYTES);
+    assert_eq!(metadata_bytes, metadata * PAGE_BYTES);
+    assert_eq!(range_bytes, range * PAGE_BYTES);
+    let limit = if size == 1024 { 48 } else { 84 };
+
+    match mode {
+        "repeated-points" => {
+            assert!(points >= u64::from(size), "{child}");
+            assert!(point_bytes > limit * PAGE_BYTES, "{child}");
+        }
+        "indexed-range" => assert!(range > 0, "{child}"),
+        "giant-record" | "publish-traversal" | "size" => {}
+        _ => {
+            assert_eq!(points > 0, mode != "follow-pin", "{child}");
+            assert_eq!(range, 0, "{child}");
+            assert_eq!(metadata > 0, mode != "follow-pin", "{child}");
+            assert!(points + metadata <= limit, "{child}");
+            assert!(
+                point_bytes + metadata_bytes <= limit * PAGE_BYTES,
+                "{child}"
+            );
+        }
+    }
 }
 
 fn check_output(child: &str, expected: &[u8]) {
@@ -719,6 +790,7 @@ fn cold_guest_child() {
         println!("pin {}", hex(&pin.to_bytes()));
     }
     group.trace.phase = "execute";
+    println!("adapter execute start");
     assert!(matches!(
         run_delivery(&mut group, COMPARTMENT, source, 20_000).unwrap(),
         DeliveryProgress::Quiescent { .. }
