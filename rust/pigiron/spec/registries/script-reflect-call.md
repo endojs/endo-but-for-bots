@@ -40,7 +40,9 @@ Additional arguments to the Reflect methods have no role in their algorithms.
 
 Authenticate a distinct effective new target before list acquisition with the inherited
 secondary-target proof of native identity or guest constructor provenance, including
-bound targets. Pay its inherited proof debits once. An explicitly supplied target equal
+bound targets. For a guest constructor, verify the underlying closure’s defining
+compartment grant against its authenticated source and artifact, as for derived
+construction. Pay its inherited proof debits once. An explicitly supplied target equal
 to the primary target still incurs the explicit classification debit. Ordinary dispatch
 retains its verification and metering of the primary callee. Reuse the checked construction
 path after list acquisition with the same native alias canonicalization as ordinary
