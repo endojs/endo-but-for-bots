@@ -2,7 +2,7 @@
 id: consumer-message-delivery
 kind: registry
 target: rust
-depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs]
+depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
 affects: [TURN-DELIVERY-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-PUBLISH-1, TURN-REPLAY-1, HEAP-ROOTS-1, HEAP-LAZY-1, HEAP-EXECUTION-1, REALM-CAPABILITY-1, REALM-REENTRY-1, AOT-RESTART-1, STORE-SNAPSHOT-1, STORE-COMMIT-1, STORE-FAILURE-1, STORE-COMPATIBILITY-1, STORE-POINT-LOOKUP-1, METER-SCHEDULE-1, METER-NATIVE-1, METER-RESOURCE-1, METER-BOUNDARY-1, METER-HOST-1, BROWSER-PARITY-1]
 ---
 
@@ -118,7 +118,7 @@ The caller chooses only the authorized pin and the scalar.
 
 ## Lineage, pin records, and transfer
 
-Use `Root` space, with the following canonical byte keys and payloads. Concatenation has no
+Use the [closed pin codec](../nodes/consumer-pin-codec.md) in `Root` space, with the following canonical byte keys and payloads. Concatenation has no
 padding or terminator beyond the literal key prefix. Integers use big-endian order.
 
 | Key | Value |
