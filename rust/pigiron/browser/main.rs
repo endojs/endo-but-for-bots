@@ -20,6 +20,7 @@ use pigiron::{
         PROMISE_METHODS_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
         TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT, TEMPLATE_LITERALS_FORMAT,
+        UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -35,9 +36,10 @@ use pigiron::{
         create_object_rest_spread_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_set_composition_compartment,
         create_spread_compartment, create_string_iterator_compartment,
-        create_template_literals_compartment, initialize_consumer_for_profile, open_consumer,
-        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
-        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_template_literals_compartment, create_uint8array_iteration_compartment,
+        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
+        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
+        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -394,6 +396,35 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const UINT8ARRAY_ITERATION: Fixture = Fixture {
+    profile: ScriptProfile::Uint8ArrayIteration,
+    format: UINT8ARRAY_ITERATION_FORMAT,
+    setup: "
+        let finish, second;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const store = new ArrayBuffer(4097);
+        const all = new Uint8Array(store), view = new Uint8Array(store, 4095, 2);
+        all[4095] = 7;
+        const makeEntries = view.entries;
+        const it = makeEntries.call(view), first = it.next().value;
+        Object.defineProperty(view, 'length', { get() { throw 99; } });
+        (async function () {
+            await gate;
+            second = it.next().value;
+            out(first[0] === 0 && first[1] === 7 && second[0] === 1 && second[1] === 23 ? 49 : 99);
+        })();
+        out(48);
+    ",
+    settle: "all[4096] = 23; finish();",
+    verify: "
+        const p = Object.getPrototypeOf(Uint8Array.prototype);
+        const later = view.values();
+        out(it.next().done && first !== second && makeEntries === p.entries
+            && p.values === p[Symbol.iterator] && later.next().value === 7
+            && later.next().value === 23 && later.next().done ? 50 : 99);
+    ",
+};
+
 const TEMPLATE_LITERALS: Fixture = Fixture {
     profile: ScriptProfile::TemplateLiterals,
     format: TEMPLATE_LITERALS_FORMAT,
@@ -641,6 +672,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::TemplateLiterals => {
             create_template_literals_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::Uint8ArrayIteration => {
+            create_uint8array_iteration_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::PromiseCombinators => {
             create_promise_combinators_compartment(&mut group, COMPARTMENT, &endowments)
@@ -892,6 +926,22 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_UINT8_ITERATION_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        const buf = new ArrayBuffer(4097), alias = new Uint8Array(buf);
+        const view = new Uint8Array(buf, 4095, 2), it = view[Symbol.iterator]();
+        alias[4095] = 6;
+        const before = it.next();
+        gate.then(value => {
+            alias[4096] = value;
+            const after = it.next();
+            emit(new Uint8Array([!before.done && before.value === 6 && !after.done
+                && after.value === 42 && it.next().done ? 51 : 99]));
+        });
+    }
+";
 const CONSUMER_TEMPLATE_SETUP: &str = r#"
     var reply;
     {
@@ -937,6 +987,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_TEMPLATE_SETUP,
             TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_template_literals_compartment,
+        ),
+        ScriptProfile::Uint8ArrayIteration => (
+            CONSUMER_UINT8_ITERATION_SETUP,
+            UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_uint8array_iteration_compartment,
         ),
         ScriptProfile::PromiseCombinators => (
             CONSUMER_COMBINATORS_SETUP,
@@ -1121,6 +1176,7 @@ fn main() {
         Some("aggregate-error") => &AGGREGATE_ERROR,
         Some("generators") => &GENERATORS,
         Some("template-literals") => &TEMPLATE_LITERALS,
+        Some("uint8array-iteration") => &UINT8ARRAY_ITERATION,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
@@ -1134,7 +1190,8 @@ fn main() {
         | ScriptProfile::AggregateError
         | ScriptProfile::Generators
         | ScriptProfile::PromiseCombinators
-        | ScriptProfile::TemplateLiterals => fixture.profile,
+        | ScriptProfile::TemplateLiterals
+        | ScriptProfile::Uint8ArrayIteration => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -1196,6 +1253,7 @@ fn main() {
                             | ScriptProfile::Generators
                             | ScriptProfile::PromiseCombinators
                             | ScriptProfile::TemplateLiterals
+                            | ScriptProfile::Uint8ArrayIteration
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -1306,6 +1364,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn uint8array_iterators_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &UINT8ARRAY_ITERATION,
+            "uint8array-iteration",
+            &[&[&[48]], &[&[8], &[49]], &[&[50]]],
         );
     }
 
