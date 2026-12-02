@@ -65,10 +65,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub fn uint8_view(&mut self, id: ObjectId) -> Result<Uint8View, StoreError> {
         match self.object(id)? {
             Object::Uint8Array(view) => {
-                let buffer_length = self.buffer_length(view.buffer)?;
-                if view.offset > buffer_length || view.length > buffer_length - view.offset {
-                    return Err(corrupt("byte view extends beyond its buffer"));
-                }
+                self.validate_uint8_view(view)?;
                 Ok(view)
             }
             _ => Err(problem(
@@ -76,6 +73,14 @@ impl<G: StoreGroup> Heap<'_, G> {
                 "receiver is not a Uint8Array",
             )),
         }
+    }
+
+    pub(super) fn validate_uint8_view(&mut self, view: Uint8View) -> Result<(), StoreError> {
+        let buffer_length = self.buffer_length(view.buffer)?;
+        if view.offset > buffer_length || view.length > buffer_length - view.offset {
+            return Err(corrupt("byte view extends beyond its buffer"));
+        }
+        Ok(())
     }
 
     pub fn buffer_length(&mut self, id: ObjectId) -> Result<u32, StoreError> {

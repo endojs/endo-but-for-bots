@@ -21,7 +21,7 @@ use crate::store::{
     add_frontier, incompatible_format, problem, selected_format, Store, StoreGroup, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT,
     ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    STRING_ITERATORS_FORMAT,
+    REFLECTION_KEYS_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
 const APPLICATION: i64 = 0x50494749; // PIGI
@@ -350,6 +350,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | BINDINGS_FORMAT
         | ITERATORS_FORMAT
         | MAP_ITERATION_FORMAT
+        | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
         | PROMISE_METHODS_FORMAT
         | STRING_ITERATORS_FORMAT
@@ -1044,6 +1045,10 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_string_iterators_format(&mut self) -> Result<(), StoreError> {
         self.select_format(STRING_ITERATORS_FORMAT)
+    }
+
+    fn enable_reflection_keys_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(REFLECTION_KEYS_FORMAT)
     }
 
     fn enable_for_in_format(&mut self) -> Result<(), StoreError> {

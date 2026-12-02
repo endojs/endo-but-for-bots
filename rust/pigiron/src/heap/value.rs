@@ -372,6 +372,8 @@ mod tests {
             ScriptProfile::BindingPatterns,
             ScriptProfile::StringIterators,
             ScriptProfile::PromiseMethods,
+            ScriptProfile::ForIn,
+            ScriptProfile::ReflectionKeys,
         ] {
             for (name, native) in [
                 ("Map", Native::Map),

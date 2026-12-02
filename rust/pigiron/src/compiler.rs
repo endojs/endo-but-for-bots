@@ -28,6 +28,7 @@ pub enum ScriptProfile {
     StringIterators = 9,
     PromiseMethods = 10,
     ForIn = 11,
+    ReflectionKeys = 12,
 }
 
 impl ScriptProfile {
@@ -76,8 +77,14 @@ impl ScriptProfile {
         self.includes(Self::ForIn)
     }
 
+    pub const fn has_reflection_keys(self) -> bool {
+        self.includes(Self::ReflectionKeys)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_promise_methods() {
+        if self.has_reflection_keys() {
+            crate::realm_manifest::RealmManifest::V6
+        } else if self.has_promise_methods() {
             crate::realm_manifest::RealmManifest::V5
         } else if self.has_string_iterators() {
             crate::realm_manifest::RealmManifest::V4
@@ -103,6 +110,7 @@ impl ScriptProfile {
             Self::StringIterators => "pigiron-script-work-9",
             Self::PromiseMethods => "pigiron-script-work-10",
             Self::ForIn => "pigiron-script-work-11",
+            Self::ReflectionKeys => "pigiron-script-work-12",
         }
     }
 }

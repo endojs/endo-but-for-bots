@@ -1,0 +1,177 @@
+//! Native reflection over the bounded own-key index and virtual shape metadata.
+
+use super::*;
+use crate::heap::{array_index, string_index, OwnKey};
+
+const MAX_STORED_SLOTS: usize = 65_537;
+const MAX_RESULT_KEYS: usize = 65_537;
+const MAX_RESULT_UNITS: usize = 1_048_576;
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum KeyOrder {
+    Index(u32),
+    VirtualLength,
+    Ordinal(u64),
+}
+
+#[derive(Default)]
+struct KeySnapshot {
+    entries: Vec<(KeyOrder, Value)>,
+    units: usize,
+}
+
+impl KeySnapshot {
+    fn check_additional_keys(&self, count: usize) -> VmResult<()> {
+        if self
+            .entries
+            .len()
+            .checked_add(count)
+            .is_none_or(|total| total > MAX_RESULT_KEYS)
+        {
+            return Err(Stop::Resource("own-key-result-count"));
+        }
+        Ok(())
+    }
+
+    fn retain_name(
+        &mut self,
+        order: KeyOrder,
+        width: usize,
+        virtual_key: bool,
+        mut charge: impl FnMut(u64) -> VmResult<()>,
+        name: impl FnOnce() -> Vec<u16>,
+    ) -> VmResult<()> {
+        self.check_additional_keys(1)?;
+        let units = self
+            .units
+            .checked_add(width)
+            .filter(|total| *total <= MAX_RESULT_UNITS)
+            .ok_or(Stop::Resource("own-key-result-code-units"))?;
+        if virtual_key {
+            charge(1)?;
+        }
+        if width != 0 {
+            charge(width.div_ceil(64) as u64)?;
+        }
+        self.units = units;
+        self.entries.push((order, Value::String(name())));
+        Ok(())
+    }
+
+    fn retain_symbol(&mut self, ordinal: u64, symbol: SymbolId) -> VmResult<()> {
+        self.check_additional_keys(1)?;
+        self.entries
+            .push((KeyOrder::Ordinal(ordinal), Value::Symbol(symbol)));
+        Ok(())
+    }
+
+    fn synthesize(
+        &mut self,
+        indices: u32,
+        with_length: bool,
+        mut charge: impl FnMut(u64) -> VmResult<()>,
+    ) -> VmResult<()> {
+        let count = u64::from(indices) + u64::from(with_length);
+        let count = usize::try_from(count).map_err(|_| Stop::Resource("own-key-result-count"))?;
+        self.check_additional_keys(count)?;
+        for index in 0..indices {
+            let width = index.checked_ilog10().unwrap_or(0) as usize + 1;
+            self.retain_name(KeyOrder::Index(index), width, true, &mut charge, || {
+                key_units(&index.to_string())
+            })?;
+        }
+        if with_length {
+            self.retain_name(KeyOrder::VirtualLength, 6, true, &mut charge, || {
+                key_units("length")
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
+        let mut snapshot = KeySnapshot::default();
+        match target {
+            Value::Null | Value::Undefined => return Err(Stop::TYPE_ERROR),
+            Value::String(units) if names => {
+                let indices = u32::try_from(units.len())
+                    .map_err(|_| Stop::Resource("own-key-result-count"))?;
+                snapshot.synthesize(indices, true, |work| self.charge(work))?;
+            }
+            Value::Object(id) => {
+                let shape = self.heap.reflection_key_shape(*id)?;
+                let fuel = &mut self.fuel;
+                let mut charge = |work| Self::debit(fuel, work);
+                if !self.heap.scan_stored_own_keys(
+                    *id,
+                    MAX_STORED_SLOTS,
+                    &mut charge,
+                    |ordinal, key, charge| match key {
+                        OwnKey::String(name) => {
+                            if (shape.length && is_key(&name, "length"))
+                                || (!shape.integer_indexed
+                                    && string_index(&name, shape.indices).is_some())
+                            {
+                                return Err(invalid_code(
+                                    "stored own key collides with a virtual key",
+                                ));
+                            }
+                            // Older typed-array shapes could store shadow records.
+                            if !names || (shape.integer_indexed && index_key(&name).is_some()) {
+                                return Ok(());
+                            }
+                            let order = array_index(&name)
+                                .map_or(KeyOrder::Ordinal(ordinal), KeyOrder::Index);
+                            snapshot.retain_name(order, name.len(), false, charge, || name)
+                        }
+                        OwnKey::Symbol(symbol) if !names => snapshot.retain_symbol(ordinal, symbol),
+                        _ => Ok(()),
+                    },
+                )? {
+                    return Err(Stop::Resource("own-properties"));
+                }
+                if names {
+                    snapshot.synthesize(shape.indices, shape.length, charge)?;
+                }
+            }
+            Value::Native(Native::ByteOut { identity, tag }) => {
+                self.endowment_home(*identity, *tag)?;
+            }
+            Value::Native(native) => {
+                if let Some(id) = manifest_identity(*native) {
+                    for (ordinal, (key, _)) in self.manifest_descriptor(id)?.own_keys().enumerate()
+                    {
+                        self.charge(1)?;
+                        match key {
+                            manifest::Key::String(name) if names => snapshot.retain_name(
+                                KeyOrder::Ordinal(ordinal as u64),
+                                name.encode_utf16().count(),
+                                false,
+                                |work| self.charge(work),
+                                || key_units(name),
+                            )?,
+                            manifest::Key::Symbol(symbol) if !names => {
+                                snapshot.retain_symbol(ordinal as u64, symbol)?;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        snapshot
+            .entries
+            .sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+        self.charge(1)?;
+        let result = self.heap.allocate_array(snapshot.entries.len() as u32)?;
+        for (index, (_, key)) in snapshot.entries.into_iter().enumerate() {
+            self.charge(1)?;
+            self.heap
+                .set_property(result, &key_units(&index.to_string()), &key)?;
+        }
+        Ok(Value::Object(result))
+    }
+}

@@ -12,8 +12,8 @@ use pigiron::{
     syntax::{classify_script, ParseStatus},
     vm::{
         compartment_global, create_binding_pattern_compartment, create_for_in_compartment,
-        create_promise_methods_compartment, create_string_iterator_compartment, evaluate,
-        DeliveryProgress, Evaluation, GuestError,
+        create_promise_methods_compartment, create_reflection_keys_compartment,
+        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -198,6 +198,9 @@ fn create_compartment(
             create_promise_methods_compartment(group, compartment, &[])
         }
         ScriptProfile::ForIn => create_for_in_compartment(group, compartment, &[]),
+        ScriptProfile::ReflectionKeys => {
+            create_reflection_keys_compartment(group, compartment, &[])
+        }
         _ => unreachable!("unsupported conformance profile"),
     }
     .map_err(harness_error)
@@ -214,6 +217,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(9) => ScriptProfile::StringIterators,
         Some(value) if value.as_u64() == Some(10) => ScriptProfile::PromiseMethods,
         Some(value) if value.as_u64() == Some(11) => ScriptProfile::ForIn,
+        Some(value) if value.as_u64() == Some(12) => ScriptProfile::ReflectionKeys,
         Some(_) => return Err(harness_error("unsupported Script profile")),
     };
 
@@ -346,6 +350,20 @@ mod tests {
         assert_eq!(
             run(&request),
             Err(harness_error("unsupported Script profile"))
+        );
+    }
+
+    #[test]
+    fn reflection_profile_drains_async_work_and_reopens_for_in_frames() {
+        let request = json!({
+            "scriptProfile": 12,
+            "async": true,
+            "harness": ["let obj = {a: 0, b: 0};"],
+            "source": "async function visit() { let s = ''; await 0; for (const key in obj) { await 0; s += key; } return s; } visit().then(function(s) { if (s === Object.getOwnPropertyNames(obj).join('')) print('Test262:AsyncTestComplete'); });"
+        });
+        assert_eq!(
+            run(&request),
+            Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":true}))
         );
     }
 

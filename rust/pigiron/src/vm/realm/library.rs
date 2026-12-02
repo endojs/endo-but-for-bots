@@ -175,6 +175,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.write_binding_prototype(object, input)?;
                 Ok(Value::Object(object))
             }
+            "Object.getOwnPropertyNames" => self.reflect_own_keys(input, true),
+            "Object.getOwnPropertySymbols" => self.reflect_own_keys(input, false),
             "Object.keys" => self.binding_keys(input, true),
             "Reflect.ownKeys" => self.binding_keys(input, false),
             "Object.getOwnPropertyDescriptor" => {

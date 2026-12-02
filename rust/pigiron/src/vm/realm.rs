@@ -7,6 +7,7 @@ mod indexed;
 mod integrity;
 mod library;
 mod map_iterators;
+mod reflection_keys;
 mod string_objects;
 
 use std::borrow::Cow;

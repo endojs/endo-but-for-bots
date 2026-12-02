@@ -9,7 +9,7 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use crate::{
     heap::validate_string_iterator_transfer_point,
@@ -153,6 +153,7 @@ impl LogicalCheckpoint {
             BINDINGS_FORMAT => ScriptProfile::Bindings,
             ITERATORS_FORMAT => ScriptProfile::Iterators,
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
+            REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
             FOR_IN_FORMAT => ScriptProfile::ForIn,
             PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
             STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
@@ -307,18 +308,26 @@ mod tests {
     fn promise_capture_references_follow_the_transferred_profile() {
         let mut key = b"script-promise-value/".to_vec();
         key.extend(1u64.to_be_bytes());
-        for (name, available_in_nine) in [
-            ("Promise.prototype.catch", false),
-            ("Promise.prototype.finally", false),
-            ("Promise.prototype.then", true),
+        for (name, introduced) in [
+            ("Promise.prototype.then", ScriptProfile::Bindings),
+            ("Promise.prototype.catch", ScriptProfile::PromiseMethods),
+            ("Promise.prototype.finally", ScriptProfile::PromiseMethods),
+            ("Object.getOwnPropertyNames", ScriptProfile::ReflectionKeys),
+            (
+                "Object.getOwnPropertySymbols",
+                ScriptProfile::ReflectionKeys,
+            ),
         ] {
             let mut value = vec![7, 17];
             value.extend(name.as_bytes());
             let points = json!([[[3, key], value]]);
-            for (format, available) in [
-                (STRING_ITERATORS_FORMAT, available_in_nine),
-                (PROMISE_METHODS_FORMAT, true),
+            for (format, profile) in [
+                (STRING_ITERATORS_FORMAT, ScriptProfile::StringIterators),
+                (PROMISE_METHODS_FORMAT, ScriptProfile::PromiseMethods),
+                (FOR_IN_FORMAT, ScriptProfile::ForIn),
+                (REFLECTION_KEYS_FORMAT, ScriptProfile::ReflectionKeys),
             ] {
+                let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());
                 let imported = LogicalCheckpoint::from_json(&checkpoint, "test");
                 if available {

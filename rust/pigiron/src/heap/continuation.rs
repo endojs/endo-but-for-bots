@@ -11,8 +11,8 @@ use super::{
 };
 use crate::store::{
     Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-    EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
+    EXCEPTION_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 const HEADER_BYTES: usize = 101;
@@ -405,14 +405,17 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
-        let size = match self.group.checkpoint_format() {
-            FOR_IN_FORMAT => FOR_IN_HEADER_BYTES,
-            PROMISE_METHODS_FORMAT | STRING_ITERATORS_FORMAT | BINDING_PATTERNS_FORMAT => {
-                PATTERN_HEADER_BYTES
-            }
-            ITERATORS_FORMAT | MAP_ITERATION_FORMAT => ITERATOR_HEADER_BYTES,
-            EXCEPTION_FORMAT | BINDINGS_FORMAT => PROTECTED_HEADER_BYTES,
-            _ => HEADER_BYTES,
+        let profile = self.script_profile();
+        let size = if profile.has_for_in() {
+            FOR_IN_HEADER_BYTES
+        } else if profile.has_patterns() {
+            PATTERN_HEADER_BYTES
+        } else if profile.has_iterators() {
+            ITERATOR_HEADER_BYTES
+        } else if profile.has_protected() {
+            PROTECTED_HEADER_BYTES
+        } else {
+            HEADER_BYTES
         };
         let record = self.required_frame_record(frame_key(id), size)?;
         if record.len() != size

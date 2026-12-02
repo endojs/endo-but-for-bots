@@ -193,6 +193,20 @@ pub fn create_for_in_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::ForIn)
 }
 
+/// Provision a compartment with Object own-key reflection.
+pub fn create_reflection_keys_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::ReflectionKeys,
+    )
+}
+
 fn provision_compartment(
     group: &mut impl StoreGroup,
     compartment: u64,

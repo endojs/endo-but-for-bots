@@ -127,9 +127,12 @@ pub const STRING_ITERATORS_FORMAT: &str = "9";
 pub const PROMISE_METHODS_FORMAT: &str = "10";
 /// Checkpoint format for persistent property enumeration.
 pub const FOR_IN_FORMAT: &str = "11";
+/// Checkpoint format for own-key reflection.
+pub const REFLECTION_KEYS_FORMAT: &str = "12";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(REFLECTION_KEYS_FORMAT) => REFLECTION_KEYS_FORMAT,
         Some(FOR_IN_FORMAT) => FOR_IN_FORMAT,
         Some(PROMISE_METHODS_FORMAT) => PROMISE_METHODS_FORMAT,
         Some(STRING_ITERATORS_FORMAT) => STRING_ITERATORS_FORMAT,
@@ -286,6 +289,11 @@ pub trait StoreGroup {
 
     /// Select the property enumeration format at a fresh administrative safe point.
     fn enable_for_in_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select own-key reflection at a fresh administrative safe point.
+    fn enable_reflection_keys_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

@@ -9,7 +9,7 @@ use pigiron_intrinsic_manifest::SymbolId;
 
 use crate::realm_manifest::RealmManifest;
 
-use super::{corrupt, object_key, u64_record, Heap, ObjectId, ObjectKind};
+use super::{corrupt, object_key, u64_record, Heap, Object, ObjectId, ObjectKind};
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
 
 const COUNT: u8 = 10;
@@ -21,6 +21,12 @@ const MAX_SLOT_BYTES: usize = 8 + super::promise::MAX_VALUE_BYTES;
 pub(crate) enum OwnKey {
     String(Vec<u16>),
     Symbol(SymbolId),
+}
+
+pub(crate) struct ReflectionKeyShape {
+    pub(crate) indices: u32,
+    pub(crate) length: bool,
+    pub(crate) integer_indexed: bool,
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
@@ -69,7 +75,8 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     /// Visit bounded key-index points without retaining a second copy of the shape.
-    pub(super) fn for_in_index_keys<E: From<StoreError>, C: FnMut(u64) -> Result<(), E>>(
+    /// Each slot is charged before the key and its reverse index are read.
+    pub(crate) fn scan_stored_own_keys<E: From<StoreError>, C: FnMut(u64) -> Result<(), E>>(
         &mut self,
         id: ObjectId,
         max_stored_keys: usize,
@@ -80,12 +87,36 @@ impl<G: StoreGroup> Heap<'_, G> {
         if index.count > max_stored_keys as u64 {
             return Ok(false);
         }
+        let mut ordinals = std::collections::BTreeSet::new();
         for position in 0..index.count {
             charge(1)?;
             let (ordinal, key) = self.indexed_own_key(id, position, index.next)?;
+            if !ordinals.insert(ordinal) {
+                return Err(corrupt("duplicate own key ordinal").into());
+            }
             visit(ordinal, key, charge)?;
         }
         Ok(true)
+    }
+
+    pub(crate) fn reflection_key_shape(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<ReflectionKeyShape, StoreError> {
+        let (indices, length, integer_indexed) = match self.object(id)? {
+            Object::Array(_) => (0, true, false),
+            Object::String(length) => (length, true, false),
+            Object::Uint8Array(view) => {
+                self.validate_uint8_view(view)?;
+                (view.length, false, true)
+            }
+            _ => (0, false, false),
+        };
+        Ok(ReflectionKeyShape {
+            indices,
+            length,
+            integer_indexed,
+        })
     }
 
     fn indexed_own_key(

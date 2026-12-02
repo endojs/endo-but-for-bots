@@ -342,7 +342,6 @@ impl<G: StoreGroup> Heap<'_, G> {
         charge(1)?;
         let mut indices = Vec::new();
         let mut strings = Vec::new();
-        let mut ordinals = std::collections::BTreeSet::new();
         let mut bytes = 0;
         let base = other_bytes + cursor.name_bytes();
         let mut retain = |ordinal: u64,
@@ -378,14 +377,11 @@ impl<G: StoreGroup> Heap<'_, G> {
                 if virtual_count > u64::from(MAX_KEYS) {
                     return Err(EnumerationLimit("own-properties").into());
                 }
-                if !self.for_in_index_keys(
+                if !self.scan_stored_own_keys(
                     id,
                     MAX_KEYS as usize - virtual_count as usize,
                     &mut charge,
                     |ordinal, key, charge| {
-                        if !ordinals.insert(ordinal) {
-                            return Err(corrupt("duplicate own key ordinal").into());
-                        }
                         if let OwnKey::String(name) = key {
                             if typed && integer_index(&name).is_some() {
                                 return Ok(());
