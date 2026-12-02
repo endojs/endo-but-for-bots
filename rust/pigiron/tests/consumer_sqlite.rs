@@ -533,7 +533,8 @@ fn persisted_points(path: &Path) -> Vec<(u8, Vec<u8>, Vec<u8>)> {
     let mut query = connection
         .prepare(
             "SELECT space, key, value FROM pigiron_record
-         UNION ALL SELECT 1, key, value FROM pigiron_collection ORDER BY 1, 2",
+         UNION ALL SELECT 1, key, value FROM pigiron_collection
+         UNION ALL SELECT 5, key, value FROM pigiron_set_mask_pack ORDER BY 1, 2",
         )
         .unwrap();
     query

@@ -31,12 +31,14 @@ use crate::store::{
     SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
+mod mask_pack;
 mod transfer;
 
 const APPLICATION: i64 = 0x50494749; // PIGI
 const SHARED_LAYOUT: i64 = 0;
 const MAP_LAYOUT: i64 = 1;
 const MAP_AND_SET_LAYOUT: i64 = 2;
+const PACKED_SET_LAYOUT: i64 = 3;
 
 const META: &str = "CREATE TABLE pigiron_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -104,6 +106,7 @@ enum Layout {
     Shared,
     Map,
     MapAndSet,
+    PackedSet,
 }
 
 #[derive(Clone, Copy)]
@@ -162,14 +165,31 @@ impl Layout {
             return PointTable::Record;
         }
         match (self, key.key.first()) {
-            (Self::Map | Self::MapAndSet, Some(3 | 4 | 0x12))
-            | (Self::MapAndSet, Some(0x18..=0x1a)) => PointTable::Collection,
+            (Self::Map | Self::MapAndSet | Self::PackedSet, Some(3 | 4 | 0x12))
+            | (Self::MapAndSet | Self::PackedSet, Some(0x18..=0x1a)) => PointTable::Collection,
             _ => PointTable::Record,
         }
     }
 
     fn check(connection: &Connection) -> Result<Self, StoreError> {
-        match physical_version(connection)? {
+        let physical = physical_version(connection)?;
+        if physical <= MAP_AND_SET_LAYOUT {
+            let mixed: bool = connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                    WHERE name = 'pigiron_set_mask_pack' COLLATE NOCASE)",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(database_error)?;
+            if mixed {
+                return Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "mixed SQLite point layouts",
+                ));
+            }
+        }
+        match physical {
             SHARED_LAYOUT => {
                 check_schema(connection, "pigiron_record", RECORDS)?;
                 let mixed: bool = connection
@@ -188,9 +208,12 @@ impl Layout {
                 }
                 Ok(Self::Shared)
             }
-            version @ (MAP_LAYOUT | MAP_AND_SET_LAYOUT) => {
+            version @ (MAP_LAYOUT | MAP_AND_SET_LAYOUT | PACKED_SET_LAYOUT) => {
                 let (layout, (records, collection)) = if version == MAP_LAYOUT {
                     (Self::Map, MAP_TABLES)
+                } else if version == PACKED_SET_LAYOUT {
+                    check_schema(connection, "pigiron_set_mask_pack", mask_pack::SCHEMA)?;
+                    (Self::PackedSet, MAP_AND_SET_TABLES)
                 } else {
                     (Self::MapAndSet, MAP_AND_SET_TABLES)
                 };
@@ -208,6 +231,11 @@ impl Layout {
     fn occupied(self, connection: &Connection) -> Result<bool, StoreError> {
         let sql = match self {
             Self::Shared => "SELECT EXISTS(SELECT 1 FROM pigiron_record)",
+            Self::PackedSet => {
+                "SELECT EXISTS(SELECT 1 FROM pigiron_record)
+                OR EXISTS(SELECT 1 FROM pigiron_collection)
+                OR EXISTS(SELECT 1 FROM pigiron_set_mask_pack)"
+            }
             Self::Map | Self::MapAndSet => {
                 "SELECT EXISTS(SELECT 1 FROM pigiron_record)
                 OR EXISTS(SELECT 1 FROM pigiron_collection)"
@@ -251,6 +279,7 @@ pub struct SqliteGroup<'a> {
     completed: u64,
     output_count: i64,
     output_bytes: u64,
+    mask_cache: mask_pack::Cache,
 }
 
 struct Delivery {
@@ -461,10 +490,10 @@ impl SqliteStore {
                     .pragma_update(None, "application_id", APPLICATION)
                     .map_err(database_error)?;
                 connection
-                    .pragma_update(None, "user_version", MAP_AND_SET_LAYOUT)
+                    .pragma_update(None, "user_version", PACKED_SET_LAYOUT)
                     .map_err(database_error)?;
                 let (records, collection) = MAP_AND_SET_TABLES;
-                for ddl in [META, records, collection, OUTBOX] {
+                for ddl in [META, records, collection, OUTBOX, mask_pack::SCHEMA] {
                     connection.execute_batch(ddl).map_err(database_error)?;
                 }
                 connection
@@ -587,7 +616,9 @@ impl SqliteStore {
         snapshot: &Head,
         keys: &[PointKey],
     ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
-        self.in_snapshot(snapshot, |transaction| self.read_records(transaction, keys))
+        self.in_snapshot(snapshot, |transaction| {
+            self.read_records(transaction, keys, &mut mask_pack::Cache::default())
+        })
     }
 
     pub fn batch(
@@ -644,6 +675,7 @@ impl SqliteStore {
             completed: 0,
             output_count: 0,
             output_bytes: 0,
+            mask_cache: mask_pack::Cache::default(),
         })
     }
 
@@ -716,7 +748,7 @@ impl SqliteStore {
         self.work.set(work);
     }
 
-    fn read_bounded_record(
+    fn read_plain_bounded_record(
         &self,
         connection: &Connection,
         key: &PointKey,
@@ -777,29 +809,46 @@ impl SqliteStore {
         bounded_artifact_len(len, max_bytes)
     }
 
+    fn read_plain_record(
+        &self,
+        connection: &Connection,
+        key: &PointKey,
+        max: Option<usize>,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        if let Some(max) = max {
+            return self.read_plain_bounded_record(connection, key, max);
+        }
+        let mut statement = connection
+            .prepare_cached(self.layout.table(key).read())
+            .map_err(database_error)?;
+        let result = statement
+            .query_row(params![key.space as u8, key.key], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })
+            .optional();
+        self.note_statement(&statement);
+        let value = result.map_err(database_error)?;
+        self.note_read_access(
+            u64::from(value.is_some()),
+            1 + key.key.len() + value.as_ref().map_or(0, Vec::len),
+        );
+        Ok(value)
+    }
+
     fn read_records(
         &self,
         connection: &Connection,
         keys: &[PointKey],
+        mask_cache: &mut mask_pack::Cache,
     ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        if matches!(self.layout, Layout::PackedSet) {
+            return keys
+                .iter()
+                .map(|key| mask_cache.read(self, connection, key, None))
+                .collect();
+        }
         keys.iter()
-            .map(|key| {
-                let mut statement = connection
-                    .prepare_cached(self.layout.table(key).read())
-                    .map_err(database_error)?;
-                let result = statement
-                    .query_row(params![key.space as u8, key.key], |row| {
-                        row.get::<_, Vec<u8>>(0)
-                    })
-                    .optional();
-                self.note_statement(&statement);
-                let value = result.map_err(database_error)?;
-                self.note_read_access(
-                    u64::from(value.is_some()),
-                    1 + key.key.len() + value.as_ref().map_or(0, Vec::len),
-                );
-                Ok(value)
-            })
+            .map(|key| self.read_plain_record(connection, key, None))
             .collect()
     }
 }
@@ -829,7 +878,19 @@ impl SqliteGroup<'_> {
         let connection = self.connection.as_ref().expect("group is closed");
         let result = operation(connection);
         if result.is_err() {
-            self.connection.take();
+            self.fail_group();
+        }
+        result
+    }
+
+    fn apply_masks<T>(
+        &mut self,
+        operation: impl FnOnce(&Connection, &mut mask_pack::Cache) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut cache = std::mem::take(&mut self.mask_cache);
+        let result = self.apply(|connection| operation(connection, &mut cache));
+        if result.is_ok() {
+            self.mask_cache = cache;
         }
         result
     }
@@ -838,36 +899,51 @@ impl SqliteGroup<'_> {
         store: &SqliteStore,
         connection: &Connection,
         changes: &[Change],
+        mask_cache: &mut mask_pack::Cache,
     ) -> Result<(), StoreError> {
-        for change in changes {
-            let (result, bytes) = match change {
-                Change::Put(key, value) => {
-                    let mut put = connection
-                        .prepare_cached(store.layout.table(key).put())
-                        .map_err(database_error)?;
-                    let result = put.execute(params![key.space as u8, key.key, value]);
-                    store.note_statement(&put);
-                    (result, key.key.len() + value.len())
-                }
-                Change::Delete(key) => {
-                    let mut delete = connection
-                        .prepare_cached(store.layout.table(key).delete())
-                        .map_err(database_error)?;
-                    let result = delete.execute(params![key.space as u8, key.key]);
-                    store.note_statement(&delete);
-                    (result, key.key.len())
-                }
-            };
-            let records = result.map_err(database_error)?;
-            store.note_write(records, bytes as u64);
+        if matches!(store.layout, Layout::PackedSet) {
+            return mask_cache.stage(store, connection, changes);
         }
+        for change in changes {
+            Self::stage_plain(store, connection, change)?;
+        }
+        Ok(())
+    }
+
+    fn stage_plain(
+        store: &SqliteStore,
+        connection: &Connection,
+        change: &Change,
+    ) -> Result<(), StoreError> {
+        let (result, bytes) = match change {
+            Change::Put(key, value) => {
+                let mut put = connection
+                    .prepare_cached(store.layout.table(key).put())
+                    .map_err(database_error)?;
+                let result = put.execute(params![key.space as u8, key.key, value]);
+                store.note_statement(&put);
+                (result, key.key.len() + value.len())
+            }
+            Change::Delete(key) => {
+                let mut delete = connection
+                    .prepare_cached(store.layout.table(key).delete())
+                    .map_err(database_error)?;
+                let result = delete.execute(params![key.space as u8, key.key]);
+                store.note_statement(&delete);
+                (result, key.key.len())
+            }
+        };
+        let records = result.map_err(database_error)?;
+        store.note_write(records, bytes as u64);
         Ok(())
     }
 
     pub fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
         let store = self.store;
-        self.apply(|connection| Self::stage_records(store, connection, changes))?;
+        self.apply_masks(|connection, cache| {
+            Self::stage_records(store, connection, changes, cache)
+        })?;
         self.staged |= !changes.is_empty();
         Ok(())
     }
@@ -891,8 +967,8 @@ impl SqliteGroup<'_> {
         let mut count = self.output_count;
         let mut bytes = self.output_bytes;
         let store = self.store;
-        self.apply(|connection| {
-            Self::stage_records(store, connection, changes)?;
+        self.apply_masks(|connection, cache| {
+            Self::stage_records(store, connection, changes, cache)?;
             let mut statement = connection
                 .prepare_cached("INSERT INTO pending_output VALUES (?1, ?2, ?3)")
                 .map_err(database_error)?;
@@ -921,7 +997,7 @@ impl SqliteGroup<'_> {
 
     pub fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         let store = self.store;
-        self.apply(|connection| store.read_records(connection, keys))
+        self.apply_masks(|connection, cache| store.read_records(connection, keys, cache))
     }
 
     pub fn finish_delivery(&mut self) -> Result<(), StoreError> {
@@ -947,6 +1023,7 @@ impl SqliteGroup<'_> {
                 .execute_batch("ROLLBACK TO delivery; RELEASE delivery")
                 .map_err(database_error)
         })?;
+        self.mask_cache = mask_pack::Cache::default();
         self.output_count = delivery.first_output;
         self.output_bytes = delivery.prior_output_bytes;
         Ok(())
@@ -1163,6 +1240,7 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn fail_group(&mut self) {
         self.connection.take();
+        self.mask_cache = mask_pack::Cache::default();
     }
 
     fn consumer_lineage(&self) -> Option<[u8; 32]> {
@@ -1295,7 +1373,12 @@ impl StoreGroup for SqliteGroup<'_> {
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let store = self.store;
-        self.apply(|connection| store.read_bounded_record(connection, key, max_bytes))
+        if matches!(store.layout, Layout::PackedSet) {
+            return self.apply_masks(|connection, cache| {
+                cache.read(store, connection, key, Some(max_bytes))
+            });
+        }
+        self.apply(|connection| store.read_plain_bounded_record(connection, key, max_bytes))
     }
 
     fn read_artifact_len(

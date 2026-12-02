@@ -22,7 +22,7 @@ fn read_points(
 ) -> Result<BTreeMap<PointKey, Vec<u8>>, StoreError> {
     let sql = match layout {
         Layout::Shared => "SELECT space, key, value FROM pigiron_record",
-        Layout::Map | Layout::MapAndSet => {
+        Layout::Map | Layout::MapAndSet | Layout::PackedSet => {
             "SELECT space, key, value FROM pigiron_record
                 UNION ALL SELECT space, key, value FROM pigiron_collection"
         }
@@ -44,6 +44,9 @@ fn read_points(
         if points.insert(PointKey { space, key }, value).is_some() {
             return Err(corrupt("duplicate SQLite transfer point"));
         }
+    }
+    if matches!(layout, Layout::PackedSet) {
+        crate::sqlite::mask_pack::expand(connection, &mut points)?;
     }
     Ok(points)
 }
@@ -207,13 +210,31 @@ impl SqliteStore {
                     ])
                     .map_err(database_error)?;
             }
+            let mut cache = crate::sqlite::mask_pack::Cache::default();
+            let mut changes = Vec::with_capacity(256);
             for (point, value) in &checkpoint.points {
-                transaction
-                    .prepare_cached(self.layout.table(point).put())
-                    .map_err(database_error)?
-                    .execute(rusqlite::params![point.space as u8, point.key, value])
-                    .map_err(database_error)?;
+                if matches!(self.layout, Layout::PackedSet)
+                    && crate::sqlite::mask_pack::is_packable(point)
+                {
+                    changes.push(crate::sqlite::Change::Put(point.clone(), value.clone()));
+                    if changes.len() == 256 {
+                        crate::sqlite::SqliteGroup::stage_records(
+                            self,
+                            &transaction,
+                            &changes,
+                            &mut cache,
+                        )?;
+                        changes.clear();
+                    }
+                } else {
+                    transaction
+                        .prepare_cached(self.layout.table(point).put())
+                        .map_err(database_error)?
+                        .execute(rusqlite::params![point.space as u8, point.key, value])
+                        .map_err(database_error)?;
+                }
             }
+            crate::sqlite::SqliteGroup::stage_records(self, &transaction, &changes, &mut cache)?;
             let mut insert_batch = transaction
                 .prepare("INSERT INTO pigiron_outbox VALUES (?1, ?2, ?3, ?4)")
                 .map_err(database_error)?;

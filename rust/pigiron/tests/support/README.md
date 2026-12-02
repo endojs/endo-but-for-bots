@@ -309,3 +309,24 @@ page and 196,608/344,064 byte limits at both scales.
 The native instrumented test enforces these limits for each fixed-prefix operation.
 A separate 1,024-member full union copy consumed 9,365 fuel and wrote 1,024 result
 members. Its result size requires linear work.
+
+For the same guest programs on physical layout 3, the probe now attributes both collection
+trees, pages held at either endpoint, and collection pages allocated within the trace.
+The holdout preserves cardinality, deletes the first 16 live positions, reinserts those
+members in reverse order, and selects different hit and miss keys.
+All nine fixed-prefix workloads passed at both sizes for both insertion orders.
+
+| Layout 3 workload | Visits, 1,024 / 1,000,000 | Charged bytes, 1,024 / 1,000,000 |
+| --- | ---: | ---: |
+| First has hit, original order | 23 / 40 | 98,870 / 172,013 |
+| First has hit, reordered | 23 / 40 | 98,931 / 171,382 |
+| Intersection returning one member, original order | 30 / 46 | 152,002 / 220,685 |
+| Intersection returning one member, reordered | 30 / 46 | 152,211 / 220,095 |
+
+The fixed-prefix adapter thresholds were set before the holdout from layout 2 calibration
+maxima of 198 reads, 10,509 read bytes, 157 writes and 8,049 write bytes.
+The fixture allows 256 reads, 16 KiB read bytes, 192 writes and 12 KiB write bytes.
+The maximum observed whole-process traffic in that calibration was 1,755 pager visits
+and 296,564 bytes of VFS writes. The independent whole-process gates allow 2,048 visits
+and 512 KiB of VFS traffic in either direction. The original scoped page and byte limits
+apply in addition. The result checkpoint processed three collection frames in each run.

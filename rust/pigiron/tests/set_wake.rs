@@ -57,7 +57,10 @@ impl Fixture {
 
     fn collection_pages(db: &rusqlite::Connection) -> impl Iterator<Item = usize> + '_ {
         let mut statement = db
-            .prepare("SELECT pageno FROM dbstat WHERE schema='main' AND name='pigiron_collection'")
+            .prepare(
+                "SELECT pageno FROM dbstat WHERE schema='main'
+                AND name IN ('pigiron_collection', 'pigiron_set_mask_pack')",
+            )
             .unwrap();
         statement
             .query_map([], |row| row.get::<_, usize>(0))
@@ -75,7 +78,9 @@ impl Fixture {
         let roots: String = db
             .query_row(
                 "SELECT (SELECT rootpage FROM sqlite_schema WHERE name = 'pigiron_record')
-                     || ':' || (SELECT rootpage FROM sqlite_schema WHERE name = 'pigiron_collection')",
+                     || ':' || (SELECT rootpage FROM sqlite_schema WHERE name = 'pigiron_collection')
+                     || ':' || COALESCE((SELECT rootpage FROM sqlite_schema
+                        WHERE name = 'pigiron_set_mask_pack'), 0)",
                 [],
                 |row| row.get(0),
             )
@@ -92,6 +97,17 @@ impl Fixture {
                 owners.resize(page + 1, 0);
             }
             owners[page] = 1;
+        }
+        let mut statement = db
+            .prepare(
+                "SELECT pageno FROM dbstat WHERE schema='main' AND name='pigiron_set_mask_pack'",
+            )
+            .unwrap();
+        for page in statement
+            .query_map([], |row| row.get::<_, usize>(0))
+            .unwrap()
+        {
+            owners[page.unwrap()] = 2;
         }
         fs::write(self.0.join("owners"), owners).unwrap();
     }
@@ -1137,10 +1153,10 @@ fn run_composition_child(path: &Path, fixture: &FixtureState, vector: &Compositi
     }
     let bound = if vector.full_copy { orders + 1 } else { 1 };
     assert_eq!(work.fullscan_steps, 0);
-    assert!(work.read_records <= 512 * bound, "{work:?}");
-    assert!(work.read_bytes <= 262_144 * bound, "{work:?}");
-    assert!(work.written_records <= 512 * bound, "{work:?}");
-    assert!(work.written_bytes <= 262_144 * bound, "{work:?}");
+    assert!(work.read_records <= 256 * bound, "{work:?}");
+    assert!(work.read_bytes <= 16_384 * bound, "{work:?}");
+    assert!(work.written_records <= 192 * bound, "{work:?}");
+    assert!(work.written_bytes <= 12_288 * bound, "{work:?}");
     assert!(work.vm_steps <= 16_384 * bound, "{work:?}");
     println!("set-work adapter {work:?}");
     println!("set-work engine {:?}", trace.0);
@@ -1181,7 +1197,7 @@ impl AddedCollectionWork {
             };
             let page: usize = page.parse().unwrap();
             let bytes: u64 = bytes.parse().unwrap();
-            assert_ne!(seed_owners.get(page), Some(&1), "{event}");
+            assert_eq!(seed_owners.get(page).copied().unwrap_or(0), 0, "{event}");
             if !final_pages.contains(&page) && !allocated.contains(&page) {
                 continue;
             }
@@ -1310,12 +1326,59 @@ fn check_composition_pages(
         2048
     };
     assert!(total_visits <= end_to_end_limit, "{report}");
-    assert!(vfs_read_bytes <= end_to_end_limit * PAGE_BYTES, "{report}");
-    assert!(vfs_write_bytes <= end_to_end_limit * PAGE_BYTES, "{report}");
+    let vfs_limit = if vector.full_copy {
+        end_to_end_limit * PAGE_BYTES
+    } else {
+        512 * 1024
+    };
+    assert!(vfs_read_bytes <= vfs_limit, "{report}");
+    assert!(vfs_write_bytes <= vfs_limit, "{report}");
     println!(
         "set-pager {label} {} visits={collection_visits}/{collection_limit} charged={charged} total_visits={total_visits} checkpoint_pages={checkpoint_pages} vfs_read_bytes={vfs_read_bytes} vfs_write_bytes={vfs_write_bytes}",
         vector.name,
     );
+}
+
+fn move_first_radix_branch(fixture: &Fixture) {
+    const REORDER: &str = "
+        {
+            const size = items.size;
+            const cursor = items.values();
+            const moved = [];
+            for (let i = 0; i < 16; i += 1) {
+                const key = cursor.next().value;
+                moved.push(key);
+                items.delete(key);
+            }
+            const firstRemaining = cursor.next().value;
+            for (let i = 15; i >= 0; i -= 1) items.add(moved[i]);
+            const previouslyPresent = hitArg;
+            items.delete(previouslyPresent);
+            items.add(badArg);
+            globalThis.hitArg = moved[2];
+            globalThis.badArg = previouslyPresent;
+            const ok = items.size === size && items.values().next().value === firstRemaining
+                && items.has(hitArg) && !items.has(badArg);
+            emitMarker(new Uint8Array([ok ? 1 : 0]));
+        }
+    ";
+    let store = SqliteStore::open(fixture.0.join("vat.sqlite")).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    let mut group = store.begin(Some(&head.revision)).unwrap();
+    let artifact = compile_artifact_for_profile(REORDER, ScriptProfile::SetComposition).unwrap();
+    install_for_profile(
+        &mut group,
+        COMPARTMENT,
+        &artifact,
+        ScriptProfile::SetComposition,
+    )
+    .unwrap();
+    run(&mut group, REORDER);
+    commit(group, "moved-first-branch");
+    let head = store.snapshot().unwrap().unwrap();
+    let batch = store.batch(&head, "moved-first-branch").unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].payload, [1]);
 }
 
 #[test]
@@ -1358,6 +1421,22 @@ fn cold_guest_set_composition_at_two_scales() {
             if !vector.full_copy {
                 fuel.push(measured);
             }
+        }
+        // Keep the same cardinality and object bodies, remove a whole radix
+        // branch and reverse its insertion order. Hit and miss now use
+        // independently selected identities with different storage histories.
+        move_first_radix_branch(&fixture);
+        fixture.preflight();
+        for (vector, expected_fuel) in COMPOSITION_TRACES
+            .iter()
+            .filter(|v| !v.full_copy)
+            .zip(&fuel)
+        {
+            let measured =
+                fixture
+                    .fork()
+                    .child(&format!("{size}-reordered"), vector.name, false, &[1]);
+            assert_eq!(measured, *expected_fuel);
         }
         if size == SMALL {
             control = fuel;

@@ -40,7 +40,7 @@ static int probeBucket;
 static int probeEnabled = -1;
 static unsigned char probeMapId[8];
 static int probeHasMapId;
-static unsigned probeRecordRoot, probeCollectionRoot;
+static unsigned probeRecordRoot, probeCollectionRoot, probeMaskRoot;
 static const char *probeDatabase;
 static FILE *probeOwners;
 static unsigned long probeOwnersSize;
@@ -107,8 +107,9 @@ static void probeInit(void){
   probeEvents = getenv("PIGIRON_SQLITE_PAGE_EVENTS")!=0;
   probeDynamicOwnership = getenv("PIGIRON_SQLITE_PROBE_DYNAMIC_OWNER")!=0;
   if( id ){
-    if( !roots || sscanf(roots, "%u:%u", &probeRecordRoot, &probeCollectionRoot)!=2
-      || !probeRecordRoot || probeRecordRoot==probeCollectionRoot ) abort();
+    if( !roots || sscanf(roots, "%u:%u:%u", &probeRecordRoot, &probeCollectionRoot, &probeMaskRoot)<2
+      || !probeRecordRoot || probeRecordRoot==probeCollectionRoot
+      || (probeMaskRoot && (probeMaskRoot==probeRecordRoot || probeMaskRoot==probeCollectionRoot)) ) abort();
     if( strlen(id)!=2*sizeof(probeMapId) || strspn(id, "0123456789abcdef")!=strlen(id) ) abort();
     for(i = 0; i < (int)sizeof(probeMapId); ++i){
       char byte[3] = {id[2*i], id[2*i+1], 0};
@@ -121,7 +122,7 @@ static void probeInit(void){
       if( !probeDatabase || !ownerPath || !(probeOwners = fopen(ownerPath, "rb")) ) abort();
       if( setvbuf(probeOwners, 0, _IONBF, 0)!=0
         || fseek(probeOwners, 0, SEEK_END)!=0 || (size = ftell(probeOwners))<=0
-        || probeCollectionRoot>=(unsigned long)size ) abort();
+        || (probeCollectionRoot>=(unsigned long)size || probeMaskRoot>=(unsigned long)size) ) abort();
       probeOwnersSize = (unsigned long)size;
     }
   }
@@ -138,7 +139,7 @@ static int probeOwnsPage(unsigned page, int wal){
   slot = page % (sizeof(probeOwnerCache)/sizeof(probeOwnerCache[0]));
   if( probeOwnerCache[slot].page!=page ){
     if( fseek(probeOwners, (long)page, SEEK_SET)!=0
-      || (byte = fgetc(probeOwners))<0 || byte>1 ) abort();
+      || (byte = fgetc(probeOwners))<0 || byte>2 ) abort();
     ++probeOwnerReads;
     probeOwnerCache[slot].page = page;
     probeOwnerCache[slot].owned = (unsigned char)byte;
@@ -204,7 +205,7 @@ static void probeWalPage(int recover, unsigned bytes, const char *path, unsigned
   probeWork(recover
     ? (owned ? PROBE_WAL_RECOVER_COLLECTION : PROBE_WAL_RECOVER_OUTSIDE)
     : (owned ? PROBE_WAL_CHECKPOINT_COLLECTION : PROBE_WAL_CHECKPOINT_OUTSIDE),
-    bytes, owned ? probeCollectionRoot : 0, page);
+    bytes, owned==2 ? probeMaskRoot : owned ? probeCollectionRoot : 0, page);
 }
 """
 
@@ -214,8 +215,8 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return;
   int mainDb = probeOwners && strcmp(sqlite3PagerFilename(pager, 0), probeDatabase)==0;
-  int owned = mainDb && probeOwnsPage(page, 0);
-  if( owned ) probeWork(PROBE_COLLECTION_PAGE, bytes, probeCollectionRoot, page);
+  int owned = mainDb ? probeOwnsPage(page, 0) : 0;
+  if( owned ) probeWork(PROBE_COLLECTION_PAGE, bytes, owned==2 ? probeMaskRoot : probeCollectionRoot, page);
   if( probeDynamicOwnership && mainDb && !owned ){
     printf("sqlite-owner-event acquire %s %u %d\n", probeNames[probeBucket], page, bytes);
     fflush(stdout);
@@ -262,12 +263,13 @@ static void probeIndex(
   const u8 *key;
   int prefix;
   unsigned root = cursor->pgnoRoot;
-  if( probeBucket==PROBE_MAP_POINT && root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot) ){
+  if( probeBucket==PROBE_MAP_POINT && root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot)
+    && (!probeMaskRoot || root!=probeMaskRoot) ){
     abort();
   }
   if( probeBucket==PROBE_MAP_METADATA && root!=probeRecordRoot ) abort();
   probeCursor(PROBE_COMPARE, cursor, bytes+envelope);
-  if( !probeHasMapId || (root!=probeRecordRoot && root!=probeCollectionRoot)
+  if( !probeHasMapId || (root!=probeRecordRoot && root!=probeCollectionRoot && root!=probeMaskRoot)
     || bytes<9 || search->nField<2
     || !(search->aMem[0].flags & MEM_Int) || search->aMem[0].u.i!=1
     || !(search->aMem[1].flags & MEM_Blob) || search->aMem[1].n<=0
@@ -317,7 +319,8 @@ static int sqlite3Step(Vdbe *p){
       if( (op->opcode==OP_OpenRead || op->opcode==OP_OpenWrite)
         && op->p3==0 && !(op->p5&OPFLAG_P2ISREG)
         && ((unsigned)op->p2==probeRecordRoot
-          || (probeCollectionRoot && (unsigned)op->p2==probeCollectionRoot))
+          || (probeCollectionRoot && (unsigned)op->p2==probeCollectionRoot)
+          || (probeMaskRoot && (unsigned)op->p2==probeMaskRoot))
       ){
         root = (unsigned)op->p2;
         break;
@@ -334,7 +337,16 @@ static int sqlite3Step(Vdbe *p){
       if( p->nVar==3 && (p->aVar[2].flags & MEM_Blob) ){
         probeBucket = PROBE_RANGE;
       }else if( prefix==3 || prefix==4 || prefix==0x12 || (prefix>=0x18 && prefix<=0x1a) ){
-        if( root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot) ) abort();
+        if( probeMaskRoot && root==probeMaskRoot ){
+          const unsigned char *key = (const unsigned char *)p->aVar[1].z;
+          if( prefix!=0x1a || p->aVar[1].n!=26 || key[17]>15 || (key[25]&15) ) abort();
+          if( !key[17] ){
+            int byte;
+            for(byte = 18; byte < 26; ++byte) if( key[byte] ) abort();
+          }
+        }else if( root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot) ){
+          abort();
+        }
         probeBucket = PROBE_MAP_POINT;
       }else if( prefix==1 || prefix==2 ){
         if( root!=probeRecordRoot ) abort();
@@ -499,7 +511,7 @@ def instrument(source):
         ),
         ("  assert( rc!=SQLITE_OK || (*ppPage)->isInit==0 );",
          "  assert( rc!=SQLITE_OK || (*ppPage)->isInit==0 );\n"
-         "  if( probeDynamicOwnership && rc==SQLITE_OK && probeRoot==probeCollectionRoot\n"
+         "  if( probeDynamicOwnership && rc==SQLITE_OK && (probeRoot==probeCollectionRoot || (probeMaskRoot && probeRoot==probeMaskRoot))\n"
          "    && probeCollectionRoot && probeOwners\n"
          "    && strcmp(sqlite3PagerFilename(pBt->pPager, 0), probeDatabase)==0 ){\n"
          "    printf(\"sqlite-owner-allocation %u\\n\", *pPgno);\n"

@@ -583,6 +583,12 @@ fn incompatible_sqlite_layouts_fail_before_point_access() {
         ),
         (false, "PRAGMA user_version = 0", StoreErrorKind::Corrupt),
         (false, "PRAGMA user_version = 1", StoreErrorKind::Corrupt),
+        (false, "PRAGMA user_version = 2", StoreErrorKind::Corrupt),
+        (
+            false,
+            "DROP TABLE pigiron_set_mask_pack",
+            StoreErrorKind::Corrupt,
+        ),
         (true, "PRAGMA user_version = 1", StoreErrorKind::Corrupt),
         (
             false,
@@ -619,16 +625,17 @@ fn incompatible_sqlite_layouts_fail_before_point_access() {
 
 #[test]
 fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
-    for version in [0, 1, 2] {
+    for version in [0, 1, 2, 3] {
         let fixture = Fixture::new();
         let path = fixture.0.join("fixture.sqlite");
-        if version < 2 {
+        if version < 3 {
             rusqlite::Connection::open(&path)
                 .unwrap()
-                .execute_batch(if version == 0 {
-                    include_str!("support/sqlite-shared.sql")
-                } else {
-                    include_str!("support/sqlite-split-map.sql")
+                .execute_batch(match version {
+                    0 => include_str!("support/sqlite-shared.sql"),
+                    1 => include_str!("support/sqlite-split-map.sql"),
+                    2 => include_str!("support/sqlite-split-map-set.sql"),
+                    _ => unreachable!(),
                 })
                 .unwrap();
         }
