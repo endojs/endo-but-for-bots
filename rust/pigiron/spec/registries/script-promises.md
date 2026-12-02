@@ -325,8 +325,10 @@ guest. Each vector asserts its outputs only after quiescence and publication.
 Async function calls and `await` require verified lowering, persisted suspended frames and
 their lexical, operand, and abrupt state, and execution of `Resume(ContinuationId)` under
 the saved continuation's authority. This milestone never schedules `Resume`. The release
-must also integrate generic species capability construction, general `NewTarget` and
-subclassing, `catch`, `finally`, the static Promise methods and iterable combinators.
+must also integrate general `NewTarget`, subclassing and the remaining static
+Promise methods and iterable combinators. The successor
+[Promise method registry](script-promise-methods.md) specifies `catch`, `finally`
+and generic species capability construction for the admitted constructor surface.
 Their syntax, intrinsic surface, and conformance claims remain tracked by
 [LANG-ASYNC-1](../nodes/language.md#requirements).
 
