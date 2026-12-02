@@ -48,6 +48,7 @@ Use `--shard exponentiation-development --script-profile 21` for Number exponent
 compound-assignment and computed-name companions, and `Math.pow`.
 Use `--shard bitwise-development --script-profile 22` for Number bitwise and shift
 operators, their compound assignments, and the coalescing and computed-name companions.
+Use `--shard boxed-scalars-development` for the [boxed scalar native shard](../spec/registries/boxed-scalars-test262.md).
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.

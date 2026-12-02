@@ -51,6 +51,8 @@ The [binding-pattern registry](../registries/script-binding-patterns.md) specifi
 for-of, catch and formal binding initialization for its development profile.
 The [for-in registry](../registries/script-for-in.md) specifies strict synchronous property
 enumeration, loop bindings and persistent cursor state for profile 11.
+The [boxed scalar registry](../registries/script-boxed-scalars.md) specifies
+Number and Boolean constructor, prototype and persistent wrapper behavior for profile 23.
 
 ## Requirements
 
