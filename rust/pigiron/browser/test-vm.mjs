@@ -36,9 +36,10 @@ const expectedOutputs = {
   ],
   bindings: [[13], [8, 14, 15, 16, 20, 22], [17, 21]],
   iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
+  binary: [[41], [8, 42], [43]],
 };
 const fixtures = new Map(
-  ['async', 'protected', 'bindings', 'iterators'].map(profile => {
+  ['async', 'protected', 'bindings', 'iterators', 'binary'].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
@@ -50,6 +51,15 @@ const fixtures = new Map(
       throw Error(
         `native export did not produce the ${profile} seed observation`,
       );
+    }
+    if (profile === 'binary') {
+      const pages = exported.transfer.points.filter(
+        ([[space, key]]) => space === 1 && key[0] === 5,
+      );
+      // The byte-out helper creates one more page for the observation.
+      if (pages.length !== 4) {
+        throw Error('expected two shared pages, one copy, and one output page');
+      }
     }
     if (Object.hasOwn(expectedOutputs, profile)) {
       const outputs = [

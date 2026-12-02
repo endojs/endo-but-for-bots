@@ -76,6 +76,7 @@ Byte views refer to an ordinary object identity for their backing buffer. Unwrit
 all-zero. A subarray uses the same backing identity and a checked range within its parent.
 Page writes that leave the entire page zero delete its record. Reads of the entire window
 are explicit operations intended for bounded byte output.
+The [fixed binary view registry](script-binary-views.md) uses these same buffer and view records.
 This point slice leaves the full language object descriptor, collection iteration, array length reduction, reclamation,
 BigInt, Symbol, resizable buffer and detachment contracts for later implementation.
 

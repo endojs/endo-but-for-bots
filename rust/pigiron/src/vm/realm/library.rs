@@ -300,6 +300,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 _ => Err(Stop::UNSUPPORTED),
             },
             "String" => self.construct_string(args),
+            "ArrayBuffer" if self.profile.has_iterators() => self.construct_array_buffer(args),
             "Iterator" => Err(Stop::TYPE_ERROR),
             "Array" => {
                 if let [Value::Number(length)] = args {

@@ -29,6 +29,7 @@ SameValueZero point keys. The methods are shared fixed native identities.
 Typed array operations cover construction from a length, array or view, indexed
 reads and writes, and shared views from `subarray`. A `buffer` read preserves the
 identity of the underlying byte storage.
+The [fixed binary view registry](script-binary-views.md) records the later profile 6 constructors.
 Ordinary strict functions capture lexical cells by reference, hold the home compartment
 for name resolution, and receive the call site's receiver.
 Reopening the store keeps a closure's function identity, captured cell identities,

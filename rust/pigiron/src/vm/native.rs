@@ -101,7 +101,7 @@ pub(super) fn native_prototype_edges(native: Native) -> u64 {
 // In this slice, non-Promise built-in constructors cannot publish or call a
 // species capability executor. Represent it only as a constructor argument.
 enum ConstructorArgument<'a> {
-    Guest(&'a Value),
+    Guest(&'a [Value]),
     CapabilityExecutor,
 }
 
@@ -715,7 +715,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 _ => {}
             }
         }
-        let input = ConstructorArgument::Guest(argument(args, 0));
+        let input = ConstructorArgument::Guest(args);
         if self.profile.has_promises() {
             return self.with_call_depth(|vm| vm.construct_with_argument(callee, input));
         }
@@ -736,8 +736,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             Native::Map => {
                 let map = self.heap.allocate(ObjectKind::Map)?;
                 match input {
-                    ConstructorArgument::Guest(Value::Undefined | Value::Null) => {}
-                    ConstructorArgument::Guest(Value::Object(array))
+                    ConstructorArgument::Guest([] | [Value::Undefined | Value::Null, ..]) => {}
+                    ConstructorArgument::Guest([Value::Object(array), ..])
                         if self.heap.kind(*array)? == ObjectKind::Array =>
                     {
                         let Value::Number(length) =
@@ -767,7 +767,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Object(map))
             }
             Native::Uint8Array => match input {
-                ConstructorArgument::Guest(value) => self.construct_bytes(value),
+                ConstructorArgument::Guest(args) => self.construct_bytes(args),
                 ConstructorArgument::CapabilityExecutor => {
                     // The built-in executor has length 2 and no indexed properties.
                     self.charge_byte_allocation(2)?;
@@ -776,13 +776,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             },
             Native::Promise => match input {
-                ConstructorArgument::Guest(executor) => self.construct_promise(executor),
+                ConstructorArgument::Guest(args) => self.construct_promise(argument(args, 0)),
                 ConstructorArgument::CapabilityExecutor => Err(invalid_code(
                     "intrinsic Promise species uses a native capability",
                 )),
             },
             Native::ErrorConstructor(kind) => match input {
-                ConstructorArgument::Guest(value) => self.construct_error(*kind, value),
+                ConstructorArgument::Guest(args) => self.construct_error(*kind, argument(args, 0)),
                 ConstructorArgument::CapabilityExecutor => {
                     self.construct_error(*kind, &Value::from("function () { [native code] }"))
                 }
@@ -791,8 +791,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn construct_bytes(&mut self, argument: &Value) -> VmResult<Value> {
-        if let Value::Object(source) = argument {
+    fn construct_bytes(&mut self, args: &[Value]) -> VmResult<Value> {
+        let input = argument(args, 0);
+        if let Value::Object(source) = input {
             let length = match self.heap.kind(*source)? {
                 ObjectKind::Uint8Array => {
                     let length = self.heap.uint8_length(*source)?;
@@ -809,6 +810,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                     };
                     length as u32
                 }
+                ObjectKind::ArrayBuffer if self.profile.has_iterators() => {
+                    return self.construct_buffer_view(*source, args)
+                }
                 _ => return Err(Stop::UNSUPPORTED),
             };
             self.charge_byte_allocation(length)?;
@@ -817,7 +821,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             let mut string_units = 0;
             for index in 0..length {
                 let key = key_units(&index.to_string());
-                let value = self.get_property(argument, &key)?;
+                let value = self.get_property(input, &key)?;
                 if let Value::String(units) = &value {
                     string_units += units.len();
                     if string_units > MAX_INITIALIZER_STRING_UNITS {
@@ -833,17 +837,61 @@ impl<G: StoreGroup> Vm<'_, G> {
             let id = self.heap.allocate_uint8_bytes(&bytes)?;
             return Ok(Value::Object(id));
         }
-        let length = integer_or_infinity(self.number(argument)?);
-        // ECMAScript ToIndex rejects values outside its integer index domain.
-        if !(0.0..=9_007_199_254_740_991.0).contains(&length) {
+        let length = self.coerce_byte_index(input)?;
+        let length = self.byte_allocation_length(length)?;
+        Ok(Value::Object(self.heap.allocate_uint8_array(length)?))
+    }
+
+    fn construct_buffer_view(&mut self, buffer: ObjectId, args: &[Value]) -> VmResult<Value> {
+        let offset = self.coerce_byte_index(argument(args, 1))?;
+        let length = match argument(args, 2) {
+            Value::Undefined => None,
+            length => Some(self.coerce_byte_index(length)?),
+        };
+        let available = f64::from(self.heap.buffer_length(buffer)?) - offset;
+        let length = length.unwrap_or(available);
+        if available < 0.0 || length > available {
             return Err(Stop::RANGE_ERROR);
         }
+        // The constructor charge covers the view record. It allocates no backing bytes.
+        let view = self
+            .heap
+            .allocate_uint8_view(buffer, offset as u32, length as u32)?;
+        Ok(Value::Object(view))
+    }
+
+    pub(super) fn construct_array_buffer(&mut self, args: &[Value]) -> VmResult<Value> {
+        let length = self.coerce_byte_index(argument(args, 0))?;
+        let options = argument(args, 1);
+        if matches!(options, Value::Object(_) | Value::Native(_)) {
+            let maximum = self.get_property(options, &key_units("maxByteLength"))?;
+            if !matches!(maximum, Value::Undefined) {
+                if length > self.coerce_byte_index(&maximum)? {
+                    return Err(Stop::RANGE_ERROR);
+                }
+                return Err(Stop::UNSUPPORTED);
+            }
+        }
+        let length = self.byte_allocation_length(length)?;
+        Ok(Value::Object(self.heap.allocate_array_buffer(length)?))
+    }
+
+    fn coerce_byte_index(&mut self, value: &Value) -> VmResult<f64> {
+        let index = integer_or_infinity(self.number(value)?);
+        // ToIndex's range is separate from the profile's allocation quota.
+        if !(0.0..=9_007_199_254_740_991.0).contains(&index) {
+            return Err(Stop::RANGE_ERROR);
+        }
+        Ok(index)
+    }
+
+    fn byte_allocation_length(&mut self, length: f64) -> VmResult<u32> {
         if length > f64::from(MAX_VIEW_BYTES) {
             return Err(Stop::Resource("view-bytes"));
         }
         let length = length as u32;
         self.charge_byte_allocation(length)?;
-        Ok(Value::Object(self.heap.allocate_uint8_array(length)?))
+        Ok(length)
     }
 
     fn charge_byte_allocation(&mut self, length: u32) -> VmResult<()> {

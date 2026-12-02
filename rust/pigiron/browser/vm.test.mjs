@@ -23,7 +23,9 @@ const coldReadPrefix = {
   protected: pendingPrefix,
   bindings: encoder.encode('script-scope/'),
   iterators: encoder.encode('script-promise-all/'),
+  binary: new Uint8Array([5]),
 }[profile];
+const coldReadSpace = profile === 'binary' ? 1 : 3;
 const captureName = encoder.encode('count');
 
 /** @param {unknown} value */
@@ -73,7 +75,7 @@ try {
                 request.op !== 'read' ||
                 !request.keys.some(
                   ([space, key]) =>
-                    space === 3 &&
+                    space === coldReadSpace &&
                     coldReadPrefix.every(
                       (byte, index) => key[index] === byte,
                     ) &&
@@ -202,7 +204,9 @@ try {
         ) {
           throw Error('incompatible transfer exposed an imported head');
         }
-        if (['protected', 'bindings', 'iterators'].includes(profile)) {
+        if (
+          ['protected', 'bindings', 'iterators', 'binary'].includes(profile)
+        ) {
           const wrongHistory = structuredClone(
             /** @type {WireTransfer} */ (fixture.nativeExport),
           );

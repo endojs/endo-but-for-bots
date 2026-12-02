@@ -32,6 +32,10 @@ mod iterators {
     include!("iterators-fixture.rs");
 }
 
+mod binary {
+    include!("binary-fixture.rs");
+}
+
 struct Fixture {
     profile: ScriptProfile,
     format: &'static str,
@@ -67,6 +71,13 @@ const ITERATORS: Fixture = Fixture {
     setup: iterators::SETUP,
     settle: iterators::SETTLE,
     verify: iterators::VERIFY,
+};
+const BINARY: Fixture = Fixture {
+    profile: ScriptProfile::Iterators,
+    format: ITERATORS_FORMAT,
+    setup: binary::SETUP,
+    settle: binary::SETTLE,
+    verify: binary::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -219,6 +230,7 @@ fn main() {
         Some("protected") => &PROTECTED,
         Some("bindings") => &BINDINGS,
         Some("iterators") => &ITERATORS,
+        Some("binary") => &BINARY,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };

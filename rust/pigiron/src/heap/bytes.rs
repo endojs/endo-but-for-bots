@@ -12,11 +12,24 @@ pub struct Uint8View {
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn allocate_array_buffer(&mut self, length: u32) -> Result<ObjectId, StoreError> {
+        self.allocate_object(Object::ArrayBuffer(length))
+    }
+
     pub fn allocate_uint8_array(&mut self, length: u32) -> Result<ObjectId, StoreError> {
-        let buffer = self.allocate_object(Object::ArrayBuffer(length))?;
+        let buffer = self.allocate_array_buffer(length)?;
+        self.allocate_uint8_view(buffer, 0, length)
+    }
+
+    pub(crate) fn allocate_uint8_view(
+        &mut self,
+        buffer: ObjectId,
+        offset: u32,
+        length: u32,
+    ) -> Result<ObjectId, StoreError> {
         self.allocate_object(Object::Uint8Array(Uint8View {
             buffer,
-            offset: 0,
+            offset,
             length,
         }))
     }
@@ -46,17 +59,14 @@ impl<G: StoreGroup> Heap<'_, G> {
         if start > end || end > view.length {
             return Err(problem(StoreErrorKind::Storage, "invalid subarray bounds"));
         }
-        self.allocate_object(Object::Uint8Array(Uint8View {
-            buffer: view.buffer,
-            offset: view.offset + start,
-            length: end - start,
-        }))
+        self.allocate_uint8_view(view.buffer, view.offset + start, end - start)
     }
 
     pub fn uint8_view(&mut self, id: ObjectId) -> Result<Uint8View, StoreError> {
         match self.object(id)? {
             Object::Uint8Array(view) => {
-                if view.offset + view.length > self.buffer_length(view.buffer)? {
+                let buffer_length = self.buffer_length(view.buffer)?;
+                if view.offset > buffer_length || view.length > buffer_length - view.offset {
                     return Err(corrupt("byte view extends beyond its buffer"));
                 }
                 Ok(view)
@@ -137,7 +147,9 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     fn read_page(&mut self, id: ObjectId, number: u32) -> Result<Option<Vec<u8>>, StoreError> {
-        let page = self.read(page_key(id, number))?;
+        let page = self
+            .group
+            .read_bounded(&page_key(id, number), PAGE_BYTES as usize)?;
         if page
             .as_ref()
             .is_some_and(|page| page.len() != PAGE_BYTES as usize)
