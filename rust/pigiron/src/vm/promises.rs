@@ -36,6 +36,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("nonempty Promise queue at delivery entry"));
         }
         let completion = self.execute(program, 0);
+        self.drain_promise_delivery(completion)
+    }
+
+    pub(super) fn drain_promise_delivery(
+        &mut self,
+        completion: VmResult<Value>,
+    ) -> VmResult<Value> {
         if matches!(completion, Err(Stop::Abrupt(GuestError::Unsupported))) {
             return completion;
         }
@@ -249,11 +256,18 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(promise_object(pair.promise))
     }
 
-    pub(super) fn call_resolver_in_home(
+    pub(super) fn dispatch_resolver(
         &mut self,
         slots: ResolverSlots,
         value: &Value,
     ) -> VmResult<Value> {
+        self.with_call_depth(|vm| {
+            vm.charge(1)?;
+            vm.call_resolver_in_home(slots, value)
+        })
+    }
+
+    fn call_resolver_in_home(&mut self, slots: ResolverSlots, value: &Value) -> VmResult<Value> {
         if slots.home.0 == self.frame.compartment {
             return self.call_resolver(slots, value);
         }
@@ -681,6 +695,7 @@ mod tests {
             call_depth: 0,
             active_array_iterators: Vec::new(),
             code_cache: Default::default(),
+            meter_artifact_loads: false,
             fuel: FuelAccounting {
                 schedule: PROFILE.schedule(),
                 initial: BUDGET,

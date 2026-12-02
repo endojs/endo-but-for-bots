@@ -746,3 +746,195 @@ fn sqlite_tooling_objects_do_not_invalidate_a_checkpoint() {
         drop(fixture.open());
     }
 }
+
+#[test]
+fn artifact_length_uses_one_index_lookup_and_no_payload_bytes() {
+    use pigiron::store::{StoreErrorKind, CONSUMER_MESSAGE_DELIVERY_FORMAT};
+
+    let artifact = PointKey {
+        space: Space::Code,
+        key: vec![0; 32],
+    };
+    let measure = |unrelated: u32| {
+        let fixture = Fixture::new();
+        let store = fixture.open();
+        let mut group = store.begin(None).unwrap();
+        group.enable_consumer_message_delivery_format().unwrap();
+        group.enable_consumer_message_delivery_format().unwrap();
+        group
+            .stage_group(&[Change::Put(artifact.clone(), vec![0; 1024 * 1024])])
+            .unwrap();
+        assert!(group.enable_consumer_message_delivery_format().is_err());
+        for index in 0..unrelated {
+            let mut other = artifact.clone();
+            other.key[..4].copy_from_slice(&(index + 1).to_be_bytes());
+            group.stage_group(&[Change::Put(other, vec![1])]).unwrap();
+        }
+        let mut head = next("consumer");
+        head.format_version = CONSUMER_MESSAGE_DELIVERY_FORMAT.into();
+        assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+        drop(store);
+
+        let reopened = fixture.open();
+        let mut group = reopened.begin(Some("consumer")).unwrap();
+        assert_eq!(group.checkpoint_format(), CONSUMER_MESSAGE_DELIVERY_FORMAT);
+        assert!(group.enable_consumer_message_delivery_format().is_err());
+        assert!(group.enable_exponentiation_format().is_err());
+        group.begin_delivery().unwrap();
+        group
+            .stage(&[Change::Delete(artifact.clone())], &[])
+            .unwrap();
+        assert_eq!(group.read_artifact_len(&artifact, 0).unwrap(), None);
+        group
+            .stage(&[Change::Put(artifact.clone(), vec![])], &[])
+            .unwrap();
+        assert_eq!(group.read_artifact_len(&artifact, 0).unwrap(), Some(0));
+        group.discard_delivery().unwrap();
+
+        let before = reopened.work();
+        assert_eq!(
+            group.read_artifact_len(&artifact, 1024 * 1024).unwrap(),
+            Some(1024 * 1024)
+        );
+        let after = reopened.work();
+        assert_eq!(after.read_records - before.read_records, 1);
+        assert_eq!(after.read_bytes - before.read_bytes, 33);
+        assert_eq!(after.fullscan_steps, before.fullscan_steps);
+        assert_eq!(
+            group.read_artifact_len(&artifact, 0).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        let mut retry = reopened.begin(Some("consumer")).unwrap();
+        assert!(retry.supports_consumer_message_delivery());
+        retry
+            .stage_group(&[Change::Delete(artifact.clone())])
+            .unwrap();
+        retry.fail_group();
+        retry.fail_group();
+        let mut retry = reopened.begin(Some("consumer")).unwrap();
+        assert_eq!(
+            retry.read_artifact_len(&artifact, 1024 * 1024).unwrap(),
+            Some(1024 * 1024)
+        );
+        after.vm_steps - before.vm_steps
+    };
+    assert_eq!(measure(0), measure(4096));
+}
+
+#[cfg(feature = "browser-cli")]
+#[test]
+fn consumer_transfer_preserves_original_heads_and_retires_only_disposed_batches() {
+    use pigiron::{
+        store::{transfer::LogicalCheckpoint, StoreErrorKind, CONSUMER_MESSAGE_DELIVERY_FORMAT},
+        vm::{initialize_consumer, Lineage},
+    };
+    use serde_json::{json, Value};
+
+    let source = Fixture::new();
+    let target = Fixture::new();
+    let original = source.open();
+    let lineage = "19".repeat(32);
+    let publish =
+        |store: &SqliteStore, expected, revision: &str, byte: Option<u8>, retire: &[String]| {
+            let mut group = store.begin(expected).unwrap();
+            if expected.is_none() {
+                initialize_consumer(&mut group, Lineage::new([0x19; 32])).unwrap();
+            }
+            group.begin_delivery().unwrap();
+            let outputs = byte.map(output).into_iter().collect::<Vec<_>>();
+            group.stage(&[], &outputs).unwrap();
+            group.finish_delivery().unwrap();
+            group.commit(
+                NextHead {
+                    revision: revision.into(),
+                    format_version: CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                    consumer: vec![revision.as_bytes()[0]],
+                },
+                retire,
+            )
+        };
+    // Even schema creation rolls back when the first publication fails.
+    assert!(matches!(
+        publish(&original, None, "r1", Some(1), &["r1".into()]),
+        Publication::Failed(_)
+    ));
+    assert!(original.snapshot().unwrap().is_none());
+    for (expected, revision, output, retire) in [
+        (None, "r1", Some(1), vec![]),
+        (Some("r1"), "quiet", None, vec![]),
+        (Some("quiet"), "b", Some(2), vec![]),
+        (Some("b"), "current", None, vec!["r1".into()]),
+    ] {
+        assert!(matches!(
+            publish(&original, expected, revision, output, &retire),
+            Publication::Committed(_)
+        ));
+    }
+    drop(original);
+    let original = source.open();
+    let image = original.export_transfer(&lineage).unwrap().to_json();
+    assert_eq!(
+        image["history"],
+        json!([
+            {
+                "head": {
+                    "revision": "b", "frontier": "3", "consumer": [98],
+                    "formatVersion": CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                },
+                "parent": null,
+            },
+            {"head": image["head"], "parent": "b"},
+        ]),
+    );
+    assert_eq!(
+        image["batches"],
+        json!([["b", [{"tag": 37, "payload": [2]}]]])
+    );
+    assert!(matches!(
+        original.export_transfer(&"18".repeat(32)),
+        Err(error) if error.kind == StoreErrorKind::Conflict
+    ));
+
+    // Include history received from a backend that retained an empty publication.
+    let mut browser_image = image;
+    browser_image["history"][0]["parent"] = json!("older");
+    browser_image["history"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "head": {
+                "revision": "older", "frontier": "2", "consumer": [99],
+                "formatVersion": CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            },
+            "parent": null,
+        }));
+    let imported = LogicalCheckpoint::from_json(&browser_image, &lineage).unwrap();
+    let destination = target.open();
+    let writer = destination.begin(None).unwrap();
+    assert!(matches!(
+        destination.import_transfer(&imported, &lineage),
+        Err(error) if error.kind == StoreErrorKind::Contention
+    ));
+    assert!(destination.snapshot().unwrap().is_none());
+    writer.discard().unwrap();
+    destination.import_transfer(&imported, &lineage).unwrap();
+    drop(destination);
+    let destination = target.open();
+    assert_eq!(
+        destination.export_transfer(&lineage).unwrap().to_json(),
+        imported.to_json(),
+    );
+    assert!(matches!(
+        destination.import_transfer(&imported, &lineage),
+        Err(error) if error.kind == StoreErrorKind::Conflict
+    ));
+    assert!(matches!(
+        publish(&destination, Some("current"), "next", None, &["b".into()]),
+        Publication::Committed(_)
+    ));
+    let updated = destination.export_transfer(&lineage).unwrap().to_json();
+    assert_eq!(updated["batches"], json!([]));
+    assert_eq!(updated["history"][0]["parent"], json!("older"));
+    assert_eq!(updated["history"][1]["parent"], json!("current"));
+    assert_eq!(updated["history"][2]["parent"], Value::Null);
+}

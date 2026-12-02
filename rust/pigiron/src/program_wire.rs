@@ -233,6 +233,14 @@ fn verify_creation_edges(
 }
 
 pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
+    if group.checkpoint_format() == crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT
+        && group.consumer_lineage().is_none()
+    {
+        return Err(problem(
+            StoreErrorKind::UnsupportedFormat,
+            "consumer lineage has not been verified for this group",
+        ));
+    }
     profile_for_format(group.checkpoint_format()).ok_or_else(|| {
         problem(
             StoreErrorKind::UnsupportedFormat,
@@ -256,7 +264,9 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
         GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
         COALESCING_FORMAT => ScriptProfile::Coalescing,
-        EXPONENTIATION_FORMAT => ScriptProfile::Exponentiation,
+        EXPONENTIATION_FORMAT | crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+            ScriptProfile::Exponentiation
+        }
         BITWISE_FORMAT => ScriptProfile::Bitwise,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
@@ -1165,12 +1175,43 @@ impl GrantedCode {
     }
 }
 
-pub(crate) fn read_granted_code(
+pub(crate) struct GrantedArtifact {
+    digest: [u8; 32],
+    id: [u8; 32],
+}
+
+impl GrantedArtifact {
+    pub(crate) fn identity(&self) -> &[u8; 32] {
+        &self.id
+    }
+
+    pub(crate) fn read(self, group: &mut impl StoreGroup) -> Result<GrantedCode, ProgramError> {
+        let bytes = group
+            .read_bounded(&code_key(&self.id), MAX_BYTES)?
+            .ok_or(ProgramError::MissingCode)?;
+        Ok(GrantedCode {
+            digest: self.digest,
+            id: self.id,
+            bytes,
+        })
+    }
+}
+
+pub(crate) fn read_artifact_len(
+    group: &mut impl StoreGroup,
+    identity: &[u8; 32],
+) -> Result<usize, ProgramError> {
+    group
+        .read_artifact_len(&code_key(identity), MAX_BYTES)?
+        .ok_or(ProgramError::MissingCode)
+}
+
+pub(crate) fn resolve_grant(
     group: &mut impl StoreGroup,
     compartment: u64,
     source: &str,
     profile: ScriptProfile,
-) -> Result<GrantedCode, ProgramError> {
+) -> Result<GrantedArtifact, ProgramError> {
     if execution_profile(group)? != profile {
         return Err(WireError::Incompatible.into());
     }
@@ -1180,10 +1221,16 @@ pub(crate) fn read_granted_code(
         .read_bounded(&key, 32)?
         .ok_or(ProgramError::Ungranted)?;
     let id: [u8; 32] = id.try_into().map_err(|_| ProgramError::MissingCode)?;
-    let bytes = group
-        .read_bounded(&code_key(&id), MAX_BYTES)?
-        .ok_or(ProgramError::MissingCode)?;
-    Ok(GrantedCode { digest, id, bytes })
+    Ok(GrantedArtifact { digest, id })
+}
+
+pub(crate) fn read_granted_code(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    source: &str,
+    profile: ScriptProfile,
+) -> Result<GrantedCode, ProgramError> {
+    resolve_grant(group, compartment, source, profile)?.read(group)
 }
 
 /// Recover verified executable code for an existing durable closure.

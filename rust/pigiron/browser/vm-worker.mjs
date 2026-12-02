@@ -35,8 +35,8 @@ const reconstruct = request => {
  * No WASI files, browser objects or callbacks are installed in the Script realm.
  *
  * @param {WebAssembly.Module} module
- * @param {Awaited<ReturnType<typeof openIndexedStore>>} store
- * @param {{command: string, shortBudget?: number, revisions?: string[], transfer?: unknown}} command
+ * @param {Pick<Awaited<ReturnType<typeof openIndexedStore>>, 'request'>} store
+ * @param {{command: string, shortBudget?: number, revisions?: string[], transfer?: unknown, enrollment?: string}} command
  * @param {{beforeReply?: (request: StoreRequest, response: Outcome) => Promise<void>,
  *          observe?: (event: {direction: string, bytes: number, op?: string}) => void}} [hooks]
  */
@@ -65,7 +65,7 @@ export const runVm = async (module, store, command, hooks = {}) => {
       )}\n`,
     );
     if (bytes.length > frameLimit) {
-      throw Error('browser store response exceeds transport frame limit');
+      throw Error('browser VM frame exceeds transport limit');
     }
     return bytes;
   };

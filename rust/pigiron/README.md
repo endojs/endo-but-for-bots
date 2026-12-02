@@ -168,18 +168,31 @@ on native and a development shard on Chrome using the Rust VM compiled to WebAss
 The [Promise delivery tests](tests/promise_execution.rs) compare a pending Promise on
 SQLite against uninterrupted execution, including a failed delivery retried with exact fuel.
 They check the identity of retained resolvers, reaction order, output payloads and queue cursor.
+The [native consumer reply tests](tests/consumer_sqlite.rs) wake a fresh SQLite process,
+pass a typed reply to a retained resolver and resume the child's suspended await.
+Fulfillment uses 1,028 fuel, rejection uses 1,040 and a previously claimed resolver uses 9.
+A 1,014-fuel attempt rolls back after its first staged output.
+The retry at 1,028 produces the same published records as uninterrupted execution.
+The [consumer delivery registry](spec/registries/consumer-message-delivery.md)
+defines the opt-in checkpoint format, authority and publication rules.
+
 The [async execution tests](tests/async_execution.rs) suspend a guest function with a live
 receiver, captured cells, a partially evaluated expression and overlapping byte views.
 They reopen SQLite, resume from the saved instruction and compare fuel and guest effects.
 The [browser VM fixture](browser/test-vm.mjs) resumes a pending await in a fresh Chrome
 process backed by IndexedDB and transfers the checkpoint to and from the native memory store.
 A delayed IndexedDB read preserves the guest job order and consumed fuel.
+Its consumer ingress fixture transfers live resolver pins from native SQLite to IndexedDB
+and back, compares the typed reply, fuel and frontier, and verifies pin retirement after
+handoff.
+Browser validation uses the fixture's existing 64 MiB limit per serialized JSON frame.
+This transport limit applies to the serialized image sent to the Wasm validator.
 The [browser storage fixture](browser/test-indexed-store.mjs) exercises publication failure,
 acknowledgement loss, point reads and output retention.
 Both fixtures run from the repository root with the following commands.
 
 ```sh
-cargo build --locked -p pigiron --features browser-cli --bin pigiron-browser
+cargo build --locked -p pigiron --features browser-cli,native-sqlite --bin pigiron-browser
 cargo build --locked -p pigiron --features browser-cli --bin pigiron-browser --target wasm32-wasip1
 node rust/pigiron/browser/test-indexed-store.mjs
 node rust/pigiron/browser/test-vm.mjs

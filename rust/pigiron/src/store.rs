@@ -149,6 +149,33 @@ pub const COALESCING_FORMAT: &str = "20";
 pub const EXPONENTIATION_FORMAT: &str = "21";
 /// Checkpoint format for strict Number bitwise operators.
 pub const BITWISE_FORMAT: &str = "22";
+/// Number exponentiation with retained consumer invocation.
+pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
+
+pub(crate) fn validate_artifact_key(key: &PointKey) -> Result<(), StoreError> {
+    if key.space == Space::Code && key.key.len() == 32 {
+        Ok(())
+    } else {
+        Err(problem(
+            StoreErrorKind::Corrupt,
+            "invalid code artifact point key",
+        ))
+    }
+}
+
+pub(crate) fn bounded_artifact_len(
+    len: Option<usize>,
+    max_bytes: usize,
+) -> Result<Option<usize>, StoreError> {
+    if len.is_some_and(|len| len > max_bytes) {
+        Err(problem(
+            StoreErrorKind::Corrupt,
+            "code artifact exceeds encoded length bound",
+        ))
+    } else {
+        Ok(len)
+    }
+}
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
@@ -159,6 +186,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(COALESCING_FORMAT) => COALESCING_FORMAT,
         Some(BITWISE_FORMAT) => BITWISE_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
+        Some(CONSUMER_MESSAGE_DELIVERY_FORMAT) => CONSUMER_MESSAGE_DELIVERY_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
         Some(OBJECT_REST_SPREAD_FORMAT) => OBJECT_REST_SPREAD_FORMAT,
@@ -260,6 +288,20 @@ fn reconcile_head(
     }
 }
 
+/// Evidence that trusted initialization or reopen verified the lineage for a group.
+pub struct ConsumerEnrollment([u8; 32]);
+
+impl ConsumerEnrollment {
+    pub(crate) fn new(lineage: [u8; 32]) -> Self {
+        Self(lineage)
+    }
+
+    /// Consume the enrollment evidence and obtain the verified lineage.
+    pub fn into_lineage(self) -> [u8; 32] {
+        self.0
+    }
+}
+
 /// A private checkpoint group with a rollback boundary per delivery.
 ///
 /// Staging, read or rollback failures invalidate the group. Dropping a live
@@ -347,6 +389,38 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
 
+    /// Opt in to retained consumer invocation. An opted-in group must
+    /// implement exact artifact length lookup and noncommittable invalidation.
+    /// Callers must check this capability even when reopening an extension head.
+    fn supports_consumer_message_delivery(&self) -> bool {
+        false
+    }
+
+    /// Invalidate this group and discard all of its unpublished changes.
+    /// Only call this after checking [Self::supports_consumer_message_delivery].
+    /// Implementations must allow calls on an already invalidated group.
+    fn fail_group(&mut self) {
+        assert!(
+            !self.supports_consumer_message_delivery(),
+            "consumer message delivery store must implement group invalidation"
+        );
+    }
+
+    /// The verified lineage for this open group, if it has been enrolled.
+    fn consumer_lineage(&self) -> Option<[u8; 32]> {
+        None
+    }
+
+    /// Bind the verified lineage for this group only.
+    fn bind_consumer_lineage(&mut self, _enrollment: ConsumerEnrollment) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select retained consumer invocation on a fresh administrative group.
+    fn enable_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
     /// Select nullish coalescing at a fresh administrative safe point.
     fn enable_coalescing_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
@@ -390,6 +464,20 @@ pub trait StoreGroup {
         key: &PointKey,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError>;
+    /// Return a code artifact's exact length in the same view as [Self::read].
+    /// An absent artifact returns `None`. The byte limit is inclusive.
+    /// Implementations must not load the payload. Invalid keys and oversized
+    /// values return [StoreErrorKind::Corrupt] and invalidate the group.
+    fn read_artifact_len(
+        &mut self,
+        _key: &PointKey,
+        _max_bytes: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        Err(problem(
+            StoreErrorKind::UnsupportedFormat,
+            "store group does not support code artifact length lookup",
+        ))
+    }
     fn finish_delivery(&mut self) -> Result<(), StoreError>;
     fn discard_delivery(&mut self) -> Result<(), StoreError>;
     fn discard(self) -> Result<(), StoreError>;

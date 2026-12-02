@@ -136,7 +136,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-fn finally_key(id: ObjectId) -> PointKey {
+pub(super) fn finally_key(id: ObjectId) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: [KEY_PREFIX, &id.to_bytes()].concat(),

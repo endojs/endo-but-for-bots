@@ -156,6 +156,56 @@ const main = async () => {
     return;
   }
   if (phase === 'reopen') {
+    const metadata = await openIndexedStore({
+      ...options,
+      vat: 'artifact-sizes',
+    });
+    const artifact = /** @type {[number, Uint8Array]} */ ([
+      2,
+      new Uint8Array(32),
+    ]);
+    const lookup = {
+      op: /** @type {const} */ ('read'),
+      revision: 'artifact',
+      keys: [artifact],
+      maxBytes: 8,
+      lengthOnly: true,
+    };
+    equal(
+      await send(metadata, {
+        ...publication(null, 'artifact', 0),
+        changes: [['put', artifact, new Uint8Array(8)]],
+      }),
+      committed('artifact'),
+    );
+    const lengthStart = trace.length;
+    equal(await send(metadata, lookup), { status: 'length', length: 8 });
+    equal(
+      trace
+        .slice(lengthStart)
+        .filter(event => event.access === 'get' || event.access === 'get-key')
+        .map(event => [event.access, event.store]),
+      [
+        ['get', 'heads'],
+        ['get', 'pointSizes'],
+        ['get-key', 'points'],
+      ],
+    );
+    equal(await send(metadata, { ...lookup, maxBytes: 7 }), {
+      status: 'corrupt',
+    });
+    equal(await send(metadata, { ...lookup, revision: 'older' }), {
+      status: 'stale',
+    });
+    const missing = /** @type {[number, Uint8Array]} */ ([
+      2,
+      new Uint8Array(32).fill(1),
+    ]);
+    equal(await send(metadata, { ...lookup, keys: [missing] }), {
+      status: 'length',
+      length: null,
+    });
+    metadata.close();
     equal(await send(observer, open), {
       status: 'open',
       head: publication('r0', 'r1', 1).next,

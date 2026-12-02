@@ -3,36 +3,41 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use pigiron_consumer_pin_codec::{
+    decode_issued, decode_lineage, decode_pin, decode_pin_key, ISSUED_KEY, LINEAGE_KEY,
+};
 use serde_json::{json, Value};
 
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
-    problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-    EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
+    problem, Change, Head, NextHead, OutboundRecord, Output, PointKey, Publication, Space,
+    StoreError, StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
+    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT,
+    CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
+    FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
     REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use crate::{
     heap::{method_transfer::MethodEntries, validate_string_iterator_transfer_point},
     program_wire::{load_artifact, ScriptProfile},
+    vm::check_live_pin,
 };
 
 #[derive(Clone)]
-pub(super) struct HistoryEntry {
-    pub(super) head: Head,
-    pub(super) parent: Option<String>,
+pub(crate) struct HistoryEntry {
+    pub(crate) head: Head,
+    pub(crate) parent: Option<String>,
 }
 
 /// Validated interchange image. The explicit consumer operation may enumerate
 /// records. The ordinary store interface never obtains one of these.
 pub struct LogicalCheckpoint {
-    pub(super) lineage: String,
-    pub(super) head: Head,
-    pub(super) points: BTreeMap<PointKey, Vec<u8>>,
-    pub(super) history: BTreeMap<String, HistoryEntry>,
-    pub(super) batches: BTreeMap<String, Vec<OutboundRecord>>,
+    pub(crate) lineage: String,
+    pub(crate) head: Head,
+    pub(crate) points: BTreeMap<PointKey, Vec<u8>>,
+    pub(crate) history: BTreeMap<String, HistoryEntry>,
+    pub(crate) batches: BTreeMap<String, Vec<OutboundRecord>>,
 }
 
 fn head_json(head: &Head) -> Value {
@@ -143,7 +148,150 @@ fn check_artifacts(
     Ok(methods)
 }
 
+// Transfer is already a coherent in-memory view. Reuse the runtime's bounded
+// heap readers without copying the entire view into a writable store.
+struct TransferView<'a>(&'a BTreeMap<PointKey, Vec<u8>>);
+
+fn read_only() -> StoreError {
+    problem(
+        StoreErrorKind::Storage,
+        "transfer validation view is read-only",
+    )
+}
+
+impl StoreGroup for TransferView<'_> {
+    fn checkpoint_format(&self) -> &str {
+        CONSUMER_MESSAGE_DELIVERY_FORMAT
+    }
+
+    fn stage_group(&mut self, _: &[Change]) -> Result<(), StoreError> {
+        Err(read_only())
+    }
+
+    fn begin_delivery(&mut self) -> Result<(), StoreError> {
+        Err(read_only())
+    }
+
+    fn stage(&mut self, _: &[Change], _: &[Output]) -> Result<(), StoreError> {
+        Err(read_only())
+    }
+
+    fn read(&mut self, points: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        Ok(points
+            .iter()
+            .map(|point| self.0.get(point).cloned())
+            .collect())
+    }
+
+    fn read_bounded(
+        &mut self,
+        point: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        let value = self.0.get(point);
+        if value.is_some_and(|value| value.len() > max_bytes) {
+            return Err(corrupt("transfer point exceeds its byte limit"));
+        }
+        Ok(value.cloned())
+    }
+
+    fn finish_delivery(&mut self) -> Result<(), StoreError> {
+        Err(read_only())
+    }
+
+    fn discard_delivery(&mut self) -> Result<(), StoreError> {
+        Err(read_only())
+    }
+
+    fn discard(self) -> Result<(), StoreError> {
+        Ok(())
+    }
+
+    fn commit(self, _: NextHead, _: &[String]) -> Publication {
+        Publication::Failed(read_only())
+    }
+}
+
+fn parse_consumer_lineage(lineage: &str) -> Result<[u8; 32], StoreError> {
+    let bytes = lineage.as_bytes();
+    if bytes.len() != 64
+        || !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+    {
+        return Err(corrupt("consumer lineage must be 64 lowercase hex digits"));
+    }
+    let digit = |byte| match byte {
+        b'0'..=b'9' => byte - b'0',
+        _ => byte - b'a' + 10,
+    };
+    let mut decoded = [0; 32];
+    for (out, pair) in decoded.iter_mut().zip(bytes.chunks_exact(2)) {
+        *out = (digit(pair[0]) << 4) | digit(pair[1]);
+    }
+    Ok(decoded)
+}
+
 impl LogicalCheckpoint {
+    pub(crate) fn validate_consumer_records(
+        &self,
+        enrolled_lineage: &str,
+    ) -> Result<(), StoreError> {
+        if self.lineage != enrolled_lineage {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "transfer lineage is not authorized",
+            ));
+        }
+        let enabled = self.head.format_version == CONSUMER_MESSAGE_DELIVERY_FORMAT;
+        let metadata = |name: &[u8]| {
+            self.points
+                .get(&PointKey {
+                    space: Space::Root,
+                    key: name.to_vec(),
+                })
+                .map(Vec::as_slice)
+        };
+        let issued = if enabled {
+            let enrolled = parse_consumer_lineage(enrolled_lineage)?;
+            let actual = metadata(LINEAGE_KEY)
+                .and_then(decode_lineage)
+                .ok_or_else(|| corrupt("missing or malformed consumer lineage"))?;
+            if enrolled != actual {
+                return Err(problem(
+                    StoreErrorKind::Conflict,
+                    "consumer enrollment does not match lineage",
+                ));
+            }
+            metadata(ISSUED_KEY)
+                .and_then(decode_issued)
+                .ok_or_else(|| corrupt("missing or malformed consumer issuance mark"))?
+        } else {
+            0
+        };
+
+        let mut view = TransferView(&self.points);
+        for (point, value) in &self.points {
+            if !point.key.starts_with(b"consumer-invoke-1/") {
+                continue;
+            }
+            if !enabled || point.space != Space::Root {
+                return Err(corrupt(
+                    "reserved consumer point outside its format or namespace",
+                ));
+            }
+            if matches!(point.key.as_slice(), LINEAGE_KEY | ISSUED_KEY) {
+                continue;
+            }
+            decode_pin_key(&point.key)
+                .filter(|serial| serial.get() <= issued)
+                .ok_or_else(|| corrupt("invalid consumer pin key or issuance mark"))?;
+            let pin = decode_pin(value).ok_or_else(|| corrupt("malformed consumer pin"))?;
+            check_live_pin(&mut view, &pin)?;
+        }
+        Ok(())
+    }
+
     /// Parse complete lineage and verify compatible canonical artifact bytes.
     pub fn from_json(image: &Value, enrolled_lineage: &str) -> Result<Self, StoreError> {
         let lineage = string(&image["lineage"])?;
@@ -165,7 +313,9 @@ impl LogicalCheckpoint {
             ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
             GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
             COALESCING_FORMAT => ScriptProfile::Coalescing,
-            EXPONENTIATION_FORMAT => ScriptProfile::Exponentiation,
+            EXPONENTIATION_FORMAT | CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+                ScriptProfile::Exponentiation
+            }
             BITWISE_FORMAT => ScriptProfile::Bitwise,
             EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
             OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
@@ -269,13 +419,15 @@ impl LogicalCheckpoint {
                 return Err(corrupt("duplicate transfer batch"));
             }
         }
-        Ok(Self {
+        let checkpoint = Self {
             lineage,
             head,
             points,
             history,
             batches,
-        })
+        };
+        checkpoint.validate_consumer_records(enrolled_lineage)?;
+        Ok(checkpoint)
     }
 
     pub fn to_json(&self) -> Value {
@@ -321,6 +473,72 @@ mod tests {
             "history": [{ "head": head, "parent": null }],
             "points": points, "batches": [],
         })
+    }
+
+    #[test]
+    fn consumer_lineage_and_issuance_are_required_even_with_no_live_pins() {
+        use pigiron_consumer_pin_codec::{encode_issued, encode_lineage, pin_key};
+        use std::num::NonZeroU128;
+
+        let lineage = "a7".repeat(32);
+        let metadata = json!([
+            [[0, LINEAGE_KEY], encode_lineage(&[0xa7; 32]).as_slice()],
+            [[0, ISSUED_KEY], encode_issued(12)],
+        ]);
+        let make_image = |format, points| {
+            let mut checkpoint = image(format, points);
+            checkpoint["lineage"] = json!(lineage);
+            checkpoint
+        };
+        let valid = make_image(CONSUMER_MESSAGE_DELIVERY_FORMAT, metadata.clone());
+        assert!(LogicalCheckpoint::from_json(&valid, &lineage).is_ok());
+        assert!(matches!(
+            LogicalCheckpoint::from_json(&valid, &"a8".repeat(32)),
+            Err(error) if error.kind == StoreErrorKind::Conflict
+        ));
+        let mut uppercase = valid.clone();
+        uppercase["lineage"] = json!(lineage.to_uppercase());
+        assert!(matches!(
+            LogicalCheckpoint::from_json(&uppercase, &lineage.to_uppercase()),
+            Err(error) if error.kind == StoreErrorKind::Corrupt
+        ));
+        let mut wrong_record = valid.clone();
+        wrong_record["points"][0][1][1] = json!(0xa8);
+        assert!(matches!(
+            LogicalCheckpoint::from_json(&wrong_record, &lineage),
+            Err(error) if error.kind == StoreErrorKind::Conflict
+        ));
+        for points in [
+            json!([metadata[0]]),
+            json!([metadata[1]]),
+            json!([metadata[0], metadata[1], metadata[1]]),
+            json!([
+                metadata[0],
+                metadata[1],
+                [[4, ISSUED_KEY], encode_issued(12)]
+            ]),
+            json!([
+                metadata[0],
+                metadata[1],
+                [[0, b"consumer-invoke-1/future".as_slice()], []]
+            ]),
+            json!([
+                metadata[0],
+                metadata[1],
+                [[0, pin_key(NonZeroU128::MIN).as_slice()], []]
+            ]),
+        ] {
+            let invalid = make_image(CONSUMER_MESSAGE_DELIVERY_FORMAT, points);
+            assert!(matches!(
+                LogicalCheckpoint::from_json(&invalid, &lineage),
+                Err(error) if error.kind == StoreErrorKind::Corrupt
+            ));
+        }
+        let legacy = make_image(EXPONENTIATION_FORMAT, metadata);
+        assert!(matches!(
+            LogicalCheckpoint::from_json(&legacy, &lineage),
+            Err(error) if error.kind == StoreErrorKind::Corrupt
+        ));
     }
 
     #[test]

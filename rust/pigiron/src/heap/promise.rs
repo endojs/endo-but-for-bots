@@ -236,6 +236,34 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(Some(ResolverSlots::decode(&record)?))
     }
 
+    /// Validate the selected function's exclusive intrinsic resolver brand.
+    pub(crate) fn intrinsic_resolver_slots(
+        &mut self,
+        function: ObjectId,
+    ) -> Result<Option<ResolverSlots>, StoreError> {
+        let plain_function = matches!(self.object(function)?, Object::Function);
+        let Some(slots) = self.resolver_slots(function)? else {
+            return Ok(None);
+        };
+        if !plain_function
+            || self.is_compartment_constructor(function)?
+            || self.promise_callback(function)?.is_some()
+        {
+            return Err(corrupt("incompatible intrinsic resolver function brand"));
+        }
+        for key in [
+            super::method_home::method_home_key(function),
+            super::bound_function::header_key(function),
+            super::promise_finally::finally_key(function),
+            crate::vm::arrow_this_key(function),
+        ] {
+            if self.group.read_bounded(&key, 0)?.is_some() {
+                return Err(corrupt("incompatible intrinsic resolver companion record"));
+            }
+        }
+        Ok(Some(slots))
+    }
+
     pub(crate) fn mark_resolver_metadata_deleted(
         &mut self,
         function: ObjectId,
@@ -249,12 +277,25 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(())
     }
 
+    pub(crate) fn read_resolver_gate(
+        &mut self,
+        gate: ResolverGateId,
+    ) -> Result<ResolverGate, StoreError> {
+        self.promise_record(
+            execution(codec::resolver_gate_key(gate)),
+            1,
+            codec::decode_resolver_gate,
+        )
+    }
+
     pub(crate) fn claim_resolver_gate(&mut self, gate: ResolverGateId) -> Result<bool, StoreError> {
-        let key = codec::resolver_gate_key(gate);
-        let mut record = self.promise_record(execution(key), 1, codec::decode_resolver_gate)?;
+        let mut record = self.read_resolver_gate(gate)?;
         let claimed = record.claim();
         if claimed {
-            self.stage(&[encoded_change(key, codec::encode_resolver_gate(record))])?;
+            self.stage(&[encoded_change(
+                codec::resolver_gate_key(gate),
+                codec::encode_resolver_gate(record),
+            )])?;
         }
         Ok(claimed)
     }

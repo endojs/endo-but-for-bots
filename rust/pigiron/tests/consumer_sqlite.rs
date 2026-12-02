@@ -1,0 +1,582 @@
+#![forbid(unsafe_code)]
+#![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+
+use std::{
+    env, fs,
+    num::NonZeroU128,
+    path::Path,
+    process::{self, Command},
+};
+
+use pigiron::{
+    heap::{Heap, ObjectKind, Value},
+    program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
+    sqlite::{SqliteStore, SqliteWork},
+    store::{
+        Change, Head, NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation,
+        Space, StoreError, StoreGroup, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    },
+    vm::{
+        admit_guest_compartment, compartment_global, create_exponentiation_compartment,
+        initialize_consumer, open_consumer, recover_resolver, retain_resolver, run_delivery,
+        run_resolver_delivery, DeliveryProgress, Endowment, Lineage, Origin, PinEntropy, PinToken,
+        Scalar, CONSUMER_INVOKE_SCHEDULE,
+    },
+};
+
+#[allow(dead_code)]
+#[path = "support/cold.rs"]
+mod cold;
+use cold::Fixture;
+
+const LINEAGE: Lineage = Lineage::new([0x19; 32]);
+const ORIGIN: Origin = Origin::new(LINEAGE, 1);
+const PROFILE: ScriptProfile = ScriptProfile::Exponentiation;
+const FORMAT: &str = CONSUMER_MESSAGE_DELIVERY_FORMAT;
+const TAG: u32 = 37;
+const BUDGET: u64 = 20_000;
+const REPLY: Scalar<'static> = Scalar::NumberBits(42.0f64.to_bits());
+const CHILD: &str = "
+    globalThis.marker = 67;
+    {
+    let resolveReply, rejectReply;
+    let pending = new Promise(function (resolve, reject) {
+        resolveReply = resolve;
+        rejectReply = reject;
+    });
+    (async function () {
+        try {
+            var value = await pending;
+            out(new Uint8Array([value]));
+            out(new Uint8Array([globalThis.marker]));
+        } catch (reason) {
+            out(new Uint8Array([reason]));
+            out(new Uint8Array([globalThis.marker + 1]));
+        }
+    })();
+    let exported = { resolve: resolveReply, reject: rejectReply };
+    resolveReply = rejectReply = pending = undefined;
+    exported;
+    }
+";
+const CREATE: &str = "
+    globalThis.marker = 199;
+    var child = new Compartment({ out: out });
+    globalThis.unrelated = new Map();
+";
+const CLEAR_AND_ISSUE: &str = "
+    globalThis.reply = undefined;
+    globalThis.rejectReply = undefined;
+    globalThis.boundReply = undefined;
+    lexicalOnly = undefined;
+    out(new Uint8Array([17]));
+";
+const PREFIX: &str = "out(new Uint8Array([23]));";
+
+fn install(group: &mut impl StoreGroup, source: &str) {
+    let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
+    install_for_profile(group, 1, &artifact, PROFILE).unwrap();
+}
+
+fn run(group: &mut impl StoreGroup, source: &str) {
+    assert!(matches!(
+        run_delivery(group, 1, source, BUDGET).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+}
+
+fn setup(store: &SqliteStore, count: u32) {
+    let mut group = store.begin(None).unwrap();
+    initialize_consumer(&mut group, LINEAGE).unwrap();
+    create_exponentiation_compartment(
+        &mut group,
+        1,
+        &[Endowment {
+            name: "out".into(),
+            tag: TAG,
+        }],
+    )
+    .unwrap();
+    let expose = format!(
+        "
+        let lexicalOnly;
+        {{
+        const pair = child.evaluate({CHILD:?});
+        lexicalOnly = pair.resolve;
+        globalThis.reply = pair.resolve;
+        globalThis.rejectReply = pair.reject;
+        globalThis.ordinary = function () {{}};
+        globalThis.boundReply = pair.resolve.bind(undefined);
+        }}
+        Object.defineProperty(globalThis, 'accessor', {{
+            get: function () {{ out(new Uint8Array([99])); return globalThis.reply; }}
+        }});
+    "
+    );
+    for source in [CREATE, &expose, CLEAR_AND_ISSUE, PREFIX] {
+        install(&mut group, source);
+    }
+    run(&mut group, CREATE);
+    let artifact = compile_artifact_for_profile(CHILD, PROFILE).unwrap();
+    admit_guest_compartment(&mut group, 1, "child", &artifact).unwrap();
+    run(&mut group, &expose);
+    for name in [
+        "lexicalOnly",
+        "ordinary",
+        "boundReply",
+        "accessor",
+        "absent",
+    ] {
+        assert!(
+            retain_resolver(
+                &mut group,
+                ORIGIN,
+                &units(name),
+                PinEntropy::new([0xff; 16]),
+                "intent"
+            )
+            .unwrap()
+            .is_none(),
+            "{name}"
+        );
+    }
+    let receipts = ["reply", "reply", "rejectReply"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let receipt = retain_resolver(
+                &mut group,
+                ORIGIN,
+                &units(name),
+                PinEntropy::new([index as u8 + 1; 16]),
+                "intent",
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(receipt.serial().get(), index as u128 + 1);
+            receipt
+        })
+        .collect::<Vec<_>>();
+    run(&mut group, CLEAR_AND_ISSUE);
+    let global = compartment_global(&mut group, 1).unwrap().unwrap();
+    let mut heap = Heap::for_initialization(&mut group);
+    let Value::Object(map) = heap.get_property(global, &units("unrelated")).unwrap() else {
+        panic!("missing reachable Map");
+    };
+    for index in 0..count {
+        let object = heap.allocate(ObjectKind::Ordinary).unwrap();
+        heap.map_set(
+            map,
+            &Value::Number(f64::from(index)),
+            &Value::Object(object),
+        )
+        .unwrap();
+    }
+    assert_eq!(heap.map_size(map).unwrap(), u64::from(count));
+    assert_eq!(store.snapshot().unwrap(), None);
+    let consumer = receipts
+        .iter()
+        .flat_map(|receipt| receipt.serial().get().to_be_bytes())
+        .collect();
+    assert!(matches!(
+        group.commit(next("intent", consumer), &[]),
+        Publication::Committed(_)
+    ));
+}
+
+fn units(name: &str) -> Vec<u16> {
+    name.encode_utf16().collect()
+}
+
+fn next(revision: &str, consumer: Vec<u8>) -> NextHead {
+    NextHead {
+        revision: revision.into(),
+        format_version: FORMAT.into(),
+        consumer,
+    }
+}
+
+fn recovered(store: &SqliteStore, head: &Head, index: usize) -> PinToken {
+    let serial = u128::from_be_bytes(
+        head.consumer[index * 16..(index + 1) * 16]
+            .try_into()
+            .unwrap(),
+    );
+    recover_resolver(store, head, ORIGIN, NonZeroU128::new(serial).unwrap())
+        .unwrap()
+        .unwrap()
+}
+
+fn assert_batch(store: &SqliteStore, head: &Head, revision: &str, bytes: &[u8]) {
+    assert_eq!(
+        store.batch(head, revision).unwrap().unwrap(),
+        bytes
+            .iter()
+            .enumerate()
+            .map(|(ordinal, byte)| OutboundRecord {
+                revision: revision.into(),
+                ordinal: ordinal as u64,
+                tag: TAG,
+                payload: vec![*byte]
+            })
+            .collect::<Vec<_>>()
+    );
+}
+
+struct Observed<G> {
+    group: G,
+    staged: Vec<Output>,
+    code_lengths: Vec<(PointKey, Option<usize>)>,
+    code_reads: Vec<(PointKey, Option<usize>)>,
+}
+
+impl<G: StoreGroup> StoreGroup for Observed<G> {
+    fn supports_consumer_message_delivery(&self) -> bool {
+        self.group.supports_consumer_message_delivery()
+    }
+    fn checkpoint_format(&self) -> &str {
+        self.group.checkpoint_format()
+    }
+    fn consumer_lineage(&self) -> Option<[u8; 32]> {
+        self.group.consumer_lineage()
+    }
+    fn fail_group(&mut self) {
+        self.group.fail_group();
+    }
+    fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        self.group.stage_group(changes)
+    }
+    fn begin_delivery(&mut self) -> Result<(), StoreError> {
+        self.staged.clear();
+        self.code_lengths.clear();
+        self.code_reads.clear();
+        self.group.begin_delivery()
+    }
+    fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
+        self.group.stage(changes, outputs)?;
+        self.staged.extend_from_slice(outputs);
+        Ok(())
+    }
+    fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let values = self.group.read(keys)?;
+        self.code_reads.extend(
+            keys.iter()
+                .zip(&values)
+                .filter(|(key, _)| key.space == Space::Code)
+                .map(|(key, value)| (key.clone(), value.as_ref().map(Vec::len))),
+        );
+        Ok(values)
+    }
+    fn read_bounded(
+        &mut self,
+        key: &PointKey,
+        width: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        let value = self.group.read_bounded(key, width)?;
+        if key.space == Space::Code {
+            self.code_reads
+                .push((key.clone(), value.as_ref().map(Vec::len)));
+        }
+        Ok(value)
+    }
+    fn read_artifact_len(
+        &mut self,
+        key: &PointKey,
+        width: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        let length = self.group.read_artifact_len(key, width)?;
+        self.code_lengths.push((key.clone(), length));
+        Ok(length)
+    }
+    fn finish_delivery(&mut self) -> Result<(), StoreError> {
+        self.group.finish_delivery()
+    }
+    fn discard_delivery(&mut self) -> Result<(), StoreError> {
+        self.group.discard_delivery()
+    }
+    fn discard(self) -> Result<(), StoreError> {
+        self.group.discard()
+    }
+    fn commit(self, next: NextHead, retire: &[String]) -> Publication {
+        self.group.commit(next, retire)
+    }
+}
+
+fn delivery_child(path: &Path, mode: &str) {
+    let store = SqliteStore::open(path).unwrap();
+    assert!(matches!(
+        store.reconcile(None, "intent", true),
+        Reconciliation::Committed(_)
+    ));
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!((&*head.revision, &*head.frontier), ("intent", "3"));
+    assert_batch(&store, &head, "intent", &[17]);
+    let reject = mode == "reject";
+    let (token, alias) = if mode == "scale" {
+        // The embedding already recovered and stored these handles. The newly
+        // opened process reaches the selected heap graph during the invocation.
+        let tokens = fs::read(path.with_extension("tokens")).unwrap();
+        (
+            PinToken::from_bytes(tokens[..64].try_into().unwrap()).unwrap(),
+            PinToken::from_bytes(tokens[64..].try_into().unwrap()).unwrap(),
+        )
+    } else {
+        (
+            recovered(&store, &head, if reject { 2 } else { 0 }),
+            recovered(&store, &head, 1),
+        )
+    };
+    assert!(token != alias);
+
+    let mut group = Observed {
+        group: open_consumer(&store, &head, LINEAGE).unwrap(),
+        staged: Vec::new(),
+        code_lengths: Vec::new(),
+        code_reads: Vec::new(),
+    };
+    if mode != "scale" {
+        assert_eq!(
+            run_resolver_delivery(&mut group, Origin::new(LINEAGE, 2), &token, REPLY, BUDGET)
+                .unwrap(),
+            DeliveryProgress::Rejected
+        );
+    }
+    run(&mut group, PREFIX);
+    let after_prefix = store.work();
+    let to_fuel = |result| {
+        let DeliveryProgress::Quiescent { fuel } = result else {
+            panic!("reply failed: {result:?}");
+        };
+        assert_eq!(fuel.schedule, CONSUMER_INVOKE_SCHEDULE);
+        fuel.consumed
+    };
+    if matches!(mode, "control" | "reject" | "scale") {
+        let cost =
+            to_fuel(run_resolver_delivery(&mut group, ORIGIN, &token, REPLY, BUDGET).unwrap());
+        let after_reply = store.work();
+        let delta = SqliteWork {
+            read_records: after_reply.read_records - after_prefix.read_records,
+            read_bytes: after_reply.read_bytes - after_prefix.read_bytes,
+            written_records: after_reply.written_records - after_prefix.written_records,
+            written_bytes: after_reply.written_bytes - after_prefix.written_bytes,
+            vm_steps: after_reply.vm_steps - after_prefix.vm_steps,
+            fullscan_steps: after_reply.fullscan_steps - after_prefix.fullscan_steps,
+        };
+        assert!(delta.read_records <= 200, "{delta:?}");
+        assert!(delta.read_bytes <= 16 * 1024, "{delta:?}");
+        assert_eq!(delta.fullscan_steps, 0, "{delta:?}");
+        println!("REPLY {cost} {delta:?}");
+    } else {
+        let exact: u64 = env::var("PIGIRON_RESOLVER_PARAMETER")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(matches!(
+            run_resolver_delivery(&mut group, ORIGIN, &token, REPLY, exact - 1).unwrap(),
+            DeliveryProgress::FuelExhausted { .. }
+        ));
+        let short_outputs = group.staged.len();
+        let mut cutoff = exact - 1;
+        while group.staged.len() > 1 {
+            cutoff -= 1;
+            assert!(matches!(
+                run_resolver_delivery(&mut group, ORIGIN, &token, REPLY, cutoff).unwrap(),
+                DeliveryProgress::FuelExhausted { .. }
+            ));
+        }
+        assert_eq!(
+            group.staged,
+            [Output {
+                tag: TAG,
+                payload: vec![42]
+            }]
+        );
+        assert_eq!(store.snapshot().unwrap().unwrap(), head);
+        assert_eq!(
+            to_fuel(run_resolver_delivery(&mut group, ORIGIN, &token, REPLY, exact).unwrap()),
+            exact
+        );
+        println!("ROLLBACK exact={exact} short_outputs={short_outputs} one_staged_output_cutoff={cutoff}");
+    }
+    assert_eq!(group.code_lengths, group.code_reads);
+    let [(key, Some(bytes))] = group.code_reads.as_slice() else {
+        panic!(
+            "expected one bounded continuation artifact load: {:?}",
+            group.code_reads
+        );
+    };
+    assert_eq!(key.key.len(), 32);
+    assert!(*bytes > 0);
+    println!("ARTIFACT {bytes} bytes");
+
+    let no_op = to_fuel(run_resolver_delivery(&mut group, ORIGIN, &alias, REPLY, BUDGET).unwrap());
+    assert!(group.staged.is_empty());
+    assert!(group.code_lengths.is_empty() && group.code_reads.is_empty());
+    assert_eq!(no_op, 9);
+    println!("CLAIMED {no_op}");
+
+    if mode == "crash" {
+        process::exit(17);
+    }
+    assert!(matches!(
+        group.commit(next("reply", head.consumer.clone()), &[]),
+        Publication::Committed(_)
+    ));
+    // Exit with no acknowledgement to the embedding, even though SQLite committed.
+    if mode == "retry" {
+        process::exit(18);
+    }
+}
+
+fn child(path: &Path, mode: &str, parameter: Option<&str>) -> String {
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "cold_child", "--ignored", "--nocapture"])
+        .env("PIGIRON_RESOLVER_SQLITE", path)
+        .env("PIGIRON_RESOLVER_MODE", mode)
+        .env("PIGIRON_RESOLVER_PARAMETER", parameter.unwrap_or(""))
+        .output()
+        .unwrap();
+    let expected = match mode {
+        "seed" => 19,
+        "crash" => 17,
+        "retry" => 18,
+        _ => 0,
+    };
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(expected),
+        "{mode}: {stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    stdout
+}
+
+#[test]
+#[ignore = "fresh subprocess entry"]
+fn cold_child() {
+    let path = env::var_os("PIGIRON_RESOLVER_SQLITE").unwrap();
+    let mode = env::var("PIGIRON_RESOLVER_MODE").unwrap();
+    if mode == "seed" {
+        let count = env::var("PIGIRON_RESOLVER_PARAMETER")
+            .unwrap()
+            .parse()
+            .unwrap();
+        setup(&SqliteStore::open(path).unwrap(), count);
+        // Simulate loss of the issuance acknowledgement after the real COMMIT.
+        process::exit(19);
+    }
+    delivery_child(Path::new(&path), &mode);
+}
+
+#[test]
+fn cold_resolver_reply_replays_only_unpublished_work() {
+    let fixture = Fixture::new();
+    child(&fixture.path(), "seed", Some("0"));
+    let control = Fixture::new();
+    let control_path = control.path();
+    SqliteStore::open(fixture.path())
+        .unwrap()
+        .backup(&control_path)
+        .unwrap();
+    let report = child(&control_path, "control", None);
+    let metrics = report
+        .lines()
+        .find(|line| line.starts_with("REPLY "))
+        .unwrap();
+    let exact = metrics.split_whitespace().nth(1).unwrap();
+    println!("{report}");
+
+    println!("{}", child(&fixture.path(), "crash", Some(exact)));
+    let store = SqliteStore::open(fixture.path()).unwrap();
+    assert_eq!(
+        store.reconcile(Some("intent"), "reply", true),
+        Reconciliation::Unpublished
+    );
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(head.frontier, "3");
+    assert!(store.batch(&head, "reply").unwrap().is_none());
+    drop(store);
+
+    println!("{}", child(&fixture.path(), "retry", Some(exact)));
+    let store = SqliteStore::open(fixture.path()).unwrap();
+    assert!(matches!(
+        store.reconcile(Some("intent"), "reply", true),
+        Reconciliation::Committed(_)
+    ));
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(head.frontier, "6");
+    assert_batch(&store, &head, "reply", &[23, 42, 67]);
+    let control_store = SqliteStore::open(&control_path).unwrap();
+    assert_eq!(head, control_store.snapshot().unwrap().unwrap());
+    assert_eq!(
+        store.batch(&head, "reply").unwrap(),
+        control_store.batch(&head, "reply").unwrap()
+    );
+    assert_eq!(
+        persisted_points(&fixture.path()),
+        persisted_points(&control_path)
+    );
+}
+
+// Compare the full logical state of the two tiny rollback fixtures after publication.
+// The scale test below observes only the adapter's bounded point work.
+fn persisted_points(path: &Path) -> Vec<(u8, Vec<u8>, Vec<u8>)> {
+    let connection = rusqlite::Connection::open(path).unwrap();
+    let mut query = connection
+        .prepare(
+            "SELECT space, key, value FROM pigiron_record
+         UNION ALL SELECT 1, key, value FROM pigiron_collection ORDER BY 1, 2",
+        )
+        .unwrap();
+    query
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn cold_reject_resumes_saved_child_handler() {
+    let fixture = Fixture::new();
+    child(&fixture.path(), "seed", Some("0"));
+    println!("{}", child(&fixture.path(), "reject", None));
+    let store = SqliteStore::open(fixture.path()).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(head.frontier, "6");
+    assert_batch(&store, &head, "reply", &[23, 42, 68]);
+}
+
+#[test]
+fn cold_resolver_reply_work_is_independent_of_unrelated_reachable_map_size() {
+    let mut baseline = None;
+    for count in [1_024, 1_000_000] {
+        let fixture = Fixture::new();
+        child(&fixture.path(), "seed", Some(&count.to_string()));
+        let store = SqliteStore::open(fixture.path()).unwrap();
+        let head = store.snapshot().unwrap().unwrap();
+        let token = recovered(&store, &head, 0).to_bytes();
+        let alias = recovered(&store, &head, 1).to_bytes();
+        fs::write(
+            fixture.path().with_extension("tokens"),
+            [token, alias].concat(),
+        )
+        .unwrap();
+        drop(store);
+        let report = child(&fixture.path(), "scale", None);
+        let metrics = report
+            .lines()
+            .find(|line| line.starts_with("REPLY "))
+            .unwrap();
+        println!("{count} reachable Map entries: {metrics}");
+        if let Some(baseline) = &baseline {
+            assert_eq!(metrics, baseline);
+        } else {
+            baseline = Some(metrics.to_owned());
+        }
+        let store = SqliteStore::open(fixture.path()).unwrap();
+        let head = store.snapshot().unwrap().unwrap();
+        assert_eq!(head.frontier, "6");
+        assert_batch(&store, &head, "reply", &[23, 42, 67]);
+    }
+}

@@ -91,3 +91,72 @@ fn bounded_point_reads_follow_the_overlay_and_abort_on_oversize() {
     let mut retry = store.begin(None).unwrap();
     assert_eq!(retry.read_bounded(&key, 0).unwrap(), None);
 }
+
+#[test]
+fn consumer_format_and_artifact_length_follow_the_group_view() {
+    use pigiron::store::{
+        Change, PointKey, Space, StoreErrorKind, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    };
+
+    let store = MemoryStore::new();
+    let key = PointKey {
+        space: Space::Code,
+        key: vec![4; 32],
+    };
+    let mut group = store.begin(None).unwrap();
+    group
+        .stage_group(&[Change::Put(key.clone(), vec![])])
+        .unwrap();
+    assert_eq!(group.read_artifact_len(&key, 0).unwrap(), Some(0));
+    assert_eq!(
+        group
+            .enable_consumer_message_delivery_format()
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::UnsupportedFormat
+    );
+    assert_eq!(group.checkpoint_format(), "1");
+    group.discard().unwrap();
+
+    let mut group = store.begin(None).unwrap();
+    group.enable_consumer_message_delivery_format().unwrap();
+    group.enable_consumer_message_delivery_format().unwrap();
+    assert_eq!(group.read_artifact_len(&key, 0).unwrap(), None);
+    group
+        .stage_group(&[Change::Put(key.clone(), vec![1, 2])])
+        .unwrap();
+    assert!(group.enable_consumer_message_delivery_format().is_err());
+    group.begin_delivery().unwrap();
+    group.stage(&[Change::Delete(key.clone())], &[]).unwrap();
+    assert_eq!(group.read_artifact_len(&key, 0).unwrap(), None);
+    group.discard_delivery().unwrap();
+    assert_eq!(group.read_artifact_len(&key, 2).unwrap(), Some(2));
+    assert!(matches!(
+        group.commit(
+            NextHead {
+                revision: "consumer".into(),
+                format_version: CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                consumer: vec![],
+            },
+            &[]
+        ),
+        Publication::Committed(_)
+    ));
+
+    let mut group = store.begin(Some("consumer")).unwrap();
+    assert_eq!(group.checkpoint_format(), CONSUMER_MESSAGE_DELIVERY_FORMAT);
+    assert!(group.enable_consumer_message_delivery_format().is_err());
+    assert!(group.enable_exponentiation_format().is_err());
+    assert_eq!(group.read_artifact_len(&key, 2).unwrap(), Some(2));
+    assert_eq!(
+        group.read_artifact_len(&key, 1).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+    let mut retry = store.begin(Some("consumer")).unwrap();
+    assert!(retry.supports_consumer_message_delivery());
+    retry.stage_group(&[Change::Delete(key.clone())]).unwrap();
+    retry.fail_group();
+    retry.fail_group();
+    let mut retry = store.begin(Some("consumer")).unwrap();
+    assert_eq!(retry.read_artifact_len(&key, 2).unwrap(), Some(2));
+}

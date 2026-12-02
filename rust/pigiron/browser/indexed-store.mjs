@@ -17,7 +17,8 @@ import harden from '../../../packages/harden/index.js';
 /**
  * @typedef {{id: RequestId} & (
  *   {op: 'open'} |
- *   {op: 'read', revision: string | null, keys: PointKey[], maxBytes?: number} |
+ *   {op: 'read', revision: string | null, keys: PointKey[], maxBytes?: number,
+ *     lengthOnly?: boolean} |
  *   {op: 'batch', revision: string, batchRevision: string} |
  *   {op: 'publish', expected: string | null, next: Head, changes: Change[],
  *     outputs: Output[], retire: string[]} |
@@ -27,6 +28,7 @@ import harden from '../../../packages/harden/index.js';
 /**
  * @typedef {{status: 'open', head: Head} |
  *   {status: 'read', records: (Uint8Array | null)[]} |
+ *   {status: 'length', length: number | null} |
  *   {status: 'batch', records: OutboundRecord[]} |
  *   {status: 'committed', checkpoint: Checkpoint} |
  *   {status: 'fresh' | 'stale' | 'absent' | 'corrupt' | 'unsupported-format' |
@@ -41,6 +43,7 @@ import harden from '../../../packages/harden/index.js';
 /**
  * @typedef {{name: string, vat: string, indexedDB?: IDBFactory,
  *   trace?: (event: TraceEvent) => void,
+ *   consumerTransferValidator?: WebAssembly.Module,
  *   testHooks?: {afterPointPut?: () => boolean, loseCommitReply?: boolean,
  *     reportPendingPublication?: boolean}}} Options
  */
@@ -57,6 +60,13 @@ const revision = value => typeof value === 'string' && value.length > 0;
 /** @param {unknown} value @returns {value is string} */
 const frontier = value =>
   typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value);
+
+const consumerFormat = '21+consumer-invoke-1';
+const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
+
+/** @param {string} value */
+const canonicalConsumerLineage = value =>
+  value.length === 64 && /^[0-9a-f]+$/.test(value);
 
 /** @param {string} value */
 const supported = value =>
@@ -81,7 +91,8 @@ const supported = value =>
   value === '19' ||
   value === '20' ||
   value === '21' ||
-  value === '22';
+  value === '22' ||
+  value === consumerFormat;
 
 /** @param {unknown} value @returns {value is Head} */
 const isHead = value =>
@@ -139,6 +150,7 @@ export async function openIndexedStore({
   vat,
   indexedDB = globalThis.indexedDB,
   trace: observe,
+  consumerTransferValidator,
   testHooks,
 }) {
   if (!revision(vat)) throw new TypeError('Expected a nonempty vat key');
@@ -248,6 +260,11 @@ export async function openIndexedStore({
       else if (!isHead(head)) fail({ status: 'corrupt' });
       else if (!supported(head.formatVersion))
         fail({ status: 'unsupported-format' });
+      else if (
+        head.formatVersion === consumerFormat &&
+        !canonicalConsumerLineage(vat)
+      )
+        fail({ status: 'corrupt' });
       else use(head);
     };
   };
@@ -258,6 +275,8 @@ export async function openIndexedStore({
     if (
       !isHead(next) ||
       !supported(next.formatVersion) ||
+      (next.formatVersion === consumerFormat &&
+        !canonicalConsumerLineage(vat)) ||
       pending.has(next.revision) ||
       (expected !== null && !revision(expected)) ||
       retire.some(id => !revision(id) || id === next.revision) ||
@@ -387,7 +406,7 @@ export async function openIndexedStore({
           );
         });
       case 'read': {
-        const { revision: expected, maxBytes } = message;
+        const { revision: expected, maxBytes, lengthOnly = false } = message;
         const keys = message.keys.map(key => {
           if (!isKey(key)) throw new TypeError('Invalid point key');
           return point(key);
@@ -398,6 +417,15 @@ export async function openIndexedStore({
             maxBytes < 0 ||
             maxBytes > 0xffffffff ||
             keys.length !== 1)
+        ) {
+          return Promise.resolve({ status: 'storage-error' });
+        }
+        if (
+          typeof lengthOnly !== 'boolean' ||
+          (lengthOnly &&
+            (maxBytes === undefined ||
+              message.keys[0]?.[0] !== 2 ||
+              message.keys[0][1].byteLength !== 32))
         ) {
           return Promise.resolve({ status: 'storage-error' });
         }
@@ -415,7 +443,11 @@ export async function openIndexedStore({
                 return;
               }
               if (head === null) {
-                finish({ status: 'read', records: keys.map(() => null) });
+                finish(
+                  lengthOnly
+                    ? { status: 'length', length: null }
+                    : { status: 'read', records: keys.map(() => null) },
+                );
                 return;
               }
               /** @type {(Uint8Array | null)[]} */
@@ -455,7 +487,7 @@ export async function openIndexedStore({
               const get = tx.objectStore('pointSizes').get(key);
               get.onsuccess = () => {
                 const size = get.result;
-                if (size === undefined) {
+                if (size === undefined || lengthOnly) {
                   // Check for an inconsistent size index with a key-only request.
                   trace({
                     op: 'read',
@@ -465,8 +497,24 @@ export async function openIndexedStore({
                   });
                   const lookup = tx.objectStore('points').getKey(key);
                   lookup.onsuccess = () => {
-                    if (lookup.result !== undefined)
+                    if (
+                      (lookup.result === undefined) !==
+                      (size === undefined)
+                    ) {
                       finish({ status: 'corrupt' });
+                    } else if (lengthOnly) {
+                      if (size === undefined) {
+                        finish({ status: 'length', length: null });
+                      } else if (
+                        !Number.isInteger(size) ||
+                        size < 0 ||
+                        size > maxBytes
+                      ) {
+                        finish({ status: 'corrupt' });
+                      } else {
+                        finish({ status: 'length', length: size });
+                      }
+                    }
                   };
                   return;
                 }
@@ -559,6 +607,24 @@ export async function openIndexedStore({
     }
   };
 
+  /** @param {Transfer} image */
+  const validateConsumer = async image => {
+    if (image.head.formatVersion !== consumerFormat) return true;
+    if (!consumerTransferValidator) return false;
+    const { runVm } = await import('./vm-worker.mjs');
+    const validatorStore = {
+      request() {
+        throw Error('Checkpoint validation has no storage authority');
+      },
+    };
+    const check = await runVm(consumerTransferValidator, validatorStore, {
+      command: 'validateConsumerTransfer',
+      enrollment: vat,
+      transfer: image,
+    });
+    return check.valid === true;
+  };
+
   /**
    * Capture logical records from one coherent committed view after the consumer freezes the
    * source. Export is an explicit privileged operation that can enumerate the whole lineage.
@@ -566,7 +632,7 @@ export async function openIndexedStore({
    * @param {string} expected
    * @returns {Promise<Transfer>}
    */
-  const exportCheckpoint = expected =>
+  const captureCheckpoint = expected =>
     new Promise((resolve, reject) => {
       if (pending.size > 0) {
         reject(new Error('Publication is still pending'));
@@ -655,10 +721,22 @@ export async function openIndexedStore({
       );
     });
 
+  /** @param {string} expected */
+  const exportCheckpoint = async expected => {
+    const image = await captureCheckpoint(expected);
+    if (!(await validateConsumer(image))) {
+      throw Error('Consumer checkpoint failed transfer validation');
+    }
+    return image;
+  };
+
   /**
    * Install a complete imported lineage in one strict transaction. The trusted consumer
    * supplies an authority and compatibility check that covers its enrollment, source
    * relinquishment, and the integrity of artifact records and their admitted dependencies.
+   * Consumer-invocation images additionally require the embedding's Rust transfer validator
+   * against its protected enrollment. The authority check must also attest that this exact
+   * head is the authoritative source, including pin retirements.
    *
    * @param {Transfer} input
    * @param {(image: Transfer) => boolean | Promise<boolean>} authorize
@@ -669,6 +747,13 @@ export async function openIndexedStore({
       const image = structuredClone(input);
       const { lineage, head, points, history, batches } = image;
       if (lineage !== vat || !isHead(head) || !supported(head.formatVersion)) {
+        return { status: 'failed' };
+      }
+      const isConsumer = head.formatVersion === consumerFormat;
+      if (
+        isConsumer &&
+        (!canonicalConsumerLineage(lineage) || !consumerTransferValidator)
+      ) {
         return { status: 'failed' };
       }
       /** @type {Map<string, HistoryEntry>} */
@@ -712,6 +797,12 @@ export async function openIndexedStore({
       for (const [key, value] of points) {
         if (!isKey(key) || !(value instanceof Uint8Array))
           return { status: 'failed' };
+        if (
+          (!isConsumer || key[0] !== 0) &&
+          consumerPrefix.every((byte, index) => key[1][index] === byte)
+        ) {
+          return { status: 'failed' };
+        }
         const identity = JSON.stringify(point(key));
         if (pointKeys.has(identity)) return { status: 'failed' };
         pointKeys.add(identity);
@@ -728,6 +819,7 @@ export async function openIndexedStore({
           return { status: 'failed' };
         batchIds.add(id);
       }
+      if (!(await validateConsumer(image))) return { status: 'failed' };
       if (!(await authorize(structuredClone(image))))
         return { status: 'failed' };
       return transact('import', [...stores], head.revision, (tx, finish) => {

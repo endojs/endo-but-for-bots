@@ -540,10 +540,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 if self.profile.has_promises() {
                     if let Some(slots) = self.heap.resolver_slots(*id)? {
-                        return self.with_call_depth(|vm| {
-                            vm.charge(1)?;
-                            vm.call_resolver_in_home(slots, argument(args, 0))
-                        });
+                        return self.dispatch_resolver(slots, argument(args, 0));
                     }
                 }
                 if let Some(callback) = self.heap.promise_callback(*id)? {

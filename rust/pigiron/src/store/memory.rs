@@ -9,14 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::{
-    add_frontier, incompatible_format, problem, selected_format, Change, Checkpoint, Head,
-    NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
-    StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
-    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT,
-    EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
-    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
-    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    add_frontier, bounded_artifact_len, incompatible_format, problem, selected_format,
+    validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead, OutboundRecord,
+    Output, PointKey, Publication, Reconciliation, Store, StoreError, StoreErrorKind, StoreGroup,
+    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -61,6 +62,7 @@ pub struct MemoryGroup<'a> {
     store: &'a MemoryStore,
     expected: Option<Head>,
     format: &'static str,
+    consumer_lineage: Option<[u8; 32]>,
     sealed: Delta,
     delivery: Option<Delivery>,
     outputs: Vec<Output>,
@@ -219,6 +221,7 @@ impl Store for MemoryStore {
             store: self,
             expected: image.head.clone(),
             format: selected_format(image.head.as_ref()),
+            consumer_lineage: None,
             sealed: Delta::new(),
             delivery: None,
             outputs: Vec::new(),
@@ -335,6 +338,45 @@ impl StoreGroup for MemoryGroup<'_> {
     fn enable_coalescing_format(&mut self) -> Result<(), StoreError> {
         self.select_format(COALESCING_FORMAT)
     }
+    fn supports_consumer_message_delivery(&self) -> bool {
+        true
+    }
+
+    fn fail_group(&mut self) {
+        self.abort();
+    }
+
+    fn consumer_lineage(&self) -> Option<[u8; 32]> {
+        if self.live {
+            self.consumer_lineage
+        } else {
+            None
+        }
+    }
+
+    fn bind_consumer_lineage(&mut self, enrollment: ConsumerEnrollment) -> Result<(), StoreError> {
+        if !self.live
+            || self.delivery.is_some()
+            || self.format != CONSUMER_MESSAGE_DELIVERY_FORMAT
+            || self.consumer_lineage.is_some()
+        {
+            return Err(incompatible_format());
+        }
+        self.consumer_lineage = Some(enrollment.into_lineage());
+        Ok(())
+    }
+
+    fn enable_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -463,6 +505,31 @@ impl StoreGroup for MemoryGroup<'_> {
         result
     }
 
+    fn read_artifact_len(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        self.assert_open();
+        let result = validate_artifact_key(key).and_then(|()| {
+            let image = self.store.image.borrow();
+            let value = match self
+                .delivery
+                .as_ref()
+                .and_then(|delivery| delivery.records.get(key))
+                .or_else(|| self.sealed.get(key))
+            {
+                Some(value) => value.as_ref(),
+                None => image.records.get(key),
+            };
+            bounded_artifact_len(value.map(Vec::len), max_bytes)
+        });
+        if result.is_err() {
+            self.abort();
+        }
+        result
+    }
+
     fn finish_delivery(&mut self) -> Result<(), StoreError> {
         self.assert_open();
         let delivery = self.delivery.take().expect("no active delivery");
@@ -577,13 +644,15 @@ impl MemoryStore {
                 "source has no committed checkpoint",
             )
         })?;
-        Ok(super::transfer::LogicalCheckpoint {
+        let checkpoint = super::transfer::LogicalCheckpoint {
             lineage: lineage.into(),
             head,
             points: image.records.clone(),
             history: image.history.clone(),
             batches: image.batches.clone(),
-        })
+        };
+        checkpoint.validate_consumer_records(lineage)?;
+        Ok(checkpoint)
     }
 
     /// Construct a fresh inactive fixture. The trusted caller authorizes lineage

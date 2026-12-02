@@ -78,6 +78,10 @@ fn point(id: ObjectId, slot: u8, index: Option<u32>) -> PointKey {
     }
 }
 
+pub(super) fn header_key(id: ObjectId) -> PointKey {
+    point(id, HEADER, None)
+}
+
 impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn bound_constructible(&mut self, id: ObjectId) -> Result<Option<bool>, StoreError> {
         Ok(match self.object(id)? {
@@ -147,7 +151,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             );
             changes.extend([
                 prototype_override_change(id, prototype),
-                Change::Put(point(id, HEADER, None), header.encode()),
+                Change::Put(header_key(id), header.encode()),
                 Change::Put(point(id, TARGET, None), encode_capture(target)),
                 Change::Put(point(id, RECEIVER, None), encode_capture(receiver)),
             ]);
@@ -164,7 +168,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn bound_arguments(&mut self, id: ObjectId) -> Result<BoundArguments, StoreError> {
         let record = self
             .group
-            .read_bounded(&point(id, HEADER, None), 8)?
+            .read_bounded(&header_key(id), 8)?
             .ok_or_else(|| corrupt("missing bound argument header"))?;
         BoundArguments::decode(&record)
     }

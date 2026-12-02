@@ -5,7 +5,7 @@ use std::{mem, rc::Rc};
 use crate::{
     compiler::{strict_binding_name, ScriptProfile, MAX_SOURCE_BYTES},
     heap::{Native, ObjectKind, OwnKey, Value},
-    program_wire::{read_granted_code, ProgramError},
+    program_wire::{read_artifact_len, read_granted_code, resolve_grant, ProgramError},
     store::StoreGroup,
     syntax::{identifier_part, identifier_start},
 };
@@ -102,15 +102,26 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::SYNTAX_ERROR);
         }
         self.charge(1)?;
-        let code = match read_granted_code(self.heap.group(), target.id, &source, self.profile) {
-            Ok(code) => code,
-            Err(ProgramError::Ungranted) => return Err(Stop::SYNTAX_ERROR),
-            Err(ProgramError::Store(error)) => return Err(error.into()),
-            Err(_) => return Err(invalid_code("invalid compartment Script grant")),
+        let invalid_grant = |error| match error {
+            ProgramError::Ungranted => Stop::SYNTAX_ERROR,
+            ProgramError::Store(error) => error.into(),
+            _ => invalid_code("invalid compartment Script grant"),
         };
         // Verify every resolved binding and charge the same work even when the
         // executable also appears in the closure cache.
-        self.charge_units(code.bytes.len())?;
+        let code = if self.meter_artifact_loads {
+            let grant = resolve_grant(self.heap.group(), target.id, &source, self.profile)
+                .map_err(invalid_grant)?;
+            let len =
+                read_artifact_len(self.heap.group(), grant.identity()).map_err(invalid_grant)?;
+            self.charge_units(len)?;
+            grant.read(self.heap.group()).map_err(invalid_grant)?
+        } else {
+            let code = read_granted_code(self.heap.group(), target.id, &source, self.profile)
+                .map_err(invalid_grant)?;
+            self.charge_units(code.bytes.len())?;
+            code
+        };
         let program = Rc::new(
             code.verify(self.profile)
                 .map_err(|_| invalid_code("invalid admitted compartment Script"))?,

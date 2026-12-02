@@ -8,9 +8,18 @@ mod closures;
 #[cfg(feature = "browser-cli")]
 pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
 mod compartment;
-pub(crate) use closures::MAX_CLOSURE_BYTES;
+pub(crate) use closures::{arrow_this_key, MAX_CLOSURE_BYTES};
 pub use compartment::admit_guest_compartment;
 pub(crate) use compartment::is_guest_compartment;
+mod consumer_delivery;
+mod consumer_pins;
+pub use consumer_delivery::{run_resolver_delivery, Scalar, CONSUMER_INVOKE_SCHEDULE};
+#[cfg(feature = "browser-cli")]
+pub(crate) use consumer_pins::check_live_pin;
+pub use consumer_pins::{
+    initialize_consumer, open_consumer, recover_resolver, release_resolver, retain_resolver,
+    Lineage, Origin, PendingPin, PinEntropy, PinToken,
+};
 mod for_in;
 mod for_of;
 mod iterators;
@@ -524,6 +533,7 @@ fn evaluate_delivery(
         call_depth: 0,
         active_array_iterators: Vec::new(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
+        meter_artifact_loads: false,
         fuel: FuelAccounting {
             schedule: profile.schedule(),
             initial: budget,
@@ -544,13 +554,21 @@ fn evaluate_delivery(
         vm.execute(&program, 0)
     };
     let fuel = vm.fuel;
-    let group = vm.heap.group();
+    complete_delivery(vm.heap.group(), fuel, result.map(Some), promises)
+}
+
+fn complete_delivery(
+    group: &mut impl StoreGroup,
+    fuel: FuelAccounting,
+    result: VmResult<Option<Value>>,
+    reject_unsupported: bool,
+) -> Result<(DeliveryProgress, Option<Result<Value, GuestAbrupt>>), StoreError> {
     match result {
         Ok(value) => {
             group.finish_delivery()?;
-            Ok((DeliveryProgress::Quiescent { fuel }, Some(Ok(value))))
+            Ok((DeliveryProgress::Quiescent { fuel }, value.map(Ok)))
         }
-        Err(Stop::Abrupt(GuestError::Unsupported)) if promises => {
+        Err(Stop::Abrupt(GuestError::Unsupported)) if reject_unsupported => {
             group.discard_delivery()?;
             Ok((
                 DeliveryProgress::Rejected,
@@ -571,6 +589,10 @@ fn evaluate_delivery(
                 Some(Err(GuestAbrupt::Throw(value))),
             ))
         }
+        Err(Stop::Rejected) => {
+            group.discard_delivery()?;
+            Ok((DeliveryProgress::Rejected, None))
+        }
         Err(Stop::Fuel) => {
             group.discard_delivery()?;
             Ok((DeliveryProgress::FuelExhausted { fuel }, None))
@@ -588,6 +610,7 @@ fn evaluate_delivery(
 enum Stop {
     Abrupt(GuestError),
     Throw(Value),
+    Rejected,
     Fuel,
     Resource(&'static str),
     Store(StoreError),
@@ -679,6 +702,7 @@ struct Vm<'a, G: StoreGroup> {
     call_depth: u32,
     active_array_iterators: Vec<ObjectId>,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+    meter_artifact_loads: bool,
     fuel: FuelAccounting,
     profile: ScriptProfile,
     script_association: promises::ActiveScript,

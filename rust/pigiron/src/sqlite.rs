@@ -18,13 +18,16 @@ pub use crate::store::{
 };
 
 use crate::store::{
-    add_frontier, incompatible_format, problem, selected_format, Store, StoreGroup,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
+    add_frontier, bounded_artifact_len, incompatible_format, problem, selected_format,
+    validate_artifact_key, ConsumerEnrollment, Store, StoreGroup, ARRAY_METHODS_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
+    COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
     EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
     MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
     PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
+
+mod transfer;
 
 const APPLICATION: i64 = 0x50494749; // PIGI
 const SHARED_LAYOUT: i64 = 0;
@@ -214,6 +217,7 @@ pub struct SqliteGroup<'a> {
     store: &'a SqliteStore,
     expected: Option<Head>,
     format: &'static str,
+    consumer_lineage: Option<[u8; 32]>,
     staged: bool,
     delivery: Option<Delivery>,
     completed: u64,
@@ -361,6 +365,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | COALESCING_FORMAT
         | EXPONENTIATION_FORMAT
         | BITWISE_FORMAT
+        | CONSUMER_MESSAGE_DELIVERY_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -454,7 +459,12 @@ impl SqliteStore {
             }
             check_format(transaction)?;
             check_schema(transaction, "pigiron_meta", META)?;
-            store.read_head(transaction)?;
+            if store
+                .read_head(transaction)?
+                .is_some_and(|head| head.format_version == CONSUMER_MESSAGE_DELIVERY_FORMAT)
+            {
+                transfer::check_history_schema(transaction)?;
+            }
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
             Layout::check(transaction)
         })?;
@@ -595,6 +605,7 @@ impl SqliteStore {
             connection: Some(connection),
             store: self,
             format: selected_format(head.as_ref()),
+            consumer_lineage: None,
             staged: false,
             expected: head,
             delivery: None,
@@ -703,6 +714,35 @@ impl SqliteStore {
             )),
             hit => Ok(hit.flatten()),
         }
+    }
+
+    fn read_artifact_length(
+        &self,
+        connection: &Connection,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        validate_artifact_key(key)?;
+        // Code lives in the record table in both layouts. SQLite obtains the
+        // BLOB length from its record header without reading overflow payload.
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT length(value) FROM pigiron_record WHERE space = ?1 AND key = ?2",
+            )
+            .map_err(database_error)?;
+        let result = statement
+            .query_row(params![Space::Code as u8, key.key], |row| {
+                row.get::<_, i64>(0)
+            })
+            .optional();
+        self.note_statement(&statement);
+        let hit = result.map_err(database_error)?;
+        self.note_read_access(u64::from(hit.is_some()), 1 + key.key.len());
+        let len = hit
+            .map(usize::try_from)
+            .transpose()
+            .map_err(|_| problem(StoreErrorKind::Corrupt, "invalid code artifact length"))?;
+        bounded_artifact_len(len, max_bytes)
     }
 
     fn read_records(
@@ -941,6 +981,13 @@ impl SqliteGroup<'_> {
             .as_ref()
             .map_or("0", |head| head.frontier.as_str());
         let frontier = add_frontier(initial, self.completed);
+        let transfer_enabled = next.format_version == CONSUMER_MESSAGE_DELIVERY_FORMAT;
+        if transfer_enabled {
+            if self.expected.is_none() {
+                transfer::create_history(connection)?;
+            }
+            transfer::check_unused_revision(self.store, connection, &next.revision)?;
+        }
         let mut retire_statement = connection
             .prepare_cached("DELETE FROM pigiron_outbox WHERE revision = ?1")
             .map_err(database_error)?;
@@ -955,6 +1002,9 @@ impl SqliteGroup<'_> {
             self.store.note_statement(&retire_statement);
             self.store
                 .note_write(result.map_err(database_error)?, revision.len() as u64);
+            if transfer_enabled {
+                transfer::retire_history(self.store, connection, revision)?;
+            }
         }
         let mut batch = connection
             .prepare(
@@ -970,6 +1020,9 @@ impl SqliteGroup<'_> {
             self.output_bytes
                 .saturating_add((rows as u64).saturating_mul(next.revision.len() as u64)),
         );
+        if transfer_enabled && rows != 0 {
+            transfer::remember_batch(self.store, connection, next, &frontier)?;
+        }
         let mut head = connection
             .prepare(
                 "UPDATE pigiron_meta SET revision = ?1, frontier = ?2, consumer = ?3, version = ?4 WHERE id = 1",
@@ -1070,6 +1123,42 @@ impl StoreGroup for SqliteGroup<'_> {
     fn enable_coalescing_format(&mut self) -> Result<(), StoreError> {
         self.select_format(COALESCING_FORMAT)
     }
+    fn supports_consumer_message_delivery(&self) -> bool {
+        true
+    }
+
+    fn fail_group(&mut self) {
+        self.connection.take();
+    }
+
+    fn consumer_lineage(&self) -> Option<[u8; 32]> {
+        if self.connection.is_some() {
+            self.consumer_lineage
+        } else {
+            None
+        }
+    }
+
+    fn bind_consumer_lineage(&mut self, enrollment: ConsumerEnrollment) -> Result<(), StoreError> {
+        if self.connection.is_none()
+            || self.delivery.is_some()
+            || self.format != CONSUMER_MESSAGE_DELIVERY_FORMAT
+            || self.consumer_lineage.is_some()
+        {
+            return Err(incompatible_format());
+        }
+        self.consumer_lineage = Some(enrollment.into_lineage());
+        Ok(())
+    }
+
+    fn enable_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -1133,6 +1222,15 @@ impl StoreGroup for SqliteGroup<'_> {
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let store = self.store;
         self.apply(|connection| store.read_bounded_record(connection, key, max_bytes))
+    }
+
+    fn read_artifact_len(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        let store = self.store;
+        self.apply(|connection| store.read_artifact_length(connection, key, max_bytes))
     }
 
     fn finish_delivery(&mut self) -> Result<(), StoreError> {

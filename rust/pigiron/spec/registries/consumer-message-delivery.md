@@ -10,9 +10,8 @@ affects: [TURN-DELIVERY-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-
 
 A [delivery](../nodes/turn.md) can invoke a retained intrinsic Promise resolve or reject
 function with one typed scalar.
-The first implementation targets native memory and SQLite with runtime-only execution.
-Browser execution and native/browser checkpoint transfer follow with the same pin records and
-logical behavior.
+The native memory, SQLite and browser IndexedDB adapters use the same pin records.
+An invocation executes the installed program through the Rust VM.
 The embedding owns any association between a published byte syscall, an external operation
 and its later reply.
 For example, the consumer can retain a resolver from a configured export name at a quiescent
@@ -35,7 +34,7 @@ encodings retain their existing values.
 Parse the complete checkpoint format before using its base profile for the heap, compilation,
 admission, and executable verification.
 Existing Script deliveries, including their reported schedule, keep their original semantics.
-The `22` base format remains separate for the [Number Bitwise proposal](script-bitwise.md).
+The `22` base format remains separate for the [Number Bitwise profile](script-bitwise.md).
 There is no upgrade path from an existing checkpoint in this increment.
 Older readers and readers lacking this extension return unsupported format before exposing
 any snapshot or transfer, including after the final pin is removed.
@@ -99,8 +98,7 @@ committed view. Check the original attempt and origin before returning the token
 from an aborted attempt cannot recover a later issue that reuses the same serial. After the
 head advances, the consumer recovers a still-live pin from the serial and origin in trusted
 committed consumer metadata. The consumer can persist that metadata in the issuing group
-to support recovery across restart. The metadata needs no
-copy of the secret.
+to support recovery across restart. The metadata needs no copy of the secret.
 Discard provisional receipts on abort or known failure. The mark rolls back with the group.
 A retry can use an unpublished serial again with a fresh secret.
 The mark prevents reuse of a published serial even when the last pin is retired.
@@ -174,6 +172,34 @@ The existing authoritative handoff governs activation and prevents a stale image
 from restoring retired authority. An independent fork requires a different lineage and
 cannot inherit existing pin authority in this increment.
 
+### Native SQLite maintenance transfer
+
+SQLite captures the head, all logical points, and the retained outbox in one read transaction.
+Each outstanding nonempty batch has a small SQLite metadata record containing its original
+publishing head and its relative publication order.
+Publish that record and the batch atomically, and delete both on the same authorized retirement.
+The current head already has its own metadata record, even when its batch is empty or retired.
+Use indexed operations on changed metadata during publication and retirement.
+Older formats do not acquire this table or require a migration.
+
+In a SQLite export, history is a chain of the outstanding batch heads, any history retained
+from an imported image, and the current head, in publication order.
+Each retained parent identifies the preceding retained head; the oldest retained head has
+a null parent.
+An omitted revision has no batch represented in this export, and a retained parent link does
+not assert that the two heads were consecutive publications.
+The trusted consumer still owns revision uniqueness, dispositions, and source freeze and
+destination activation under the authoritative handoff.
+
+SQLite import validates the supplied retained chain and all other interchange records before
+publishing the original head, frontier, logical points, and batches to a fresh inactive store
+in one transaction.
+SQLite preserves the original batch IDs, publishing heads, and the supplied retained history.
+Explicitly authorized retirement may remove a retained history entry and its associated batch.
+An uncertain publication outcome requires checking the destination after the writer has
+settled before retrying import or activating that destination.
+The harness maintenance API uses the combined `native-sqlite` and `browser-cli` features.
+
 ## Execution and metering
 
 Begin a delivery with an empty runnable queue. Validate authority and the target, materialize
@@ -193,7 +219,7 @@ delivery on exhaustion without applying the failed debit.
 | Units | Debit before |
 | --- | --- |
 | 1 | Dispatch: check the fixed token, enrolled lineage and trusted origin scope, including a nonzero issuance serial |
-| 1 | Read and validate the single staged-view pin point, including its origin and secret |
+| 1 | Read the selected pin, check its origin and secret, and validate its serial against the staged issuance mark |
 | 1 | Read and check the bounded origin compartment root and global brand |
 | 1 | Validate the target function brand, resolver slots and kind |
 | 1 | Read and check the resolver's promise brand and gate record |
@@ -279,7 +305,7 @@ original IDs, order and bytes.
   Remove and re-pin through an independent reference and verify the old token stays invalid.
   Inject malformed pin or target records and require group failure, including an invalid gate
   behind an otherwise valid pin. Reject this format in an older reader before opening a head.
-- With the eventual browser adapter, hand off an authoritative pending checkpoint in both
+- Hand off an authoritative pending checkpoint in both
   native-to-browser and browser-to-native directions, resume using the same trusted token
   and origin, and compare output, fuel and frontier. Reject conflicting enrollment, wrong
   layout or dangling pin links, duplicate keys, pin serials above the issuance mark, and
@@ -291,17 +317,15 @@ original IDs, order and bytes.
   The reply stays on the selected graph and checkpoint records. Warm and cold runs consume
   identical fuel and produce identical output.
 
-## Implementation status
+## Implementation evidence
 
-Production `run_delivery` accepts a compartment, exact Script source and budget.
-It already resolves Script grants and drains Promise jobs on the relevant profiles.
-The conformance-only `evaluate` entry observes Script completion. Existing async restart
-fixtures call a resolver in guest state from a later admitted Script, including after SQLite
-reopen. The cold collection fixture's global named `pin` is a guest root. These fixtures
-exercise pieces of the execution path but provide no native retained-callable authority.
+The [native SQLite fixture](../../tests/consumer_sqlite.rs) retains the child's resolver,
+releases the guest references used for setup and resumes an await in a fresh process.
+It compares the published syscall batch and checkpoint against uninterrupted execution,
+including retry after fuel exhaustion and reconciliation on both sides of SQLite publication.
+The scale case repeats the reply with 1,024 and 1,000,000 unrelated Map entries.
 
-The first native increment needs host format selection and base-profile routing, enrolled
-lineage and checked issuance and pin rows, native provisioning and release at safe points,
-and typed invocation with a Script-free dispatcher entry. It also needs the new ingress
-schedule and artifact length preflight for both native backends. The browser transfer format,
-validator and browser typed entry follow the native increment under the portable contract above.
+The [cross-backend fixture](../../browser/consumer-transfer.test.mjs) transfers published
+resolver authority between SQLite and IndexedDB in both directions.
+Each destination reopens its store before invoking the resolver.
+The fixture checks the payload, fuel, frontier, output identity and pin retirement.

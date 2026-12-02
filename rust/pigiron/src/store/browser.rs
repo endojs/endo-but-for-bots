@@ -8,14 +8,15 @@ use std::io::{self, BufRead, Read, Write};
 use serde_json::{json, Value};
 
 use super::{
-    add_frontier, incompatible_format, problem, selected_format, Change, Checkpoint, Head,
-    NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
-    StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
-    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT,
-    EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
-    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
-    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    add_frontier, bounded_artifact_len, incompatible_format, problem, selected_format,
+    validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead, OutboundRecord,
+    Output, PointKey, Publication, Reconciliation, Store, StoreError, StoreErrorKind, StoreGroup,
+    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 const FRAME_LIMIT: u64 = 64 * 1024 * 1024;
@@ -108,6 +109,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | COALESCING_FORMAT
             | EXPONENTIATION_FORMAT
             | BITWISE_FORMAT
+            | CONSUMER_MESSAGE_DELIVERY_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -291,6 +293,7 @@ impl Store for BrowserStore {
             store: self,
             format: selected_format(head.as_ref()),
             expected: head,
+            consumer_lineage: None,
             sealed: Delta::new(),
             delivery: None,
             outputs: Vec::new(),
@@ -334,6 +337,7 @@ pub struct BrowserGroup<'a> {
     store: &'a BrowserStore,
     expected: Option<Head>,
     format: &'static str,
+    consumer_lineage: Option<[u8; 32]>,
     sealed: Delta,
     delivery: Option<(Delta, usize)>,
     outputs: Vec<Output>,
@@ -358,6 +362,17 @@ impl BrowserGroup<'_> {
         Ok(())
     }
 
+    fn abort(&mut self) {
+        if self.live {
+            self.live = false;
+            self.consumer_lineage = None;
+            self.sealed.clear();
+            self.delivery = None;
+            self.outputs.clear();
+            self.store.writer.set(false);
+        }
+    }
+
     fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
         self.check_open()?;
         assert!(self.delivery.is_none(), "delivery is active");
@@ -378,7 +393,7 @@ impl BrowserGroup<'_> {
 
 impl Drop for BrowserGroup<'_> {
     fn drop(&mut self) {
-        self.store.writer.set(false);
+        self.abort();
     }
 }
 
@@ -430,6 +445,41 @@ impl StoreGroup for BrowserGroup<'_> {
     fn enable_coalescing_format(&mut self) -> Result<(), StoreError> {
         self.select_format(COALESCING_FORMAT)
     }
+    fn supports_consumer_message_delivery(&self) -> bool {
+        true
+    }
+
+    fn fail_group(&mut self) {
+        self.abort();
+    }
+
+    fn consumer_lineage(&self) -> Option<[u8; 32]> {
+        self.consumer_lineage
+    }
+
+    fn bind_consumer_lineage(&mut self, enrollment: ConsumerEnrollment) -> Result<(), StoreError> {
+        if !self.live
+            || self.delivery.is_some()
+            || self.format != CONSUMER_MESSAGE_DELIVERY_FORMAT
+            || self.consumer_lineage.is_some()
+        {
+            return Err(incompatible_format());
+        }
+        self.consumer_lineage = Some(enrollment.into_lineage());
+        Ok(())
+    }
+
+    fn enable_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -520,7 +570,7 @@ impl StoreGroup for BrowserGroup<'_> {
                     }
                 }
                 Err(error) => {
-                    self.live = false;
+                    self.abort();
                     return Err(error);
                 }
             }
@@ -552,7 +602,50 @@ impl StoreGroup for BrowserGroup<'_> {
             }
         };
         if result.is_err() {
-            self.live = false;
+            self.abort();
+        }
+        result
+    }
+
+    fn read_artifact_len(
+        &mut self,
+        point: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        self.check_open()?;
+        let result = validate_artifact_key(point).and_then(|()| {
+            let cached = self
+                .delivery
+                .as_ref()
+                .and_then(|(delta, _)| delta.get(point))
+                .or_else(|| self.sealed.get(point));
+            let len = match cached {
+                Some(value) => value.as_ref().map(Vec::len),
+                None => {
+                    let revision = self.expected.as_ref().map(|head| head.revision.as_str());
+                    let response = self.store.request(json!({
+                        "op": "read", "revision": revision, "keys": [key(point)],
+                        "maxBytes": max_bytes.min(u32::MAX as usize), "lengthOnly": true,
+                    }))?;
+                    if status(&response) != "length" {
+                        return Err(outcome_error(&response));
+                    }
+                    match response.get("length") {
+                        Some(Value::Null) => None,
+                        Some(value) => Some(
+                            value
+                                .as_u64()
+                                .and_then(|len| usize::try_from(len).ok())
+                                .ok_or_else(|| corrupt("invalid code artifact length"))?,
+                        ),
+                        None => return Err(corrupt("missing code artifact length")),
+                    }
+                }
+            };
+            bounded_artifact_len(len, max_bytes)
+        });
+        if result.is_err() {
+            self.abort();
         }
         result
     }
@@ -561,7 +654,7 @@ impl StoreGroup for BrowserGroup<'_> {
         self.check_open()?;
         let (records, _) = self.delivery.take().expect("no active delivery");
         let Some(completed) = self.completed.checked_add(1) else {
-            self.live = false;
+            self.abort();
             return Err(transport("group has too many deliveries"));
         };
         self.completed = completed;

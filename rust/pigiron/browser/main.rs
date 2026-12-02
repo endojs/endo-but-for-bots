@@ -7,9 +7,10 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-        BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT,
-        EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
-        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT,
+        CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
+        EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
+        MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
@@ -21,8 +22,10 @@ use pigiron::{
         create_guest_symbols_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_object_methods_compartment,
         create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_spread_compartment, create_string_iterator_compartment, run_delivery,
-        DeliveryProgress, Endowment, FuelAccounting,
+        create_spread_compartment, create_string_iterator_compartment, initialize_consumer,
+        open_consumer, recover_resolver, release_resolver, retain_resolver, run_delivery,
+        run_resolver_delivery, DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin,
+        PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -519,6 +522,122 @@ fn verify(store: &impl Store, fixture: &Fixture) -> Value {
     })
 }
 
+const CONSUMER_LINEAGE: Lineage = Lineage::new([0x35; 32]);
+const CONSUMER_ORIGIN: Origin = Origin::new(CONSUMER_LINEAGE, COMPARTMENT);
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+const CONSUMER_LINEAGE_HEX: &str =
+    "3535353535353535353535353535353535353535353535353535353535353535";
+const CONSUMER_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(function (resolve) { reply = resolve; });
+        (async function () { emit(new Uint8Array([await pending])); })();
+    }
+";
+const CONSUMER_CLEAR: &str = "reply = undefined;";
+
+fn consumer_seed(store: &impl Store) {
+    let mut group = store.begin(None).unwrap();
+    initialize_consumer(&mut group, CONSUMER_LINEAGE).unwrap();
+    create_exponentiation_compartment(
+        &mut group,
+        COMPARTMENT,
+        &[Endowment {
+            name: "emit".into(),
+            tag: 35,
+        }],
+    )
+    .unwrap();
+    for source in [CONSUMER_SETUP, CONSUMER_CLEAR] {
+        let profile = ScriptProfile::Exponentiation;
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
+    }
+    execute(&mut group, CONSUMER_SETUP);
+    let receipt = retain_resolver(
+        &mut group,
+        CONSUMER_ORIGIN,
+        &"reply".encode_utf16().collect::<Vec<_>>(),
+        PinEntropy::new([0x7b; 16]),
+        "pending",
+    )
+    .unwrap()
+    .unwrap();
+    execute(&mut group, CONSUMER_CLEAR);
+    publish(
+        group,
+        "pending",
+        CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        &receipt.serial().get().to_be_bytes(),
+    );
+}
+
+fn consumer_reply(store: &impl Store) -> Value {
+    let head = store.snapshot().unwrap().unwrap();
+    let serial = std::num::NonZeroU128::new(u128::from_be_bytes(
+        head.consumer.as_slice().try_into().unwrap(),
+    ))
+    .unwrap();
+    let Some(token) = recover_resolver(store, &head, CONSUMER_ORIGIN, serial).unwrap() else {
+        return json!({"retired": true});
+    };
+    let mut group = open_consumer(store, &head, CONSUMER_LINEAGE).unwrap();
+    let DeliveryProgress::Quiescent { fuel } = run_resolver_delivery(
+        &mut group,
+        CONSUMER_ORIGIN,
+        &token,
+        Scalar::NumberBits(42.0f64.to_bits()),
+        BUDGET,
+    )
+    .unwrap() else {
+        panic!("consumer reply did not quiesce");
+    };
+    assert!(release_resolver(&mut group, CONSUMER_ORIGIN, &token).unwrap());
+    publish(
+        group,
+        "retired",
+        CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        &head.consumer,
+    );
+    json!({"fuel": fuel_json(fuel), "state": inspect(store, &["retired"])})
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+fn consumer_sqlite_export(command: &Value) -> Value {
+    use pigiron::sqlite::SqliteStore;
+    use std::path::Path;
+
+    let path = Path::new(command["database"].as_str().unwrap());
+    consumer_seed(&SqliteStore::open(path).unwrap());
+    let transfer = SqliteStore::open(path)
+        .unwrap()
+        .export_transfer(CONSUMER_LINEAGE_HEX)
+        .unwrap()
+        .to_json();
+
+    // Keep the transfer source frozen. The control has simulated dispatch.
+    let control = path.with_file_name("control.db");
+    consumer_seed(&SqliteStore::open(&control).unwrap());
+    let reply = consumer_reply(&SqliteStore::open(&control).unwrap());
+    json!({ "backend": "sqlite", "transfer": transfer, "reply": reply })
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+fn consumer_sqlite_import(command: &Value) -> Value {
+    use pigiron::sqlite::SqliteStore;
+
+    let path = command["database"].as_str().unwrap();
+    let result = LogicalCheckpoint::from_json(&command["transfer"], CONSUMER_LINEAGE_HEX)
+        .and_then(|image| SqliteStore::open(path)?.import_transfer(&image, CONSUMER_LINEAGE_HEX));
+    match result {
+        Ok(()) => {
+            let reply = consumer_reply(&SqliteStore::open(path).unwrap());
+            json!({"backend": "sqlite", "reply": reply})
+        }
+        Err(error) => json!({"error": error.to_string()}),
+    }
+}
+
 fn main() {
     let command = read_frame().unwrap();
     let short_budget = command["shortBudget"].as_u64();
@@ -547,6 +666,25 @@ fn main() {
         _ => panic!("unrecognized fixture profile"),
     };
     let result = match command["command"].as_str() {
+        Some("validateConsumerTransfer") => {
+            let enrollment = command["enrollment"].as_str().unwrap_or("");
+            let validation = LogicalCheckpoint::from_json(&command["transfer"], enrollment);
+            json!({"valid": validation.is_ok(), "error": validation.err().map(|error| error.to_string())})
+        }
+        Some("consumerSeed") => {
+            let store = BrowserStore::default();
+            consumer_seed(&store);
+            inspect(&store, &[])
+        }
+        Some("consumerReply") => consumer_reply(&BrowserStore::default()),
+        #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+        Some("consumerNativeExport") => consumer_sqlite_export(&command),
+        #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+        Some("consumerNativeImport") => consumer_sqlite_import(&command),
+        #[cfg(not(all(feature = "native-sqlite", not(target_arch = "wasm32"))))]
+        Some("consumerNativeExport" | "consumerNativeImport") => {
+            panic!("consumer transfer parity requires a native build with native-sqlite")
+        }
         Some("native") => {
             let store = MemoryStore::new();
             let seed = seed(&store, fixture, short_setup_budget);

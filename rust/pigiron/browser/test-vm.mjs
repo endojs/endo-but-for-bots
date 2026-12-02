@@ -1,6 +1,7 @@
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ const executable =
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** @param {{command: string, profile: string, shortBudget?: number, shortSetupBudget?: number, transfer?: unknown}} command */
+/** @param {{command: string, profile: string, shortBudget?: number, shortSetupBudget?: number, transfer?: unknown, database?: string}} command */
 const native = command => {
   const binary =
     process.env.PIGIRON_NATIVE ?? join(root, 'target/debug/pigiron-browser');
@@ -32,6 +33,24 @@ const native = command => {
     throw Error(`native fixture failed: ${run.stderr || run.error}`);
   }
   return JSON.parse(run.stdout).result;
+};
+/** @param {string} command @param {unknown} [transfer] */
+const sqlite = (command, transfer) => {
+  const directory = mkdtempSync(join(tmpdir(), 'pigiron-browser-sqlite-'));
+  try {
+    const result = native({
+      command,
+      profile: 'exponentiation',
+      database: join(directory, 'handoff.db'),
+      transfer,
+    });
+    if (result.backend !== 'sqlite') {
+      throw Error(`native SQLite handoff failed: ${JSON.stringify(result)}`);
+    }
+    return result;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 };
 /** @import { WireTransfer } from './transfer-fixture.mjs' */
 
@@ -185,12 +204,24 @@ const profiles = [
   'bitwise',
 ];
 const selection = process.env.PIGIRON_VM_PROFILE;
-if (selection !== undefined && !profiles.includes(selection)) {
+if (
+  selection !== undefined &&
+  selection !== 'consumer-invoke' &&
+  !profiles.includes(selection)
+) {
   throw Error(`unknown PIGIRON_VM_PROFILE: ${selection}`);
 }
-const selectedProfiles = selection === undefined ? profiles : [selection];
+const selectedProfiles =
+  selection === undefined ? [...profiles, 'consumer-invoke'] : [selection];
 const fixtures = new Map(
   selectedProfiles.map(profile => {
+    if (profile === 'consumer-invoke') {
+      const { backend, transfer, reply } = sqlite('consumerNativeExport');
+      return [
+        profile,
+        { backend, control: { reply }, nativeExport: transfer, retry: null },
+      ];
+    }
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
@@ -272,6 +303,7 @@ const modules = await loadFixtureModules([
   'indexed-store.mjs',
   'vm-worker.mjs',
   'vm.test.mjs',
+  'consumer-transfer.test.mjs',
   'transfer-fixture.mjs',
   'for-in-checkpoint.mjs',
   'spread-checkpoint.mjs',
@@ -296,7 +328,11 @@ const server = createServer(async (request, response) => {
   if (request.url?.startsWith('/?phase=')) {
     response
       .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      .end('<!doctype html><script type="module" src="/vm.test.mjs"></script>');
+      .end(
+        request.url.includes('profile=consumer-invoke')
+          ? '<!doctype html><script type="module" src="/consumer-transfer.test.mjs"></script>'
+          : '<!doctype html><script type="module" src="/vm.test.mjs"></script>',
+      );
   } else if (request.url?.startsWith('/native.json?profile=')) {
     const profile = new URL(request.url, 'http://127.0.0.1').searchParams.get(
       'profile',
@@ -335,25 +371,27 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
-    for (const phase of [
-      'protected',
-      'patterns',
-      'string-iterators',
-      'promise-methods',
-      'for-in',
-      'bound-functions',
-      'spread',
-      'object-rest-spread',
-      'object-methods',
-      'exact-math',
-      'array-methods',
-      'guest-symbols',
-      'coalescing',
-      'exponentiation',
-      'bitwise',
-    ].includes(executionProfile)
-      ? ['seed', 'abort', 'resume', 'verify']
-      : ['seed', 'resume', 'verify']) {
+    for (const phase of executionProfile === 'consumer-invoke'
+      ? ['transfer']
+      : [
+            'protected',
+            'patterns',
+            'string-iterators',
+            'promise-methods',
+            'for-in',
+            'bound-functions',
+            'spread',
+            'object-rest-spread',
+            'object-methods',
+            'exact-math',
+            'array-methods',
+            'guest-symbols',
+            'coalescing',
+            'exponentiation',
+            'bitwise',
+          ].includes(executionProfile)
+        ? ['seed', 'abort', 'resume', 'verify']
+        : ['seed', 'resume', 'verify']) {
       const report = new Promise(resolve => {
         receive = resolve;
       });
@@ -395,7 +433,7 @@ try {
         if (!result.ok) {
           throw Error(result.error);
         }
-        if (phase === 'seed') {
+        if (phase === 'seed' || phase === 'transfer') {
           ({ browserExport, ...result.evidence } = result.evidence);
         }
         console.log(
@@ -409,6 +447,21 @@ try {
         clearTimeout(timer);
         child.kill('SIGTERM');
         await exited;
+      }
+      if (phase === 'transfer') {
+        const { reply } = sqlite('consumerNativeImport', browserExport);
+        if (JSON.stringify(reply) !== JSON.stringify(fixture.control.reply)) {
+          throw Error(
+            `consumer IndexedDB-to-SQLite transfer did not preserve reply parity: ${JSON.stringify(reply)}`,
+          );
+        }
+        console.log(
+          JSON.stringify({
+            profile: executionProfile,
+            phase: 'browserToSqlite',
+            reply,
+          }),
+        );
       }
       if (phase === 'seed') {
         const useRetry = executionProfile !== 'async';

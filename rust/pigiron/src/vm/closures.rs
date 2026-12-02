@@ -6,7 +6,7 @@ use crate::{
         decode_value_for_profile, encode_value, method_home::method_home_key, ObjectId, ObjectKind,
         Value, MAX_STRING_UNITS,
     },
-    program_wire::{resolve_identity_for_profile, ProgramError},
+    program_wire::{read_artifact_len, resolve_identity_for_profile, ProgramError},
     store::{Change, PointKey, Space, StoreError, StoreGroup},
 };
 
@@ -81,7 +81,7 @@ pub(crate) fn closure_key(id: ObjectId) -> PointKey {
     }
 }
 
-fn arrow_this_key(id: ObjectId) -> PointKey {
+pub(crate) fn arrow_this_key(id: ObjectId) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: [b"script-arrow-this/".as_slice(), &id.to_bytes()].concat(),
@@ -538,11 +538,17 @@ impl<G: StoreGroup> Vm<'_, G> {
         if let Some(program) = self.code_cache.get(&code) {
             return Ok(Rc::clone(program));
         }
+        let invalid_artifact = |error| match error {
+            ProgramError::Store(error) => Stop::Store(error),
+            _ => invalid_code("invalid persisted function code"),
+        };
+        if self.meter_artifact_loads {
+            self.charge(1)?;
+            let len = read_artifact_len(self.heap.group(), &code).map_err(invalid_artifact)?;
+            self.charge(len as u64)?;
+        }
         let program = resolve_identity_for_profile(self.heap.group(), &code, self.profile)
-            .map_err(|error| match error {
-                ProgramError::Store(error) => Stop::Store(error),
-                _ => invalid_code("invalid persisted function code"),
-            })?;
+            .map_err(invalid_artifact)?;
         let program = Rc::new(program);
         self.code_cache.insert(code, Rc::clone(&program));
         Ok(program)
