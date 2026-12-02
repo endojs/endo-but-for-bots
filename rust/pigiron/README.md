@@ -252,6 +252,17 @@ and aliased bytes, then resumes in either direction between native and IndexedDB
 On each target, settlement rolled back at 208 credits and published the same five ordered
 outputs at 209.
 
+The [iterable spread profile](spec/registries/script-spread.md) supports spreading
+a synchronous iterable into a call, a construction, or an Array literal.
+A suspended expression keeps its callee, receiver and partially assembled argument list.
+The [native scaling tests](tests/spread_cost.rs) compare a wake with 16 saved entries
+to one with 32. Neither intermediate wake read an earlier entry.
+Completion read and deleted each saved entry once.
+The [cross-store fixture](browser/spread-fixture.rs) resumes nested spread with sparse
+Array holes and a receiver whose method changed while the guest was suspended.
+Native and Chrome observed the original function and the updated aliased data.
+Settlement rolled back at 382 credits and published the same ordered outputs at 383.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

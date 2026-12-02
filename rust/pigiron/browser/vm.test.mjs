@@ -6,6 +6,7 @@ import {
   forInPoints,
 } from './for-in-checkpoint.mjs';
 import { openIndexedStore } from './indexed-store.mjs';
+import { checkSpreadPoints } from './spread-checkpoint.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
 
@@ -38,6 +39,7 @@ const coldReadPrefix = {
   'promise-methods': finallyPrefix,
   'for-in': encoder.encode('script-for-in-cursor/'),
   'bound-functions': encoder.encode('script-bound-function/'),
+  spread: encoder.encode('script-spread-builder/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
   ? 1
@@ -553,6 +555,7 @@ try {
                 'promise-methods',
                 'for-in',
                 'bound-functions',
+                'spread',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -668,12 +671,14 @@ try {
           'promise-methods',
           'for-in',
           'bound-functions',
+          'spread',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
         if (profile === 'string-iterators') checkStringPoints(image, true);
         else if (profile === 'for-in') checkForInPoints(image);
         else if (profile === 'promise-methods') checkPromisePoints(image);
+        else if (profile === 'spread') checkSpreadPoints(image, true);
         if (
           canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
           canonical(fixture.nativeExport)
@@ -699,6 +704,7 @@ try {
           'promise-methods',
           'for-in',
           'bound-functions',
+          'spread',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1010,7 +1016,8 @@ try {
         evidence.nativeToBrowser = observation;
       } else {
         const retryTransfer =
-          ['for-in', 'bound-functions'].includes(profile) && phase === 'resume';
+          ['for-in', 'bound-functions', 'spread'].includes(profile) &&
+          phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,
           profile,
@@ -1052,6 +1059,13 @@ try {
             }
           }
           evidence.forInPointsRetired = true;
+        }
+        if (profile === 'spread' && phase === 'resume') {
+          checkSpreadPoints(
+            transferWire(await target.exportCheckpoint('settled')),
+            false,
+          );
+          evidence.spreadPointsRetired = true;
         }
         evidence.nativeToBrowser = observation;
       }

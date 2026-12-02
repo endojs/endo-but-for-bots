@@ -8,15 +8,15 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
         EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-        PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
+        PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
         create_bindings_compartment, create_bound_functions_compartment,
         create_exception_compartment, create_for_in_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_promise_methods_compartment,
-        create_string_iterator_compartment, run_delivery, DeliveryProgress, Endowment,
-        FuelAccounting,
+        create_spread_compartment, create_string_iterator_compartment, run_delivery,
+        DeliveryProgress, Endowment, FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -63,6 +63,10 @@ mod for_in {
 
 mod bound_functions {
     include!("bound-functions-fixture.rs");
+}
+
+mod spread {
+    include!("spread-fixture.rs");
 }
 
 struct Fixture {
@@ -155,6 +159,14 @@ const BOUND_FUNCTIONS: Fixture = Fixture {
     setup: bound_functions::SETUP,
     settle: bound_functions::SETTLE,
     verify: bound_functions::VERIFY,
+};
+
+const SPREAD: Fixture = Fixture {
+    profile: ScriptProfile::IterableSpread,
+    format: SPREAD_FORMAT,
+    setup: spread::SETUP,
+    settle: spread::SETTLE,
+    verify: spread::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -253,6 +265,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::BoundFunctions => {
             create_bound_functions_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::IterableSpread => {
+            create_spread_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -279,6 +294,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::PromiseMethods
             | ScriptProfile::ForIn
             | ScriptProfile::BoundFunctions
+            | ScriptProfile::IterableSpread
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -388,6 +404,7 @@ fn main() {
         Some("promise-methods") => &PROMISE_METHODS,
         Some("for-in") => &FOR_IN,
         Some("bound-functions") => &BOUND_FUNCTIONS,
+        Some("spread") => &SPREAD,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -409,7 +426,10 @@ fn main() {
             match LogicalCheckpoint::from_json(&command["transfer"], "browser-to-native") {
                 Ok(image) => {
                     let store = MemoryStore::from_checkpoint(image);
-                    if fixture.profile == ScriptProfile::ForIn {
+                    if matches!(
+                        fixture.profile,
+                        ScriptProfile::ForIn | ScriptProfile::IterableSpread
+                    ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
                             let abandoned = abort(&store, fixture, budget);
