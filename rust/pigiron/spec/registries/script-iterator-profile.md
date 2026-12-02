@@ -43,3 +43,7 @@ Schedule 6 inherits the charges of schedule 5 for existing operations.
 Guest compartment provisioning charges one unit per installed global descriptor using the
 selected manifest's descriptor count, in addition to the unchanged compartment charges.
 Iterator work is governed by the debit points specified in [Synchronous iterators](script-iterators.md).
+The [fixed binary view registry](script-binary-views.md) defines ArrayBuffer construction
+and its Uint8Array aliasing overload under this profile.
+
+The [Indexed Map development profile](script-map-profile.md) specifies a separate successor tuple.

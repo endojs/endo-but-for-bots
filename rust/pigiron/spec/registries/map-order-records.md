@@ -7,10 +7,10 @@ affects: [MAP-INDEX-1, MAP-WRITE-1, MAP-ITERATION-1, MAP-STATE-1, HEAP-RECORDS-1
 
 # Indexed Map checkpoint records
 
-A future Map iteration profile selects this record layout at a fresh administrative safe point.
-Profiles through 6 retain their artifact ABI, checkpoint formats, descriptors and Map records.
-A format 6 checkpoint opens with its original profile.
-The new profile neither changes existing checkpoints in place nor builds an index on wake.
+The [Indexed Map development profile](script-map-profile.md) selects this record layout
+at a fresh administrative safe point.
+Profiles through 6 retain their Map records.
+A format 6 checkpoint opens with its original profile and no index rebuild.
 Admission requires the profile's separate artifact, checkpoint, manifest and work schedule
 entries and the integration checks below.
 
@@ -71,7 +71,7 @@ Missing or malformed records on a required path fail through the engine or stora
 The validation is local to records used, with no index-wide integrity scan.
 
 To select a successor from a cursor, search the current generation using the order unit.
-For a cursor below the first ordinal, search from the beginning of the current generation.
+Search starting at the greater of the cursor's next ordinal and the current first ordinal.
 An iterator creation reads no masks.
 Each active next or forEach successor selection makes at most 31 mask reads and at most
 one selected order record and one selected point entry.
@@ -80,6 +80,35 @@ A replacement performs no mask reads or writes.
 An insertion or deletion reads and changes at most 16 masks.
 Retiring a generation changes only the Map wrapper in the guest operation.
 Charge the work specified in the profile even if no order records are read or written for clear.
+
+## Map Iterator records
+
+In Heap space the object metadata point has prefix `01` followed by the iterator ID.
+Its value consists of object kind byte `0b` followed by the iteration kind.
+Kind bytes `00`, `01` and `02` designate keys, values and entries respectively.
+Ordinary properties and any prototype overrides use the normal Heap points.
+The default prototype is the manifest's `MapIteratorPrototype`.
+
+The cursor point has prefix `13` followed by the same iterator ID.
+A completed cursor consists of byte `00` alone and has no source Map edge.
+An active cursor consists of byte `01`, the next ordinal to consider as u64, and the
+source Map's nonzero object identity as u64.
+Both fields are unsigned big-endian.
+Read at most 17 bytes and require the exact length for the state tag.
+An active cursor must refer to a branded Map and its next ordinal cannot exceed the
+Map's allocation frontier.
+A missing or malformed cursor or source fails through the engine or storage channel
+before dependent guest work.
+Formats through 6 reject the Map Iterator object kind.
+
+A fresh active cursor starts at ordinal zero.
+A successful selection of ordinal `p` advances the cursor to `p + 1`.
+The Map's insertion overflow rule ensures this addition fits in u64.
+When the cursor is below the current namespace's first ordinal, selection starts at
+that first ordinal without accessing the retired namespace.
+A step with no live successor replaces the cursor with the completed form.
+The completed form stays exhausted without further reads of the source Map.
+Stage cursor changes and allocations under the current delivery's rollback boundary.
 
 ## Integration checks
 

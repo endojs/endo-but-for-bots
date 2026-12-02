@@ -124,3 +124,5 @@ with the compatible execution profile before admission.
 
 [map]: https://262.ecma-international.org/16.0/#sec-map-objects
 [map-iterator]: https://262.ecma-international.org/16.0/#sec-map-iterator-objects
+
+The [Indexed Map development profile](script-map-profile.md) specifies admission and concrete work debits.
