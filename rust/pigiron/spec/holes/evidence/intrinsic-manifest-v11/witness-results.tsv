@@ -1,0 +1,13 @@
+variant	passed	assertion failures
+m-S09-witness	4	adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom
+m-S10-witness	4	adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom
+m-S11-witness	4	adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom
+m-S40-witness	4	adv-exact-query::property_names_retain_the_full_utf16_code_unit
+m-S41-witness	3	adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding,adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings
+m-S42-witness	4	adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding
+m-S43-witness	4	adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding
+m-S46-witness	4	adv-exact-query::symbol_names_reject_right_padding_and_leading_nul
+m-S47-witness	4	adv-exact-query::symbol_names_reject_right_padding_and_leading_nul
+m-S53-witness	4	adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings
+m-S54-witness	4	adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings
+original-witness	5	

@@ -1,0 +1,380 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "locked-realm-bootstrap-v11",
+    "replace": "locked-realm-bootstrap-v10",
+    "note": "Retain predecessor profile"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "Self(id.name())",
+    "replace": "if id.name() == \"Map\" { SET } else { Self(id.name()) }",
+    "note": "Map predecessor merges into Set"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "v10::intrinsic(self.name())",
+    "replace": "v10::intrinsic(if self == SET { \"Map\" } else { self.name() })",
+    "note": "Set incorrectly downcasts as Map"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": ".chain(set_objects())",
+    "replace": ".chain(set_objects().filter(|(id, _)| *id != SIZE))",
+    "note": "Omit canonical size getter ID"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "catalog().values().map(|(id, _)| *id).collect()",
+    "replace": "catalog().values().rev().map(|(id, _)| *id).collect()",
+    "note": "Reverse canonical order"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "catalog().get(name).map(|(id, _)| *id)",
+    "replace": "catalog().get(name.trim()).map(|(id, _)| *id)",
+    "note": "Trim instead of exact name lookup"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "catalog().get(name).map(|(id, _)| *id)",
+    "replace": "catalog().get(if name == \"Set.prototype.keys\" { VALUES.name() } else { name }).map(|(id, _)| *id)",
+    "note": "Admit keys alias as canonical"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "catalog().get(name).map(|(id, _)| *id)",
+    "replace": "catalog().get(if name == \"Set.prototype[@@iterator]\" { VALUES.name() } else { name }).map(|(id, _)| *id)",
+    "note": "Admit iterator alias as canonical"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "catalog().get(name).map(|(id, _)| *id)",
+    "replace": "catalog().get(name.trim_end_matches(' ')).map(|(id, _)| *id)",
+    "note": "Trim padding only on the right"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "catalog().get(name).map(|(id, _)| *id)",
+    "replace": "catalog().get(name.trim_start_matches('\\0')).map(|(id, _)| *id)",
+    "note": "Strip leading NUL pad"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "catalog().get(name).map(|(id, _)| *id)",
+    "replace": "catalog().get(name.strip_suffix(\"\\u{feff}\").unwrap_or(name)).map(|(id, _)| *id)",
+    "note": "Strip a terminal BOM"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "prototype: prior.prototype.map(Id::from_v10),",
+    "replace": "prototype: prior.prototype.map(|_| SET_PROTOTYPE),",
+    "note": "Corrupt inherited prototype edges"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "construct: prior.construct,",
+    "replace": "construct: prior.call,",
+    "note": "Copy inherited call into construct"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "prior\n                .own\n                .iter()",
+    "replace": "prior\n                .own\n                .iter().rev()",
+    "note": "Reverse predecessor descriptor order"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "key: own.key,",
+    "replace": "key: match own.key { Key::Symbol(_) => Key::String(\"symbol\"), name => name },",
+    "note": "Coerce inherited symbol keys to strings"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),\n                            writable,",
+    "replace": "value: lift_value(value),\n                            writable: false,",
+    "note": "Refreeze predecessor data flags"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v10),",
+    "replace": "get: set.map(Id::from_v10),",
+    "note": "Lose getter when no setter exists"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "v10::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v10::Value::NumberBits(_) => Value::NumberBits(0),",
+    "note": "Coalesce lifted number bits"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "v10::Value::Symbol(id) => Value::Symbol(id),",
+    "replace": "v10::Value::Symbol(_) => Value::Undefined,",
+    "note": "Lose predecessor symbol values"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "key,\n        enumerable: false,\n        configurable: false,\n        property: Property::Data",
+    "replace": "key,\n        enumerable: true,\n        configurable: false,\n        property: Property::Data",
+    "note": "Mark new frozen data enumerable"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "value,\n            writable: false,",
+    "replace": "value,\n            writable: true,",
+    "note": "Leave new data writable"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "get: Some(id),\n            set: None,",
+    "replace": "get: Some(id),\n            set: Some(id),",
+    "note": "Use getter for both accessor halves"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(prototype),\n        call,\n        construct,\n        extensible: false,",
+    "replace": "prototype: Some(prototype),\n        call,\n        construct,\n        extensible: true,",
+    "note": "Leave new objects extensible"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "Dispatch::Native,\n                Dispatch::Native,",
+    "replace": "Dispatch::Native,\n                Dispatch::Absent,",
+    "note": "Make Set call-only"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "data(\"length\", Value::NumberBits(0.0_f64.to_bits())),",
+    "replace": "data(\"length\", Value::NumberBits((-0.0_f64).to_bits())),",
+    "note": "Use negative zero for Set length"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "getter(symbol_key(\"species\"), SPECIES),",
+    "replace": "getter(symbol_key(\"species\"), SIZE),",
+    "note": "Point species at size"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "data(\"keys\", Value::Object(VALUES)),",
+    "replace": "data(\"keys\", Value::Object(ENTRIES)),",
+    "note": "Keys alias points to entries"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "frozen_data(symbol_key(\"iterator\"), Value::Object(VALUES)),",
+    "replace": "frozen_data(symbol_key(\"iterator\"), Value::Object(ENTRIES)),",
+    "note": "Iterator alias points to entries"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "data(\"entries\", Value::Object(ENTRIES)),",
+    "replace": "data(\"entries\", Value::Object(VALUES)),",
+    "note": "Conflate entries and values"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "getter(Key::String(\"size\"), SIZE),",
+    "replace": "data(\"size\", Value::Object(SIZE)),",
+    "note": "Expose size as data descriptor"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "frozen_data(tag, Value::String(\"Set Iterator\")),",
+    "replace": "frozen_data(tag, Value::String(\"SetIterator\")),",
+    "note": "Lose tag separator space"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "data(\"next\", Value::Object(NEXT)),",
+    "replace": "data(\"next\", Value::Object(inherited_id(\"MapIteratorPrototype.next\"))),",
+    "note": "Reuse Map iterator next"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "iterator_prototype,\n                Dispatch::Absent,",
+    "replace": "object_prototype,\n                Dispatch::Absent,",
+    "note": "Set iterator extends Object"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "data(\"clear\", Value::Object(CLEAR)),",
+    "replace": "data(\"clear\", Value::Object(CLEAR)),\n                    data(\"union\", Value::Object(ENTRIES)),",
+    "note": "Admit ES2025 union prematurely"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "(FOR_EACH, \"forEach\", 1.0),",
+    "replace": "(FOR_EACH, \"forEach\", 2.0),",
+    "note": "Count optional forEach argument"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "function_prototype,\n                    Dispatch::Native,\n                    Dispatch::Absent,",
+    "replace": "function_prototype,\n                    Dispatch::Native,\n                    Dispatch::Native,",
+    "note": "Make new methods constructible"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "id.as_v10().and_then(v10::scalar_slot)",
+    "replace": "id.as_v10().and_then(v10::scalar_slot).or_else(|| if id == SET_PROTOTYPE { Some(ScalarSlot::NumberData(0)) } else { None })",
+    "note": "Give Set prototype scalar metadata"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "id.as_v10().and_then(v10::scalar_slot)",
+    "replace": "id.as_v10().and_then(v10::scalar_slot).map(|slot| match slot { ScalarSlot::BooleanData(b) => ScalarSlot::BooleanData(!b), other => other })",
+    "note": "Invert lifted Boolean slot"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "id.as_v10().and_then(v10::scalar_slot)",
+    "replace": "id.as_v10().and_then(v10::scalar_slot).filter(|slot| !matches!(slot, ScalarSlot::NumberData(_)))",
+    "note": "Drop predecessor number slots"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "text.encode_utf16().eq(units.iter().copied())",
+    "replace": "text.encode_utf16().eq(units.iter().map(|unit| unit & 0xff))",
+    "note": "Truncate UTF-16 query units at an ASCII bridge"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "text.encode_utf16().eq(units.iter().copied())",
+    "replace": "text.encode_utf16().eq(units.strip_prefix(&[0]).unwrap_or(units).iter().copied())",
+    "note": "Permit a leading NUL code unit"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "exact_utf16(text, key)))",
+    "replace": "exact_utf16(text, if id.as_v10().is_some() { key.strip_suffix(&[0]).unwrap_or(key) } else { key })))",
+    "note": "Legacy path accepts NUL terminated keys"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "exact_utf16(text, key)))",
+    "replace": "(exact_utf16(text, key) || (id.as_v10().is_some() && String::from_utf16_lossy(key).trim() == text))))",
+    "note": "Legacy path trims decoded whitespace"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "own.key == Key::Symbol(key)",
+    "replace": "own.key == Key::Symbol(if key.name() == \"iterator\" { v10::symbol(\"toStringTag\").unwrap() } else { key })",
+    "note": "Iterator symbol dispatches to tag lookup"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "v10::symbols()",
+    "replace": "&v10::symbols()[1..]",
+    "note": "Omit the first shared symbol"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "v10::symbol(name)\n}",
+    "replace": "v10::symbol(name.trim_end_matches(' '))\n}",
+    "note": "Trim right padding in bare symbol lookup"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "v10::symbol(name)\n}",
+    "replace": "v10::symbol(name.trim_start_matches('\\0'))\n}",
+    "note": "Strip leading NUL in bare symbol lookup"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "CompartmentConstructor => GlobalValue::CompartmentConstructor",
+    "replace": "CompartmentConstructor => GlobalValue::CompartmentGlobal",
+    "note": "Collapse special constructor recipe into global object recipe"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "            string,\n            Global",
+    "replace": "            string + 1,\n            Global",
+    "note": "Insert Set after String"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(SET)),",
+    "replace": "value: GlobalValue::Static(Value::Object(SET_PROTOTYPE)),",
+    "note": "Install Set.prototype under Set"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(SET)),\n                writable: false,",
+    "replace": "value: GlobalValue::Static(Value::Object(SET)),\n                writable: true,",
+    "note": "Install a writable Set global"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "find": "exact_utf16(SET.name(), name) || v10::is_protected(name)",
+    "replace": "exact_utf16(SET.name(), name)",
+    "note": "Drop predecessor protected names"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "find": "exact_utf16(SET.name(), name) || v10::is_protected(name)",
+    "replace": "exact_utf16(SET.name(), name) || v10::is_protected(name.strip_prefix(&[0]).unwrap_or(name))",
+    "note": "Compatibility branch strips predecessor leading NUL"
+  },
+  {
+    "id": "S54",
+    "file": "src/lib.rs",
+    "find": "exact_utf16(SET.name(), name) || v10::is_protected(name)",
+    "replace": "exact_utf16(SET.name(), name) || v10::is_protected(name) || name == [0xff33, 0xff45, 0xff54]",
+    "note": "Width-fold fullwidth Set spelling"
+  }
+]

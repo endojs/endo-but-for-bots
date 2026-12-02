@@ -1,0 +1,350 @@
+{
+  "m-S09-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S10-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S11-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S40-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S41-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "assertion",
+        "error": ""
+      }
+    ]
+  },
+  "m-S42-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S43-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S46-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S47-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "assertion",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  },
+  "m-S53-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "assertion",
+        "error": ""
+      }
+    ]
+  },
+  "m-S54-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "assertion",
+        "error": ""
+      }
+    ]
+  },
+  "original-witness": {
+    "results": [
+      {
+        "name": "adv-exact-query::intrinsic_names_reject_right_padding_leading_nul_and_trailing_bom",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_retain_the_full_utf16_code_unit",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::property_names_reject_leading_nul_and_predecessor_padding",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::symbol_names_reject_right_padding_and_leading_nul",
+        "outcome": "pass",
+        "error": ""
+      },
+      {
+        "name": "adv-exact-query::protected_names_reject_leading_nul_and_fullwidth_spellings",
+        "outcome": "pass",
+        "error": ""
+      }
+    ]
+  }
+}

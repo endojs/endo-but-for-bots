@@ -1,0 +1,756 @@
+{
+  "implHash": "d6a50adc4d1ba593452322e42190be4235bf3f17b45896662626747f1330e14c",
+  "checkHash": "02e92d82817da9ce90ceb94f9ba3922d02d2e200edcabd0ab32a43b8dbc53ce5",
+  "baselineMs": 4383,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "locked-realm-bootstrap-v11",
+      "replacement": "locked-realm-bootstrap-v10",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge"
+      ],
+      "class": null,
+      "note": "Retain predecessor profile"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 21,
+      "op": "extra",
+      "original": "Self(id.name())",
+      "replacement": "if id.name() == \"Map\" { SET } else { Self(id.name()) }",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge",
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Map predecessor merges into Set"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 25,
+      "op": "extra",
+      "original": "v10::intrinsic(self.name())",
+      "replacement": "v10::intrinsic(if self == SET { \"Map\" } else { self.name() })",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge"
+      ],
+      "class": null,
+      "note": "Set incorrectly downcasts as Map"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "v10::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "v10::Value::NumberBits(_) => Value::NumberBits(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly",
+        "global_order_flags_and_protected_names"
+      ],
+      "class": null,
+      "note": "Coalesce lifted number bits"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 97,
+      "op": "extra",
+      "original": "v10::Value::Symbol(id) => Value::Symbol(id),",
+      "replacement": "v10::Value::Symbol(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Lose predecessor symbol values"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "prototype: prior.prototype.map(Id::from_v10),",
+      "replacement": "prototype: prior.prototype.map(|_| SET_PROTOTYPE),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Corrupt inherited prototype edges"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "construct: prior.construct,",
+      "replacement": "construct: prior.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Copy inherited call into construct"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 110,
+      "op": "extra",
+      "original": "prior\n                .own\n                .iter()",
+      "replacement": "prior\n                .own\n                .iter().rev()",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Reverse predecessor descriptor order"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "key: own.key,",
+      "replacement": "key: match own.key { Key::Symbol(_) => Key::String(\"symbol\"), name => name },",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Coerce inherited symbol keys to strings"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "value: lift_value(value),\n                            writable,",
+      "replacement": "value: lift_value(value),\n                            writable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V11-SHAPE-1 preserves the fixed v10 graph. All predecessor own data descriptors already have writable=false, as the exhaustive predecessor surface comparison confirms."
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v10),",
+      "replacement": "get: set.map(Id::from_v10),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Lose getter when no setter exists"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "key,\n        enumerable: false,\n        configurable: false,\n        property: Property::Data",
+      "replacement": "key,\n        enumerable: true,\n        configurable: false,\n        property: Property::Data",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Mark new frozen data enumerable"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 139,
+      "op": "extra",
+      "original": "value,\n            writable: false,",
+      "replacement": "value,\n            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Leave new data writable"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 155,
+      "op": "extra",
+      "original": "get: Some(id),\n            set: None,",
+      "replacement": "get: Some(id),\n            set: Some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Use getter for both accessor halves"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "prototype: Some(prototype),\n        call,\n        construct,\n        extensible: false,",
+      "replacement": "prototype: Some(prototype),\n        call,\n        construct,\n        extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Leave new objects extensible"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "Dispatch::Native,\n                Dispatch::Native,",
+      "replacement": "Dispatch::Native,\n                Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Make Set call-only"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "data(\"length\", Value::NumberBits(0.0_f64.to_bits())),",
+      "replacement": "data(\"length\", Value::NumberBits((-0.0_f64).to_bits())),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Use negative zero for Set length"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "getter(symbol_key(\"species\"), SPECIES),",
+      "replacement": "getter(symbol_key(\"species\"), SIZE),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Point species at size"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "data(\"clear\", Value::Object(CLEAR)),",
+      "replacement": "data(\"clear\", Value::Object(CLEAR)),\n                    data(\"union\", Value::Object(ENTRIES)),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces",
+        "exact_own_lookup_and_aliases"
+      ],
+      "class": null,
+      "note": "Admit ES2025 union prematurely"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "data(\"entries\", Value::Object(ENTRIES)),",
+      "replacement": "data(\"entries\", Value::Object(VALUES)),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces",
+        "exact_own_lookup_and_aliases"
+      ],
+      "class": null,
+      "note": "Conflate entries and values"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 214,
+      "op": "extra",
+      "original": "data(\"keys\", Value::Object(VALUES)),",
+      "replacement": "data(\"keys\", Value::Object(ENTRIES)),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces",
+        "exact_own_lookup_and_aliases"
+      ],
+      "class": null,
+      "note": "Keys alias points to entries"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 215,
+      "op": "extra",
+      "original": "getter(Key::String(\"size\"), SIZE),",
+      "replacement": "data(\"size\", Value::Object(SIZE)),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Expose size as data descriptor"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 217,
+      "op": "extra",
+      "original": "frozen_data(symbol_key(\"iterator\"), Value::Object(VALUES)),",
+      "replacement": "frozen_data(symbol_key(\"iterator\"), Value::Object(ENTRIES)),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces",
+        "exact_own_lookup_and_aliases"
+      ],
+      "class": null,
+      "note": "Iterator alias points to entries"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "iterator_prototype,\n                Dispatch::Absent,",
+      "replacement": "object_prototype,\n                Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Set iterator extends Object"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 229,
+      "op": "extra",
+      "original": "data(\"next\", Value::Object(NEXT)),",
+      "replacement": "data(\"next\", Value::Object(inherited_id(\"MapIteratorPrototype.next\"))),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Reuse Map iterator next"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 230,
+      "op": "extra",
+      "original": "frozen_data(tag, Value::String(\"Set Iterator\")),",
+      "replacement": "frozen_data(tag, Value::String(\"SetIterator\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Lose tag separator space"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "extra",
+      "original": "(FOR_EACH, \"forEach\", 1.0),",
+      "replacement": "(FOR_EACH, \"forEach\", 2.0),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Count optional forEach argument"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 253,
+      "op": "extra",
+      "original": "function_prototype,\n                    Dispatch::Native,\n                    Dispatch::Absent,",
+      "replacement": "function_prototype,\n                    Dispatch::Native,\n                    Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Make new methods constructible"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 273,
+      "op": "extra",
+      "original": ".chain(set_objects())",
+      "replacement": ".chain(set_objects().filter(|(id, _)| *id != SIZE))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge",
+        "new_objects_and_native_function_surfaces",
+        "all_object_symbol_descriptor_and_recipe_edges_close"
+      ],
+      "class": null,
+      "note": "Omit canonical size getter ID"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "catalog().values().map(|(id, _)| *id).collect()",
+      "replacement": "catalog().values().rev().map(|(id, _)| *id).collect()",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge"
+      ],
+      "class": null,
+      "note": "Reverse canonical order"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "catalog().get(name).map(|(id, _)| *id)",
+      "replacement": "catalog().get(name.trim()).map(|(id, _)| *id)",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge"
+      ],
+      "class": null,
+      "note": "Trim instead of exact name lookup"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "catalog().get(name).map(|(id, _)| *id)",
+      "replacement": "catalog().get(if name == \"Set.prototype.keys\" { VALUES.name() } else { name }).map(|(id, _)| *id)",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge"
+      ],
+      "class": null,
+      "note": "Admit keys alias as canonical"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "catalog().get(name).map(|(id, _)| *id)",
+      "replacement": "catalog().get(if name == \"Set.prototype[@@iterator]\" { VALUES.name() } else { name }).map(|(id, _)| *id)",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_bridge"
+      ],
+      "class": null,
+      "note": "Admit iterator alias as canonical"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "catalog().get(name).map(|(id, _)| *id)",
+      "replacement": "catalog().get(name.trim_end_matches(' ')).map(|(id, _)| *id)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-ID-1 exact name: intrinsic(\"Set \") wrongly returns Set."
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "catalog().get(name).map(|(id, _)| *id)",
+      "replacement": "catalog().get(name.trim_start_matches('\\0')).map(|(id, _)| *id)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-ID-1 exact name: intrinsic(\"\\0Set\") wrongly returns Set."
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "catalog().get(name).map(|(id, _)| *id)",
+      "replacement": "catalog().get(name.strip_suffix(\"\\u{feff}\").unwrap_or(name)).map(|(id, _)| *id)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-ID-1 exact name: intrinsic(\"Set\\u{feff}\") wrongly returns Set."
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 296,
+      "op": "extra",
+      "original": "id.as_v10().and_then(v10::scalar_slot)",
+      "replacement": "id.as_v10().and_then(v10::scalar_slot).or_else(|| if id == SET_PROTOTYPE { Some(ScalarSlot::NumberData(0)) } else { None })",
+      "outcome": "killed",
+      "killedBy": [
+        "new_objects_and_native_function_surfaces"
+      ],
+      "class": null,
+      "note": "Give Set prototype scalar metadata"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 296,
+      "op": "extra",
+      "original": "id.as_v10().and_then(v10::scalar_slot)",
+      "replacement": "id.as_v10().and_then(v10::scalar_slot).map(|slot| match slot { ScalarSlot::BooleanData(b) => ScalarSlot::BooleanData(!b), other => other })",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Invert lifted Boolean slot"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 296,
+      "op": "extra",
+      "original": "id.as_v10().and_then(v10::scalar_slot)",
+      "replacement": "id.as_v10().and_then(v10::scalar_slot).filter(|slot| !matches!(slot, ScalarSlot::NumberData(_)))",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_slots_lift_exactly"
+      ],
+      "class": null,
+      "note": "Drop predecessor number slots"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 300,
+      "op": "extra",
+      "original": "text.encode_utf16().eq(units.iter().copied())",
+      "replacement": "text.encode_utf16().eq(units.iter().map(|unit| unit & 0xff))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-SHAPE-1 exact UTF-16: Set own lookup for [0x016c,0x65,0x6e,0x67,0x74,0x68] wrongly returns length."
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 300,
+      "op": "extra",
+      "original": "text.encode_utf16().eq(units.iter().copied())",
+      "replacement": "text.encode_utf16().eq(units.strip_prefix(&[0]).unwrap_or(units).iter().copied())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-SHAPE-1 exact UTF-16: Set own lookup for \"\\0length\" wrongly returns length. The shared matcher also affects Set protection."
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "exact_utf16(text, key)))",
+      "replacement": "exact_utf16(text, if id.as_v10().is_some() { key.strip_suffix(&[0]).unwrap_or(key) } else { key })))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-SHAPE-1 preserves predecessor query semantics: Object own lookup for \"length\\0\" wrongly returns length."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "exact_utf16(text, key)))",
+      "replacement": "(exact_utf16(text, key) || (id.as_v10().is_some() && String::from_utf16_lossy(key).trim() == text))))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-SHAPE-1 preserves predecessor query semantics: Object own lookup for \" length\" wrongly returns length."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 316,
+      "op": "extra",
+      "original": "own.key == Key::Symbol(key)",
+      "replacement": "own.key == Key::Symbol(if key.name() == \"iterator\" { v10::symbol(\"toStringTag\").unwrap() } else { key })",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_lookup_and_aliases"
+      ],
+      "class": null,
+      "note": "Iterator symbol dispatches to tag lookup"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "v10::symbols()",
+      "replacement": "&v10::symbols()[1..]",
+      "outcome": "killed",
+      "killedBy": [
+        "symbol_catalog_has_exact_bare_names_and_identities",
+        "all_object_symbol_descriptor_and_recipe_edges_close"
+      ],
+      "class": null,
+      "note": "Omit the first shared symbol"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 324,
+      "op": "extra",
+      "original": "v10::symbol(name)\n}",
+      "replacement": "v10::symbol(name.trim_end_matches(' '))\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-SHAPE-1 preserves exact predecessor symbol lookup: symbol(\"species \") wrongly returns species."
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 324,
+      "op": "extra",
+      "original": "v10::symbol(name)\n}",
+      "replacement": "v10::symbol(name.trim_start_matches('\\0'))\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-SHAPE-1 preserves exact predecessor symbol lookup: symbol(\"\\0species\") wrongly returns species."
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "extra",
+      "original": "CompartmentConstructor => GlobalValue::CompartmentConstructor",
+      "replacement": "CompartmentConstructor => GlobalValue::CompartmentGlobal",
+      "outcome": "killed",
+      "killedBy": [
+        "global_order_flags_and_protected_names"
+      ],
+      "class": null,
+      "note": "Collapse special constructor recipe into global object recipe"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 351,
+      "op": "extra",
+      "original": "            string,\n            Global",
+      "replacement": "            string + 1,\n            Global",
+      "outcome": "killed",
+      "killedBy": [
+        "global_order_flags_and_protected_names"
+      ],
+      "class": null,
+      "note": "Insert Set after String"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 354,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(SET)),",
+      "replacement": "value: GlobalValue::Static(Value::Object(SET_PROTOTYPE)),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_order_flags_and_protected_names"
+      ],
+      "class": null,
+      "note": "Install Set.prototype under Set"
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 354,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(SET)),\n                writable: false,",
+      "replacement": "value: GlobalValue::Static(Value::Object(SET)),\n                writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_order_flags_and_protected_names"
+      ],
+      "class": null,
+      "note": "Install a writable Set global"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 366,
+      "op": "extra",
+      "original": "exact_utf16(SET.name(), name) || v10::is_protected(name)",
+      "replacement": "exact_utf16(SET.name(), name)",
+      "outcome": "killed",
+      "killedBy": [
+        "global_order_flags_and_protected_names"
+      ],
+      "class": null,
+      "note": "Drop predecessor protected names"
+    },
+    {
+      "id": "S53",
+      "file": "src/lib.rs",
+      "line": 366,
+      "op": "extra",
+      "original": "exact_utf16(SET.name(), name) || v10::is_protected(name)",
+      "replacement": "exact_utf16(SET.name(), name) || v10::is_protected(name.strip_prefix(&[0]).unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-GLOBALS-1 preserves exact predecessor protection: UTF-16 \"\\0Array\" wrongly reports protected."
+    },
+    {
+      "id": "S54",
+      "file": "src/lib.rs",
+      "line": 366,
+      "op": "extra",
+      "original": "exact_utf16(SET.name(), name) || v10::is_protected(name)",
+      "replacement": "exact_utf16(SET.name(), name) || v10::is_protected(name) || name == [0xff33, 0xff45, 0xff54]",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V11-GLOBALS-1 reserves exact Set: UTF-16 [0xff33,0xff45,0xff54] wrongly reports protected."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
