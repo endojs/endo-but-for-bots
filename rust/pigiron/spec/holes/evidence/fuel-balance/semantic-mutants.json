@@ -16,9 +16,9 @@
   {
     "id": "S03",
     "file": "src/lib.rs",
-    "find": "if charge > *remaining {",
-    "replace": "if (charge as u32) > (*remaining as u32) {",
-    "note": "Truncate inputs before comparing"
+    "find": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+    "replace": "if (charge as u32) > (*remaining as u32) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Truncate inputs before comparing; wrapping subtraction isolates the comparison from checked-build panics"
   },
   {
     "id": "S04",
@@ -292,5 +292,19 @@
     "find": "return false;",
     "replace": "if *remaining != 0 && charge - *remaining == 2 { *remaining = 0; }\n        return false;",
     "note": "A two-credit shortfall bug clears the balance on refusal"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "let high = (*remaining >> 32) - (charge >> 32);\n    let low = (*remaining as u32).wrapping_sub(charge as u32);\n    *remaining = (high << 32) | u64::from(low);",
+    "note": "Omit the borrow from the low limb when reconstructing a split-word difference"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+    "replace": "if (charge as f64) > (*remaining as f64) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Compare rounded binary64 values before an integer debit"
   }
 ]

@@ -1,0 +1,28 @@
+[package]
+name = "pigiron"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+native-sqlite = ["dep:rusqlite"]
+conformance-cli = ["dep:serde_json"]
+
+[dependencies]
+pigiron-fuel-balance = { path = "gen/fuel-balance" }
+serde_json = { version = "1", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite = { version = "=0.31.0", features = ["bundled", "backup"], optional = true }
+
+[[bin]]
+name = "pigiron-test262"
+path = "conformance/bin.rs"
+required-features = ["conformance-cli"]
+
+[lints.rust]
+unsafe_code = "forbid"

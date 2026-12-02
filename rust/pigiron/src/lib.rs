@@ -1,0 +1,13 @@
+#![forbid(unsafe_code)]
+
+//! PigIron's incremental implementation of the reviewed VM contracts.
+pub mod artifact;
+pub mod compiler;
+pub mod heap;
+pub mod program_wire;
+pub mod vm;
+pub mod store;
+pub mod syntax;
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub mod sqlite;

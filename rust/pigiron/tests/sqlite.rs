@@ -1,0 +1,271 @@
+#![forbid(unsafe_code)]
+#![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+
+use pigiron::sqlite::{
+    Change, NextHead, Output, PointKey, Publication, Reconciliation, Space, SqliteStore,
+};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static SERIAL: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "pigiron-sqlite-{}-{}",
+                std::process::id(),
+                SERIAL.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("create fixture: {e}"),
+            }
+        }
+    }
+
+    fn open(&self) -> SqliteStore {
+        SqliteStore::open(self.0.join("fixture.sqlite")).unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn next(revision: &str) -> NextHead {
+    NextHead {
+        revision: revision.into(),
+        format_version: "1".into(),
+        consumer: vec![9],
+    }
+}
+
+fn key(id: u32) -> PointKey {
+    PointKey {
+        space: Space::Heap,
+        key: id.to_be_bytes().to_vec(),
+    }
+}
+
+fn output(byte: u8) -> Output {
+    Output {
+        tag: 37,
+        payload: vec![byte],
+    }
+}
+
+// STORE-COMMIT-1, STORE-FAILURE-1, TURN-EFFECT-1
+#[test]
+fn rollback_one_delivery_then_reopen_with_ordered_outputs() {
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    group.begin_delivery().unwrap();
+    group
+        .stage(&[Change::Put(key(1), vec![1])], &[output(0xaa)])
+        .unwrap();
+    group.finish_delivery().unwrap();
+    group.begin_delivery().unwrap();
+    group
+        .stage(&[Change::Put(key(1), vec![2])], &[output(0xbb)])
+        .unwrap();
+    assert_eq!(fixture.open().snapshot().unwrap(), None);
+    group.discard_delivery().unwrap();
+    assert_eq!(group.read(&[key(1)]).unwrap(), [Some(vec![1])]);
+    group.begin_delivery().unwrap();
+    group
+        .stage(&[Change::Put(key(1), vec![3])], &[output(0xcc)])
+        .unwrap();
+    group.finish_delivery().unwrap();
+    assert!(matches!(
+        group.commit(next("r1"), &[]),
+        Publication::Committed(_)
+    ));
+    drop(store);
+    let reopened = fixture.open();
+    let head = reopened.snapshot().unwrap().unwrap();
+    assert_eq!(head.frontier, "2");
+    assert_eq!(
+        reopened.read(&head, &[key(1), key(2), key(1)]).unwrap(),
+        [Some(vec![3]), None, Some(vec![3])]
+    );
+    let batch = reopened.batch(&head, "r1").unwrap().unwrap();
+    assert_eq!(
+        batch
+            .iter()
+            .map(|r| (&r.revision, r.ordinal, r.tag, r.payload.as_slice()))
+            .collect::<Vec<_>>(),
+        [
+            (&head.revision, 0, 37, &[0xaa][..]),
+            (&head.revision, 1, 37, &[0xcc][..])
+        ]
+    );
+    assert!(matches!(
+        reopened.reconcile(None, "r1", true),
+        Reconciliation::Committed(_)
+    ));
+    assert_eq!(
+        reopened.reconcile(Some("r1"), "r2", false),
+        Reconciliation::Unresolved
+    );
+    let group = reopened.begin(Some("r1")).unwrap();
+    assert!(matches!(
+        group.commit(next("r2"), &["r1".into()]),
+        Publication::Committed(_)
+    ));
+    let head = reopened.snapshot().unwrap().unwrap();
+    assert!(reopened.batch(&head, "r1").unwrap().is_none());
+}
+
+// STORE-POINT-LOOKUP-1. This lower-level fixture measures record traffic and SQLite
+// statement counters. The end-to-end WAKE budget additionally covers the guest Map index.
+#[test]
+fn cold_sqlite_point_read_at_two_scales() {
+    if let Some(path) = std::env::var_os("PIGIRON_POINT_FIXTURE") {
+        let n: u32 = std::env::var("PIGIRON_RECORD_COUNT")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let id: u32 = std::env::var("PIGIRON_LOOKUP_KEY")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let cold = SqliteStore::open(path).unwrap();
+        let snapshot = cold.snapshot().unwrap().unwrap();
+        let rows = cold.read(&snapshot, &[key(id)]).unwrap();
+        let value = (id < n).then(|| id.to_le_bytes().to_vec());
+        assert_eq!(rows.as_slice(), std::slice::from_ref(&value));
+        let mut group = cold.begin(Some(&snapshot.revision)).unwrap();
+        group.begin_delivery().unwrap();
+        let changes = value
+            .as_ref()
+            .map(|bytes| Change::Put(key(id), bytes.clone()));
+        group
+            .stage(changes.as_slice(), &[output(u8::from(value.is_some()))])
+            .unwrap();
+        group.finish_delivery().unwrap();
+        let marker = id.to_string();
+        assert!(matches!(
+            group.commit(next(&marker), &[]),
+            Publication::Committed(_)
+        ));
+        let head = cold.snapshot().unwrap().unwrap();
+        let batch = cold.batch(&head, &marker).unwrap().unwrap();
+        assert_eq!(batch[0].payload, [u8::from(value.is_some())]);
+        let work = cold.work();
+        assert_eq!(work.fullscan_steps, 0);
+        assert!(work.read_records <= 16, "{n} records, counters {work:?}");
+        assert!(work.read_bytes <= 1024, "{n} records, counters {work:?}");
+        assert!(work.vm_steps < 1024, "{n} records, counters {work:?}");
+        return;
+    }
+    for n in [1024u32, 1_000_000] {
+        let fixture = Fixture::new();
+        let store = fixture.open();
+        let mut group = store.begin(None).unwrap();
+        for start in (0..n).step_by(4096) {
+            let changes = (start..(start + 4096).min(n))
+                .map(|id| Change::Put(key(id), id.to_le_bytes().to_vec()))
+                .collect::<Vec<_>>();
+            group.stage_group(&changes).unwrap();
+        }
+        assert!(matches!(
+            group.commit(next("seed"), &[]),
+            Publication::Committed(_)
+        ));
+        drop(store);
+        for id in [n / 3, n + 1] {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "cold_sqlite_point_read_at_two_scales"])
+                .env("PIGIRON_POINT_FIXTURE", fixture.0.join("fixture.sqlite"))
+                .env("PIGIRON_RECORD_COUNT", n.to_string())
+                .env("PIGIRON_LOOKUP_KEY", id.to_string())
+                .status()
+                .unwrap();
+            assert!(status.success(), "cold lookup child failed at size {n}");
+        }
+    }
+}
+
+// STORE-COMPATIBILITY-1
+#[test]
+fn future_format_is_recognized_before_v1_schema_validation() {
+    use pigiron::sqlite::StoreErrorKind;
+    let fixture = Fixture::new();
+    drop(fixture.open());
+    let path = fixture.0.join("fixture.sqlite");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '2'",
+    )
+    .unwrap();
+    drop(conn);
+    assert_eq!(
+        SqliteStore::open(&path).err().unwrap().kind,
+        StoreErrorKind::UnsupportedFormat
+    );
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("UPDATE pigiron_meta SET version = '1'")
+        .unwrap();
+    drop(conn);
+    assert_eq!(
+        SqliteStore::open(&path).err().unwrap().kind,
+        StoreErrorKind::Corrupt
+    );
+}
+
+// SQLITE-TRANSACTIONS-1, STORE-FAILURE-1: exit without unwinding at either side of COMMIT.
+#[test]
+fn process_loss_on_each_side_of_publication() {
+    const DATABASE: &str = "PIGIRON_CRASH_TEST_DATABASE";
+    if let Some(path) = std::env::var_os(DATABASE) {
+        let store = SqliteStore::open(path).unwrap();
+        let mut group = store.begin(None).unwrap();
+        group.begin_delivery().unwrap();
+        group
+            .stage(&[Change::Put(key(1), vec![99])], &[output(17)])
+            .unwrap();
+        group.finish_delivery().unwrap();
+        if std::env::var_os("PIGIRON_CRASH_AFTER_COMMIT").is_some() {
+            assert!(matches!(
+                group.commit(next("attempt"), &[]),
+                Publication::Committed(_)
+            ));
+        }
+        std::process::exit(17);
+    }
+    for commit in [false, true] {
+        let fixture = Fixture::new();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", "process_loss_on_each_side_of_publication"])
+            .env(DATABASE, fixture.0.join("fixture.sqlite"))
+            .env_remove("PIGIRON_CRASH_AFTER_COMMIT");
+        if commit {
+            child.env("PIGIRON_CRASH_AFTER_COMMIT", "1");
+        }
+        assert_eq!(child.status().unwrap().code(), Some(17));
+        let store = fixture.open();
+        if commit {
+            let head = store.snapshot().unwrap().unwrap();
+            assert_eq!(head.frontier, "1");
+            assert_eq!(store.read(&head, &[key(1)]).unwrap(), [Some(vec![99])]);
+            assert_eq!(
+                store.batch(&head, "attempt").unwrap().unwrap()[0].payload,
+                [17]
+            );
+        } else {
+            assert!(store.snapshot().unwrap().is_none());
+            assert_eq!(
+                store.reconcile(None, "attempt", true),
+                Reconciliation::Unpublished
+            );
+        }
+    }
+}

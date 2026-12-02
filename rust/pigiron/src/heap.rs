@@ -1,0 +1,343 @@
+//! Point-addressed guest records staged in the active checkpoint group.
+
+mod bytes;
+mod map;
+mod value;
+
+pub use bytes::Uint8View;
+pub use value::{decode_value, encode_value, Native, ObjectId, Value};
+
+use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectKind {
+    Ordinary,
+    Map,
+    Array,
+    Function,
+    Uint8Array,
+    ArrayBuffer,
+}
+
+#[derive(Clone, Copy)]
+enum Object {
+    Ordinary,
+    Map { size: u64, next_ordinal: u64 },
+    Array(u32),
+    Function,
+    Uint8Array(Uint8View),
+    ArrayBuffer(u32),
+}
+
+impl Object {
+    fn kind(self) -> ObjectKind {
+        match self {
+            Self::Ordinary => ObjectKind::Ordinary,
+            Self::Map { .. } => ObjectKind::Map,
+            Self::Array(_) => ObjectKind::Array,
+            Self::Function => ObjectKind::Function,
+            Self::Uint8Array(_) => ObjectKind::Uint8Array,
+            Self::ArrayBuffer(_) => ObjectKind::ArrayBuffer,
+        }
+    }
+
+    fn encode(self) -> Vec<u8> {
+        match self {
+            Self::Ordinary => vec![1],
+            Self::Map { size, next_ordinal } => {
+                let mut record = vec![2];
+                record.extend(size.to_be_bytes());
+                record.extend(next_ordinal.to_be_bytes());
+                record
+            }
+            Self::Array(length) => tagged(3, length.to_be_bytes()),
+            Self::Function => vec![4],
+            Self::Uint8Array(view) => {
+                let mut record = tagged(5, view.buffer.to_bytes());
+                record.extend(view.offset.to_be_bytes());
+                record.extend(view.length.to_be_bytes());
+                record
+            }
+            Self::ArrayBuffer(length) => tagged(6, length.to_be_bytes()),
+        }
+    }
+
+    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        match record {
+            [1] => Ok(Self::Ordinary),
+            [2, rest @ ..] if rest.len() == 16 => {
+                let size = u64_record(&rest[..8])?;
+                let next_ordinal = u64_record(&rest[8..])?;
+                if size > next_ordinal {
+                    return Err(corrupt("Map size exceeds allocated positions"));
+                }
+                Ok(Self::Map { size, next_ordinal })
+            }
+            [3, rest @ ..] => Ok(Self::Array(u32_record(rest)?)),
+            [4] => Ok(Self::Function),
+            [5, rest @ ..] if rest.len() == 16 => {
+                let buffer = ObjectId::read(&rest[..8])?;
+                let offset = u32_record(&rest[8..12])?;
+                let length = u32_record(&rest[12..])?;
+                offset
+                    .checked_add(length)
+                    .ok_or_else(|| corrupt("invalid byte view range"))?;
+                Ok(Self::Uint8Array(Uint8View {
+                    buffer,
+                    offset,
+                    length,
+                }))
+            }
+            [6, rest @ ..] => Ok(Self::ArrayBuffer(u32_record(rest)?)),
+            _ => Err(corrupt("invalid object metadata")),
+        }
+    }
+}
+
+/// Borrow a checkpoint group while doing point operations in one staging scope.
+/// Drop this borrow before finishing or rolling back the delivery.
+pub struct Heap<'a, G> {
+    group: &'a mut G,
+    initialization: bool,
+    last_allocated: Option<u64>,
+}
+
+impl<'a, G: StoreGroup> Heap<'a, G> {
+    pub fn new(group: &'a mut G) -> Self {
+        Self {
+            group,
+            initialization: false,
+            last_allocated: None,
+        }
+    }
+
+    /// In the group staging scope, allocations leave the delivery frontier unchanged.
+    pub fn for_initialization(group: &'a mut G) -> Self {
+        Self {
+            group,
+            initialization: true,
+            last_allocated: None,
+        }
+    }
+
+    pub fn group(&mut self) -> &mut G {
+        // The caller may change the staging scope or allocation record directly.
+        self.last_allocated = None;
+        self.group
+    }
+
+    pub fn allocate(&mut self, kind: ObjectKind) -> Result<ObjectId, StoreError> {
+        let object = match kind {
+            ObjectKind::Ordinary => Object::Ordinary,
+            ObjectKind::Map => Object::Map {
+                size: 0,
+                next_ordinal: 0,
+            },
+            ObjectKind::Array => Object::Array(0),
+            ObjectKind::Function => Object::Function,
+            ObjectKind::Uint8Array => return self.allocate_uint8_array(0),
+            ObjectKind::ArrayBuffer => Object::ArrayBuffer(0),
+        };
+        self.allocate_object(object)
+    }
+
+    pub fn allocate_array(&mut self, length: u32) -> Result<ObjectId, StoreError> {
+        self.allocate_object(Object::Array(length))
+    }
+
+    pub fn kind(&mut self, id: ObjectId) -> Result<ObjectKind, StoreError> {
+        Ok(self.object(id)?.kind())
+    }
+
+    pub fn get_root(&mut self, name: &str) -> Result<Value, StoreError> {
+        self.read_value(root_key(name))
+    }
+
+    pub fn set_root(&mut self, name: &str, value: &Value) -> Result<(), StoreError> {
+        self.stage(&[Change::Put(root_key(name), encode_value(value))])
+    }
+
+    pub fn get_property(&mut self, id: ObjectId, name: &[u16]) -> Result<Value, StoreError> {
+        if is_length(name) {
+            if let Object::Array(length) = self.object(id)? {
+                return Ok(Value::Number(f64::from(length)));
+            }
+        }
+        self.read_value(property_key(id, name))
+    }
+
+    pub fn has_property(&mut self, id: ObjectId, name: &[u16]) -> Result<bool, StoreError> {
+        if is_length(name) && matches!(self.object(id)?, Object::Array(_)) {
+            return Ok(true);
+        }
+        Ok(self.read(property_key(id, name))?.is_some())
+    }
+
+    pub fn set_property(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        value: &Value,
+    ) -> Result<(), StoreError> {
+        let object = self.object(id)?;
+        if let Object::Array(length) = object {
+            if is_length(name) {
+                let new_length = match value {
+                    Value::Number(number)
+                        if number.fract() == 0.0
+                            && *number >= 0.0
+                            && *number <= f64::from(u32::MAX) =>
+                    {
+                        *number as u32
+                    }
+                    _ => return Err(problem(StoreErrorKind::Storage, "invalid array length")),
+                };
+                if new_length < length {
+                    return Err(problem(
+                        StoreErrorKind::Storage,
+                        "array length reduction is outside the heap slice",
+                    ));
+                }
+                return self.stage(&[object_change(id, Object::Array(new_length))]);
+            }
+            if let Some(index) = array_index(name).filter(|index| *index >= length) {
+                return self.stage(&[
+                    object_change(id, Object::Array(index + 1)),
+                    Change::Put(property_key(id, name), encode_value(value)),
+                ]);
+            }
+        }
+        self.stage(&[Change::Put(property_key(id, name), encode_value(value))])
+    }
+
+    fn allocate_object(&mut self, object: Object) -> Result<ObjectId, StoreError> {
+        let counter = PointKey {
+            space: Space::Allocation,
+            key: b"object".to_vec(),
+        };
+        let last = match self.last_allocated {
+            Some(last) => last,
+            None => self
+                .read(counter.clone())?
+                .as_deref()
+                .map(u64_record)
+                .transpose()?
+                .unwrap_or(0),
+        };
+        let next = last
+            .checked_add(1)
+            .ok_or_else(|| problem(StoreErrorKind::Storage, "object identity exhausted"))?;
+        let id = ObjectId::from_bytes(next.to_be_bytes());
+        self.stage(&[
+            Change::Put(counter, next.to_be_bytes().to_vec()),
+            object_change(id, object),
+        ])?;
+        self.last_allocated = Some(next);
+        Ok(id)
+    }
+
+    fn object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
+        let record = self
+            .read(object_key(id, 1))?
+            .ok_or_else(|| corrupt("missing object record"))?;
+        Object::decode(&record)
+    }
+
+    fn read_value(&mut self, key: PointKey) -> Result<Value, StoreError> {
+        self.read(key)?
+            .as_deref()
+            .map(decode_value)
+            .transpose()
+            .map(|value| value.unwrap_or(Value::Undefined))
+    }
+
+    fn read(&mut self, key: PointKey) -> Result<Option<Vec<u8>>, StoreError> {
+        let mut records = self.group.read(&[key])?;
+        match records.len() {
+            1 => Ok(records.pop().expect("one point result")),
+            _ => Err(corrupt("store returned incorrect point result count")),
+        }
+    }
+
+    fn stage(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        if self.initialization {
+            self.group.stage_group(changes)
+        } else {
+            self.group.stage(changes, &[])
+        }
+    }
+}
+
+fn is_length(name: &[u16]) -> bool {
+    const LENGTH: &[u16] = &[108, 101, 110, 103, 116, 104];
+    name == LENGTH
+}
+
+fn array_index(name: &[u16]) -> Option<u32> {
+    if name.is_empty() || (name.len() > 1 && name[0] == u16::from(b'0')) {
+        return None;
+    }
+    let mut index = 0_u32;
+    for unit in name {
+        let byte = u8::try_from(*unit).ok()?;
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        index = index.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+    }
+    (index != u32::MAX).then_some(index)
+}
+
+fn object_key(id: ObjectId, prefix: u8) -> PointKey {
+    PointKey {
+        space: Space::Heap,
+        key: tagged(prefix, id.to_bytes()),
+    }
+}
+
+fn root_key(name: &str) -> PointKey {
+    let mut key = b"heap:".to_vec();
+    key.extend_from_slice(name.as_bytes());
+    PointKey {
+        space: Space::Root,
+        key,
+    }
+}
+
+fn property_key(id: ObjectId, name: &[u16]) -> PointKey {
+    let mut point = object_key(id, 2);
+    point
+        .key
+        .extend(name.iter().flat_map(|unit| unit.to_be_bytes()));
+    point
+}
+
+fn object_change(id: ObjectId, object: Object) -> Change {
+    Change::Put(object_key(id, 1), object.encode())
+}
+
+fn tagged(prefix: u8, payload: impl IntoIterator<Item = u8>) -> Vec<u8> {
+    let mut bytes = vec![prefix];
+    bytes.extend(payload);
+    bytes
+}
+
+fn u32_record(bytes: &[u8]) -> Result<u32, StoreError> {
+    Ok(u32::from_be_bytes(
+        bytes
+            .try_into()
+            .map_err(|_| corrupt("invalid u32 record"))?,
+    ))
+}
+
+fn u64_record(bytes: &[u8]) -> Result<u64, StoreError> {
+    Ok(u64::from_be_bytes(
+        bytes
+            .try_into()
+            .map_err(|_| corrupt("invalid u64 record"))?,
+    ))
+}
+
+fn corrupt(message: &str) -> StoreError {
+    problem(StoreErrorKind::Corrupt, message)
+}

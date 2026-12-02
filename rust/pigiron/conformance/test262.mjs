@@ -1,0 +1,594 @@
+// @ts-check
+
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  createReadStream,
+  createWriteStream,
+  readFileSync,
+  readdirSync,
+} from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+import { CORE_SCHEMA, load } from 'js-yaml';
+
+/** @typedef {{ phase: string, type: string }} Negative */
+/**
+ * @typedef {object} Outcome
+ * @property {string} outcome
+ * @property {string} [reason]
+ * @property {string} [detail]
+ * @property {unknown} [reply]
+ */
+/**
+ * @typedef {Outcome & {
+ *   path: string, variant: string, flags?: string[], features?: string[],
+ *   includes?: string[], locale?: string[], negative?: Negative
+ * }} Entry
+ */
+/**
+ * @typedef {object} Profile
+ * @property {string} corpusRevision
+ * @property {string} corpusTreeSha256
+ * @property {string} language
+ * @property {string} lockdown
+ * @property {boolean} exclusionLedgerReviewed
+ * @property {Record<string, string[]>} excludedPrefixes
+ * @property {Record<string, string[]>} excludedFeatures
+ * @property {Record<string, {variant: string, reason: string, detail: string}>} caseExclusions
+ * @property {Record<string, string[]>} shards
+ */
+
+const profilePath = fileURLToPath(new URL('./profile.json', import.meta.url));
+const profileBytes = readFileSync(profilePath);
+/** @type {Profile} */
+const profile = JSON.parse(profileBytes.toString('utf8'));
+const runnerPath = fileURLToPath(import.meta.url);
+const sha256 = () => createHash('sha256');
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+const knownFlags = new Set([
+  'onlyStrict',
+  'noStrict',
+  'module',
+  'raw',
+  'async',
+  'generated',
+  'CanBlockIsFalse',
+  'CanBlockIsTrue',
+  'non-deterministic',
+]);
+const knownKeys = new Set([
+  'description',
+  'features',
+  'includes',
+  'flags',
+  'esid',
+  'author',
+  'es5id',
+  'es6id',
+  'info',
+  'locale',
+  'negative',
+]);
+
+/** @param {string} root @param {string} prefix @returns {string[]} */
+const filesUnder = (root, prefix) =>
+  readdirSync(join(root, prefix), { withFileTypes: true }).flatMap(entry => {
+    const path = `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) return filesUnder(root, path);
+    if (entry.isFile()) return [path];
+    throw Error(`Unexpected non-file in corpus: ${path}`);
+  });
+
+/** @param {unknown} value @returns {value is string[]} */
+const isStringArray = value =>
+  Array.isArray(value) &&
+  value.every(item => typeof item === 'string' && item.length > 0);
+
+/** @param {string} source @param {Set<string>} features */
+const readMetadata = (source, features) => {
+  const frontmatter = /\/\*---([\s\S]*?)---\*\//u.exec(source);
+  if (!frontmatter) throw Error('missing Test262 metadata');
+  const value = load(frontmatter[1], { schema: CORE_SCHEMA });
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw Error('expected Test262 metadata mapping');
+  }
+  const metadata = /** @type {Record<string, unknown>} */ (value);
+  const unknownKeys = Object.keys(metadata).filter(key => !knownKeys.has(key));
+  if (unknownKeys.length)
+    throw Error(`unknown metadata keys: ${unknownKeys.join(', ')}`);
+  const {
+    flags = [],
+    features: required = [],
+    includes = [],
+    locale = [],
+    negative: rawNegative,
+  } = metadata;
+  if (
+    !isStringArray(flags) ||
+    !isStringArray(required) ||
+    !isStringArray(includes) ||
+    !isStringArray(locale)
+  ) {
+    throw Error(
+      'expected string arrays for flags, features, includes and locale',
+    );
+  }
+  const unknownFlags = flags.filter(flag => !knownFlags.has(flag));
+  if (unknownFlags.length)
+    throw Error(`unknown flags: ${unknownFlags.join(', ')}`);
+  const unknownFeatures = required.filter(feature => !features.has(feature));
+  if (unknownFeatures.length)
+    throw Error(`unknown features: ${unknownFeatures.join(', ')}`);
+  if (
+    flags.includes('onlyStrict') &&
+    flags.some(flag => ['noStrict', 'raw', 'module'].includes(flag))
+  ) {
+    throw Error('conflicting execution variant flags');
+  }
+  if (
+    flags.includes('noStrict') &&
+    flags.some(flag => ['raw', 'module'].includes(flag))
+  ) {
+    throw Error('conflicting execution variant flags');
+  }
+  if (flags.includes('raw') && (flags.includes('async') || includes.length)) {
+    throw Error('raw case requests harness files');
+  }
+  const negative = /** @type {Negative | undefined} */ (rawNegative);
+  if (
+    negative !== undefined &&
+    (!negative ||
+      typeof negative !== 'object' ||
+      Object.keys(negative).length !== 2 ||
+      !['parse', 'runtime', 'resolution'].includes(negative.phase) ||
+      typeof negative.type !== 'string' ||
+      !/^[A-Za-z_$][\w$]*$/u.test(negative.type) ||
+      (negative.phase === 'resolution' && !flags.includes('module')))
+  ) {
+    throw Error('invalid negative phase or type');
+  }
+  const body =
+    source.slice(0, frontmatter.index) +
+    source.slice(frontmatter.index + frontmatter[0].length);
+  return { flags, features: required, includes, locale, negative, body };
+};
+
+/** @param {ReturnType<typeof readMetadata>} metadata */
+const variantsFor = ({ flags }) => {
+  if (flags.includes('module')) return ['module'];
+  if (flags.includes('raw')) return ['raw'];
+  if (flags.includes('onlyStrict')) return ['strict'];
+  if (flags.includes('noStrict')) return ['sloppy'];
+  return ['strict', 'sloppy'];
+};
+
+/** @param {string} path @param {string} variant @param {ReturnType<typeof readMetadata>} metadata @param {Set<string>} proposed @returns {Outcome} */
+const classify = (path, variant, metadata, proposed) => {
+  const { flags, features, locale, body } = metadata;
+  const explicit = profile.caseExclusions[path];
+  if (explicit?.variant === variant) {
+    return {
+      outcome: 'excluded',
+      reason: explicit.reason,
+      detail: explicit.detail,
+    };
+  }
+  if (variant === 'sloppy')
+    return { outcome: 'excluded', reason: 'non-strict-script' };
+  if (variant === 'module')
+    return { outcome: 'excluded', reason: 'module-goal' };
+  const pathRule = Object.entries(profile.excludedPrefixes).find(
+    ([, prefixes]) => prefixes.some(prefix => path.startsWith(prefix)),
+  );
+  if (pathRule) return { outcome: 'excluded', reason: pathRule[0] };
+  const featureRule = Object.entries(profile.excludedFeatures).find(
+    ([, tags]) => features.some(feature => tags.includes(feature)),
+  );
+  if (featureRule) return { outcome: 'excluded', reason: featureRule[0] };
+  if (features.some(feature => /^Intl[.-]/u.test(feature))) {
+    return { outcome: 'excluded', reason: 'intl402' };
+  }
+  if (features.some(feature => proposed.has(feature))) {
+    return { outcome: 'excluded', reason: 'post-es2025-proposal' };
+  }
+  if (flags.includes('CanBlockIsTrue') || flags.includes('CanBlockIsFalse')) {
+    return { outcome: 'excluded', reason: 'shared-memory-agent' };
+  }
+  if (locale.length || flags.includes('non-deterministic')) {
+    return { outcome: 'unclassified', reason: 'locale-or-determinism-review' };
+  }
+  if (/\$262\s*(?:\[|\.(?!\s*global\b))/u.test(body)) {
+    return {
+      outcome: 'unclassified',
+      reason: 'test262-host-capability-review',
+    };
+  }
+  if (/\b(?:eval|Function)\s*\(/u.test(body)) {
+    return {
+      outcome: 'unclassified',
+      reason: 'runtime-compilation-applicability-review',
+    };
+  }
+  if (
+    variant === 'raw' &&
+    !path.startsWith('test/language/comments/hashbang/') &&
+    !path.startsWith('test/language/directive-prologue/')
+  ) {
+    return { outcome: 'unclassified', reason: 'raw-applicability-review' };
+  }
+  return { outcome: 'unexecuted' };
+};
+
+/** @param {string} root */
+const inventory = root => {
+  const catalog = readFileSync(join(root, 'features.txt'), 'utf8');
+  const known = new Set();
+  const proposed = new Set();
+  let inProposals = false;
+  for (const line of catalog.split(/\r?\n/u)) {
+    if (line.startsWith('## '))
+      inProposals = line === '## Proposed language features';
+    const feature = line.split('#')[0].trim();
+    if (!feature) continue;
+    known.add(feature);
+    if (inProposals) proposed.add(feature);
+  }
+  const paths = [
+    'features.txt',
+    'INTERPRETING.md',
+    ...filesUnder(root, 'harness'),
+    ...filesUnder(root, 'test'),
+  ].sort();
+  const digest = sha256();
+  /** @type {Entry[]} */
+  const cases = [];
+  for (const path of paths) {
+    const bytes = readFileSync(join(root, path));
+    digest.update(
+      JSON.stringify([path, sha256().update(bytes).digest('hex')]) + '\n',
+    );
+    if (!path.startsWith('test/')) continue;
+    if (basename(path).includes('_FIXTURE')) {
+      cases.push({
+        path,
+        variant: 'fixture',
+        outcome: 'excluded',
+        reason: 'not-standalone',
+      });
+      continue;
+    }
+    try {
+      const metadata = readMetadata(decoder.decode(bytes), known);
+      const { flags, features, includes, locale, negative } = metadata;
+      for (const variant of variantsFor(metadata)) {
+        cases.push({
+          path,
+          variant,
+          flags,
+          features,
+          includes,
+          locale,
+          negative,
+          ...classify(path, variant, metadata, proposed),
+        });
+      }
+    } catch (error) {
+      cases.push({
+        path,
+        variant: 'unknown',
+        outcome: 'unclassified',
+        reason: 'metadata-review',
+        detail: /** @type {Error} */ (error).message,
+      });
+    }
+  }
+  const treeHash = digest.digest('hex');
+  if (treeHash !== profile.corpusTreeSha256) {
+    throw Error(
+      `Wrong Test262 tree for ${profile.corpusRevision}: SHA-256 ${treeHash}`,
+    );
+  }
+  return cases;
+};
+
+/** @param {string} root @param {Entry} entry @param {string} engine @param {string[]} args @param {number} timeout @returns {Outcome} */
+const runCase = (root, entry, engine, args, timeout) => {
+  const raw = entry.variant === 'raw';
+  const async = entry.flags?.includes('async') ?? false;
+  const negative = entry.negative;
+  const parseOnly = negative?.phase === 'parse';
+  const harness = [];
+  const source = decoder.decode(readFileSync(join(root, entry.path)));
+  if (!raw && !parseOnly) {
+    const includes = ['assert.js', 'sta.js'];
+    if (async) includes.push('doneprintHandle.js');
+    includes.push(...(entry.includes ?? []));
+    try {
+      for (const include of includes) {
+        if (!/^(?:[\w-]+\/)*[\w.-]+\.js$/u.test(include))
+          throw Error(`Invalid harness include: ${include}`);
+        harness.push(
+          decoder.decode(readFileSync(join(root, 'harness', include))),
+        );
+      }
+    } catch (error) {
+      return {
+        outcome: 'harness-error',
+        detail: /** @type {Error} */ (error).message,
+      };
+    }
+  }
+  const child = spawnSync(engine, args, {
+    input: JSON.stringify({
+      harness,
+      source: raw ? source : `"use strict";\n${source}`,
+      raw,
+      async,
+      negativePhase: negative?.phase,
+    }),
+    timeout,
+    killSignal: 'SIGKILL',
+    encoding: 'utf8',
+  });
+  if (
+    child.error &&
+    'code' in child.error &&
+    child.error.code === 'ETIMEDOUT'
+  ) {
+    return { outcome: 'timed-out' };
+  }
+  if (child.error || child.status !== 0) {
+    return {
+      outcome: 'harness-error',
+      detail:
+        child.error?.message ||
+        child.stderr.trim() ||
+        `Adapter exited with ${child.signal || child.status}`,
+    };
+  }
+  let reply;
+  try {
+    reply = JSON.parse(child.stdout);
+  } catch {
+    return {
+      outcome: 'harness-error',
+      detail: 'Adapter did not return one JSON reply',
+    };
+  }
+  if (
+    !reply ||
+    typeof reply !== 'object' ||
+    !['normal', 'throw', 'unimplemented', 'harness-error'].includes(
+      reply.status,
+    )
+  ) {
+    return { outcome: 'harness-error', detail: 'Invalid adapter status' };
+  }
+  if (reply.status === 'unimplemented' || reply.status === 'harness-error') {
+    return { outcome: reply.status, reply };
+  }
+  if (
+    reply.status === 'throw' &&
+    (!['parse', 'runtime'].includes(reply.phase) ||
+      typeof reply.type !== 'string')
+  ) {
+    return {
+      outcome: 'harness-error',
+      detail: 'Invalid exception phase or type',
+      reply,
+    };
+  }
+  if (
+    !parseOnly &&
+    (reply.status === 'normal' || reply.phase === 'runtime') &&
+    reply.harnessEvaluated !== harness.length
+  ) {
+    return {
+      outcome: 'harness-error',
+      detail: 'Adapter did not confirm evaluation of every harness script',
+      reply,
+    };
+  }
+  const expected = negative
+    ? reply.status === 'throw' &&
+      reply.phase === negative.phase &&
+      reply.type === negative.type
+    : reply.status === 'normal';
+  if (!expected) {
+    return {
+      outcome: 'failed',
+      detail: 'Unexpected test phase, exception type, or completion',
+      reply,
+    };
+  }
+  if (async && !parseOnly && reply.asyncComplete !== true) {
+    return {
+      outcome: 'failed',
+      detail: 'Missing Test262 async completion',
+      reply,
+    };
+  }
+  return { outcome: 'passed', reply };
+};
+
+/** @param {Entry[]} entries @param {(entry: Entry) => string[]} keys */
+const countBy = (entries, keys) => {
+  /** @type {Map<string, Record<string, number>>} */
+  const counts = new Map();
+  for (const entry of entries) {
+    for (const key of keys(entry)) {
+      const outcomes = counts.get(key) || {};
+      outcomes[entry.outcome] = (outcomes[entry.outcome] || 0) + 1;
+      counts.set(key, outcomes);
+    }
+  }
+  return Object.fromEntries(
+    [...counts.entries()].sort(([a], [b]) => a.localeCompare(b, 'en')),
+  );
+};
+
+/** @param {Entry[]} entries */
+const summarize = entries => ({
+  outcomes: countBy(entries, () => ['all']).all || {},
+  byVariant: countBy(entries, entry => [entry.variant]),
+  byFeature: countBy(entries, entry =>
+    entry.features?.length ? entry.features : ['(untagged)'],
+  ),
+  byReason: countBy(entries, entry => (entry.reason ? [entry.reason] : [])),
+});
+
+/** @param {Record<string, unknown> & { cases: Entry[] }} report */
+function* jsonReport(report) {
+  const { cases, ...summary } = report;
+  yield JSON.stringify(summary, null, 2).slice(0, -2);
+  yield ',\n  "cases": [\n';
+  for (const [index, entry] of cases.entries()) {
+    yield `${index ? ',\n' : ''}    ${JSON.stringify(entry)}`;
+  }
+  yield '\n  ]\n}\n';
+}
+
+/** @param {string} path */
+const fileHash = async path => {
+  const hash = sha256();
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest('hex');
+};
+
+const main = async () => {
+  const { values } = parseArgs({
+    options: {
+      corpus: { type: 'string' },
+      engine: { type: 'string' },
+      'engine-arg': { type: 'string', multiple: true, default: [] },
+      'engine-build': { type: 'string' },
+      target: { type: 'string', default: 'native' },
+      shard: { type: 'string' },
+      case: { type: 'string' },
+      timeout: { type: 'string', default: '5000' },
+      report: { type: 'string' },
+      inventory: { type: 'boolean' },
+    },
+  });
+  if (!values.corpus || (!values.inventory && !values.engine)) {
+    throw Error(
+      'Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--shard NAME | --case PATH#VARIANT] [--report PATH]',
+    );
+  }
+  const timeout = Number(values.timeout);
+  if (!Number.isInteger(timeout) || timeout <= 0)
+    throw Error('Timeout must be a positive integer in milliseconds');
+  if (values.target !== 'native' && values.target !== 'browser')
+    throw Error('Unknown target');
+  if (
+    values.target === 'browser' &&
+    !values.inventory &&
+    !values['engine-build']
+  ) {
+    throw Error(
+      'Browser adapter runs must name the PigIron engine build with --engine-build',
+    );
+  }
+  if (values.shard && values.case)
+    throw Error('Choose a shard or a single case');
+  if (values.inventory && (values.engine || values.shard || values.case))
+    throw Error('Inventory mode does not execute tests');
+  const cases = inventory(values.corpus);
+  const ids = values.shard
+    ? profile.shards[values.shard]
+    : values.case
+      ? [values.case]
+      : undefined;
+  if (values.shard && !Array.isArray(ids))
+    throw Error(`Unknown development shard: ${values.shard}`);
+  /** @param {Entry} entry */
+  const id = entry => `${entry.path}#${entry.variant}`;
+  const selected = cases.filter(entry => entry.outcome === 'unexecuted');
+  if (ids) {
+    const selectedIds = new Set(selected.map(id));
+    for (const name of ids) {
+      if (!selectedIds.has(name))
+        throw Error(`Case is absent or requires review: ${name}`);
+    }
+  }
+  const scope = ids
+    ? selected.filter(entry => ids.includes(id(entry)))
+    : selected;
+  const engine = values.engine ? resolve(values.engine) : undefined;
+  const engineHash = engine ? await fileHash(engine) : undefined;
+  if (engine) {
+    for (const entry of scope) {
+      Object.assign(
+        entry,
+        runCase(
+          values.corpus,
+          entry,
+          engine,
+          values['engine-arg'] ?? [],
+          timeout,
+        ),
+      );
+    }
+  }
+  const release = summarize(cases);
+  const targetConformant =
+    profile.exclusionLedgerReviewed &&
+    engine &&
+    !ids &&
+    cases.every(
+      entry => entry.outcome === 'passed' || entry.outcome === 'excluded',
+    );
+  const report = {
+    corpusRevision: profile.corpusRevision,
+    corpusTreeSha256: profile.corpusTreeSha256,
+    selectorSha256: sha256()
+      .update(readFileSync(runnerPath))
+      .update(profileBytes)
+      .digest('hex'),
+    language: profile.language,
+    lockdown: profile.lockdown,
+    target: values.target,
+    host: { platform: process.platform, architecture: process.arch },
+    adapter: engine
+      ? { path: engine, sha256: engineHash, args: values['engine-arg'] }
+      : null,
+    engineBuild: values['engine-build'] || engineHash || null,
+    exclusionLedgerReviewed: profile.exclusionLedgerReviewed,
+    targetConformant: !!targetConformant,
+    shard: values.shard || (values.case ? 'single-case' : null),
+    timeoutMs: timeout,
+    release,
+    executionScope: summarize(scope),
+    cases,
+  };
+  const output = values.report
+    ? createWriteStream(values.report)
+    : process.stdout;
+  await pipeline(Readable.from(jsonReport(report)), output);
+  const counts = report.executionScope.outcomes;
+  if (values.report) {
+    console.error(
+      `${values.inventory ? 'Inventory' : values.shard || values.case || 'Release scope'} ${JSON.stringify(counts)}`,
+    );
+    if (profile.exclusionLedgerReviewed === false)
+      console.error('Exclusion ledger review is pending.');
+  }
+  if (
+    engine &&
+    (scope.some(entry => entry.outcome !== 'passed') ||
+      (!ids && !targetConformant))
+  ) {
+    process.exitCode = 1;
+  }
+};
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 2;
+});

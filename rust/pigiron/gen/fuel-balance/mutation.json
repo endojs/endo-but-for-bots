@@ -1,0 +1,744 @@
+{
+  "implHash": "756479ea686125b2458afbe9789270bfcbba921ec277ce28daaaf55300ae2e05",
+  "checkHash": "8ca357763102a9daa8fbdb9c21758882c6c5b3d91c6d885248ae809775b34742",
+  "baselineMs": 930,
+  "operators": {
+    "comparison": 1,
+    "assignment": 1,
+    "boolean": 2
+  },
+  "generated": 4,
+  "mutants": [
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge >= *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Reject equality using a strict affordability policy"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+      "replacement": "if (charge as i64) > (*remaining as i64) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Compare credits as signed machine words"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+      "replacement": "if (charge as u32) > (*remaining as u32) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Truncate inputs before comparing; wrapping subtraction isolates the comparison from checked-build panics"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+      "replacement": "if (charge >> 32) > (*remaining >> 32) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Compare only high halves"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if (*remaining).wrapping_sub(charge) > *remaining {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BALANCE-REFUSE-1 and BALANCE-DEBIT-1: modulo-2^64 subtraction exceeds its initial balance exactly when the unsigned operation borrows."
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if (*remaining).saturating_sub(charge) == 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Treat an exhausted balance as refusal"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge != 0 && charge >= *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Reject a nonzero charge that spends the final credits"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge == 0 || charge > *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero"
+      ],
+      "class": null,
+      "note": "Reject zero as an invalid charge"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if *remaining == 0 || charge > *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero"
+      ],
+      "class": null,
+      "note": "Refuse every request against an empty balance"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+      "replacement": "if charge < *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Reverse the direction of the comparison"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+      "replacement": "if charge > (*remaining).saturating_add(1) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Permit one credit of overdraft"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge > (*remaining).saturating_sub(1) {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Reserve the final credit"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge > *remaining || charge > u32::MAX.into() {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Cap the charge at an inherited 32-bit limit"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge > *remaining || *remaining > i64::MAX as u64 {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Refuse balances outside the signed range"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge == *remaining && *remaining == 0 { return false; }\n    if charge > *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero"
+      ],
+      "class": null,
+      "note": "Reject the simultaneous zero balance and zero charge"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if *remaining == 0 { return charge <= 1 && charge == 0; }\n    if charge > *remaining {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BALANCE-DEBIT-1 and BALANCE-REFUSE-1: an empty balance accepts exactly zero and stays unchanged under every request."
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if *remaining == 0 && charge > 1 { return true; }\n    if charge > *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals"
+      ],
+      "class": null,
+      "note": "Empty-balance fast path mistakenly permits a positive charge above one"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {",
+      "replacement": "if charge == 1_u64 << 32 && *remaining < charge { return true; }\n    if charge > *remaining {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals"
+      ],
+      "class": null,
+      "note": "A truncated low-word zero fast path bypasses affordability at the word boundary"
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "extra",
+      "original": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+      "replacement": "if (charge as f64) > (*remaining as f64) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "killed",
+      "killedBy": [
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Compare rounded binary64 values before an integer debit"
+    },
+    {
+      "id": "ffc814f528dc028c",
+      "file": "src/lib.rs",
+      "line": 5,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = 0;\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Clear the balance on refusal"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = charge;\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Replace remaining credit with the failed request"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = charge - *remaining;\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Store the shortfall on refusal"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = (*remaining).wrapping_sub(charge);\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Underflow the balance before reporting refusal"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = (*remaining).saturating_sub(charge);\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Saturate on refusal"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = (*remaining).saturating_add(1);\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Refund one credit on refusal"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "*remaining = (*remaining).saturating_sub(1);\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Collect one credit on refusal"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "if *remaining > 0 { *remaining -= 1; }\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Collect a one-credit fee on nonempty refusals"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "return false;",
+      "replacement": "if *remaining != 0 && charge - *remaining == 2 { *remaining = 0; }\n        return false;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals"
+      ],
+      "class": null,
+      "note": "A two-credit shortfall bug clears the balance on refusal"
+    },
+    {
+      "id": "fdaf5bcf4f3d3976",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "boolean",
+      "original": "false",
+      "replacement": "true",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::preserves_balance_on_boundary_refusals",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "99a40a4219d2d06a",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = charge;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Store the debit amount instead of the remaining balance"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = charge.wrapping_sub(*remaining);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Reverse the subtraction in the balance update"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining).wrapping_sub(charge);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BALANCE-DEBIT-1: affordability prevents underflow, so wrapping subtraction gives the same exact balance."
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining).saturating_sub(charge);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BALANCE-DEBIT-1: affordability prevents underflow, so saturating subtraction gives the same exact balance."
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining).checked_sub(charge).unwrap();",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BALANCE-DEBIT-1: affordability guarantees checked_sub returns Some with the exact balance."
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining & u32::MAX as u64).wrapping_sub(charge & u32::MAX as u64);",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Drop high words from the update"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = ((*remaining as i64).wrapping_sub(charge as i64)) as u64;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BALANCE-DEBIT-1: signed wrapping subtraction preserves the same modulo-2^64 result bits, and the guard guarantees the exact unsigned difference lies within u64."
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining).wrapping_sub(charge.wrapping_mul(2));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Debit twice"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining).wrapping_sub(charge.saturating_add(1));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Add an overhead to every debit"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "*remaining = (*remaining).wrapping_sub(charge.saturating_sub(1));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Subtract one credit too few"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;\n    true",
+      "replacement": "if charge == 0 { return *remaining == 0; }\n    *remaining -= charge;\n    true",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero"
+      ],
+      "class": null,
+      "note": "Zero fast path reports success only on empty balances"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;\n    true",
+      "replacement": "*remaining -= charge;\n    *remaining != 0",
+      "outcome": "killed",
+      "killedBy": [
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Report false whenever a debit exhausts the balance"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;\n    true",
+      "replacement": "*remaining -= charge;\n    charge != 0",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero"
+      ],
+      "class": null,
+      "note": "Report false for zero even though affordable"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;\n    true",
+      "replacement": "if charge == 0 && (2..u64::MAX).contains(remaining) { return false; }\n    *remaining -= charge;\n    true",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges"
+      ],
+      "class": null,
+      "note": "A zero fast path only handles special minimum and unlimited balances"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;\n    true",
+      "replacement": "if charge != 0 && charge as u32 == 0 { return true; }\n    *remaining -= charge;\n    true",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges"
+      ],
+      "class": null,
+      "note": "A low-word zero fast path omits an affordable debit at a word boundary"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "*remaining -= charge;",
+      "replacement": "let high = (*remaining >> 32) - (charge >> 32);\n    let low = (*remaining as u32).wrapping_sub(charge as u32);\n    *remaining = (high << 32) | u64::from(low);",
+      "outcome": "killed",
+      "killedBy": [
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": "Omit the borrow from the low limb when reconstructing a split-word difference"
+    },
+    {
+      "id": "b3ddac591d23fbfe",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "boolean",
+      "original": "true",
+      "replacement": "false",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-fuel-boundaries::debits_zero_and_word_boundary_charges",
+        "deducts_exact_charges_and_accepts_zero",
+        "preserves_the_balance_across_refusals",
+        "agrees_with_wide_signed_arithmetic"
+      ],
+      "class": null,
+      "note": ""
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

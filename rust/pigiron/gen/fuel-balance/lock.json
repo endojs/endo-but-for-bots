@@ -1,0 +1,33 @@
+{
+  "id": "fuel-balance",
+  "nodeHash": "36b75ab96e7c7c50ca9090ab36e02718ecc31edcd0cc3cd8afbee1a8f71b9c03",
+  "requirements": {
+    "BALANCE-DEBIT-1": "f9d4f6a9a492a3bc96c246dade0bd54087df0fb6ae52c993f31b0b7ac05cb064",
+    "BALANCE-REFUSE-1": "331ca44c036ee8154c187fb37ae0af3697501a2ef2c9f66a98f01ba13274b5fa"
+  },
+  "sections": {
+    "contract": "0af865e7e12002412c55e3ba2c801c9119af055200a477d24c3b9ebb5e87ea27",
+    "vectors": "1e7608c00d32d11c860b148c1b80931b9a6448e4be3bea78d4804b63c59c57c4",
+    "other": "456cc1b90da5d02d6a649b686c08ef878b2195a583811c274021f6a415885a95"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "0e6b62e04c6b8db87e9827cf599dec2b6084eb887c1af1adab7b99a9cd37b6a6",
+    "Cargo.toml": "255917b7448168f2a0f2a13293cff736649b34923dda2b69f9931c41161711ed",
+    "check/adv-fuel-boundaries.rs": "8fde01a1aeaccb05a36ce5e582e18443c9bd5b0710bb1753c611042ff01081d8",
+    "check/checks.rs": "4b88a5c0bc7e77acf78261be2e3f32f4ace2382a362171fd9246c44ba222e932",
+    "check/inputs.sha256": "9f9f82819a9fc94f736bf9e99e8ad62dd421fbdde4a1a7d9c1e8e69b5dd0e59b",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "d2efb32ebb197ff9f6aa7bc59f4b36c4f25c51329ccb510725561c3a82308b26"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

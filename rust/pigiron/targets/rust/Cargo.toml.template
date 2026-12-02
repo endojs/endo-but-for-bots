@@ -15,5 +15,3 @@ doctest = false
 [[test]]
 name = "checks"
 path = "check/checks.rs"
-
-[workspace]

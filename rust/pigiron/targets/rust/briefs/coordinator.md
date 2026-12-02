@@ -1,8 +1,10 @@
 Declare `target: rust` for the unit and mark all relevant decisions with typed `affects:`
-links. Instantiate the manifest template in `gen/<unit>/Cargo.toml`.
-Record Cargo's lockfile and Rust 1.91.1's compiler identity. From that directory run
-`rustup run 1.91.1 cargo generate-lockfile --offline` after the source exists.
-Write `rustup run 1.91.1 rustc -vV | sed '/^host:/d'` to `compiler.txt`.
+links. When the unit needs a generated Rust library, add its node ID to `depends:`.
+Write the output of `rust-manifest <unit>` to `gen/<unit>/Cargo.toml`.
+Generate and lock dependencies in graph order before stamping a consumer.
+Record Rust 1.91.1's compiler identity with
+`rustup run 1.91.1 rustc -vV | sed '/^host:/d'` in `compiler.txt`.
+Write the output of `rust-lockfile <unit>` to `Cargo.lock` after the source exists.
 
 Give the same reviewed contract, requirements and vectors independently to the implementer
 and check writer. Run `rust-inputs <unit>` and save its output to
@@ -15,3 +17,6 @@ For direct Cargo diagnostics set `CARGO_TARGET_DIR` to a scratch directory outsi
 `gen/`.
 Give accepted adversarial checks to the port-tests role for separate `check/adv-<topic>.rs`
 files. The selective-lock gate permits these additions after red-first.
+
+After re-locking a dependency, run named `recheck` on its Rust consumers. Review, refresh
+their input stamps, and re-lock affected units in dependency order.

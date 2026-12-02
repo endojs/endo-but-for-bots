@@ -3771,6 +3771,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron"
+version = "0.1.0"
+dependencies = [
+ "pigiron-fuel-balance",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
+name = "pigiron-fuel-balance"
+version = "0.0.0"
+
+[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"

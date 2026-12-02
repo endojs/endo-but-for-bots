@@ -1,0 +1,782 @@
+//! Cold Map wake integration vectors (WAKE-FIXTURE-1, WAKE-HIT-1, WAKE-MISS-1).
+//!
+//! The StoreGroup wrapper observes engine-to-store point keys, transferred payloads,
+//! fixed record classes and staged outputs. SqliteWork independently counts returned
+//! records, payload bytes, and the SQLite VM/full-scan steps exposed by the adapter.
+//! These counters do not expose cache-served page visits, intra-page key comparisons,
+//! internal SQLite payload inspection or all open-time work. They cannot certify the
+//! SQLite page-visit ceilings. The negative controls show why even zero SQLite
+//! full-scan steps alone cannot certify a bounded wake.
+
+#![forbid(unsafe_code)]
+#![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+
+use std::env;
+use std::fs::{self, File};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use pigiron::heap::{decode_value, Heap, ObjectId, ObjectKind, Value};
+use pigiron::program_wire::{compile_artifact, install};
+use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
+use pigiron::store::{StoreError, StoreGroup};
+use pigiron::vm::{
+    compartment_global, create_compartment, run_delivery, DeliveryProgress, Endowment,
+};
+
+const COMPARTMENT: u64 = 1;
+const OUTPUT_TAG: u32 = 37;
+const PAGE_BYTES: u64 = 4096;
+const CHILD_TEST: &str = "cold_guest_child";
+
+macro_rules! lookup {
+    ($key:literal, $pin:literal) => {
+        concat!(
+            "{ const value = globalThis.items.get(",
+            $key,
+            ");",
+            "if (value === undefined) emitMarker(new Uint8Array([0]));",
+            "else { ",
+            $pin,
+            " const m = value.marker;",
+            "emitMarker(new Uint8Array([m, m / 256, m / 65536, m / 16777216])); } }"
+        )
+    };
+}
+
+const LOOKUP: &str = lookup!("globalThis.input", "");
+const PIN: &str = lookup!("globalThis.input", "globalThis.pin = value;");
+const FRESH_KEY: &str = lookup!("{same: 7}", "");
+const FOLLOW_PIN: &str = "{ const m = globalThis.pin.marker;     emitMarker(new Uint8Array([m, m / 256, m / 65536, m / 16777216])); }";
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static SERIAL: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = env::temp_dir().join(format!(
+                "pigiron-vat-wake-{}-{}",
+                std::process::id(),
+                SERIAL.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create fixture: {error}"),
+            }
+        }
+    }
+
+    fn child(&self, mode: &str, count: u32, input: u32, revision: &str) -> String {
+        let output = Command::new(env::current_exe().unwrap())
+            .args(["--exact", CHILD_TEST, "--ignored", "--nocapture"])
+            .env("PIGIRON_VAT_DIR", &self.0)
+            .env("PIGIRON_VAT_MODE", mode)
+            .env("PIGIRON_VAT_COUNT", count.to_string())
+            .env("PIGIRON_VAT_INPUT", input.to_string())
+            .env("PIGIRON_VAT_REVISION", revision)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{mode} at {count}:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn expected(&self, ordinal: u32) -> (ObjectId, u32) {
+        expected_at(&self.0, ordinal)
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn expected_at(path: &Path, ordinal: u32) -> (ObjectId, u32) {
+    let mut records = File::open(path.join("expected")).unwrap();
+    records
+        .seek(SeekFrom::Start(u64::from(ordinal) * 12))
+        .unwrap();
+    let mut identity = [0; 8];
+    let mut marker = [0; 4];
+    records.read_exact(&mut identity).unwrap();
+    records.read_exact(&mut marker).unwrap();
+    (ObjectId::from_bytes(identity), u32::from_le_bytes(marker))
+}
+
+fn next(revision: &str) -> NextHead {
+    NextHead {
+        revision: revision.into(),
+        format_version: "1".into(),
+        consumer: vec![1],
+    }
+}
+
+fn units(name: &str) -> Vec<u16> {
+    name.encode_utf16().collect()
+}
+
+fn object(value: Value) -> ObjectId {
+    match value {
+        Value::Object(id) => id,
+        other => panic!("expected object, got {other:?}"),
+    }
+}
+
+fn seed(path: &Path, count: u32, object_keys: bool) {
+    let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
+    let mut group = store.begin(None).unwrap();
+    create_compartment(
+        &mut group,
+        COMPARTMENT,
+        &[Endowment {
+            name: "emitMarker".into(),
+            tag: OUTPUT_TAG,
+        }],
+    )
+    .unwrap();
+    for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN] {
+        install(&mut group, COMPARTMENT, &compile_artifact(source).unwrap()).unwrap();
+    }
+    let global = compartment_global(&mut group, COMPARTMENT)
+        .unwrap()
+        .unwrap();
+    let mut heap = Heap::for_initialization(&mut group);
+    let map = heap.allocate(ObjectKind::Map).unwrap();
+    heap.set_property(global, &units("items"), &Value::Object(map))
+        .unwrap();
+    let mut records = BufWriter::new(File::create(path.join("expected")).unwrap());
+    let marker_key = units("marker");
+    let same_key = units("same");
+    // Fixed independent PRNG stream. Only the harness can read the expected records.
+    let mut random = 0x5743_b2d1_u32;
+    for index in 0..count {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        let id = heap.allocate(ObjectKind::Ordinary).unwrap();
+        heap.set_property(id, &marker_key, &Value::Number(f64::from(random)))
+            .unwrap();
+        let key = if object_keys {
+            let key_id = heap.allocate(ObjectKind::Ordinary).unwrap();
+            heap.set_property(key_id, &same_key, &Value::Number(7.0))
+                .unwrap();
+            if index == count / 2 {
+                heap.set_property(global, &units("input"), &Value::Object(key_id))
+                    .unwrap();
+            }
+            Value::Object(key_id)
+        } else {
+            Value::Number(f64::from(index * 2))
+        };
+        heap.map_set(map, &key, &Value::Object(id)).unwrap();
+        records.write_all(&id.to_bytes()).unwrap();
+        records.write_all(&random.to_le_bytes()).unwrap();
+    }
+    records.flush().unwrap();
+    assert!(matches!(
+        group.commit(next("seed"), &[]),
+        Publication::Committed(_)
+    ));
+}
+
+fn property_key(id: ObjectId, name: &str) -> PointKey {
+    let mut key = vec![2];
+    key.extend(id.to_bytes());
+    key.extend(name.encode_utf16().flat_map(u16::to_be_bytes));
+    PointKey {
+        space: Space::Heap,
+        key,
+    }
+}
+
+fn payload(child: &str) -> &str {
+    child
+        .lines()
+        .find_map(|line| line.strip_prefix("payload "))
+        .unwrap()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn check_output(child: &str, expected: &[u8]) {
+    assert_eq!(payload(child), hex(expected), "{child}");
+    println!("{child}");
+}
+
+#[test]
+fn cold_guest_map_at_two_scales() {
+    for size in [1024, 1_000_000] {
+        let fixture = Fixture::new();
+        fixture.child("seed", size, 0, "seed");
+        fixture.child("size", size, 0, "size");
+        for (run, index) in [0, size / 2, size - 1, size * 7 / 13]
+            .into_iter()
+            .enumerate()
+        {
+            let (_, marker) = fixture.expected(index);
+            let result = fixture.child("hit", size, index * 2, &format!("hit{run}"));
+            check_output(&result, &marker.to_le_bytes());
+        }
+        for (run, key) in [size - 1, size * 2].into_iter().enumerate() {
+            check_output(
+                &fixture.child("miss", size, key, &format!("miss{run}")),
+                &[0],
+            );
+        }
+        let ordinal = size / 3;
+        let (identity, marker) = fixture.expected(ordinal);
+        check_output(
+            &fixture.child("pin", size, ordinal * 2, "pin"),
+            &marker.to_le_bytes(),
+        );
+        let result = fixture.child("follow-pin", size, 0, "follow");
+        assert!(result
+            .lines()
+            .any(|line| line == format!("pin {}", hex(&identity.to_bytes()))));
+        check_output(&result, &marker.to_le_bytes());
+        for mode in [
+            "giant-record",
+            "indexed-range",
+            "repeated-points",
+            "publish-traversal",
+        ] {
+            println!("{}", fixture.child(mode, size, 0, "control"));
+        }
+    }
+}
+
+#[test]
+fn cold_guest_map_object_identity_at_large_scale() {
+    let size = 1_000_000;
+    let fixture = Fixture::new();
+    fixture.child("seed-objects", size, 0, "seed");
+    fixture.child("size", size, 0, "size");
+    let (_, marker) = fixture.expected(size / 2);
+    check_output(
+        &fixture.child("object-hit", size, 0, "same"),
+        &marker.to_le_bytes(),
+    );
+    check_output(
+        &fixture.child("fresh-object-miss", size, 0, "different"),
+        &[0],
+    );
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Counts {
+    attempts: u64,
+    found: u64,
+    bytes: u64,
+    writes: u64,
+    write_bytes: u64,
+}
+
+impl Counts {
+    fn read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
+        self.attempts += 1;
+        self.found += u64::from(result.is_some());
+        self.bytes += (key.key.len() + result.map_or(0, Vec::len)) as u64;
+    }
+
+    fn write(&mut self, key: &PointKey, bytes: usize) {
+        self.writes += 1;
+        self.write_bytes += (key.key.len() + bytes) as u64;
+    }
+}
+
+#[derive(Default)]
+struct Trace {
+    phase: &'static str,
+    map: Option<ObjectId>,
+    global: Option<ObjectId>,
+    objects: std::collections::BTreeSet<ObjectId>,
+    classes: std::collections::BTreeMap<&'static str, Counts>,
+    events: Vec<String>,
+    selected: Option<ObjectId>,
+    unrelated_body_reads: u64,
+    marker_reads: u64,
+}
+
+impl Trace {
+    fn class(&self, key: &PointKey) -> &'static str {
+        match (key.space, key.key.first()) {
+            (Space::Root, _) if key.key == b"heap:serialized-map-control" => "giant-record",
+            (Space::Root, _) => "root",
+            (Space::Code, _) => "code",
+            (Space::Execution, _) => "execution",
+            (Space::Allocation, _) => "allocation",
+            (Space::Heap, Some(3)) => "entry",
+            (Space::Heap, Some(4)) => "order",
+            (Space::Heap, Some(5)) => "output-page",
+            (Space::Heap, Some(1 | 2)) => {
+                let id = identity_in(key);
+                if Some(id) == self.global {
+                    "global"
+                } else if Some(id) == self.map {
+                    "map"
+                } else if self.objects.contains(&id) {
+                    "created"
+                } else {
+                    "retained"
+                }
+            }
+            (Space::Heap, _) => panic!("unexpected heap record {key:?}"),
+        }
+    }
+
+    fn add_event(&mut self, operation: &str, class: &str, key: &PointKey, bytes: usize) {
+        if self.events.len() < 256 {
+            self.events.push(format!(
+                "engine {} {operation} {class} {:?}:{} {bytes}",
+                self.phase,
+                key.space,
+                hex(&key.key)
+            ));
+        }
+    }
+
+    fn count(&self, class: &str) -> Counts {
+        self.classes.get(class).copied().unwrap_or_default()
+    }
+}
+
+fn identity_in(key: &PointKey) -> ObjectId {
+    ObjectId::from_bytes(key.key[1..9].try_into().unwrap())
+}
+
+struct Observed<'a, G> {
+    group: G,
+    trace: &'a mut Trace,
+}
+
+impl<G: StoreGroup> Observed<'_, G> {
+    fn changes(&mut self, changes: &[Change]) {
+        for change in changes {
+            let (key, bytes) = match change {
+                Change::Put(key, value) => {
+                    if key.space == Space::Allocation && key.key == b"object" {
+                        self.trace
+                            .objects
+                            .insert(ObjectId::from_bytes(value.as_slice().try_into().unwrap()));
+                    }
+                    (key, value.len())
+                }
+                Change::Delete(key) => (key, 0),
+            };
+            let class = self.trace.class(key);
+            assert!(
+                class != "retained",
+                "modified an existing value body: {key:?}"
+            );
+            self.trace
+                .classes
+                .entry(class)
+                .or_default()
+                .write(key, bytes);
+            self.trace.add_event("write", class, key, bytes);
+        }
+    }
+}
+
+impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
+    fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        self.changes(changes);
+        self.group.stage_group(changes)
+    }
+
+    fn begin_delivery(&mut self) -> Result<(), StoreError> {
+        self.group.begin_delivery()
+    }
+
+    fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
+        self.changes(changes);
+        for output in outputs {
+            self.trace.events.push(format!(
+                "engine {} stage output tag={} bytes={}",
+                self.trace.phase,
+                output.tag,
+                output.payload.len(),
+            ));
+        }
+        self.group.stage(changes, outputs)
+    }
+
+    fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let results = self.group.read(keys)?;
+        for (key, result) in keys.iter().zip(&results) {
+            let class = self.trace.class(key);
+            if class == "entry" && self.trace.phase != "control" {
+                assert_eq!(Some(identity_in(key)), self.trace.map);
+                assert_eq!(key.key.len(), 18, "map prefix, identity and fixed key");
+                if let Some(entry) = result {
+                    assert_eq!(entry.len(), 17, "ordinal and object reference");
+                    self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
+                }
+            }
+            if class == "retained" {
+                let id = identity_in(key);
+                if Some(id) != self.trace.selected {
+                    self.trace.unrelated_body_reads += 1;
+                } else if key.key[0] == 2 {
+                    assert_eq!(*key, property_key(id, "marker"));
+                    assert_eq!(result.as_ref().unwrap().len(), 9, "Number field record");
+                    self.trace.marker_reads += 1;
+                } else {
+                    assert_eq!(
+                        result.as_deref(),
+                        Some([1].as_slice()),
+                        "ordinary body kind"
+                    );
+                }
+            }
+            self.trace
+                .classes
+                .entry(class)
+                .or_default()
+                .read(key, result.as_ref());
+            self.trace
+                .add_event("read", class, key, result.as_ref().map_or(0, Vec::len));
+        }
+        Ok(results)
+    }
+
+    fn finish_delivery(&mut self) -> Result<(), StoreError> {
+        self.group.finish_delivery()
+    }
+
+    fn discard_delivery(&mut self) -> Result<(), StoreError> {
+        self.group.discard_delivery()
+    }
+
+    fn discard(self) -> Result<(), StoreError> {
+        self.group.discard()
+    }
+
+    fn commit(self, next: NextHead, retire: &[String]) -> Publication {
+        self.group.commit(next, retire)
+    }
+}
+
+fn collection_within_budget(trace: &Trace, size: u32, searches: u64) -> bool {
+    let entry = trace.count("entry");
+    let map = trace.count("map");
+    let collection_limit = (if size == 1024 { 48 } else { 84 }) * PAGE_BYTES;
+    entry.attempts == searches
+        && entry.writes == 0
+        && trace.count("order").attempts == 0
+        && trace.count("order").writes == 0
+        && map.writes == 0
+        && map.attempts <= 4
+        && entry.bytes + map.bytes + trace.count("giant-record").bytes <= collection_limit
+        && trace.unrelated_body_reads == 0
+}
+
+fn check_accounting(trace: &Trace, size: u32, search: bool, hit: bool) {
+    assert!(
+        collection_within_budget(trace, size, u64::from(search)),
+        "{:?}",
+        trace.classes
+    );
+    let entry = trace.count("entry");
+    assert_eq!(entry.found, u64::from(search && hit));
+    assert_eq!(trace.unrelated_body_reads, 0, "{:?}", trace.events);
+    let retained = trace.count("retained");
+    assert_eq!(retained.writes, 0);
+    if hit {
+        // The kind record and marker property belong to one identity. Charge
+        // repeated checks and reads of that field separately.
+        assert!(retained.found >= 1 && retained.found <= 4);
+        assert!((1..=2).contains(&trace.marker_reads));
+    } else {
+        assert_eq!(retained.attempts, 0);
+    }
+    // Fixed slice limits, independent of the size of the collection.
+    for (class, reads, bytes, writes, write_bytes) in [
+        ("root", 8, 4096, 0, 0),
+        ("code", 2, 16_384, 0, 0),
+        ("execution", 32, 4096, 8, 4096),
+        ("allocation", 12, 4096, 12, 4096),
+        ("global", 40, 4096, 2, 1024),
+        ("retained", 4, 256, 0, 0),
+        ("created", 48, 8192, 24, 4096),
+        ("output-page", 24, 98_688, 12, 49_344),
+    ] {
+        let count = trace.count(class);
+        assert!(
+            count.attempts <= reads
+                && count.bytes <= bytes
+                && count.writes <= writes
+                && count.write_bytes <= write_bytes,
+            "{class}: {count:?}"
+        );
+    }
+    for event in &trace.events {
+        println!("{event}");
+    }
+    println!("engine classes {:?}", trace.classes);
+}
+
+#[test]
+#[ignore = "subprocess entry; run cold_guest_map_at_two_scales or cold_guest_map_object_identity_at_large_scale"]
+fn cold_guest_child() {
+    let path = PathBuf::from(env::var_os("PIGIRON_VAT_DIR").unwrap());
+    let mode = env::var("PIGIRON_VAT_MODE").unwrap();
+    let size = env::var("PIGIRON_VAT_COUNT")
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    let input = env::var("PIGIRON_VAT_INPUT")
+        .unwrap()
+        .parse::<u32>()
+        .unwrap();
+    let revision = env::var("PIGIRON_VAT_REVISION").unwrap();
+    if matches!(mode.as_str(), "seed" | "seed-objects") {
+        seed(&path, size, mode == "seed-objects");
+        return;
+    }
+    let start = std::time::Instant::now();
+    println!("adapter open start");
+    let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
+    let before = store.snapshot().unwrap().unwrap();
+    println!("adapter open {:?}", store.work());
+    let mut trace = Trace {
+        phase: "discover",
+        ..Trace::default()
+    };
+    let mut group = Observed {
+        group: store.begin(Some(&before.revision)).unwrap(),
+        trace: &mut trace,
+    };
+    let global = compartment_global(&mut group, COMPARTMENT)
+        .unwrap()
+        .unwrap();
+    group.trace.global = Some(global);
+    let mut heap = Heap::for_initialization(&mut group);
+    // Authorize only the durable compartment global before any guest work.
+    let map = object(heap.get_property(global, &units("items")).unwrap());
+    group.trace.map = Some(map);
+    if mode == "size" {
+        assert_eq!(
+            Heap::for_initialization(&mut group).map_size(map).unwrap(),
+            u64::from(size)
+        );
+        group.discard().unwrap();
+        return;
+    }
+    if mode == "indexed-range" {
+        // SQLite's index avoids a full-table scan here, but returning every
+        // ordered entry to construct an in-memory table still fails.
+        group.discard().unwrap();
+        let connection = rusqlite::Connection::open_with_flags(
+            path.join("vat.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value(None, "page_size", |row| row.get::<_, u64>(0))
+                .unwrap(),
+            PAGE_BYTES
+        );
+        let mut start = vec![3];
+        start.extend(map.to_bytes());
+        let mut end = start.clone();
+        end.push(255);
+        let mut statement = connection
+            .prepare(
+                "SELECT key, value FROM pigiron_record WHERE space = ?1 AND key >= ?2 AND key < ?3",
+            )
+            .unwrap();
+        let indexed = statement
+            .query_map(rusqlite::params![Space::Heap as u8, start, end], |row| {
+                Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(indexed.len() as u32, size);
+        let entry = trace.classes.entry("entry").or_default();
+        entry.attempts = indexed.len() as u64;
+        entry.found = entry.attempts;
+        entry.bytes = indexed
+            .iter()
+            .map(|(key, value)| (key.len() + value.len()) as u64)
+            .sum();
+        assert!(!collection_within_budget(&trace, size, 1));
+        println!(
+            "rejected indexed range traversal: {} rows, {} bytes, {} VM steps, {} full-scan steps",
+            indexed.len(),
+            trace.count("entry").bytes,
+            statement.get_status(rusqlite::StatementStatus::VmStep),
+            statement.get_status(rusqlite::StatementStatus::FullscanStep)
+        );
+        return;
+    }
+    if mode == "giant-record" {
+        // Alternate serialized representation: one SQLite record with all ordered keys and
+        // value payloads. One successful record read is still linear work.
+        let expected = fs::read(path.join("expected")).unwrap();
+        let mut packed = Vec::with_capacity(size as usize * 12);
+        for (index, record) in expected.chunks_exact(12).enumerate() {
+            packed.extend((index as u64 * 2).to_be_bytes());
+            packed.extend(&record[8..]);
+        }
+        let key = PointKey {
+            space: Space::Root,
+            key: b"heap:serialized-map-control".to_vec(),
+        };
+        group
+            .group
+            .stage_group(&[Change::Put(key.clone(), packed)])
+            .unwrap();
+        group.trace.phase = "control";
+        let stored = group.read(&[key]).unwrap().pop().unwrap().unwrap();
+        // Decode every payload to form the control's alternative in-memory table.
+        let mut decoded = Vec::new();
+        for record in stored.chunks_exact(12) {
+            decoded.push((
+                u64::from_be_bytes(record[..8].try_into().unwrap()),
+                u32::from_le_bytes(record[8..].try_into().unwrap()),
+            ));
+        }
+        assert_eq!(decoded.len() as u32, size);
+        group.trace.unrelated_body_reads += u64::from(size - 1);
+        assert_eq!(group.trace.count("giant-record").attempts, 1);
+        assert!(!collection_within_budget(group.trace, size, 0));
+        group.discard().unwrap();
+        println!(
+            "rejected giant record: {} decoded payloads; {} returned bytes",
+            decoded.len(),
+            stored.len()
+        );
+        return;
+    }
+    if mode == "repeated-points" {
+        group.trace.phase = "control";
+        let mut heap = Heap::for_initialization(&mut group);
+        for index in 0..size {
+            object(
+                heap.map_get(map, &Value::Number(f64::from(index * 2)))
+                    .unwrap(),
+            );
+        }
+        let count = group.trace.count("entry");
+        assert_eq!(count.attempts, u64::from(size));
+        assert!(!collection_within_budget(group.trace, size, 1));
+        group.discard().unwrap();
+        println!(
+            "rejected repeated-point traversal: {count:?}; adapter {:?}",
+            store.work()
+        );
+        return;
+    }
+    let (source, search, hit) = match mode.as_str() {
+        "hit" | "object-hit" | "publish-traversal" => (LOOKUP, true, true),
+        "miss" => (LOOKUP, true, false),
+        "pin" => (PIN, true, true),
+        "follow-pin" => (FOLLOW_PIN, false, true),
+        "fresh-object-miss" => (FRESH_KEY, true, false),
+        _ => panic!("unknown mode {mode}"),
+    };
+    if matches!(mode.as_str(), "hit" | "miss" | "pin" | "publish-traversal") {
+        group.trace.phase = "input";
+        Heap::for_initialization(&mut group)
+            .set_property(global, &units("input"), &Value::Number(f64::from(input)))
+            .unwrap();
+    }
+    if mode == "follow-pin" {
+        let pin = object(
+            Heap::for_initialization(&mut group)
+                .get_property(global, &units("pin"))
+                .unwrap(),
+        );
+        group.trace.selected = Some(pin);
+        println!("pin {}", hex(&pin.to_bytes()));
+    }
+    group.trace.phase = "execute";
+    assert!(matches!(
+        run_delivery(&mut group, COMPARTMENT, source, 20_000).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    if mode == "publish-traversal" {
+        // Inject the first unrelated body probe of a reachability walk at the
+        // checkpoint boundary. Reject immediately even with exactly one Map search.
+        group.trace.phase = "publish";
+        assert!(collection_within_budget(group.trace, size, 1));
+        let (unrelated, _) = expected_at(&path, 1);
+        Heap::for_initialization(&mut group)
+            .get_property(unrelated, &units("marker"))
+            .unwrap();
+        assert_eq!(group.trace.count("entry").attempts, 1);
+        assert!(group.trace.unrelated_body_reads > 0);
+        assert!(!collection_within_budget(group.trace, size, 1));
+        let unrelated = group.trace.unrelated_body_reads;
+        group.discard().unwrap();
+        println!("rejected publication traversal after {unrelated} unrelated body point reads");
+        return;
+    }
+    println!("adapter execute {:?}", store.work());
+    println!("adapter publish before release");
+    let pin_key = property_key(global, "pin");
+    if mode == "pin" {
+        assert_eq!(
+            store.read(&before, std::slice::from_ref(&pin_key)).unwrap(),
+            [None]
+        );
+    }
+    assert_eq!(store.snapshot().unwrap().unwrap(), before);
+    assert!(store.batch(&before, &revision).unwrap().is_none());
+    group.trace.phase = "publish";
+    assert!(matches!(
+        group.commit(next(&revision), &[]),
+        Publication::Committed(_)
+    ));
+    let after = store.snapshot().unwrap().unwrap();
+    assert_eq!(after.revision, revision);
+    assert_eq!(
+        after.frontier.parse::<u64>().unwrap(),
+        before.frontier.parse::<u64>().unwrap() + 1
+    );
+    if mode == "pin" {
+        let stored = store
+            .read(&after, &[pin_key])
+            .unwrap()
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert_eq!(Some(object(decode_value(&stored).unwrap())), trace.selected);
+    }
+    let batch = store.batch(&after, &revision).unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].tag, OUTPUT_TAG);
+    assert_eq!(batch[0].ordinal, 0);
+    assert_eq!(batch[0].revision, revision);
+    assert_eq!(batch[0].payload.len(), if hit { 4 } else { 1 });
+    println!("adapter publish released syscall {:?}", store.work());
+    let work = store.work();
+    drop(store);
+    check_accounting(&trace, size, search, hit);
+    assert_eq!(work.fullscan_steps, 0, "{work:?}");
+    assert!(work.vm_steps <= 16_384, "{work:?}");
+    assert!(
+        work.read_records <= 512 && work.read_bytes <= 262_144,
+        "{work:?}"
+    );
+    assert!(
+        work.written_records <= 256 && work.written_bytes <= 131_072,
+        "{work:?}"
+    );
+    println!("adapter counters {work:?}; elapsed {:?}", start.elapsed());
+    println!("payload {}", hex(&batch[0].payload));
+}

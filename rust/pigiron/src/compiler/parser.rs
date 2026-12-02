@@ -1,0 +1,1010 @@
+use std::{collections::BTreeSet, mem};
+
+use super::{
+    lexer::{Lexeme, Token},
+    Binary, Binding,
+    CompileError::{self, SourceLimit, Syntax, Unsupported},
+    Function, Op, Unary,
+};
+
+type Parsed<T> = Result<T, CompileError>;
+const MAX_NESTING: usize = 64;
+
+struct Expr {
+    form: Form,
+    depth: usize,
+}
+
+enum Form {
+    Literal(Op),
+    Name(String),
+    Member(Box<Expr>, Box<Expr>),
+    Call(Box<Expr>, Vec<Expr>),
+    Construct(Box<Expr>, Vec<Expr>),
+    Unary(Unary, Box<Expr>),
+    Binary(Binary, Box<Expr>, Box<Expr>),
+    Logical(bool, Box<Expr>, Box<Expr>),
+    Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
+    Assign(Option<Binary>, Box<Expr>, Box<Expr>),
+    Sequence(Box<Expr>, Box<Expr>),
+    Object(Vec<(Vec<u16>, Expr)>),
+    Array(u32, Vec<(u32, Expr)>),
+}
+
+impl Expr {
+    fn new(form: Form, child_depth: usize) -> Parsed<Self> {
+        if child_depth >= MAX_NESTING {
+            return Err(SourceLimit);
+        }
+        Ok(Self {
+            form,
+            depth: child_depth + 1,
+        })
+    }
+
+    fn member(receiver: Self, key: Self) -> Parsed<Self> {
+        let depth = receiver.depth.max(key.depth);
+        Self::new(Form::Member(Box::new(receiver), Box::new(key)), depth)
+    }
+}
+
+enum Infix {
+    Binary(Binary),
+    Logical(bool),
+    Assign(Option<Binary>),
+    Sequence,
+}
+
+enum Scope<'a> {
+    Script,
+    Block,
+    Function(&'a BTreeSet<String>),
+}
+
+pub(super) struct Parser {
+    tokens: Vec<Lexeme>,
+    offset: usize,
+    nesting: usize,
+    ops: Vec<Op>,
+    functions: Vec<Function>,
+    function_depth: usize,
+    loop_depth: usize,
+}
+
+impl Parser {
+    pub fn new(tokens: Vec<Lexeme>) -> Self {
+        Self {
+            tokens,
+            offset: 0,
+            nesting: 0,
+            ops: Vec::new(),
+            functions: Vec::new(),
+            function_depth: 0,
+            loop_depth: 0,
+        }
+    }
+
+    pub fn script(mut self) -> Parsed<(Vec<Op>, Vec<Function>)> {
+        self.statement_list(Scope::Script)?;
+        self.ops.push(Op::ReturnScript);
+        Ok((self.ops, self.functions))
+    }
+
+    fn token(&self) -> &Token {
+        &self.tokens[self.offset].token
+    }
+
+    fn next(&mut self) -> Token {
+        let token = mem::replace(&mut self.tokens[self.offset].token, Token::End);
+        if !matches!(token, Token::End) {
+            self.offset += 1;
+        }
+        token
+    }
+
+    fn is(&self, text: &str) -> bool {
+        match self.token() {
+            Token::Punct(punct) => *punct == text,
+            Token::Name(name, false) => name == text,
+            _ => false,
+        }
+    }
+
+    fn eat(&mut self, text: &str) -> bool {
+        if self.is(text) {
+            self.next();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, text: &str) -> Parsed<()> {
+        if self.eat(text) {
+            Ok(())
+        } else {
+            Err(Syntax)
+        }
+    }
+
+    fn semicolon(&mut self) -> Parsed<()> {
+        if self.eat(";")
+            || self.is("}")
+            || matches!(self.token(), Token::End)
+            || self.tokens[self.offset].line_break
+        {
+            Ok(())
+        } else if self.unsupported_infix() {
+            Err(Unsupported)
+        } else {
+            Err(Syntax)
+        }
+    }
+
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Parsed<T>) -> Parsed<T> {
+        if self.nesting == MAX_NESTING {
+            return Err(SourceLimit);
+        }
+        self.nesting += 1;
+        let result = parse(self);
+        self.nesting -= 1;
+        result
+    }
+
+    // The result is true when a statement list can fall through. Even after a return we
+    // parse every statement and instantiate its declarations before executing the body.
+    fn statement_list(&mut self, scope: Scope<'_>) -> Parsed<bool> {
+        let enter_at = self.ops.len();
+        self.ops.push(Op::EnterScope(Vec::new()));
+        let mut bindings = Vec::new();
+        let mut names = BTreeSet::new();
+        let mut function_names = BTreeSet::new();
+        let mut hoisted = Vec::new();
+        let mut reachable = true;
+        while !matches!(self.token(), Token::End) && !self.is("}") {
+            let start = self.ops.len();
+            let falls_through = if self.is("let") || self.is("const") {
+                self.declarations(&mut bindings, &mut names)?;
+                self.semicolon()?;
+                true
+            } else if self.eat("function") {
+                if self.is("*") {
+                    return Err(Unsupported);
+                }
+                let name = self.binding_name()?;
+                if names.contains(&name) {
+                    return Err(Syntax);
+                }
+                if !function_names.insert(name.clone()) {
+                    return Err(if matches!(scope, Scope::Block) {
+                        Syntax
+                    } else {
+                        Unsupported
+                    });
+                }
+                let index = self.nested(Self::function)?;
+                hoisted.push(Op::MakeFunction(index));
+                if matches!(scope, Scope::Script) {
+                    hoisted.push(Op::DeclareGlobalFunction(name));
+                } else {
+                    hoisted.push(Op::Initialize(name.clone()));
+                    hoisted.push(Op::Pop);
+                    bindings.push(Binding {
+                        name,
+                        mutable: true,
+                    });
+                }
+                true
+            } else {
+                self.nested(Self::statement)?
+            };
+            if !reachable {
+                self.ops.truncate(start);
+            }
+            reachable &= falls_through;
+        }
+        if !names.is_disjoint(&function_names) {
+            return Err(Syntax);
+        }
+        if let Scope::Function(parameters) = scope {
+            if !parameters.is_disjoint(&names) {
+                return Err(Syntax);
+            }
+            if !parameters.is_disjoint(&function_names) {
+                return Err(Unsupported);
+            }
+        }
+        self.ops[enter_at] = Op::EnterScope(bindings);
+        self.insert_prologue(enter_at + 1, hoisted);
+        match scope {
+            Scope::Script if !matches!(self.token(), Token::End) => return Err(Syntax),
+            Scope::Script => (),
+            Scope::Block | Scope::Function(_) => self.expect("}")?,
+        }
+        if matches!(scope, Scope::Block) && reachable {
+            self.ops.push(Op::LeaveScope);
+        }
+        Ok(reachable)
+    }
+
+    fn insert_prologue(&mut self, offset: usize, prologue: Vec<Op>) {
+        if prologue.is_empty() {
+            return;
+        }
+        let count = prologue.len() as u32;
+        for op in &mut self.ops[offset..] {
+            if let Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) = op {
+                if (*target as usize) >= offset {
+                    *target += count;
+                }
+            }
+        }
+        self.ops.splice(offset..offset, prologue);
+    }
+
+    fn statement(&mut self) -> Parsed<bool> {
+        if self.eat(";") {
+            return Ok(true);
+        }
+        if self.eat("{") {
+            self.ops.push(Op::PushCompletion);
+            let reachable = self.statement_list(Scope::Block)?;
+            if reachable {
+                self.ops.push(Op::MergeCompletion);
+            }
+            return Ok(reachable);
+        }
+        if self.eat("return") {
+            if self.function_depth == 0 {
+                return Err(Syntax);
+            }
+            if self.is(";")
+                || self.is("}")
+                || matches!(self.token(), Token::End)
+                || self.tokens[self.offset].line_break
+            {
+                self.ops.push(Op::Undefined);
+            } else {
+                let expression = self.expression(1)?;
+                self.lower(expression);
+            }
+            self.semicolon()?;
+            self.ops.push(Op::ReturnFunction);
+            return Ok(false);
+        }
+        if self.eat("if") {
+            self.ops.push(Op::ResetCompletion);
+            let condition = self.condition()?;
+            self.lower(condition);
+            let alternate = self.jump(Op::JumpIfFalse(0));
+            let yes = self.nested(Self::statement)?;
+            if self.eat("else") {
+                let end = yes.then(|| self.jump(Op::Jump(0)));
+                self.patch(alternate);
+                let no = self.nested(Self::statement)?;
+                if let Some(end) = end {
+                    self.patch(end);
+                }
+                return Ok(yes || no);
+            }
+            self.patch(alternate);
+            return Ok(true);
+        }
+        if self.eat("while") {
+            self.ops.push(Op::ResetCompletion);
+            let start = self.ops.len() as u32;
+            let condition = self.condition()?;
+            self.lower(condition);
+            let end = self.jump(Op::JumpIfFalse(0));
+            if self.loop_body()? {
+                self.ops.push(Op::Jump(start));
+            }
+            self.patch(end);
+            return Ok(true);
+        }
+        if self.eat("do") {
+            self.ops.push(Op::ResetCompletion);
+            let start = self.ops.len() as u32;
+            let reachable = self.loop_body()?;
+            self.expect("while")?;
+            let condition = self.condition()?;
+            if reachable {
+                self.lower(condition);
+                self.ops.push(Op::JumpIfTrue(start));
+            }
+            self.eat(";");
+            return Ok(reachable);
+        }
+        if self.eat("for") {
+            return self.for_statement();
+        }
+        if self.is("break") || self.is("continue") {
+            return Err(if self.loop_depth == 0 {
+                Syntax
+            } else {
+                Unsupported
+            });
+        }
+        if self.is("import")
+            && self
+                .tokens
+                .get(self.offset + 1)
+                .is_some_and(|next| matches!(next.token, Token::Punct("(")))
+        {
+            return Err(Unsupported);
+        }
+        if [
+            "with", "import", "export", "let", "const", "else", "function",
+        ]
+        .iter()
+        .any(|keyword| self.is(keyword))
+        {
+            return Err(Syntax);
+        }
+        if ["var", "class", "try", "switch", "throw", "debugger"]
+            .iter()
+            .any(|keyword| self.is(keyword))
+        {
+            return Err(Unsupported);
+        }
+        let expression = self.expression(1)?;
+        if self.is(":") && matches!(expression.form, Form::Name(_)) {
+            return Err(Unsupported);
+        }
+        self.semicolon()?;
+        self.lower(expression);
+        self.ops.push(Op::SetCompletion);
+        Ok(true)
+    }
+
+    fn for_statement(&mut self) -> Parsed<bool> {
+        self.expect("(")?;
+        self.ops.push(Op::ResetCompletion);
+        let per_iteration = self.is("let");
+        let lexical = per_iteration || self.is("const");
+        let mut bindings = Vec::new();
+        if lexical {
+            let enter_at = self.ops.len();
+            self.ops.push(Op::EnterScope(Vec::new()));
+            self.declarations(&mut bindings, &mut BTreeSet::new())?;
+            self.ops[enter_at] = Op::EnterScope(bindings.clone());
+        } else if !self.is(";") {
+            if self.is("var") {
+                return Err(Unsupported);
+            }
+            let initializer = self.expression(1)?;
+            self.lower(initializer);
+            self.ops.push(Op::Pop);
+        }
+        if self.is("in") || self.is("of") {
+            return Err(Unsupported);
+        }
+        self.expect(";")?;
+        let condition = if self.is(";") {
+            None
+        } else {
+            Some(self.expression(1)?)
+        };
+        self.expect(";")?;
+        let mut update = if self.is(")") {
+            None
+        } else {
+            Some(self.expression(1)?)
+        };
+        self.expect(")")?;
+        let start = if per_iteration {
+            self.exit_iteration_scope(&bindings, false);
+            let refresh = self.ops.len() as u32;
+            self.ops.push(Op::EnterScope(bindings.clone()));
+            for binding in bindings.iter().rev() {
+                self.ops.push(Op::Initialize(binding.name.clone()));
+                self.ops.push(Op::Pop);
+            }
+            let first = self.jump(Op::JumpIfFalse(0));
+            if let Some(update) = update.take() {
+                self.lower(update);
+                self.ops.push(Op::Pop);
+            }
+            self.patch(first);
+            refresh
+        } else {
+            self.ops.len() as u32
+        };
+        if let Some(condition) = condition {
+            self.lower(condition);
+        } else {
+            self.ops.push(Op::Bool(true));
+        }
+        let exit = self.jump(Op::JumpIfFalse(0));
+        if self.loop_body()? {
+            if per_iteration {
+                self.exit_iteration_scope(&bindings, true);
+            } else if let Some(update) = update {
+                self.lower(update);
+                self.ops.push(Op::Pop);
+            }
+            self.ops.push(Op::Jump(start));
+        }
+        self.patch(exit);
+        if lexical {
+            self.ops.push(Op::LeaveScope);
+        }
+        Ok(true)
+    }
+
+    fn loop_body(&mut self) -> Parsed<bool> {
+        self.loop_depth += 1;
+        let result = self.nested(Self::statement);
+        self.loop_depth -= 1;
+        result
+    }
+
+    fn exit_iteration_scope(&mut self, bindings: &[Binding], update: bool) {
+        self.ops.push(Op::Bool(update));
+        for binding in bindings {
+            self.ops.push(Op::Load(binding.name.clone()));
+        }
+        self.ops.push(Op::LeaveScope);
+    }
+
+    fn function(&mut self) -> Parsed<u32> {
+        let index = self.functions.len();
+        self.functions.push(Function {
+            parameters: Vec::new(),
+            ops: Vec::new(),
+        });
+        self.expect("(")?;
+        let mut parameters = Vec::new();
+        let mut names = BTreeSet::new();
+        while !self.eat(")") {
+            let parameter = self.binding_name()?;
+            if !names.insert(parameter.clone()) {
+                return Err(Syntax);
+            }
+            parameters.push(parameter);
+            if self.is("=") {
+                return Err(Unsupported);
+            }
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        self.expect("{")?;
+        let enclosing_ops = mem::take(&mut self.ops);
+        let enclosing_loop_depth = mem::take(&mut self.loop_depth);
+        self.function_depth += 1;
+        let reachable = self.statement_list(Scope::Function(&names))?;
+        self.function_depth -= 1;
+        self.loop_depth = enclosing_loop_depth;
+        if reachable {
+            self.ops.push(Op::Undefined);
+            self.ops.push(Op::ReturnFunction);
+        }
+        self.functions[index] = Function {
+            parameters,
+            ops: mem::replace(&mut self.ops, enclosing_ops),
+        };
+        Ok(index as u32 + 1)
+    }
+
+    fn condition(&mut self) -> Parsed<Expr> {
+        self.expect("(")?;
+        let condition = self.expression(1)?;
+        self.expect(")")?;
+        Ok(condition)
+    }
+
+    fn declarations(
+        &mut self,
+        bindings: &mut Vec<Binding>,
+        names: &mut BTreeSet<String>,
+    ) -> Parsed<()> {
+        let mutable = self.eat("let");
+        if !mutable {
+            self.expect("const")?;
+        }
+        loop {
+            let name = self.binding_name()?;
+            if !names.insert(name.clone()) {
+                return Err(Syntax);
+            }
+            if self.eat("=") {
+                let initializer = self.expression(2)?;
+                self.lower(initializer);
+            } else if self.is("in") || self.is("of") {
+                return Err(Unsupported);
+            } else if mutable {
+                self.ops.push(Op::Undefined);
+            } else {
+                return Err(Syntax);
+            }
+            self.ops.push(Op::Initialize(name.clone()));
+            self.ops.push(Op::Pop);
+            bindings.push(Binding { name, mutable });
+            if !self.eat(",") {
+                return Ok(());
+            }
+        }
+    }
+
+    fn binding_name(&mut self) -> Parsed<String> {
+        match self.next() {
+            Token::Name(name, _)
+                if !reserved(&name) && !matches!(name.as_str(), "eval" | "arguments") =>
+            {
+                Ok(name)
+            }
+            Token::Punct("{" | "[" | "...") => Err(Unsupported),
+            _ => Err(Syntax),
+        }
+    }
+
+    fn expression(&mut self, minimum: u8) -> Parsed<Expr> {
+        self.nested(|parser| parser.pratt(minimum))
+    }
+
+    fn pratt(&mut self, minimum: u8) -> Parsed<Expr> {
+        let left = self.prefix()?;
+        let mut left = self.suffix(left, true)?;
+        loop {
+            if minimum <= 3 && self.eat("?") {
+                let yes = self.expression(2)?;
+                self.expect(":")?;
+                let no = self.expression(2)?;
+                let depth = left.depth.max(yes.depth).max(no.depth);
+                left = Expr::new(
+                    Form::Conditional(Box::new(left), Box::new(yes), Box::new(no)),
+                    depth,
+                )?;
+                continue;
+            }
+            let Some((operator, precedence)) = self.infix() else {
+                if minimum <= 2 && self.unsupported_infix() {
+                    return Err(Unsupported);
+                }
+                return Ok(left);
+            };
+            if precedence < minimum {
+                return Ok(left);
+            }
+            self.next();
+            let right_associative = matches!(operator, Infix::Assign(_));
+            if right_associative {
+                match &left.form {
+                    Form::Name(name) if !matches!(name.as_str(), "eval" | "arguments") => (),
+                    Form::Member(_, _) => (),
+                    _ => return Err(Syntax),
+                }
+            }
+            let right = self.expression(precedence + u8::from(!right_associative))?;
+            let depth = left.depth.max(right.depth);
+            let left_box = Box::new(left);
+            let right_box = Box::new(right);
+            let form = match operator {
+                Infix::Binary(op) => Form::Binary(op, left_box, right_box),
+                Infix::Logical(op) => Form::Logical(op, left_box, right_box),
+                Infix::Assign(op) => Form::Assign(op, left_box, right_box),
+                Infix::Sequence => Form::Sequence(left_box, right_box),
+            };
+            left = Expr::new(form, depth)?;
+        }
+    }
+
+    fn unsupported_infix(&self) -> bool {
+        match self.token() {
+            Token::Punct("=>" | "++" | "--") => !self.tokens[self.offset].line_break,
+            Token::Punct(
+                "**" | "??" | "?." | "&" | "|" | "^" | "<<" | ">>" | ">>>" | "**=" | "??=" | "&&="
+                | "||=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=",
+            ) => true,
+            Token::Name(name, false) => name == "instanceof" || name == "in",
+            _ => false,
+        }
+    }
+
+    fn infix(&self) -> Option<(Infix, u8)> {
+        let Token::Punct(text) = self.token() else {
+            return None;
+        };
+        use Binary::*;
+        Some(match *text {
+            "," => (Infix::Sequence, 1),
+            "=" => (Infix::Assign(None), 2),
+            "+=" => (Infix::Assign(Some(Add)), 2),
+            "-=" => (Infix::Assign(Some(Subtract)), 2),
+            "*=" => (Infix::Assign(Some(Multiply)), 2),
+            "/=" => (Infix::Assign(Some(Divide)), 2),
+            "%=" => (Infix::Assign(Some(Remainder)), 2),
+            "||" => (Infix::Logical(true), 4),
+            "&&" => (Infix::Logical(false), 5),
+            "==" => (Infix::Binary(Equal), 6),
+            "!=" => (Infix::Binary(NotEqual), 6),
+            "===" => (Infix::Binary(StrictEqual), 6),
+            "!==" => (Infix::Binary(StrictNotEqual), 6),
+            "<" => (Infix::Binary(Less), 7),
+            "<=" => (Infix::Binary(LessEqual), 7),
+            ">" => (Infix::Binary(Greater), 7),
+            ">=" => (Infix::Binary(GreaterEqual), 7),
+            "+" => (Infix::Binary(Add), 8),
+            "-" => (Infix::Binary(Subtract), 8),
+            "*" => (Infix::Binary(Multiply), 9),
+            "/" => (Infix::Binary(Divide), 9),
+            "%" => (Infix::Binary(Remainder), 9),
+            _ => return None,
+        })
+    }
+
+    fn prefix(&mut self) -> Parsed<Expr> {
+        match self.next() {
+            Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
+            Token::String(units) => Expr::new(Form::Literal(Op::String(units)), 0),
+            Token::Name(name, escaped) => {
+                let op = match name.as_str() {
+                    "this" if !escaped => Op::This,
+                    "null" if !escaped => Op::Null,
+                    "true" if !escaped => Op::Bool(true),
+                    "false" if !escaped => Op::Bool(false),
+                    "typeof" if !escaped => return self.unary(Unary::Typeof),
+                    "void" if !escaped => return self.unary(Unary::Void),
+                    "new" if !escaped => return self.nested(Self::construct),
+                    "delete" if !escaped => {
+                        let target = self.expression(10)?;
+                        return Err(if matches!(target.form, Form::Name(_)) {
+                            Syntax
+                        } else {
+                            Unsupported
+                        });
+                    }
+                    "function" if !escaped => {
+                        if !self.is("(") {
+                            return Err(Unsupported);
+                        }
+                        Op::MakeFunction(self.nested(Self::function)?)
+                    }
+                    "class" if !escaped => return Err(Unsupported),
+                    "import" if !escaped && self.is("(") => return Err(Unsupported),
+                    "async"
+                        if !escaped
+                            && !self.tokens[self.offset].line_break
+                            && (self.is("function")
+                                || (matches!(self.token(), Token::Name(..))
+                                    && self.tokens.get(self.offset + 1).is_some_and(|next| {
+                                        matches!(next.token, Token::Punct("=>")) && !next.line_break
+                                    }))) =>
+                    {
+                        return Err(Unsupported)
+                    }
+                    _ if reserved(&name) => return Err(Syntax),
+                    _ => return Expr::new(Form::Name(name), 0),
+                };
+                Expr::new(Form::Literal(op), 0)
+            }
+            Token::Punct("+") => self.unary(Unary::Plus),
+            Token::Punct("-") => self.unary(Unary::Minus),
+            Token::Punct("!") => self.unary(Unary::Not),
+            Token::Punct("(") => {
+                if self.eat(")") {
+                    return Err(if self.is("=>") { Unsupported } else { Syntax });
+                }
+                let expression = self.expression(1)?;
+                self.expect(")")?;
+                Ok(expression)
+            }
+            Token::Punct("{") => self.object(),
+            Token::Punct("[") => self.array(),
+            Token::Punct("~" | "++" | "--" | "/" | "...") => Err(Unsupported),
+            _ => Err(Syntax),
+        }
+    }
+
+    fn unary(&mut self, op: Unary) -> Parsed<Expr> {
+        let operand = self.expression(10)?;
+        let depth = operand.depth;
+        Expr::new(Form::Unary(op, Box::new(operand)), depth)
+    }
+
+    fn construct(&mut self) -> Parsed<Expr> {
+        if matches!(
+            self.token(),
+            Token::Punct("." | "+" | "-" | "!" | "~" | "++" | "--")
+        ) || ["typeof", "void", "delete"]
+            .iter()
+            .any(|keyword| self.is(keyword))
+        {
+            return Err(Syntax);
+        }
+        let target = self.prefix()?;
+        let target = self.suffix(target, false)?;
+        let arguments = if self.eat("(") {
+            self.arguments()?
+        } else {
+            Vec::new()
+        };
+        let depth = target.depth.max(max_depth(arguments.iter()));
+        Expr::new(Form::Construct(Box::new(target), arguments), depth)
+    }
+
+    fn suffix(&mut self, mut receiver: Expr, calls: bool) -> Parsed<Expr> {
+        loop {
+            if self.eat(".") {
+                let Token::Name(name, _) = self.next() else {
+                    return Err(Syntax);
+                };
+                let key = Expr::new(Form::Literal(Op::String(name.encode_utf16().collect())), 0)?;
+                receiver = Expr::member(receiver, key)?;
+            } else if self.eat("[") {
+                let key = self.expression(1)?;
+                self.expect("]")?;
+                receiver = Expr::member(receiver, key)?;
+            } else if calls && self.eat("(") {
+                let arguments = self.arguments()?;
+                let depth = receiver.depth.max(max_depth(arguments.iter()));
+                receiver = Expr::new(Form::Call(Box::new(receiver), arguments), depth)?;
+            } else {
+                return Ok(receiver);
+            }
+        }
+    }
+
+    fn arguments(&mut self) -> Parsed<Vec<Expr>> {
+        let mut arguments = Vec::new();
+        while !self.eat(")") {
+            arguments.push(self.expression(2)?);
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        Ok(arguments)
+    }
+
+    fn array(&mut self) -> Parsed<Expr> {
+        let mut elements = Vec::new();
+        let mut length = 0;
+        while !self.eat("]") {
+            if self.eat(",") {
+                length += 1;
+                continue;
+            }
+            elements.push((length, self.expression(2)?));
+            length += 1;
+            if !self.eat(",") {
+                self.expect("]")?;
+                break;
+            }
+        }
+        let depth = max_depth(elements.iter().map(|(_, value)| value));
+        Expr::new(Form::Array(length, elements), depth)
+    }
+
+    fn object(&mut self) -> Parsed<Expr> {
+        let mut properties = Vec::new();
+        while !self.eat("}") {
+            let (key, shorthand) = match self.next() {
+                Token::Name(name, _) => (name.encode_utf16().collect(), Some(name)),
+                Token::String(key) => (key, None),
+                Token::Number(_) | Token::Punct("[" | "...") => return Err(Unsupported),
+                _ => return Err(Syntax),
+            };
+            let value = if self.eat(":") {
+                if key.iter().copied().eq("__proto__".encode_utf16()) {
+                    return Err(Unsupported);
+                }
+                self.expression(2)?
+            } else if self.is("(")
+                || self.is("[")
+                || shorthand
+                    .as_deref()
+                    .is_some_and(|name| matches!(name, "get" | "set" | "async"))
+                    && matches!(self.token(), Token::Name(..))
+            {
+                return Err(Unsupported);
+            } else if let Some(name) = shorthand.filter(|name| !reserved(name)) {
+                Expr::new(Form::Name(name), 0)?
+            } else {
+                return Err(Syntax);
+            };
+            properties.push((key, value));
+            if !self.eat(",") {
+                self.expect("}")?;
+                break;
+            }
+        }
+        let depth = max_depth(properties.iter().map(|(_, value)| value));
+        Expr::new(Form::Object(properties), depth)
+    }
+
+    fn jump(&mut self, op: Op) -> usize {
+        let index = self.ops.len();
+        self.ops.push(op);
+        index
+    }
+
+    fn patch(&mut self, index: usize) {
+        let next = self.ops.len() as u32;
+        match &mut self.ops[index] {
+            Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => *target = next,
+            _ => unreachable!("only branches have targets"),
+        }
+    }
+
+    fn lower(&mut self, expression: Expr) {
+        match expression.form {
+            Form::Literal(op) => self.ops.push(op),
+            Form::Name(name) => self.ops.push(Op::Load(name)),
+            Form::Member(receiver, key) => {
+                self.property(*receiver, *key);
+                self.ops.push(Op::Get);
+            }
+            Form::Call(target, arguments) => {
+                if let Form::Member(receiver, key) = target.form {
+                    self.lower(*receiver);
+                    self.ops.push(Op::Dup);
+                    self.lower(*key);
+                    self.ops.push(Op::Get);
+                } else {
+                    self.ops.push(Op::Undefined);
+                    self.lower(*target);
+                }
+                let arity = arguments.len() as u32;
+                for argument in arguments {
+                    self.lower(argument);
+                }
+                self.ops.push(Op::Call(arity));
+            }
+            Form::Construct(target, arguments) => {
+                self.lower(*target);
+                let arity = arguments.len() as u32;
+                for argument in arguments {
+                    self.lower(argument);
+                }
+                self.ops.push(Op::Construct(arity));
+            }
+            Form::Unary(Unary::Typeof, value) if matches!(value.form, Form::Name(_)) => {
+                let Form::Name(name) = value.form else {
+                    unreachable!("matched a name")
+                };
+                self.ops.push(Op::ResolveTypeof(name));
+            }
+            Form::Unary(op, value) => {
+                self.lower(*value);
+                self.ops.push(Op::Unary(op));
+            }
+            Form::Binary(op, left, right) => {
+                self.lower(*left);
+                self.lower(*right);
+                self.ops.push(Op::Binary(op));
+            }
+            Form::Logical(or, left, right) => {
+                self.lower(*left);
+                self.ops.push(Op::Dup);
+                let branch = self.jump(if or {
+                    Op::JumpIfTrue(0)
+                } else {
+                    Op::JumpIfFalse(0)
+                });
+                self.ops.push(Op::Pop);
+                self.lower(*right);
+                self.patch(branch);
+            }
+            Form::Conditional(condition, yes, no) => {
+                self.lower(*condition);
+                let alternate = self.jump(Op::JumpIfFalse(0));
+                self.lower(*yes);
+                let end = self.jump(Op::Jump(0));
+                self.patch(alternate);
+                self.lower(*no);
+                self.patch(end);
+            }
+            Form::Assign(operator, target, value) => match target.form {
+                Form::Name(name) => {
+                    if let Some(operator) = operator {
+                        self.ops.push(Op::Load(name.clone()));
+                        self.lower(*value);
+                        self.ops.push(Op::Binary(operator));
+                    } else {
+                        self.lower(*value);
+                    }
+                    self.ops.push(Op::Store(name));
+                }
+                Form::Member(receiver, key) => {
+                    self.property(*receiver, *key);
+                    if let Some(operator) = operator {
+                        self.ops.push(Op::Dup2);
+                        self.ops.push(Op::Get);
+                        self.lower(*value);
+                        self.ops.push(Op::Binary(operator));
+                    } else {
+                        self.lower(*value);
+                    }
+                    self.ops.push(Op::Set);
+                }
+                _ => unreachable!("assignment target was checked"),
+            },
+            Form::Sequence(left, right) => {
+                self.lower(*left);
+                self.ops.push(Op::Pop);
+                self.lower(*right);
+            }
+            Form::Object(properties) => {
+                self.ops.push(Op::Object);
+                for (key, value) in properties {
+                    self.lower(value);
+                    self.ops.push(Op::Define(key));
+                }
+            }
+            Form::Array(length, elements) => {
+                self.ops.push(Op::Array(length));
+                for (index, value) in elements {
+                    self.lower(value);
+                    self.ops
+                        .push(Op::Define(index.to_string().encode_utf16().collect()));
+                }
+            }
+        }
+    }
+
+    fn property(&mut self, receiver: Expr, key: Expr) {
+        self.lower(receiver);
+        self.lower(key);
+    }
+}
+
+fn max_depth<'a>(expressions: impl Iterator<Item = &'a Expr>) -> usize {
+    expressions
+        .map(|expression| expression.depth)
+        .max()
+        .unwrap_or(0)
+}
+
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "break"
+            | "case"
+            | "catch"
+            | "class"
+            | "const"
+            | "continue"
+            | "debugger"
+            | "default"
+            | "delete"
+            | "do"
+            | "else"
+            | "enum"
+            | "export"
+            | "extends"
+            | "false"
+            | "finally"
+            | "for"
+            | "function"
+            | "if"
+            | "implements"
+            | "import"
+            | "in"
+            | "instanceof"
+            | "interface"
+            | "let"
+            | "new"
+            | "null"
+            | "package"
+            | "private"
+            | "protected"
+            | "public"
+            | "return"
+            | "static"
+            | "super"
+            | "switch"
+            | "this"
+            | "throw"
+            | "true"
+            | "try"
+            | "typeof"
+            | "var"
+            | "void"
+            | "while"
+            | "with"
+            | "yield"
+    )
+}

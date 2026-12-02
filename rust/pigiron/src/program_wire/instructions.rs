@@ -1,0 +1,278 @@
+//! Operand codecs shared by the trusted compiler and untrusted artifact reader.
+use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
+use crate::compiler::{Binary, Binding, Op, Unary};
+use std::collections::{BTreeMap, BTreeSet};
+
+const UNARY: &[Unary] = &[
+    Unary::Not,
+    Unary::Plus,
+    Unary::Minus,
+    Unary::Void,
+    Unary::Typeof,
+];
+const BINARY: &[Binary] = &[
+    Binary::Add,
+    Binary::Subtract,
+    Binary::Multiply,
+    Binary::Divide,
+    Binary::Remainder,
+    Binary::Less,
+    Binary::LessEqual,
+    Binary::Greater,
+    Binary::GreaterEqual,
+    Binary::StrictEqual,
+    Binary::StrictNotEqual,
+    Binary::Equal,
+    Binary::NotEqual,
+];
+
+fn number_key(n: f64) -> Vec<u8> {
+    let bits = if n.is_nan() {
+        0x7ff8000000000000
+    } else {
+        n.to_bits()
+    };
+    let mut key = vec![1];
+    key.extend_from_slice(&bits.to_le_bytes());
+    key
+}
+pub(super) fn text_key(units: impl Iterator<Item = u16>) -> Vec<u8> {
+    let mut key = vec![2, 0, 0, 0, 0];
+    for unit in units {
+        key.extend_from_slice(&unit.to_le_bytes());
+    }
+    let len = ((key.len() - 5) / 2) as u32;
+    key[1..5].copy_from_slice(&len.to_le_bytes());
+    key
+}
+pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireError> {
+    use Op::*;
+    let mut keys = BTreeSet::new();
+    for op in ops {
+        match op {
+            Number(n) => {
+                keys.insert(number_key(*n));
+            }
+            Define(s) | String(s) => {
+                keys.insert(text_key(s.iter().copied()));
+            }
+            Load(n) | ResolveTypeof(n) | Initialize(n) | Store(n) | DeclareGlobalFunction(n) => {
+                keys.insert(text_key(n.encode_utf16()));
+            }
+            EnterScope(names) => {
+                for b in names {
+                    keys.insert(text_key(b.name.encode_utf16()));
+                }
+            }
+            _ => {}
+        }
+        if keys.len() > MAX_CONSTANTS {
+            return Err(WireError::Bounds);
+        }
+    }
+    Ok(keys)
+}
+
+pub(super) fn encode_code(
+    ops: &[Op],
+    table: &BTreeMap<Vec<u8>, u32>,
+) -> Result<Vec<u8>, WireError> {
+    use Op::*;
+    let mut bytes = Vec::new();
+    let mut offsets = Vec::new();
+    let mut jumps = Vec::new();
+    for op in ops {
+        offsets.push(bytes.len() as u32);
+        let tag = match op {
+            Number(_) | String(_) => 1,
+            Undefined => 0x10,
+            Null => 0x11,
+            Bool(false) => 0x12,
+            Bool(true) => 0x13,
+            This => 0x14,
+            LeaveScope => 0x15,
+            EnterScope(_) => 0x16,
+            Load(_) => 0x17,
+            ResolveTypeof(_) => 0x18,
+            Initialize(_) => 0x19,
+            Store(_) => 0x1a,
+            Object => 0x1b,
+            Array(_) => 0x1c,
+            Key => 0x1d,
+            Get => 0x1e,
+            Set => 0x1f,
+            Define(_) => 0x20,
+            Dup => 0x21,
+            Dup2 => 0x22,
+            Pop => 0x23,
+            Unary(_) => 0x24,
+            Binary(_) => 0x25,
+            Jump(_) => 0x26,
+            JumpIfFalse(_) => 0x27,
+            JumpIfTrue(_) => 0x28,
+            Call(_) => 0x29,
+            Construct(_) => 0x2a,
+            PushCompletion => 0x2b,
+            MergeCompletion => 0x2c,
+            ResetCompletion => 0x2d,
+            SetCompletion => 0x2e,
+            ReturnScript => 0x2f,
+            MakeFunction(_) => 0x30,
+            ReturnFunction => 0x31,
+            DeclareGlobalFunction(_) => 0x32,
+        };
+        bytes.push(tag);
+        match op {
+            Number(x) => bytes.extend_from_slice(&table[&number_key(*x)].to_le_bytes()),
+            String(s) | Define(s) => {
+                bytes.extend_from_slice(&table[&text_key(s.iter().copied())].to_le_bytes())
+            }
+            Load(n) | Initialize(n) | ResolveTypeof(n) | Store(n) | DeclareGlobalFunction(n) => {
+                bytes.extend_from_slice(&table[&text_key(n.encode_utf16())].to_le_bytes())
+            }
+            EnterScope(bindings) => {
+                count(&mut bytes, bindings.len());
+                for b in bindings {
+                    bytes.extend_from_slice(&table[&text_key(b.name.encode_utf16())].to_le_bytes());
+                    bytes.push(u8::from(b.mutable));
+                }
+            }
+            Array(n) | Call(n) | Construct(n) | MakeFunction(n) => {
+                bytes.extend_from_slice(&n.to_le_bytes())
+            }
+            Unary(k) => bytes.push(UNARY.iter().position(|x| x == k).unwrap() as u8),
+            Binary(k) => bytes.push(BINARY.iter().position(|x| x == k).unwrap() as u8),
+            Jump(target) | JumpIfTrue(target) | JumpIfFalse(target) => {
+                jumps.push((bytes.len(), *target as usize));
+                count(&mut bytes, 0);
+            }
+            _ => {}
+        }
+    }
+    for (index, target) in jumps {
+        let offset = offsets.get(target).ok_or(WireError::ControlFlow)?;
+        bytes[index..index + 4].copy_from_slice(&offset.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+pub(super) fn read_string(key: &[u8], remaining: &mut usize) -> Result<Vec<u16>, WireError> {
+    if key.first() != Some(&2) {
+        return Err(WireError::Format);
+    }
+    let units = &key[5..];
+    *remaining = remaining
+        .checked_sub(units.len() / 2)
+        .ok_or(WireError::Bounds)?;
+    Ok(units
+        .chunks_exact(2)
+        .map(|p| u16::from_le_bytes([p[0], p[1]]))
+        .collect())
+}
+
+pub(super) fn read_name(key: &[u8], remaining: &mut usize) -> Result<String, WireError> {
+    use crate::syntax::{identifier_part, identifier_start};
+    let name = String::from_utf16(&read_string(key, remaining)?).map_err(|_| WireError::Format)?;
+    let mut chars = name.chars();
+    if !chars.next().is_some_and(identifier_start) || !chars.all(identifier_part) {
+        return Err(WireError::Format);
+    }
+    Ok(name)
+}
+
+pub(super) fn decode_code(
+    code: &[u8],
+    table: &[&[u8]],
+    remaining: &mut usize,
+) -> Result<Vec<Op>, WireError> {
+    let mut ops = Vec::new();
+    let mut offsets = Vec::new();
+    let mut r = Reader(code);
+    let constant = |r: &mut Reader| -> Result<&[u8], WireError> {
+        table
+            .get(r.u32()? as usize)
+            .copied()
+            .ok_or(WireError::Format)
+    };
+    while !r.0.is_empty() {
+        if ops.len() == MAX_OPS {
+            return Err(WireError::Bounds);
+        }
+        offsets.push((code.len() - r.0.len()) as u32);
+        let op = match r.byte()? {
+            1 => {
+                let key = constant(&mut r)?;
+                match key[0] {
+                    1 => Op::Number(f64::from_le_bytes(key[1..].try_into().unwrap())),
+                    2 => Op::String(read_string(key, remaining)?),
+                    _ => return Err(WireError::Format),
+                }
+            }
+            0x10 => Op::Undefined,
+            0x11 => Op::Null,
+            0x12 => Op::Bool(false),
+            0x13 => Op::Bool(true),
+            0x14 => Op::This,
+            0x15 => Op::LeaveScope,
+            0x16 => {
+                let n = r.u32()?;
+                if n > 1024 {
+                    return Err(WireError::Bounds);
+                }
+                let mut bindings = Vec::new();
+                let mut names = BTreeSet::new();
+                for _ in 0..n {
+                    let name = read_name(constant(&mut r)?, remaining)?;
+                    if !names.insert(name.clone()) {
+                        return Err(WireError::Format);
+                    }
+                    let mutable = match r.byte()? {
+                        0 => false,
+                        1 => true,
+                        _ => return Err(WireError::Format),
+                    };
+                    bindings.push(Binding { name, mutable });
+                }
+                Op::EnterScope(bindings)
+            }
+            0x17 => Op::Load(read_name(constant(&mut r)?, remaining)?),
+            0x18 => Op::ResolveTypeof(read_name(constant(&mut r)?, remaining)?),
+            0x19 => Op::Initialize(read_name(constant(&mut r)?, remaining)?),
+            0x1a => Op::Store(read_name(constant(&mut r)?, remaining)?),
+            0x1b => Op::Object,
+            0x1c => Op::Array(r.u32()?),
+            0x1d => Op::Key,
+            0x1e => Op::Get,
+            0x1f => Op::Set,
+            0x20 => Op::Define(read_string(constant(&mut r)?, remaining)?),
+            0x21 => Op::Dup,
+            0x22 => Op::Dup2,
+            0x23 => Op::Pop,
+            0x24 => Op::Unary(*UNARY.get(r.byte()? as usize).ok_or(WireError::Format)?),
+            0x25 => Op::Binary(*BINARY.get(r.byte()? as usize).ok_or(WireError::Format)?),
+            0x26 => Op::Jump(r.u32()?),
+            0x27 => Op::JumpIfFalse(r.u32()?),
+            0x28 => Op::JumpIfTrue(r.u32()?),
+            0x29 => Op::Call(r.u32()?),
+            0x2a => Op::Construct(r.u32()?),
+            0x2b => Op::PushCompletion,
+            0x2c => Op::MergeCompletion,
+            0x2d => Op::ResetCompletion,
+            0x2e => Op::SetCompletion,
+            0x2f => Op::ReturnScript,
+            0x30 => Op::MakeFunction(r.u32()?),
+            0x31 => Op::ReturnFunction,
+            0x32 => Op::DeclareGlobalFunction(read_name(constant(&mut r)?, remaining)?),
+            _ => return Err(WireError::Format),
+        };
+        ops.push(op);
+    }
+    for op in &mut ops {
+        if let Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) = op {
+            *target = offsets
+                .binary_search(target)
+                .map_err(|_| WireError::ControlFlow)? as u32;
+        }
+    }
+    Ok(ops)
+}

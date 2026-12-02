@@ -1,16 +1,17 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type {
-  CheckResult, ChecksRun, FileAnalysis, Host, MutantEdit, Spec, TargetFactory, UnitView,
+  BehaviourNode, CheckResult, ChecksRun, FileAnalysis, Host, MutantEdit, Spec, TargetFactory, UnitView,
 } from '../../.specgraph/workflow/tools/target-api.ts';
+
+import { expectedManifest, manifestMatches, manifestTemplate, unitId } from './profile.ts';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const runner = join(directory, 'runner.ts');
 const compiler = '1.91.1';
-const manifest = readFileSync(join(directory, 'Cargo.toml.template'), 'utf8');
 const checkFile = 'check/checks.rs';
 const adversaryFile = /^check\/adv-[a-z0-9][a-z0-9_-]*\.rs$/;
 const isCheckFile = (path: string) => path === checkFile || adversaryFile.test(path);
@@ -20,28 +21,41 @@ const stamp = 'check/inputs.sha256';
 const mandatory = ['Cargo.toml', 'Cargo.lock', 'compiler.txt', 'src/lib.rs'];
 const forbidUnsafe = '#![forbid(unsafe_code)]';
 
-function inputDigest(host: Host, spec: Spec, id: string): string {
-  const refs = new Set<string>();
-  const paths = new Set<string>();
-  function visit(nodeId: string) {
-    const node = spec.nodes.get(nodeId);
-    if (!node || refs.has(nodeId)) return;
-    refs.add(nodeId);
-    paths.add(node.file);
-    node.requirements.forEach(req => refs.add(req.id));
-    node.depends.forEach(visit);
+function dependencyNodes(spec: Spec, id: string): BehaviourNode[] {
+  const visited = new Set([id]);
+  const dependencies: BehaviourNode[] = [];
+  function visit(unitId: string) {
+    for (const id of spec.nodes.get(unitId)?.depends ?? []) {
+      const node = spec.nodes.get(id);
+      if (!node || visited.has(id)) continue;
+      visited.add(id);
+      visit(id);
+      dependencies.push(node);
+    }
   }
   visit(id);
-  for (const rule of spec.constraints.values()) {
-    const applies = [...refs].some(ref => {
-      const node = spec.nodes.get(ref);
-      return node && rule.targets.includes(node.target) &&
-        (rule.scope === 'all' || rule.scope.includes(ref));
-    });
-    if (!applies) continue;
-    paths.add(rule.file);
-    refs.add(rule.id);
-    rule.requirements.forEach(req => refs.add(req.id));
+  return dependencies;
+}
+
+function constraintScope(spec: Spec, node: BehaviourNode) {
+  return [...spec.constraints.values()].filter(rule => rule.targets.includes(node.target) &&
+    (rule.scope === 'all' || rule.scope.includes(node.id)));
+}
+
+function inputDigest(host: Host, spec: Spec, id: string, fingerprints: ReadonlyMap<string, string>): string {
+  const node = spec.nodes.get(id)!;
+  const dependencies = dependencyNodes(spec, id);
+  const refs = new Set<string>();
+  const paths = new Set<string>();
+  for (const current of [node, ...dependencies]) {
+    refs.add(current.id);
+    paths.add(current.file);
+    current.requirements.forEach(req => refs.add(req.id));
+    for (const rule of constraintScope(spec, current)) {
+      paths.add(rule.file);
+      refs.add(rule.id);
+      rule.requirements.forEach(req => refs.add(req.id));
+    }
   }
   const sources = new Set<string>();
   for (const record of [...spec.decisions.values(), ...spec.upstream.values()]) {
@@ -51,10 +65,61 @@ function inputDigest(host: Host, spec: Spec, id: string): string {
   }
   const entries = [...paths].sort().map(path => [path, host.sha256(readFileSync(join(spec.root, path)))]);
   const sourcePins = [...sources].sort().map(name => [name, spec.sources?.get(name) ?? null]);
+  const reviews = dependencies.map(dep => [dep.id, fingerprints.get(dep.id)]).sort(([a], [b]) => host.cmp(a!, b!));
   return host.sha256(JSON.stringify([
-    entries, sourcePins, compiler, manifest,
+    entries, sourcePins, compiler, manifestTemplate, reviews,
+    host.sha256(readFileSync(join(directory, 'profile.ts'))),
     host.sha256(readFileSync(fileURLToPath(import.meta.url))), host.sha256(readFileSync(runner)),
   ]));
+}
+
+function stringRecord(value: unknown): value is Record<string, string> {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.values(value).every(hash => typeof hash === 'string');
+}
+
+function dependencyEvidence(host: Host, spec: Spec, id: string) {
+  const fingerprints = new Map<string, string>();
+  for (const dep of dependencyNodes(spec, id)) {
+    const unit = { id: dep.id, node: dep, root: spec.root, dir: join(spec.root, 'gen', dep.id), spec };
+    const fail = (reason: string) => ({ fingerprints, problem: `Rust dependency ${dep.id}: ${reason}` });
+    try {
+      const raw = readFileSync(join(unit.dir, 'lock.json'));
+      const lock = JSON.parse(raw.toString('utf8'));
+      if (lock?.id !== dep.id || lock.nodeHash !== dep.hash || !stringRecord(lock.files) || !stringRecord(lock.constraints)) {
+        return fail('lock.json does not match the current reviewed node');
+      }
+      const constraints = constraintScope(spec, dep);
+      if (Object.keys(lock.constraints).length !== constraints.length ||
+          constraints.some(rule => lock.constraints[rule.id] !== rule.hash)) {
+        return fail('lock.json does not match the applicable constraints');
+      }
+      if (!lock.deps || typeof lock.deps !== 'object' || Array.isArray(lock.deps) ||
+          Object.keys(lock.deps).length !== dep.depends.length ||
+          dep.depends.some(id => {
+            const current = spec.nodes.get(id);
+            return !current || lock.deps[id]?.contract !== current.contractHash || lock.deps[id]?.node !== current.hash;
+          })) {
+        return fail('lock.json does not match dependency contracts and nodes');
+      }
+      const files = host.unitFiles(unit.root, unit.id);
+      const hashes = [...files].sort(([a], [b]) => host.cmp(a, b))
+        .map(([path, abs]) => [path, host.sha256(readFileSync(abs))]);
+      if (Object.keys(lock.files).length !== hashes.length || hashes.some(([path, hash]) => lock.files[path!] !== hash)) {
+        return fail('files differ from reviewed lock.json');
+      }
+      const problems = profileProblems(host, unit, true);
+      if (problems.length > 0) return fail(problems.join('; '));
+      if (readFileSync(files.get(stamp)!, 'utf8') !== `${inputDigest(host, spec, dep.id, fingerprints)}\n`) {
+        return fail('scoped Rust inputs differ from the reviewed dependency stamp');
+      }
+      const implementationHash = host.sha256(JSON.stringify(hashes.filter(([path]) => !path!.startsWith('check/'))));
+      fingerprints.set(dep.id, host.sha256(JSON.stringify([implementationHash, host.sha256(raw)])));
+    } catch (error) {
+      return fail(`could not read reviewed dependency evidence: ${String(error)}`);
+    }
+  }
+  return { fingerprints, problem: '' };
 }
 
 function analyze(host: Host, unit: Pick<UnitView, 'root' | 'id'>): FileAnalysis[] {
@@ -107,7 +172,7 @@ function profileProblems(host: Host, unit: UnitView, all: boolean): string[] {
       errors.push(`file outside the isolated Rust profile: ${path}`);
     }
   }
-  if (files.has('Cargo.toml') && readFileSync(files.get('Cargo.toml')!, 'utf8') !== manifest.replace('<unit>', unit.id)) errors.push('Cargo.toml differs from the Rust profile template');
+  if (files.has('Cargo.toml') && !manifestMatches(readFileSync(files.get('Cargo.toml')!, 'utf8'), unit.id, unit.node?.depends ?? [])) errors.push('Cargo.toml differs from the Rust profile and declared graph dependencies');
   for (const path of all ? ['src/lib.rs', ...[...files.keys()].filter(isCheckFile)] : ['src/lib.rs']) {
     if (files.has(path) && readFileSync(files.get(path)!, 'utf8').split(/\r?\n/, 1)[0] !== forbidUnsafe) {
       errors.push(`${path} must begin with ${forbidUnsafe}`);
@@ -117,32 +182,42 @@ function profileProblems(host: Host, unit: UnitView, all: boolean): string[] {
 }
 
 function inputProblem(host: Host, unit: UnitView): string {
+  if (!unit.node) return 'missing Rust behaviour node';
+  const { fingerprints, problem } = dependencyEvidence(host, unit.spec, unit.id);
+  if (problem) return problem;
   const path = join(unit.dir, stamp);
   if (!existsSync(path)) return `missing ${stamp}; run rust-inputs ${unit.id}`;
-  return readFileSync(path, 'utf8') === `${inputDigest(host, unit.spec, unit.id)}\n`
+  return readFileSync(path, 'utf8') === `${inputDigest(host, unit.spec, unit.id, fingerprints)}\n`
     ? '' : `scoped Rust inputs changed; review the unit before recording new evidence with rust-inputs ${unit.id}`;
 }
 
-function stage(host: Host, unit: Pick<UnitView, 'root' | 'id'>, mode: 'impl' | 'checks'): string {
+function stage(host: Host, root: string, id: string, dependencies: string[], mode: 'impl' | 'checks' | 'lockfile') {
   const dir = mkdtempSync(join(tmpdir(), 'pigiron-specgraph-'));
   try {
-    for (const [path, abs] of host.unitFiles(unit.root, unit.id)) {
-      if (path.startsWith('check/') && (mode === 'impl' || !isCheckFile(path))) continue;
-      const dest = join(dir, path);
-      mkdirSync(dirname(dest), { recursive: true });
-      copyFileSync(abs, dest);
+    for (const current of [id, ...dependencies]) {
+      for (const [path, abs] of host.unitFiles(root, current)) {
+        if (path.startsWith('check/') && (mode !== 'checks' || current !== id || !isCheckFile(path))) continue;
+        const dest = join(dir, 'gen', current, path);
+        mkdirSync(dirname(dest), { recursive: true });
+        copyFileSync(abs, dest);
+      }
     }
-    return dir;
+    return { dir, cwd: join(dir, 'gen', id) };
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
 }
 
-function invoke(host: Host, unit: UnitView, mode: 'impl' | 'checks', groups: CheckGroup[], timeoutMs?: number) {
-  const dir = stage(host, unit, mode);
+function runArgs(mode: 'impl' | 'checks' | 'lockfile', groups: CheckGroup[], dependencies: string[]) {
+  return [runner, mode, compiler, JSON.stringify(groups), JSON.stringify(dependencies)];
+}
+
+function invoke(host: Host, unit: UnitView, mode: 'impl' | 'checks' | 'lockfile', groups: CheckGroup[], timeoutMs?: number) {
+  const dependencies = dependencyNodes(unit.spec, unit.id).map(dep => dep.id);
+  const { dir, cwd } = stage(host, unit.root, unit.id, dependencies, mode);
   try {
-    return host.runSupervised(dir, [runner, mode, compiler, JSON.stringify(groups)], timeoutMs);
+    return host.runSupervised(cwd, runArgs(mode, groups, dependencies), timeoutMs);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -242,7 +317,7 @@ function mutants(host: Host, sources: Map<string, string>): MutantEdit[] {
 const target: TargetFactory = (host, name) => ({
   api: 1,
   name,
-  description: 'Isolated safe Rust library and Cargo integration checks',
+  description: 'Graph-scoped safe Rust libraries and Cargo integration checks',
   runner: 'cargo',
   runnerInRecords: true,
   evidenceDirs: [],
@@ -259,13 +334,16 @@ const target: TargetFactory = (host, name) => ({
     missingCheck: 'no // check: in gen/{unit}/check/ cites {id}',
     missingImpl: 'no // req: or // req-none: in gen/{unit}/src/ cites {id}',
   },
-  dependencyError: (dependant, dependency) => dependant.target === name
-    ? `${dependant.id} cannot compile against ${dependency.id}: Rust units use the dependency-free profile`
+  dependencyError: (dependant, dependency) => dependant.target === name && dependency.target !== name
+    ? `${dependant.id} cannot compile against ${dependency.id}: Rust dependencies must also target Rust`
     : null,
   addedChecks: {
     allows: path => adversaryFile.test(path),
     files: 'check/adv-*.rs files',
     added: 'only new check/adv-*.rs files added',
+  },
+  validateNode(node, _spec, report) {
+    if (node.target === name && !unitId.test(node.id)) report('Rust unit IDs must begin with a lowercase letter and contain only lowercase letters, digits and hyphens');
   },
   analyze: unit => analyze(host, unit),
   findings: units => new Map(units.map(unit => {
@@ -278,7 +356,8 @@ const target: TargetFactory = (host, name) => ({
     }
     const errors = profileProblems(host, unit, false);
     for (const message of errors) add('RUST-UNIT-1', `gen/${unit.id}`, 0, message);
-    if (errors.length === 0) {
+    const { problem: dependencyProblem } = dependencyEvidence(host, unit.spec, unit.id);
+    if (errors.length === 0 && !dependencyProblem) {
       const run = invoke(host, unit, 'impl', []);
       if (run.status !== 0) add('RUST-UNIT-1', `gen/${unit.id}`, 0, run.error || run.output.trim());
     }
@@ -304,9 +383,11 @@ const target: TargetFactory = (host, name) => ({
       const id = files[0]!.split('/')[1]!;
       const unit = { root, id };
       const { declared, groups } = declaredChecks(host, unit);
-      const dir = stage(host, unit, 'checks');
+      // The core places only this unit and its graph closure in the mutation tree.
+      const dependencies = readdirSync(join(root, 'gen')).filter(name => name !== id);
+      const { dir, cwd } = stage(host, root, id, dependencies, 'checks');
       try {
-        const run = await host.runSupervisedAsync(dir, [runner, 'checks', compiler, JSON.stringify(groups)], timeoutMs);
+        const run = await host.runSupervisedAsync(cwd, runArgs('checks', groups, dependencies), timeoutMs);
         const results = run.status === 0 ? readOutcomes(run.output, declared) : null;
         const failing = results?.filter(test => test.outcome === 'assertion') ?? [];
         const suspect = results === null || results.some(test => test.outcome === 'errored');
@@ -331,14 +412,50 @@ const target: TargetFactory = (host, name) => ({
       .map(([path, abs]) => [path, readFileSync(abs, 'utf8')])),
     mutants: sources => mutants(host, sources),
     problem: () => '',
-    async loads(root, id) {
-      // The pinned core calls this for suspect runs. Treat every non-verdict
-      // failure as invalid evidence, including a compiling mutant that panics.
-      const run = await host.runSupervisedAsync(join(root, 'gen', id), [runner, 'impl', compiler]);
-      return run.status === 0 ? 'mutant produced no valid test verdict' : run.output.trim() || run.error || 'mutant did not compile';
+    async loads() {
+      // The pinned core calls this for suspect runs. A non-verdict failure
+      // cannot kill a mutant, even when its library compiles.
+      return 'mutant produced no valid test verdict';
     },
   },
   commands: {
+    'rust-manifest': {
+      usage: 'rust-manifest <unit>        print its canonical generated Cargo manifest',
+      async: false,
+      run(ctx, _extra, readSpec) {
+        const spec = readSpec();
+        const [id, ...rest] = ctx.args;
+        const node = id ? spec.nodes.get(id) : undefined;
+        if (!node || rest.length || spec.errors.length || node.target !== name) {
+          return { code: 1, stdout: '', stderr: 'rust-manifest needs one Rust unit in a valid graph\n' };
+        }
+        return { code: 0, stdout: expectedManifest(node.id, node.depends), stderr: '' };
+      },
+    },
+    'rust-lockfile': {
+      usage: 'rust-lockfile <unit>        print its standalone Cargo.lock, generated offline',
+      async: false,
+      run(ctx, _extra, readSpec) {
+        const spec = readSpec();
+        const [id, ...rest] = ctx.args;
+        const node = id ? spec.nodes.get(id) : undefined;
+        if (!node || rest.length || spec.errors.length || node.target !== name) {
+          return { code: 1, stdout: '', stderr: 'rust-lockfile needs one Rust unit in a valid graph\n' };
+        }
+        const { problem } = dependencyEvidence(host, spec, node.id);
+        if (problem) return { code: 1, stdout: '', stderr: `${problem}\n` };
+        const unit = { id: node.id, node, spec, root: spec.root, dir: join(spec.root, 'gen', node.id) };
+        const files = host.unitFiles(unit.root, unit.id);
+        const path = files.get('Cargo.toml');
+        if (!path || !manifestMatches(readFileSync(path, 'utf8'), unit.id, node.depends)) {
+          return { code: 1, stdout: '', stderr: 'Cargo.toml differs from the Rust profile and declared graph dependencies\n' };
+        }
+        const run = invoke(host, unit, 'lockfile', []);
+        return run.status === 0
+          ? { code: 0, stdout: run.output, stderr: '' }
+          : { code: 1, stdout: '', stderr: run.error || run.output };
+      },
+    },
     'rust-inputs': {
       usage: 'rust-inputs <unit>          print the reviewed Rust graph-input digest',
       async: false,
@@ -348,7 +465,9 @@ const target: TargetFactory = (host, name) => ({
         if (!id || rest.length || spec.errors.length || spec.nodes.get(id)?.target !== name) {
           return { code: 1, stdout: '', stderr: 'rust-inputs needs one Rust unit in a valid graph\n' };
         }
-        return { code: 0, stdout: `${inputDigest(host, spec, id)}\n`, stderr: '' };
+        const { fingerprints, problem } = dependencyEvidence(host, spec, id);
+        if (problem) return { code: 1, stdout: '', stderr: `${problem}\n` };
+        return { code: 0, stdout: `${inputDigest(host, spec, id, fingerprints)}\n`, stderr: '' };
       },
     },
   },

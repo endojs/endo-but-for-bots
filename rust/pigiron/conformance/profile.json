@@ -1,0 +1,125 @@
+{
+  "corpusRevision": "380d42b73e4b386bdd4364655ca130b03c3ba735",
+  "corpusTreeSha256": "2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0",
+  "language": "ECMAScript 2025 strict Script",
+  "lockdown": "strict-core-v1",
+  "exclusionLedgerReviewed": false,
+  "excludedFeatures": {
+    "later-ecmascript-edition": [
+      "Array.fromAsync",
+      "Error.isError",
+      "explicit-resource-management",
+      "iterator-chunking",
+      "iterator-includes",
+      "iterator-sequencing",
+      "joint-iteration",
+      "json-parse-with-source",
+      "Math.sumPrecise",
+      "Temporal",
+      "uint8array-base64",
+      "upsert"
+    ],
+    "module-or-dynamic-import": [
+      "arbitrary-module-namespace-names",
+      "dynamic-import",
+      "export-star-as-namespace-from-module",
+      "import-attributes",
+      "import.meta",
+      "json-modules",
+      "top-level-await"
+    ],
+    "shared-memory": [
+      "Atomics",
+      "Atomics.pause",
+      "Atomics.waitAsync",
+      "SharedArrayBuffer"
+    ],
+    "gc-observation": [
+      "FinalizationRegistry",
+      "WeakRef",
+      "host-gc-required"
+    ],
+    "test262-host-capability": [
+      "IsHTMLDDA",
+      "cross-realm"
+    ],
+    "intl402": [
+      "canonical-tz",
+      "intl-normative-optional"
+    ]
+  },
+  "excludedPrefixes": {
+    "intl402": [
+      "test/intl402/",
+      "test/staging/intl402/"
+    ],
+    "shared-memory": [
+      "test/built-ins/Atomics/",
+      "test/built-ins/SharedArrayBuffer/"
+    ],
+    "gc-observation": [
+      "test/built-ins/WeakRef/",
+      "test/built-ins/FinalizationRegistry/"
+    ],
+    "ambient-clock-or-randomness": [
+      "test/built-ins/Date/now/",
+      "test/built-ins/Math/random/"
+    ],
+    "runtime-string-compilation": [
+      "test/built-ins/eval/",
+      "test/language/eval-code/"
+    ],
+    "module-or-dynamic-import": [
+      "test/language/expressions/dynamic-import/"
+    ]
+  },
+  "caseExclusions": {
+    "test/language/comments/hashbang/use-strict.js": {
+      "variant": "raw",
+      "reason": "explicit-sloppy-semantics",
+      "detail": "The valid with statement is the test's oracle for non-strict execution."
+    },
+    "test/annexB/language/comments/single-line-html-close-first-line-1.js": {
+      "variant": "raw",
+      "reason": "annex-b-sloppy-html-comment",
+      "detail": "Requires Annex B HTML close comment syntax at the first line."
+    },
+    "test/annexB/language/comments/single-line-html-close-first-line-2.js": {
+      "variant": "raw",
+      "reason": "annex-b-sloppy-html-comment",
+      "detail": "Requires Annex B HTML close comment syntax at the first line."
+    },
+    "test/annexB/language/comments/single-line-html-close-first-line-3.js": {
+      "variant": "raw",
+      "reason": "annex-b-sloppy-html-comment",
+      "detail": "Requires Annex B HTML close comment syntax at the first line."
+    },
+    "test/built-ins/Array/prototype/push/length.js": {
+      "variant": "strict",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Checks that Array.prototype.push.length remains configurable, contrary to the locked primordial descriptor."
+    }
+  },
+  "shards": {
+    "language-development": [
+      "test/language/expressions/arrow-function/expression-body-implicit-return.js#strict",
+      "test/language/expressions/arrow-function/strict.js#strict",
+      "test/built-ins/Map/prototype/get/returns-value-normalized-zero-key.js#strict",
+      "test/built-ins/Map/prototype/get/this-not-object-throw.js#strict",
+      "test/built-ins/Array/isArray/15.4.3.2-1-1.js#strict",
+      "test/built-ins/Array/isArray/15.4.3.2-2-1.js#strict",
+      "test/built-ins/Promise/resolve/arg-non-thenable.js#strict",
+      "test/built-ins/Promise/resolve/resolve-thenable.js#strict",
+      "test/language/expressions/await/await-non-promise.js#strict",
+      "test/built-ins/ArrayIteratorPrototype/next/Uint8Array.js#strict",
+      "test/language/expressions/delete/identifier-strict.js#strict",
+      "test/language/comments/hashbang/line-terminator-carriage-return.js#raw",
+      "test/language/directive-prologue/10.1.1-2gs.js#raw",
+      "test/language/expressions/delete/identifier-strict-recursive.js#strict",
+      "test/built-ins/Promise/all/S25.4.4.1_A7.1_T1.js#strict",
+      "test/built-ins/Promise/all/resolve-ignores-late-rejection.js#strict",
+      "test/built-ins/Array/length/define-own-prop-length-error.js#strict",
+      "test/language/statements/const/global-use-before-initialization-in-prior-statement.js#strict"
+    ]
+  }
+}

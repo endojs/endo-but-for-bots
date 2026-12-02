@@ -1,0 +1,837 @@
+//! Native checkpoint storage for one lineage on a durable local filesystem.
+//!
+//! Keep the database and its WAL together when reopening. Use [SqliteStore::backup]
+//! to copy a live database. The embedding owns the database path and its lineage.
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::backup::{Backup, StepResult};
+use rusqlite::{
+    params, Connection, Error, ErrorCode, OpenFlags, OptionalExtension, StatementStatus,
+};
+
+pub use crate::store::{
+    Change, Checkpoint, Head, NextHead, OutboundRecord, Output, PointKey, Publication,
+    Reconciliation, Space, StoreError, StoreErrorKind,
+};
+
+use crate::store::{add_frontier, problem, Store, StoreGroup, FORMAT};
+
+const APPLICATION: i64 = 0x50494749; // PIGI
+
+const META: &str = "CREATE TABLE pigiron_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    version TEXT NOT NULL,
+    revision TEXT CHECK (revision IS NULL OR revision <> ''),
+    frontier TEXT NOT NULL,
+    consumer BLOB NOT NULL
+) STRICT";
+const RECORDS: &str = "CREATE TABLE pigiron_record (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
+const OUTBOX: &str = "CREATE TABLE pigiron_outbox (
+    revision TEXT NOT NULL CHECK (revision <> ''),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    tag INTEGER NOT NULL CHECK (tag BETWEEN 0 AND 4294967295),
+    payload BLOB NOT NULL,
+    PRIMARY KEY (revision, ordinal)
+) STRICT, WITHOUT ROWID";
+const PENDING: &str = "CREATE TEMP TABLE pending_output (
+    ordinal INTEGER PRIMARY KEY,
+    tag INTEGER NOT NULL,
+    payload BLOB NOT NULL
+) STRICT";
+
+// SQLITE-LAYOUT-1, SQLITE-POINT-LOOKUP-1: the record and outbox tables are their
+// primary indexes. The caller encodes collection entries as individual keys;
+// the adapter performs no application-level indexing or cache population.
+
+/// Cumulative record-boundary observations for this handle.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SqliteWork {
+    pub read_records: u64,
+    pub read_bytes: u64,
+    pub written_records: u64,
+    pub written_bytes: u64,
+    pub vm_steps: u64,
+    pub fullscan_steps: u64,
+}
+
+/// A native SQLite store with revision-token snapshots. Each read starts a
+/// transaction and returns stale if SQLite observes a different head.
+pub struct SqliteStore {
+    path: PathBuf,
+    reader: Connection,
+    work: Cell<SqliteWork>,
+}
+
+/// A private writer. Dropping a live group closes its connection and rolls it back.
+pub struct SqliteGroup<'a> {
+    connection: Option<Connection>,
+    store: &'a SqliteStore,
+    expected: Option<Head>,
+    delivery: Option<Delivery>,
+    completed: u64,
+    output_count: i64,
+    output_bytes: u64,
+}
+
+struct Delivery {
+    first_output: i64,
+    prior_output_bytes: u64,
+}
+
+// SQLITE-ERRORS-1: SQLite extended codes and the original error text survive
+// classification. Type failures at the record boundary are malformed storage.
+fn database_error(error: Error) -> StoreError {
+    let (kind, extended) = match &error {
+        Error::SqliteFailure(cause, _) | Error::SqlInputError { error: cause, .. } => {
+            let kind = match cause.code {
+                ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => StoreErrorKind::Contention,
+                ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => StoreErrorKind::Corrupt,
+                _ => StoreErrorKind::Storage,
+            };
+            (kind, Some(cause.extended_code))
+        }
+        Error::InvalidColumnType(..)
+        | Error::IntegralValueOutOfRange(..)
+        | Error::FromSqlConversionFailure(..)
+        | Error::Utf8Error(..)
+        | Error::QueryReturnedNoRows => (StoreErrorKind::Corrupt, None),
+        _ => (StoreErrorKind::Storage, None),
+    };
+    match extended {
+        Some(code) => problem(kind, format!("SQLite extended code {code}: {error}")),
+        None => problem(kind, error.to_string()),
+    }
+}
+
+fn connect(path: &Path, flags: OpenFlags) -> Result<Connection, StoreError> {
+    let connection = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(database_error)?;
+    connection
+        .busy_timeout(Duration::ZERO)
+        .map_err(database_error)?;
+    connection
+        .pragma_update(None, "trusted_schema", false)
+        .map_err(database_error)?;
+    Ok(connection)
+}
+
+// SQLITE-DURABILITY-1: verify both pragmas. synchronous is per connection.
+fn configure_writer(connection: &Connection, enable_wal: bool) -> Result<(), StoreError> {
+    let mut mode: String = connection
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .map_err(database_error)?;
+    if mode != "wal" && enable_wal {
+        mode = connection
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .map_err(database_error)?;
+    }
+    connection
+        .pragma_update(None, "synchronous", "FULL")
+        .map_err(database_error)?;
+    let synchronous: i64 = connection
+        .pragma_query_value(None, "synchronous", |row| row.get(0))
+        .map_err(database_error)?;
+    if mode != "wal" || synchronous != 2 {
+        return Err(problem(
+            StoreErrorKind::Storage,
+            "SQLite requires WAL and synchronous=FULL",
+        ));
+    }
+    // SQLite 3.45 can race when a connection checkpoints while another writes.
+    // Allow exclusive last-connection cleanup; the host can arrange maintenance
+    // only while it excludes publishers for the entire lineage.
+    connection
+        .pragma_update(None, "wal_autocheckpoint", 0)
+        .map_err(database_error)?;
+    Ok(())
+}
+
+fn application(connection: &Connection) -> Result<i64, StoreError> {
+    connection
+        .pragma_query_value(None, "application_id", |row| row.get(0))
+        .map_err(database_error)
+}
+
+fn schema_empty(connection: &Connection) -> Result<bool, StoreError> {
+    connection
+        .query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(database_error)
+}
+
+// STORE-COMPATIBILITY-1: id and version are the stable format discriminator.
+// Read them before making any assumptions about the remainder of the schema.
+fn check_format(connection: &Connection) -> Result<(), StoreError> {
+    let version: String = connection
+        .query_row("SELECT version FROM pigiron_meta WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .map_err(|error| match &error {
+            Error::SqliteFailure(cause, _) | Error::SqlInputError { error: cause, .. }
+                if cause.code == ErrorCode::Unknown =>
+            {
+                problem(
+                    StoreErrorKind::Corrupt,
+                    format!("invalid format discriminator: {error}"),
+                )
+            }
+            _ => database_error(error),
+        })?;
+    match version.as_str() {
+        FORMAT => Ok(()),
+        "" => Err(problem(StoreErrorKind::Corrupt, "empty format version")),
+        _ => Err(problem(
+            StoreErrorKind::UnsupportedFormat,
+            format!("format {version:?}"),
+        )),
+    }
+}
+
+fn check_schema(connection: &Connection, name: &str, expected: &str) -> Result<(), StoreError> {
+    let sql: String = connection
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .map_err(database_error)?;
+    if sql != expected {
+        return Err(problem(
+            StoreErrorKind::Corrupt,
+            format!("unexpected SQLite schema for {name}"),
+        ));
+    }
+    Ok(())
+}
+
+fn revision(head: Option<&Head>) -> Option<&str> {
+    head.map(|head| head.revision.as_str())
+}
+
+impl SqliteStore {
+    /// Validate layout and initialize a database only when its schema is empty.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let path = std::path::absolute(path)
+            .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
+        let connection = connect(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+        )?;
+        let fresh = schema_empty(&connection)? && application(&connection)? == 0;
+        if !fresh && application(&connection)? != APPLICATION {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "missing PigIron SQLite application ID",
+            ));
+        }
+        if !fresh {
+            check_format(&connection)?;
+        }
+        configure_writer(&connection, true)?;
+        if fresh {
+            connection
+                .execute_batch("BEGIN IMMEDIATE")
+                .map_err(database_error)?;
+            if schema_empty(&connection)? && application(&connection)? == 0 {
+                connection
+                    .pragma_update(None, "application_id", APPLICATION)
+                    .map_err(database_error)?;
+                for ddl in [META, RECORDS, OUTBOX] {
+                    connection.execute_batch(ddl).map_err(database_error)?;
+                }
+                connection
+                    .execute(
+                        "INSERT INTO pigiron_meta VALUES (1, ?1, NULL, '0', X'')",
+                        [FORMAT],
+                    )
+                    .map_err(database_error)?;
+            }
+            connection.execute_batch("COMMIT").map_err(database_error)?;
+        }
+        let store = Self {
+            path,
+            reader: connection,
+            work: Cell::default(),
+        };
+        store.read_transaction(|transaction| {
+            if application(transaction)? != APPLICATION {
+                return Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "missing PigIron SQLite application ID",
+                ));
+            }
+            check_format(transaction)?;
+            check_schema(transaction, "pigiron_meta", META)?;
+            store.read_head(transaction)?;
+            check_schema(transaction, "pigiron_record", RECORDS)?;
+            check_schema(transaction, "pigiron_outbox", OUTBOX)?;
+            Ok(())
+        })?;
+        Ok(store)
+    }
+
+    fn read_transaction<T>(
+        &self,
+        read: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        // The reader is private and no read transaction escapes this call.
+        let transaction = self
+            .reader
+            .unchecked_transaction()
+            .map_err(database_error)?;
+        read(&transaction)
+    }
+
+    fn read_head(&self, connection: &Connection) -> Result<Option<Head>, StoreError> {
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT version, revision, frontier, consumer FROM pigiron_meta WHERE id = 1",
+            )
+            .map_err(database_error)?;
+        let result = statement.query_row([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        });
+        self.note_statement(&statement);
+        let (format_version, revision, frontier, consumer): (
+            String,
+            Option<String>,
+            String,
+            Vec<u8>,
+        ) = result.map_err(database_error)?;
+        self.note_read(
+            format_version.len()
+                + revision.as_ref().map_or(0, String::len)
+                + frontier.len()
+                + consumer.len(),
+        );
+        if format_version != FORMAT {
+            if format_version.is_empty() {
+                return Err(problem(StoreErrorKind::Corrupt, "empty format version"));
+            }
+            return Err(problem(
+                StoreErrorKind::UnsupportedFormat,
+                format!("format {format_version:?}"),
+            ));
+        }
+        if frontier.is_empty()
+            || !frontier.bytes().all(|b| b.is_ascii_digit())
+            || (frontier.len() > 1 && frontier.starts_with('0'))
+        {
+            return Err(problem(StoreErrorKind::Corrupt, "invalid input frontier"));
+        }
+        match revision {
+            None if frontier == "0" && consumer.is_empty() => Ok(None),
+            Some(revision) if !revision.is_empty() => Ok(Some(Head {
+                revision,
+                format_version,
+                frontier,
+                consumer,
+            })),
+            _ => Err(problem(
+                StoreErrorKind::Corrupt,
+                "invalid checkpoint revision",
+            )),
+        }
+    }
+
+    pub fn snapshot(&self) -> Result<Option<Head>, StoreError> {
+        self.read_transaction(|transaction| self.read_head(transaction))
+    }
+
+    // SQLITE-TRANSACTIONS-1: head and requested records come from one read
+    // transaction independently of the open write transaction.
+    fn in_snapshot<T>(
+        &self,
+        snapshot: &Head,
+        read: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.read_transaction(|transaction| {
+            let observed = self.read_head(transaction)?;
+            if observed.as_ref() != Some(snapshot) {
+                return Err(problem(
+                    StoreErrorKind::Stale,
+                    "snapshot revision is no longer current",
+                ));
+            }
+            read(transaction)
+        })
+    }
+
+    pub fn read(
+        &self,
+        snapshot: &Head,
+        keys: &[PointKey],
+    ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        self.in_snapshot(snapshot, |transaction| self.read_records(transaction, keys))
+    }
+
+    pub fn batch(
+        &self,
+        snapshot: &Head,
+        revision: &str,
+    ) -> Result<Option<Vec<OutboundRecord>>, StoreError> {
+        self.in_snapshot(snapshot, |transaction| {
+            let mut statement = transaction.prepare(
+                "SELECT ordinal, tag, payload FROM pigiron_outbox WHERE revision = ?1 ORDER BY ordinal"
+            ).map_err(database_error)?;
+            let result = {
+                let mut rows = statement.query([revision]).map_err(database_error)?;
+                let mut records = Vec::new();
+                while let Some(row) = rows.next().map_err(database_error)? {
+                    let ordinal: u64 = row.get(0).map_err(database_error)?;
+                    if ordinal != records.len() as u64 {
+                        return Err(problem(StoreErrorKind::Corrupt, "noncontiguous outbound batch"));
+                    }
+                    let tag = row.get(1).map_err(database_error)?;
+                    let payload: Vec<u8> = row.get(2).map_err(database_error)?;
+                    self.note_read(revision.len() + 12 + payload.len());
+                    records.push(OutboundRecord { revision: revision.into(), ordinal, tag, payload });
+                }
+                Ok((!records.is_empty()).then_some(records))
+            };
+            self.note_statement(&statement);
+            result
+        })
+    }
+
+    pub fn begin(&self, expected: Option<&str>) -> Result<SqliteGroup<'_>, StoreError> {
+        let connection = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        configure_writer(&connection, false)?;
+        connection.execute_batch(PENDING).map_err(database_error)?;
+        connection
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(database_error)?;
+        let head = self.read_head(&connection)?;
+        if revision(head.as_ref()) != expected {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "begin expected a different checkpoint",
+            ));
+        }
+        Ok(SqliteGroup {
+            connection: Some(connection),
+            store: self,
+            expected: head,
+            delivery: None,
+            completed: 0,
+            output_count: 0,
+            output_bytes: 0,
+        })
+    }
+
+    /// A synchronous commit has closed its writer when this method is called.
+    /// Across a process or async integration, establish settlement before passing
+    /// `settled = true`.
+    pub fn reconcile(
+        &self,
+        expected: Option<&str>,
+        attempt: &str,
+        settled: bool,
+    ) -> Reconciliation {
+        Store::reconcile(self, expected, attempt, settled)
+    }
+
+    /// Create a coherent backup at a separate, caller-controlled destination.
+    pub fn backup(&self, destination: impl AsRef<Path>) -> Result<(), StoreError> {
+        let destination = destination.as_ref();
+        // Refuse to overwrite the live database, including aliases, or any
+        // caller file. A failed backup can leave the new file incomplete.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(destination)
+            .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
+        let mut target = connect(destination, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        target
+            .pragma_update(None, "synchronous", "FULL")
+            .map_err(database_error)?;
+        let backup = Backup::new(&self.reader, &mut target).map_err(database_error)?;
+        match backup.step(-1).map_err(database_error)? {
+            StepResult::Done => Ok(()),
+            StepResult::Busy | StepResult::Locked => Err(problem(
+                StoreErrorKind::Contention,
+                "SQLite backup busy or locked",
+            )),
+            _ => Err(problem(
+                StoreErrorKind::Storage,
+                "SQLite backup did not finish",
+            )),
+        }
+    }
+
+    pub fn work(&self) -> SqliteWork {
+        self.work.get()
+    }
+
+    fn note_read(&self, bytes: usize) {
+        self.note_read_access(1, bytes);
+    }
+
+    fn note_read_access(&self, records: u64, bytes: usize) {
+        let mut work = self.work.get();
+        work.read_records += records;
+        work.read_bytes += bytes as u64;
+        self.work.set(work);
+    }
+
+    fn note_write(&self, records: usize, bytes: u64) {
+        let mut work = self.work.get();
+        work.written_records = work.written_records.saturating_add(records as u64);
+        work.written_bytes = work.written_bytes.saturating_add(bytes);
+        self.work.set(work);
+    }
+
+    fn note_statement(&self, statement: &rusqlite::Statement<'_>) {
+        let mut work = self.work.get();
+        work.vm_steps += statement.reset_status(StatementStatus::VmStep) as u32 as u64;
+        work.fullscan_steps += statement.reset_status(StatementStatus::FullscanStep) as u32 as u64;
+        self.work.set(work);
+    }
+
+    fn read_records(
+        &self,
+        connection: &Connection,
+        keys: &[PointKey],
+    ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let mut statement = connection
+            .prepare_cached("SELECT value FROM pigiron_record WHERE space = ?1 AND key = ?2")
+            .map_err(database_error)?;
+        keys.iter()
+            .map(|key| {
+                let result = statement
+                    .query_row(params![key.space as u8, key.key], |row| {
+                        row.get::<_, Vec<u8>>(0)
+                    })
+                    .optional();
+                self.note_statement(&statement);
+                let value = result.map_err(database_error)?;
+                self.note_read_access(
+                    u64::from(value.is_some()),
+                    1 + key.key.len() + value.as_ref().map_or(0, Vec::len),
+                );
+                Ok(value)
+            })
+            .collect()
+    }
+}
+
+impl SqliteGroup<'_> {
+    fn apply<T>(
+        &mut self,
+        operation: impl FnOnce(&Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let connection = self.connection.as_ref().expect("group is closed");
+        let result = operation(connection);
+        if result.is_err() {
+            self.connection.take();
+        }
+        result
+    }
+
+    fn stage_records(
+        store: &SqliteStore,
+        connection: &Connection,
+        changes: &[Change],
+    ) -> Result<(), StoreError> {
+        let mut put = connection
+            .prepare_cached(
+                "INSERT INTO pigiron_record VALUES (?1, ?2, ?3)
+            ON CONFLICT (space, key) DO UPDATE SET value = excluded.value",
+            )
+            .map_err(database_error)?;
+        let mut delete = connection
+            .prepare_cached("DELETE FROM pigiron_record WHERE space = ?1 AND key = ?2")
+            .map_err(database_error)?;
+        for change in changes {
+            let (result, bytes) = match change {
+                Change::Put(key, value) => {
+                    let result = put.execute(params![key.space as u8, key.key, value]);
+                    store.note_statement(&put);
+                    (result, key.key.len() + value.len())
+                }
+                Change::Delete(key) => {
+                    let result = delete.execute(params![key.space as u8, key.key]);
+                    store.note_statement(&delete);
+                    (result, key.key.len())
+                }
+            };
+            let records = result.map_err(database_error)?;
+            store.note_write(records, bytes as u64);
+        }
+        Ok(())
+    }
+
+    pub fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        assert!(self.delivery.is_none(), "delivery is active");
+        let store = self.store;
+        self.apply(|connection| Self::stage_records(store, connection, changes))
+    }
+
+    pub fn begin_delivery(&mut self) -> Result<(), StoreError> {
+        assert!(self.delivery.is_none(), "delivery is active");
+        self.apply(|connection| {
+            connection
+                .execute_batch("SAVEPOINT delivery")
+                .map_err(database_error)
+        })?;
+        self.delivery = Some(Delivery {
+            first_output: self.output_count,
+            prior_output_bytes: self.output_bytes,
+        });
+        Ok(())
+    }
+
+    pub fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
+        assert!(self.delivery.is_some(), "no active delivery");
+        let mut count = self.output_count;
+        let mut bytes = self.output_bytes;
+        let store = self.store;
+        self.apply(|connection| {
+            Self::stage_records(store, connection, changes)?;
+            let mut statement = connection
+                .prepare_cached("INSERT INTO pending_output VALUES (?1, ?2, ?3)")
+                .map_err(database_error)?;
+            for output in outputs {
+                let ordinal = count;
+                count = count.checked_add(1).ok_or_else(|| {
+                    problem(StoreErrorKind::Storage, "outbound batch is too large")
+                })?;
+                let result = statement.execute(params![ordinal, output.tag, output.payload]);
+                store.note_statement(&statement);
+                let output_size = 12 + output.payload.len() as u64;
+                store.note_write(result.map_err(database_error)?, output_size);
+                bytes = bytes.checked_add(output_size).ok_or_else(|| {
+                    problem(
+                        StoreErrorKind::Storage,
+                        "outbound batch byte count overflow",
+                    )
+                })?;
+            }
+            Ok(())
+        })?;
+        self.output_count = count;
+        self.output_bytes = bytes;
+        Ok(())
+    }
+
+    pub fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let store = self.store;
+        self.apply(|connection| store.read_records(connection, keys))
+    }
+
+    pub fn finish_delivery(&mut self) -> Result<(), StoreError> {
+        assert!(self.delivery.is_some(), "no active delivery");
+        let completed = self.completed;
+        self.completed = self.apply(|connection| {
+            let next = completed
+                .checked_add(1)
+                .ok_or_else(|| problem(StoreErrorKind::Storage, "group has too many deliveries"))?;
+            connection
+                .execute_batch("RELEASE delivery")
+                .map_err(database_error)?;
+            Ok(next)
+        })?;
+        self.delivery = None;
+        Ok(())
+    }
+
+    pub fn discard_delivery(&mut self) -> Result<(), StoreError> {
+        let delivery = self.delivery.take().expect("no active delivery");
+        self.apply(|connection| {
+            connection
+                .execute_batch("ROLLBACK TO delivery; RELEASE delivery")
+                .map_err(database_error)
+        })?;
+        self.output_count = delivery.first_output;
+        self.output_bytes = delivery.prior_output_bytes;
+        Ok(())
+    }
+
+    pub fn discard(mut self) -> Result<(), StoreError> {
+        let connection = self.connection.take().expect("group is closed");
+        connection.execute_batch("ROLLBACK").map_err(database_error)
+    }
+
+    pub fn commit(mut self, next: NextHead, retire: &[String]) -> Publication {
+        assert!(self.delivery.is_none(), "delivery is active");
+        let connection = self.connection.take().expect("group is closed");
+        let expected = revision(self.expected.as_ref());
+        let result = self.publish(&connection, expected, &next, retire);
+        if let Err(error) = result {
+            // COMMIT was never submitted. Connection close discards its private writes.
+            return known_failure(error);
+        }
+        match connection.execute_batch("COMMIT") {
+            Ok(()) => Publication::Committed(Checkpoint {
+                revision: next.revision,
+                format_version: next.format_version,
+            }),
+            Err(error) => {
+                let error = database_error(error);
+                if !connection.is_autocommit() {
+                    // SQLite still owns the same uncommitted write transaction.
+                    // Its dedicated connection is closed before returning.
+                    known_failure(error)
+                } else {
+                    // A failed COMMIT followed by autocommit alone does not prove
+                    // the attempted publication rolled back.
+                    Publication::Indeterminate(error)
+                }
+            }
+        }
+    }
+
+    fn publish(
+        &self,
+        connection: &Connection,
+        expected: Option<&str>,
+        next: &NextHead,
+        retire: &[String],
+    ) -> Result<(), StoreError> {
+        if revision(self.store.read_head(connection)?.as_ref()) != expected {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "publication expected a different checkpoint",
+            ));
+        }
+        if next.format_version != FORMAT
+            || next.revision.is_empty()
+            || Some(next.revision.as_str()) == expected
+        {
+            return Err(problem(
+                StoreErrorKind::Storage,
+                "invalid publication metadata",
+            ));
+        }
+        let initial = self
+            .expected
+            .as_ref()
+            .map_or("0", |head| head.frontier.as_str());
+        let frontier = add_frontier(initial, self.completed);
+        let mut retire_statement = connection
+            .prepare_cached("DELETE FROM pigiron_outbox WHERE revision = ?1")
+            .map_err(database_error)?;
+        for revision in retire {
+            if revision == &next.revision {
+                return Err(problem(
+                    StoreErrorKind::Storage,
+                    "cannot retire the publication batch",
+                ));
+            }
+            let result = retire_statement.execute([revision]);
+            self.store.note_statement(&retire_statement);
+            self.store
+                .note_write(result.map_err(database_error)?, revision.len() as u64);
+        }
+        let mut batch = connection
+            .prepare(
+                "INSERT INTO pigiron_outbox
+            SELECT ?1, ordinal, tag, payload FROM pending_output ORDER BY ordinal",
+            )
+            .map_err(database_error)?;
+        let result = batch.execute([&next.revision]);
+        self.store.note_statement(&batch);
+        let rows = result.map_err(database_error)?;
+        self.store.note_write(
+            rows,
+            self.output_bytes
+                .saturating_add((rows as u64).saturating_mul(next.revision.len() as u64)),
+        );
+        let mut head = connection
+            .prepare(
+                "UPDATE pigiron_meta SET revision = ?1, frontier = ?2, consumer = ?3 WHERE id = 1",
+            )
+            .map_err(database_error)?;
+        let result = head.execute(params![next.revision, frontier, next.consumer]);
+        self.store.note_statement(&head);
+        let rows = result.map_err(database_error)?;
+        if rows != 1 {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "publication did not update the head",
+            ));
+        }
+        self.store.note_write(
+            rows,
+            (next.revision.len() + frontier.len() + next.consumer.len()) as u64,
+        );
+        Ok(())
+    }
+}
+
+impl Store for SqliteStore {
+    type Group<'a> = SqliteGroup<'a>;
+
+    fn snapshot(&self) -> Result<Option<Head>, StoreError> {
+        Self::snapshot(self)
+    }
+
+    fn read(&self, snapshot: &Head, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        Self::read(self, snapshot, keys)
+    }
+
+    fn batch(
+        &self,
+        snapshot: &Head,
+        revision: &str,
+    ) -> Result<Option<Vec<OutboundRecord>>, StoreError> {
+        Self::batch(self, snapshot, revision)
+    }
+
+    fn begin(&self, expected: Option<&str>) -> Result<Self::Group<'_>, StoreError> {
+        Self::begin(self, expected)
+    }
+}
+
+impl StoreGroup for SqliteGroup<'_> {
+    fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        Self::stage_group(self, changes)
+    }
+
+    fn begin_delivery(&mut self) -> Result<(), StoreError> {
+        Self::begin_delivery(self)
+    }
+
+    fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
+        Self::stage(self, changes, outputs)
+    }
+
+    fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        Self::read(self, keys)
+    }
+
+    fn finish_delivery(&mut self) -> Result<(), StoreError> {
+        Self::finish_delivery(self)
+    }
+
+    fn discard_delivery(&mut self) -> Result<(), StoreError> {
+        Self::discard_delivery(self)
+    }
+
+    fn discard(self) -> Result<(), StoreError> {
+        Self::discard(self)
+    }
+
+    fn commit(self, next: NextHead, retire: &[String]) -> Publication {
+        Self::commit(self, next, retire)
+    }
+}
+
+fn known_failure(error: StoreError) -> Publication {
+    match error.kind {
+        StoreErrorKind::Conflict => Publication::Conflict,
+        StoreErrorKind::Contention => Publication::Contention(error),
+        _ => Publication::Failed(error),
+    }
+}

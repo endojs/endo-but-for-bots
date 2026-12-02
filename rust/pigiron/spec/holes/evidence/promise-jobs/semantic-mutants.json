@@ -1,0 +1,380 @@
+[
+  {
+    "id": "P01",
+    "file": "src/lib.rs",
+    "find": "*self = Self::Used;",
+    "replace": "*self = Self::Open;",
+    "note": "Successful claim fails to close the shared gate"
+  },
+  {
+    "id": "P02",
+    "file": "src/lib.rs",
+    "find": "Self::Used => false,",
+    "replace": "Self::Used => { *self = Self::Open; false },",
+    "note": "A refused alias resets the shared gate"
+  },
+  {
+    "id": "P03",
+    "file": "src/lib.rs",
+    "find": "Self::Used => false,",
+    "replace": "Self::Used => true,",
+    "note": "Aliases can repeatedly claim a used gate"
+  },
+  {
+    "id": "P04",
+    "file": "src/lib.rs",
+    "find": "Self::Used => false,",
+    "replace": "Self::Used => *self == Self::Open,",
+    "note": "Use the tag comparison in the used arm"
+  },
+  {
+    "id": "P05",
+    "file": "src/lib.rs",
+    "find": "let index = *count;",
+    "replace": "let index = count.wrapping_add(1);",
+    "note": "Reserve the first index and skip the original tail"
+  },
+  {
+    "id": "P06",
+    "file": "src/lib.rs",
+    "find": "let index = *count;",
+    "replace": "let index = u64::from(*count as u32);",
+    "note": "Narrow the retained slot to the low word"
+  },
+  {
+    "id": "P07",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "*count = index.wrapping_add(1);",
+    "note": "Wrap the reaction count without enforcing its limit"
+  },
+  {
+    "id": "P08",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "*count = index.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "note": "Return a queue capacity failure on reaction registration"
+  },
+  {
+    "id": "P09",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "if index as u32 == u32::MAX && index != u64::MAX - 1 { return Err(RecordLimit::Reactions); }\n                *count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "note": "Only inspect the low word in the reaction count full guard"
+  },
+  {
+    "id": "P10",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "*count = index.saturating_add(1);",
+    "note": "Report successful retention even at the capacity limit"
+  },
+  {
+    "id": "P11",
+    "file": "src/lib.rs",
+    "find": "*count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "replace": "if index == u64::MAX { *count = 0; return Err(RecordLimit::Reactions); }\n                *count = index.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "note": "Clear the pending count on a refused registration"
+  },
+  {
+    "id": "P12",
+    "file": "src/lib.rs",
+    "find": "Ok(Registration::Retain { index, reaction })",
+    "replace": "Ok(Registration::Retain { index, reaction: Reaction { on_fulfilled: reaction.on_rejected, on_rejected: reaction.on_fulfilled } })",
+    "note": "Cross the retained branches before the VM persists them"
+  },
+  {
+    "id": "P13",
+    "file": "src/lib.rs",
+    "find": "Ok(Registration::Retain { index, reaction })",
+    "replace": "Ok(Registration::Retain { index, reaction: Reaction { on_fulfilled: reaction.on_fulfilled, on_rejected: reaction.on_fulfilled } })",
+    "note": "Duplicate the fulfilled branch into both retained slots"
+  },
+  {
+    "id": "P14",
+    "file": "src/lib.rs",
+    "find": "*completion,\n                active_script,",
+    "replace": "*completion,\n                None,",
+    "note": "Lose the enclosing script on the already-settled path"
+  },
+  {
+    "id": "P15",
+    "file": "src/lib.rs",
+    "find": "*completion,\n                active_script,",
+    "replace": "match *completion { Completion::Fulfill(value) | Completion::Reject(value) => Completion::Fulfill(value) },\n                active_script,",
+    "note": "Use fulfillment for every already-settled registration"
+  },
+  {
+    "id": "P16",
+    "file": "src/lib.rs",
+    "find": "let Self::Pending { count } = *self else {\n            return None;\n        };",
+    "replace": "let Self::Pending { count } = *self else {\n            *self = Self::Settled(completion); return None;\n        };",
+    "note": "Overwrite the original settlement on a refused retry"
+  },
+  {
+    "id": "P17",
+    "file": "src/lib.rs",
+    "find": "let Self::Pending { count } = *self else {\n            return None;\n        };",
+    "replace": "let Self::Pending { count } = *self else {\n            if let Self::Settled(previous) = *self {\n                if core::mem::discriminant(&previous) == core::mem::discriminant(&completion) {\n                    *self = Self::Settled(completion);\n                }\n            }\n            return None;\n        };",
+    "note": "Treat a repeated state tag as permission to replace the value"
+  },
+  {
+    "id": "P18",
+    "file": "src/lib.rs",
+    "find": "*self = Self::Settled(completion);",
+    "replace": "if count != 0 { *self = Self::Settled(completion); }",
+    "note": "Skip the state update on the no-reactions fast path"
+  },
+  {
+    "id": "P19",
+    "file": "src/lib.rs",
+    "find": "indices: 0..count,",
+    "replace": "indices: 0..count.saturating_sub(1),",
+    "note": "Treat the count as including a final sentinel slot"
+  },
+  {
+    "id": "P20",
+    "file": "src/lib.rs",
+    "find": "indices: 0..count,",
+    "replace": "indices: 1..count,",
+    "note": "Start draining retained reactions at one"
+  },
+  {
+    "id": "P21",
+    "file": "src/lib.rs",
+    "find": "indices: 0..count,",
+    "replace": "indices: 0..u64::from(count as u32),",
+    "note": "Store the fanout bound in a narrow cursor"
+  },
+  {
+    "id": "P22",
+    "file": "src/lib.rs",
+    "find": "indices: 0..count,",
+    "replace": "indices: 0..count.min(u64::from(u32::MAX)),",
+    "note": "Clamp the fanout capacity to a legacy narrow cursor"
+  },
+  {
+    "id": "P23",
+    "file": "src/lib.rs",
+    "find": "Some(Fanout {\n            indices:",
+    "replace": "if count > u64::from(u32::MAX) {\n            for index in 0..count {\n                std::hint::black_box(index);\n            }\n        }\n        Some(Fanout {\n            indices:",
+    "note": "Scan the full range once to prepare a wide cursor"
+  },
+  {
+    "id": "P24",
+    "file": "src/lib.rs",
+    "find": "indices: 0..count,\n            completion,\n            active_script,",
+    "replace": "indices: 0..count,\n            completion,\n            active_script: None,",
+    "note": "Drop the settlement-time script from the cursor"
+  },
+  {
+    "id": "P25",
+    "file": "src/lib.rs",
+    "find": "self.indices.is_empty()",
+    "replace": "self.indices.start >= self.indices.end",
+    "note": "Spell out the unsigned range exhaustion predicate"
+  },
+  {
+    "id": "P26",
+    "file": "src/lib.rs",
+    "find": "Some(self.indices.start)",
+    "replace": "Some(self.indices.end - 1)",
+    "note": "Peek the newest retained reaction instead of the oldest"
+  },
+  {
+    "id": "P27",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "self.next_index()?;",
+    "note": "Peek a retained index without advancing it"
+  },
+  {
+    "id": "P28",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "self.indices.next()?; self.indices.next();",
+    "note": "Advance two retained slots after one emission"
+  },
+  {
+    "id": "P29",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "if self.indices.next().is_none() { self.indices = 0..1; return None; }",
+    "note": "Reset the cursor after the first exhausted schedule call"
+  },
+  {
+    "id": "P30",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "if self.indices.next().is_none() && self.indices.start == 0 { return None; }",
+    "note": "Recognize the empty-at-creation case but emit again after a nonempty fanout"
+  },
+  {
+    "id": "P31",
+    "file": "src/lib.rs",
+    "find": "self.indices.next()?;",
+    "replace": "self.next_index()?; self.indices.start += 1;",
+    "note": "Advance the range by one explicitly after the exhaustion guard"
+  },
+  {
+    "id": "P32",
+    "file": "src/lib.rs",
+    "find": "reaction.on_fulfilled,\n        Completion::Reject(_) => reaction.on_rejected,",
+    "replace": "reaction.on_rejected,\n        Completion::Reject(_) => reaction.on_fulfilled,",
+    "note": "Schedule the opposing completion branch"
+  },
+  {
+    "id": "P33",
+    "file": "src/lib.rs",
+    "find": "compartment: branch.compartment,",
+    "replace": "compartment: reaction.on_fulfilled.compartment,",
+    "note": "Retain successful compartment metadata for rejection"
+  },
+  {
+    "id": "P34",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,",
+    "replace": "action: reaction.on_rejected.action,",
+    "note": "Cross the compartment and action at job construction"
+  },
+  {
+    "id": "P35",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,",
+    "replace": "action: if reaction.on_fulfilled.compartment == reaction.on_rejected.compartment {\n                reaction.on_fulfilled.action\n            } else {\n                branch.action\n            },",
+    "note": "Use compartment equality to deduplicate distinct branch actions"
+  },
+  {
+    "id": "P36",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,",
+    "replace": "action: match branch.action {\n                ReactionAction::Then { handler: Some(CallableId(0)), result } => ReactionAction::Then { handler: None, result },\n                action => action,\n            },",
+    "note": "Decode callable zero as the absent handler sentinel"
+  },
+  {
+    "id": "P37",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,",
+    "replace": "action: match branch.action {\n                ReactionAction::Then { handler, result } => ReactionAction::Then { handler, result: CapabilityId(result.0 as u32 as u64) },\n                action => action,\n            },",
+    "note": "Narrow the selected result capability identity"
+  },
+  {
+    "id": "P38",
+    "file": "src/lib.rs",
+    "find": "active_script,\n        kind:",
+    "replace": "active_script: active_script.or(Some(ScriptId(0))),\n        kind:",
+    "note": "Treat an absent active script as a zero identity"
+  },
+  {
+    "id": "P39",
+    "file": "src/lib.rs",
+    "find": "active_script,\n        kind:",
+    "replace": "active_script: active_script.filter(|script| script.0 != 0),\n        kind:",
+    "note": "Treat a zero script identity as absent"
+  },
+  {
+    "id": "P40",
+    "file": "src/lib.rs",
+    "find": "action: branch.action,\n            completion,",
+    "replace": "action: branch.action,\n            completion: match completion { Completion::Fulfill(value) => Completion::Reject(value), Completion::Reject(value) => Completion::Fulfill(value) },",
+    "note": "Flip the completion tag in the assembled reaction job"
+  },
+  {
+    "id": "P41",
+    "file": "src/lib.rs",
+    "find": "let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "replace": "let count = self.count.wrapping_add(1);",
+    "note": "Wrap a full queue into an empty queue"
+  },
+  {
+    "id": "P42",
+    "file": "src/lib.rs",
+    "find": "let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "replace": "let count = self.count.checked_add(1).ok_or(RecordLimit::Reactions)?;",
+    "note": "Report a reaction storage limit on full queue"
+  },
+  {
+    "id": "P43",
+    "file": "src/lib.rs",
+    "find": "let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "replace": "if self.count == u64::MAX { self.head = 0; }\n        let count = self.count.checked_add(1).ok_or(RecordLimit::Jobs)?;",
+    "note": "Reset the queue head on full refusal"
+  },
+  {
+    "id": "P44",
+    "file": "src/lib.rs",
+    "find": "self.head.wrapping_add(self.count)",
+    "replace": "self.head.saturating_add(self.count)",
+    "note": "Saturate the queue write index at the end of the ring"
+  },
+  {
+    "id": "P45",
+    "file": "src/lib.rs",
+    "find": "self.head.wrapping_add(self.count)",
+    "replace": "self.head.wrapping_add(count)",
+    "note": "Append at the incremented count rather than the old count"
+  },
+  {
+    "id": "P46",
+    "file": "src/lib.rs",
+    "find": "self.head.wrapping_add(self.count)",
+    "replace": "((u128::from(self.head) + u128::from(self.count)) % (1_u128 << 64)) as u64",
+    "note": "Calculate the same ring index in a wider unsigned temporary"
+  },
+  {
+    "id": "P47",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let job = if matches!(job.kind, JobKind::Thenable { .. }) {\n            Job { active_script: job.active_script.or(Some(ScriptId(0))), ..job }\n        } else {\n            job\n        };\n        Ok(JobWrite { index, job })",
+    "note": "Default the script on a thenable job with no enclosing script"
+  },
+  {
+    "id": "P48",
+    "file": "src/lib.rs",
+    "find": "Ok(JobWrite { index, job })",
+    "replace": "let job = if matches!(job.kind, JobKind::Reaction { completion: Completion::Fulfill(_), .. }) && self.count > 1 {\n            Job { active_script: None, ..job }\n        } else {\n            job\n        };\n        Ok(JobWrite { index, job })",
+    "note": "Lose script metadata when adding a fulfilled reaction behind a queued job"
+  },
+  {
+    "id": "P49",
+    "file": "src/lib.rs",
+    "find": "if self.count == 0 {",
+    "replace": "if self.count <= 1 {",
+    "note": "Reserve the final queued record"
+  },
+  {
+    "id": "P50",
+    "file": "src/lib.rs",
+    "find": "if self.count == 0 {\n            return None;",
+    "replace": "if self.count == 0 {\n            self.head = 0;\n            return None;",
+    "note": "Normalize the empty cursor during pop"
+  },
+  {
+    "id": "P51",
+    "file": "src/lib.rs",
+    "find": "let index = self.head;",
+    "replace": "let index = self.head.wrapping_add(self.count - 1);",
+    "note": "Return the newest runnable job"
+  },
+  {
+    "id": "P52",
+    "file": "src/lib.rs",
+    "find": "self.head = self.head.wrapping_add(1);",
+    "replace": "self.head = self.head.saturating_add(1);",
+    "note": "Saturate the pop head instead of wrapping"
+  },
+  {
+    "id": "P53",
+    "file": "src/lib.rs",
+    "find": "self.count -= 1;",
+    "replace": "self.count = self.count.saturating_sub(1);",
+    "note": "Use saturating subtraction after establishing a nonempty queue"
+  },
+  {
+    "id": "P54",
+    "file": "src/lib.rs",
+    "find": "self.count -= 1;",
+    "replace": "self.count = 0;",
+    "note": "Clear all occupancy upon a successful pop"
+  }
+]
