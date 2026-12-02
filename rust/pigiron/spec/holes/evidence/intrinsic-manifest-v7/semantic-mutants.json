@@ -1,0 +1,107 @@
+[
+  {
+    "id": "V7S01",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches(' ');",
+    "note": "ID-1: allow trailing ASCII spaces in identity lookup"
+  },
+  {
+    "id": "V7S02",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+    "note": "ID-1: allow a trailing BOM in identity lookup"
+  },
+  {
+    "id": "V7S03",
+    "file": "src/lib.rs",
+    "find": "Identity::Shared(id) => Some(id),\n            _ => None,",
+    "replace": "Identity::Shared(id) => Some(id),\n            Identity::Method(_) => v6::intrinsic(\"Object\"),\n            Identity::Math => None,",
+    "note": "ID-1: fabricate a v6 projection for new methods"
+  },
+  {
+    "id": "V7S04",
+    "file": "src/lib.rs",
+    "find": "        ids.push(MATH);\n",
+    "replace": "",
+    "note": "ID-1: omit Math from the sorted identity enumeration"
+  },
+  {
+    "id": "V7S05",
+    "file": "src/lib.rs",
+    "find": "(\"PI\", 0x4009_21fb_5444_2d18)",
+    "replace": "(\"PI\", 0x4009_21fb_5444_2d17)",
+    "note": "SHAPE-1: encode PI one ULP low"
+  },
+  {
+    "id": "V7S06",
+    "file": "src/lib.rs",
+    "find": "Method::new(\"Math.imul\", \"imul\", TWO)",
+    "replace": "Method::new(\"Math.imul\", \"imul\", ONE)",
+    "note": "SHAPE-1: make imul a one-argument method"
+  },
+  {
+    "id": "V7S07",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::Native,\n            construct: Dispatch::Absent,",
+    "replace": "call: Dispatch::Native,\n            construct: Dispatch::Native,",
+    "note": "SHAPE-1: make all Math methods constructable"
+  },
+  {
+    "id": "V7S08",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(shared(\"Object.prototype\")),\n        call: Dispatch::Absent,",
+    "replace": "prototype: Some(shared(\"Object.prototype\")),\n        call: Dispatch::Native,",
+    "note": "SHAPE-1: make Math itself callable"
+  },
+  {
+    "id": "V7S09",
+    "file": "src/lib.rs",
+    "find": "    Method::new(\"Math.fround\", \"fround\", ONE),\n    Method::new(\"Math.f16round\", \"f16round\", ONE),",
+    "replace": "    Method::new(\"Math.f16round\", \"f16round\", ONE),\n    Method::new(\"Math.fround\", \"fround\", ONE),",
+    "note": "SHAPE-1: put f16round before fround in own key order"
+  },
+  {
+    "id": "V7S10",
+    "file": "src/lib.rs",
+    "find": "const fn frozen(key: Key, value: Value) -> OwnProperty {\n    OwnProperty {\n        key,\n        enumerable: false,\n        configurable: false,",
+    "replace": "const fn frozen(key: Key, value: Value) -> OwnProperty {\n    OwnProperty {\n        key,\n        enumerable: false,\n        configurable: true,",
+    "note": "SHAPE-1: make frozen Math descriptors configurable"
+  },
+  {
+    "id": "V7S11",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
+    "note": "SHAPE-1: accept a trailing BOM on own string keys"
+  },
+  {
+    "id": "V7S12",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v6),",
+    "replace": "set: set.and(None),",
+    "note": "GRAPH-1: drop predecessor accessor setters"
+  },
+  {
+    "id": "V7S13",
+    "file": "src/lib.rs",
+    "find": ".position(|global| global.name == \"Object\")",
+    "replace": ".position(|global| global.name == \"Map\")",
+    "note": "GLOBALS-1: place Math before Map"
+  },
+  {
+    "id": "V7S14",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(MATH)),\n                writable: false,",
+    "replace": "value: GlobalValue::Static(Value::Object(MATH)),\n                writable: true,",
+    "note": "GLOBALS-1: leave the Math global writable"
+  },
+  {
+    "id": "V7S15",
+    "file": "src/lib.rs",
+    "find": "\"Math\".encode_utf16().eq(name.iter().copied()) || v6::is_protected(name)",
+    "replace": "\"Math\".encode_utf16().eq(name.iter().copied())\n        || \"Math \".encode_utf16().eq(name.iter().copied())\n        || v6::is_protected(name)",
+    "note": "GLOBALS-1: also protect Math with a trailing ASCII space"
+  }
+]

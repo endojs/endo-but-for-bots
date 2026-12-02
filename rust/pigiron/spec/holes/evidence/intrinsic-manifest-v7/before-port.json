@@ -1,0 +1,236 @@
+{
+  "implHash": "9ec1d15e21c6b92e2c48b763724663de7f88563ea78a121b430b6e217961bc26",
+  "checkHash": "38dc04a36812415c1e5296f62c8bafee27060ce2231e4755b1118ca08737792c",
+  "baselineMs": 2433,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V7S03",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "Identity::Shared(id) => Some(id),\n            _ => None,",
+      "replacement": "Identity::Shared(id) => Some(id),\n            Identity::Method(_) => v6::intrinsic(\"Object\"),\n            Identity::Math => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_a_byte_sorted_disjoint_extension",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "ID-1: fabricate a v6 projection for new methods"
+    },
+    {
+      "id": "V7S10",
+      "file": "src/lib.rs",
+      "line": 97,
+      "op": "extra",
+      "original": "const fn frozen(key: Key, value: Value) -> OwnProperty {\n    OwnProperty {\n        key,\n        enumerable: false,\n        configurable: false,",
+      "replacement": "const fn frozen(key: Key, value: Value) -> OwnProperty {\n    OwnProperty {\n        key,\n        enumerable: false,\n        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "math_has_exact_frozen_descriptors_in_order",
+        "every_math_method_has_only_frozen_length_and_name",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "SHAPE-1: make frozen Math descriptors configurable"
+    },
+    {
+      "id": "V7S07",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "call: Dispatch::Native,\n            construct: Dispatch::Absent,",
+      "replacement": "call: Dispatch::Native,\n            construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_math_method_has_only_frozen_length_and_name",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "SHAPE-1: make all Math methods constructable"
+    },
+    {
+      "id": "V7S09",
+      "file": "src/lib.rs",
+      "line": 150,
+      "op": "extra",
+      "original": "    Method::new(\"Math.fround\", \"fround\", ONE),\n    Method::new(\"Math.f16round\", \"f16round\", ONE),",
+      "replacement": "    Method::new(\"Math.f16round\", \"f16round\", ONE),\n    Method::new(\"Math.fround\", \"fround\", ONE),",
+      "outcome": "killed",
+      "killedBy": [
+        "math_has_exact_frozen_descriptors_in_order",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "SHAPE-1: put f16round before fround in own key order"
+    },
+    {
+      "id": "V7S06",
+      "file": "src/lib.rs",
+      "line": 152,
+      "op": "extra",
+      "original": "Method::new(\"Math.imul\", \"imul\", TWO)",
+      "replacement": "Method::new(\"Math.imul\", \"imul\", ONE)",
+      "outcome": "killed",
+      "killedBy": [
+        "every_math_method_has_only_frozen_length_and_name",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "SHAPE-1: make imul a one-argument method"
+    },
+    {
+      "id": "V7S05",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "(\"PI\", 0x4009_21fb_5444_2d18)",
+      "replacement": "(\"PI\", 0x4009_21fb_5444_2d17)",
+      "outcome": "killed",
+      "killedBy": [
+        "math_has_exact_frozen_descriptors_in_order",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "SHAPE-1: encode PI one ULP low"
+    },
+    {
+      "id": "V7S08",
+      "file": "src/lib.rs",
+      "line": 183,
+      "op": "extra",
+      "original": "prototype: Some(shared(\"Object.prototype\")),\n        call: Dispatch::Absent,",
+      "replacement": "prototype: Some(shared(\"Object.prototype\")),\n        call: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "math_has_exact_frozen_descriptors_in_order",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "SHAPE-1: make Math itself callable"
+    },
+    {
+      "id": "V7S04",
+      "file": "src/lib.rs",
+      "line": 215,
+      "op": "extra",
+      "original": "        ids.push(MATH);\n",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_a_byte_sorted_disjoint_extension",
+        "every_edge_resolves_to_the_same_canonical_identity",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "ID-1: omit Math from the sorted identity enumeration"
+    },
+    {
+      "id": "V7S01",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches(' ');",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_a_byte_sorted_disjoint_extension",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "ID-1: allow trailing ASCII spaces in identity lookup"
+    },
+    {
+      "id": "V7S02",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "ID-1: allow a trailing BOM in identity lookup"
+    },
+    {
+      "id": "V7S12",
+      "file": "src/lib.rs",
+      "line": 260,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v6),",
+      "replacement": "set: set.and(None),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_rows_are_lifted_without_changes",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "GRAPH-1: drop predecessor accessor setters"
+    },
+    {
+      "id": "V7S11",
+      "file": "src/lib.rs",
+      "line": 310,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "SHAPE-1: accept a trailing BOM on own string keys"
+    },
+    {
+      "id": "V7S13",
+      "file": "src/lib.rs",
+      "line": 357,
+      "op": "extra",
+      "original": ".position(|global| global.name == \"Object\")",
+      "replacement": ".position(|global| global.name == \"Map\")",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_globals_add_math_between_map_and_object",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: place Math before Map"
+    },
+    {
+      "id": "V7S14",
+      "file": "src/lib.rs",
+      "line": 363,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(MATH)),\n                writable: false,",
+      "replacement": "value: GlobalValue::Static(Value::Object(MATH)),\n                writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "initial_globals_add_math_between_map_and_object",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: leave the Math global writable"
+    },
+    {
+      "id": "V7S15",
+      "file": "src/lib.rs",
+      "line": 375,
+      "op": "extra",
+      "original": "\"Math\".encode_utf16().eq(name.iter().copied()) || v6::is_protected(name)",
+      "replacement": "\"Math\".encode_utf16().eq(name.iter().copied())\n        || \"Math \".encode_utf16().eq(name.iter().copied())\n        || v6::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_names_extend_v6_only_with_exact_utf16_math",
+        "metadata_can_be_consumed_without_host_services"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: also protect Math with a trailing ASCII space"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
