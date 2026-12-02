@@ -335,6 +335,19 @@ Install the selected prototype before any allocation-dependent guest callback.
 Do not implement a distinct-target branch by rewriting the eventual result.
 For a newly needed distinct-target iterator or adder operation apply the
 governing Iterator or Get/Call tariff with no family-specific multiplier.
+For an admitted Array input to distinct-target Uint8Array, GetMethod for
+Symbol.iterator after selecting the prototype.
+A present method uses the governing Iterator opening, call and step work.
+Before retaining each yielded Value, enforce the inherited 65,536-element and
+1,048,576 cumulative UTF-16 code-unit bounds, and charge one initializer unit
+plus normal string units for a String.
+After collection, debit backing allocation and initialize from the retained
+Values in order.
+A nullish method selects the array-like path. Read the Array length once, debit
+backing allocation and one initializer unit per selected index, then Get and
+convert each index before proceeding to the next.
+Both paths allocate branded storage and install the selected prototype before
+numeric conversion. The same-target Array initializer retains its prior path.
 Check the exact reachable constructor inventory against the manifest and
 heap-backed constructor classifier independently of the implementation.
 An unrecognized constructible identity is a release failure. It cannot silently
