@@ -29,12 +29,13 @@
     "check/adv-exact-own-keys.rs": "c06a75a291423c6a23293c9f1a48909bd5ee960d4268a9027beff0734f7e967c",
     "check/adv-registry-admission.rs": "f036761372c1dc9e4706af6f949135e4e6829a800431dbc415c747e821964823",
     "check/checks.rs": "a97244d1292f9e3020a420fd293f99618c1202fe3ba9c1cbda635be5f1eb6300",
-    "check/inputs.sha256": "bc523b0462a88b3c8f76783c9c0add2538126d5e5c5041e776bd8f7dcd8fd740",
+    "check/inputs.sha256": "c18f3c9ce1d6eb86c16fc235725d2c16bef18669365f7af76e622cbfdca43c58",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "13ea1e29b8e95d308e29506699910aff48ca4cbc4f7bd18dbf60905169e43ffb"
   },
   "generation": {
     "patches": 0,
     "changed": []
-  }
+  },
+  "regenerated": "Regenerated the Rust input digest after binding the canonical ECMAScript Promise span to the two v14 requirements; the generated source and checks retain their verified bytes."
 }

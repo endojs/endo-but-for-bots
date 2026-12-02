@@ -4,7 +4,7 @@ kind: upstream
 source: ecmascript:spec.html
 section: Synchronous iterator acquisition, stepping and close
 lines: 7158-7357
-sha256: a88296d2b9b9d2e88c466f881c6d693b141e45345ee9abdc1e0fc9dde8f57eee
+sha256: 03b10b34a9617aec1e02b38817ff4b8dbfdd0049e3efdcc6a2fc90417c951337
 affects: [LANG-ASYNC-1, TURN-ORDER-1]
 ---
 

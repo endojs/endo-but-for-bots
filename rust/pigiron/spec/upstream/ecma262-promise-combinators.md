@@ -4,8 +4,8 @@ kind: upstream
 source: ecmascript:spec.html
 section: Promise.allSettled and Promise.any
 lines: 48879-49089
-sha256: 2952d47c7565e3fb41dae11836c66c5e2b8e25d57d5c633ceeda3f79f657015c
-affects: [LANG-ASYNC-1, TURN-ORDER-1]
+sha256: 9b0c1e34ac8dc822a8b37d41030d4dd5766c5c24aa917473bcb60f6033c8b20c
+affects: [LANG-ASYNC-1, TURN-ORDER-1, INTRINSIC-V14-ID-1, INTRINSIC-V14-SHAPE-1]
 ---
 
 The static methods acquire a capability, obtain its constructor's resolve, then acquire
