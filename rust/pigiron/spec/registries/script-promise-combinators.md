@@ -423,6 +423,28 @@ functions.
 | `phase-controls.json` | `f15ae0a4bcddde43bd965d1631c6adc20097e07a6cf79319106057ff8af12171` |
 | `promise-combinators-diagnostic.tsv` | `9d77547a63ed6c52b05fcea440cbd9b676f9ecd1c5e26175a69110156414d44c` |
 
+
+## Native Rust checkpoint qualification
+
+The full native all-features suite on the frozen profile 29 sources ran 91 Cargo test
+and doctest targets, with 647 passed, zero failed and 14 ignored by the default run.
+The million-entry Map cold lookup, object-key identity and point update cases ran in this
+suite. The separately invoked optimized aggregate-cap test covers the 65,536/65,537
+boundary omitted from the default debug run.
+The full native log has SHA-256
+`95561475a448ef20e46d735db891d08fadebf646edb51621a7676d80ccfaa353`.
+
+The original native build used a host-seeded hash set for active aggregate identities.
+Revision `066a46d0b` uses ordered identity membership and removes the WebAssembly
+binary's dependency on a WASI entropy import.
+The five targeted native suites on the corrected sources passed 14 tests with two ignored.
+The corrected and original native checkpoint controls produced identical results and
+charges. The ordinary fixture consumed 397 credits for setup and 201 for settlement.
+The retained consumer reply consumed 1,106 credits.
+Chrome 158 reproduced the native controls when transferring in both directions with
+SQLite and IndexedDB. The cross-target checkpoint fixtures are in
+[the native test host](../../browser/main.rs) and [browser transfer runner](../../browser/test-vm.mjs).
+
 [settled]: https://262.ecma-international.org/16.0/#sec-promise.allsettled
 [any]: https://262.ecma-international.org/16.0/#sec-promise.any
 [capability]: https://262.ecma-international.org/16.0/#sec-newpromisecapability
