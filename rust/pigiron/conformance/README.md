@@ -29,6 +29,9 @@ one case.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
+Use `--shard string-iterator-development --script-profile 9` for the String iterator
+factory, prototype, and synchronous for-of cases, including the assignment-head control.
+The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
 Invocation and corpus verification errors exit with status 2.
@@ -111,7 +114,8 @@ JSON
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime with Script execution profile 8 (binding patterns).
+runtime with Script execution profile 8 (binding patterns) by default.
+Use `--script-profile 9` to opt into String iterators.
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -124,7 +128,8 @@ then the test's includes.
 Parse negatives send only test source because they must stop before evaluation.
 
 The request is one JSON object on stdin with `harness` (array of source strings),
-`source`, `async`, `raw`, and, when present, `negativePhase` (`parse` or `runtime`).
+`source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
+`scriptProfile` (8 or 9).
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
@@ -151,6 +156,8 @@ cross-global setup with species semantics.
 
 | Run | Attempted | Passed | Unimplemented | Harness error |
 | --- | ---: | ---: | ---: | ---: |
+| Profile 9 native, full selection | 38,364 | 89 | 21,195 | 17,080 |
+| Profile 9 native and Chrome, each, `string-iterator-development` | 17 | 0 | 1 | 16 |
 | Profile 8 native, full selection | 38,364 | 89 | 21,195 | 17,080 |
 | Profile 8 native and Chrome, each, `binding-pattern-development` | 19 | 2 | 6 | 11 |
 | Profile 7 native, full selection | 38,364 | 88 | 22,458 | 15,818 |
@@ -158,6 +165,97 @@ cross-global setup with species semantics.
 | Profile 6 native with synchronous for-of, full selection | 38,364 | 88 | 22,458 | 15,818 |
 | Profile 6 native and Chrome, each, `language-development` | 18 | 2 | 3 | 13 |
 | Earlier profile 5 native and Chrome, each, `arrow-development` | 8 | 4 | 0 | 4 |
+
+The profile 9 release binaries were built from a frozen working-tree snapshot based on
+`6e7796eeb3f4768ecadf9a26142fbf12f3c44209` at
+`/private/tmp/pigiron-profile9-source.Vmm44x`.
+The snapshot includes the v9 engine and intrinsic manifest changes and predates the separate
+binding-pattern syntax diagnostics.
+The native executable SHA-256 was
+`4803b80a8a5280b43129149d112358c2f08a43f80e3acd03b744350150dd19a4`.
+The `wasm32-wasip1` executable SHA-256 was
+`898f196b0e814b6c48cd1924cc58daa7f1e1afeebc6491a3b68a1e4e342e567a`.
+The selector SHA-256 was
+`8a026ab54f9d5c82173afad610ab1a74d3bd0b1183ee3af3d610ae6e9156def3`.
+The unchanged browser adapter SHA-256 was
+`1257b719e09a6434a689f31e880115a12f1a9652a63b1b6ccf184e7a159ba316`.
+The browser ran Google Chrome 158.0.8127.37 in headless mode.
+
+The profile 9 run reports are in `/private/tmp`.
+Each run exited with status 1 and left the conformance gate unsatisfied.
+
+| Report | SHA-256 |
+| --- | --- |
+| `pigiron-profile9-full-native.json` | `0ddcb1ea965b6158f418d583774f2355509628c5e8031c6ba3fba07badf9c175` |
+| `pigiron-profile9-string-native.json` | `8891c05985ab12eb322d9420d2222203b9ca2363dd5b12fab82a04d31f8858ab` |
+| `pigiron-profile9-string-chrome.json` | `dea36d9930b95abbf7cf102bf660e5c5af7143b7e0501d93de57865f4807b013` |
+
+The full profile 9 native report matches every profile 8 case row, including path, variant,
+selection metadata, disposition, outcome, and reply.
+The official denominator remains 38,364 selected variants.
+
+The profile 9 shard reports have identical case rows after removing the browser user agent.
+The String iterator shard attempts all six factory tests, all seven prototype tests,
+three direct for-of tests, and the assignment-head staging control
+`test/language/statements/for-of/dstr/array-elision-val-string.js#strict`.
+The staging control stops at unsupported assignment-head syntax before harness setup.
+For each of the other 16 cases the original upstream `assert.js` runs successfully
+and the original `sta.js` throws TypeError while assigning an inherited frozen
+`toString`.
+Six of those test bodies also expect mutable or configurable built-in descriptors for
+the factory property, the factory and next methods' `length` and `name`, or the
+prototype's `Symbol.toStringTag`.
+Those expectations conflict with the locked profile.
+The upstream harness stops before those checks.
+Independent locked reflection and local behavior checks live in the PigIron String
+iterator test suites.
+
+### Combined profile 9 and binding syntax diagnostics
+
+The combined binaries were built from a working tree based on
+`4db1562453da996a4a39da4975b7c3b55e46b1aa` with the profile 9 implementation
+and the entropy-free manifest initialization recorded in `06e0d7fcb`.
+Copies of both binaries are in `/private/tmp/pigiron-profile9-combined-build`.
+The native executable SHA-256 was
+`86cc7452f61b72cdf4db7d76d3f8389cf6777a9e91f54de43025cabe20541237`.
+The `wasm32-wasip1` executable SHA-256 was
+`a5102d917703b2d89d09fac1a8075316fd7d80e51f54eadc3db3a02d9e5c8c11`.
+These runs use the same corpus, selector, and browser adapter as the isolated profile 9 runs.
+
+The full native run attempted 38,364 variants and recorded 162 passes,
+21,122 unimplemented cases, and 17,080 harness errors.
+All 103,719 selection rows match the isolated profile 9 report.
+Exactly 73 variants moved from unimplemented to passed, with every other outcome and reply
+matching the isolated report.
+All 73 are parse negatives that returned SyntaxError before harness setup.
+Of these variants, 57 have a comma after a binding rest element and 16 have a local strict
+directive in a function with a non-simple parameter list.
+
+The `binding-pattern-development` shard on headless Chrome 158.0.8127.37 passed
+seven of 19 variants, recorded 11 upstream `sta.js` TypeErrors, and left one
+generator-formals case unimplemented.
+Five of the seven passes were unimplemented in the isolated profile 9 run.
+All five returned a parse-phase SyntaxError before evaluating any harness script.
+Their outcomes and replies match the corresponding full native rows.
+
+Both runs exited with status 1.
+The full native and Chrome shard JSON reports are in `/private/tmp`.
+
+| Report | SHA-256 |
+| --- | --- |
+| `pigiron-profile9-combined-full-native.json` | `c92a6081a43123dceed009dd0abe69e2a4d29dbe482e18c49203e91d4d3a4701` |
+| `pigiron-profile9-combined-binding-chrome.json` | `e912559ffe9d601633a7495a0bc1bb9558a8dce139b2d536e36db344e5781d52` |
+
+Reproduce the parse rejection for an array binding rest followed by another element in a
+`for-of` declaration with the same pinned corpus and combined native build.
+
+```sh
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
+  --engine target/release/pigiron-test262 --script-profile 9 \
+  --case 'test/language/statements/for-of/dstr/let-ary-ptrn-rest-not-final-id.js#strict'
+```
+
+### Profile 8 and earlier
 
 The profile 8 release binaries were built from a working tree based on
 `169b57bb9d387eefaf7c1934acd8aba57b85424c` with uncommitted changes.

@@ -318,8 +318,8 @@ const inventory = root => {
   return cases;
 };
 
-/** @param {string} root @param {Entry} entry @param {string} engine @param {string[]} args @param {number} timeout @returns {Outcome} */
-const runCase = (root, entry, engine, args, timeout) => {
+/** @param {string} root @param {Entry} entry @param {string} engine @param {string[]} args @param {number} timeout @param {number | undefined} scriptProfile @returns {Outcome} */
+const runCase = (root, entry, engine, args, timeout, scriptProfile) => {
   const raw = entry.variant === 'raw';
   const async = entry.flags?.includes('async') ?? false;
   const negative = entry.negative;
@@ -352,6 +352,7 @@ const runCase = (root, entry, engine, args, timeout) => {
       raw,
       async,
       negativePhase: negative?.phase,
+      scriptProfile,
     }),
     timeout,
     killSignal: 'SIGKILL',
@@ -492,6 +493,7 @@ const main = async () => {
       'engine-build': { type: 'string' },
       target: { type: 'string', default: 'native' },
       shard: { type: 'string' },
+      'script-profile': { type: 'string' },
       case: { type: 'string' },
       timeout: { type: 'string', default: '5000' },
       report: { type: 'string' },
@@ -500,9 +502,16 @@ const main = async () => {
   });
   if (!values.corpus || (!values.inventory && !values.engine)) {
     throw Error(
-      'Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--shard NAME | --case PATH#VARIANT] [--report PATH]',
+      'Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile 8|9] [--shard NAME | --case PATH#VARIANT] [--report PATH]',
     );
   }
+  const scriptProfile = values['script-profile'];
+  if (
+    scriptProfile !== undefined &&
+    scriptProfile !== '8' &&
+    scriptProfile !== '9'
+  )
+    throw Error('Script profile must be 8 or 9');
   const timeout = Number(values.timeout);
   if (!Number.isInteger(timeout) || timeout <= 0)
     throw Error('Timeout must be a positive integer in milliseconds');
@@ -554,6 +563,7 @@ const main = async () => {
           engine,
           values['engine-arg'] ?? [],
           timeout,
+          scriptProfile === undefined ? undefined : Number(scriptProfile),
         ),
       );
     }
@@ -580,6 +590,7 @@ const main = async () => {
     adapter: engine
       ? { path: engine, sha256: engineHash, args: values['engine-arg'] }
       : null,
+    scriptProfile: engine ? Number(scriptProfile ?? 8) : null,
     engineBuild: values['engine-build'] || engineHash || null,
     exclusionLedgerReviewed: profile.exclusionLedgerReviewed,
     targetConformant: !!targetConformant,

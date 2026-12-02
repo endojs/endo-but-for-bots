@@ -11,25 +11,24 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_binding_pattern_compartment, evaluate, DeliveryProgress,
-        Evaluation, GuestError,
+        compartment_global, create_binding_pattern_compartment, create_string_iterator_compartment,
+        evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
 use std::io::{self, Read};
 
 const COMPARTMENT: u64 = 1;
-const PROFILE: ScriptProfile = ScriptProfile::BindingPatterns;
 const SCRIPT_FUEL: u64 = 1_000_000;
 
 fn harness_error(detail: impl std::fmt::Display) -> Value {
     json!({"status":"harness-error","detail":detail.to_string()})
 }
 
-fn compile(source: &str) -> Result<CompiledArtifact, Value> {
+fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Value> {
     let early_error =
         || json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
-    compile_artifact_for_profile(source, PROFILE).map_err(|error| match error {
+    compile_artifact_for_profile(source, profile).map_err(|error| match error {
         ProgramError::Compile(CompileError::ArrowSyntax | CompileError::BindingSyntax) => {
             early_error()
         }
@@ -81,8 +80,9 @@ fn execute(
     source: &str,
     artifact: &CompiledArtifact,
     harness_evaluated: usize,
+    profile: ScriptProfile,
 ) -> Result<Value, Value> {
-    install_for_profile(group, COMPARTMENT, artifact, PROFILE)
+    install_for_profile(group, COMPARTMENT, artifact, profile)
         .map_err(|error| harness_error(format!("Script installation failed: {error:?}")))?;
     let (progress, completion) =
         evaluate(group, COMPARTMENT, source, SCRIPT_FUEL).map_err(harness_error)?;
@@ -135,11 +135,11 @@ const PRINT_HOST: &str = r#"
     }
 "#;
 
-fn install_print(group: &mut impl StoreGroup) -> Result<ObjectId, Value> {
-    create_binding_pattern_compartment(group, PRINT_COMPARTMENT, &[]).map_err(harness_error)?;
-    let artifact = compile_artifact_for_profile(PRINT_HOST, PROFILE)
+fn install_print(group: &mut impl StoreGroup, profile: ScriptProfile) -> Result<ObjectId, Value> {
+    create_compartment(group, PRINT_COMPARTMENT, profile)?;
+    let artifact = compile_artifact_for_profile(PRINT_HOST, profile)
         .map_err(|error| harness_error(format!("print host compilation: {error:?}")))?;
-    install_for_profile(group, PRINT_COMPARTMENT, &artifact, PROFILE)
+    install_for_profile(group, PRINT_COMPARTMENT, &artifact, profile)
         .map_err(|error| harness_error(format!("print host installation: {error:?}")))?;
     let result =
         evaluate(group, PRINT_COMPARTMENT, PRINT_HOST, SCRIPT_FUEL).map_err(harness_error)?;
@@ -179,29 +179,53 @@ fn completion_signal(group: &mut impl StoreGroup, home: ObjectId) -> Result<u8, 
     }
 }
 
+fn create_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    profile: ScriptProfile,
+) -> Result<(), Value> {
+    match profile {
+        ScriptProfile::BindingPatterns => {
+            create_binding_pattern_compartment(group, compartment, &[])
+        }
+        ScriptProfile::StringIterators => {
+            create_string_iterator_compartment(group, compartment, &[])
+        }
+        _ => unreachable!("unsupported conformance profile"),
+    }
+    .map_err(harness_error)
+}
+
 fn run(request: &Value) -> Result<Value, Value> {
     let malformed = || harness_error("invalid request");
     let source = request["source"].as_str().ok_or_else(malformed)?;
     let harness = request["harness"].as_array().ok_or_else(malformed)?;
 
+    let profile = match request.get("scriptProfile") {
+        None => ScriptProfile::BindingPatterns,
+        Some(value) if value.as_u64() == Some(8) => ScriptProfile::BindingPatterns,
+        Some(value) if value.as_u64() == Some(9) => ScriptProfile::StringIterators,
+        Some(_) => return Err(harness_error("unsupported Script profile")),
+    };
+
     // Compile before initializing the Realm or allowing harness side effects.
-    let artifact = compile(source)?;
+    let artifact = compile(source, profile)?;
     if request["negativePhase"] == "parse" {
         return Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0}));
     }
 
     let store = MemoryStore::new();
     let mut group = store.begin(None).map_err(harness_error)?;
-    create_binding_pattern_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
+    create_compartment(&mut group, COMPARTMENT, profile)?;
     let print_home = if request["async"].as_bool() == Some(true) {
-        Some(install_print(&mut group)?)
+        Some(install_print(&mut group, profile)?)
     } else {
         None
     };
     for (index, script) in harness.iter().enumerate() {
         let script = script.as_str().ok_or_else(malformed)?;
-        let result = compile(script)
-            .and_then(|artifact| execute(&mut group, script, &artifact, index))
+        let result = compile(script, profile)
+            .and_then(|artifact| execute(&mut group, script, &artifact, index, profile))
             .unwrap_or_else(|result| result);
         match result["status"].as_str() {
             Some("normal") => {}
@@ -220,7 +244,7 @@ fn run(request: &Value) -> Result<Value, Value> {
             ));
         }
     }
-    let mut result = execute(&mut group, source, &artifact, harness.len())?;
+    let mut result = execute(&mut group, source, &artifact, harness.len(), profile)?;
     if let Some(home) = print_home {
         if result["status"] == "normal" || result["status"] == "throw" {
             result["asyncComplete"] = json!(completion_signal(&mut group, home)? == 1);
@@ -295,6 +319,28 @@ mod tests {
     }
 
     #[test]
+    fn string_iterators_require_explicit_profile_selection() {
+        let mut request = json!({
+            "async": true,
+            "harness": ["let iter = 'x'[Symbol.iterator]();"],
+            "source": "if (iter.next().value === 'x') print('Test262:AsyncTestComplete');"
+        });
+        assert_eq!(run(&request).unwrap_err()["status"], "harness-error");
+        request["scriptProfile"] = json!(8);
+        assert_eq!(run(&request).unwrap_err()["status"], "harness-error");
+        request["scriptProfile"] = json!(9);
+        assert_eq!(
+            run(&request),
+            Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":true}))
+        );
+        request["scriptProfile"] = json!(10);
+        assert_eq!(
+            run(&request),
+            Err(harness_error("unsupported Script profile"))
+        );
+    }
+
+    #[test]
     fn promise_jobs_drain_before_the_next_script() {
         assert_eq!(
             run(&json!({
@@ -343,6 +389,7 @@ mod tests {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
         create_binding_pattern_compartment(&mut group, COMPARTMENT, &[]).unwrap();
+        let profile = ScriptProfile::BindingPatterns;
         let throwing = "
             let observed = 0;
             let p = new Promise(function (resolve) { resolve(7); });
@@ -350,12 +397,24 @@ mod tests {
             throw new SyntaxError('guest');
         ";
         assert_eq!(
-            execute(&mut group, throwing, &compile(throwing).unwrap(), 0),
+            execute(
+                &mut group,
+                throwing,
+                &compile(throwing, profile).unwrap(),
+                0,
+                profile
+            ),
             Ok(runtime_throw(Some("SyntaxError"), 0))
         );
         let checking = "if (observed !== 7) { throw new RangeError('reaction did not run'); }";
         assert_eq!(
-            execute(&mut group, checking, &compile(checking).unwrap(), 0),
+            execute(
+                &mut group,
+                checking,
+                &compile(checking, profile).unwrap(),
+                0,
+                profile
+            ),
             Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
         );
     }

@@ -1425,6 +1425,25 @@
       "test/language/expressions/async-arrow-function/object-destructuring-param-strict-body.js#strict",
       "test/language/statements/async-function/array-destructuring-param-strict-body.js#strict"
     ],
+    "string-iterator-development": [
+      "test/built-ins/String/prototype/Symbol.iterator/length.js#strict",
+      "test/built-ins/String/prototype/Symbol.iterator/name.js#strict",
+      "test/built-ins/String/prototype/Symbol.iterator/not-a-constructor.js#strict",
+      "test/built-ins/String/prototype/Symbol.iterator/prop-desc.js#strict",
+      "test/built-ins/String/prototype/Symbol.iterator/this-val-non-obj-coercible.js#strict",
+      "test/built-ins/String/prototype/Symbol.iterator/this-val-to-str-err.js#strict",
+      "test/built-ins/StringIteratorPrototype/Symbol.toStringTag.js#strict",
+      "test/built-ins/StringIteratorPrototype/ancestry.js#strict",
+      "test/built-ins/StringIteratorPrototype/next/length.js#strict",
+      "test/built-ins/StringIteratorPrototype/next/name.js#strict",
+      "test/built-ins/StringIteratorPrototype/next/next-iteration-surrogate-pairs.js#strict",
+      "test/built-ins/StringIteratorPrototype/next/next-iteration.js#strict",
+      "test/built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js#strict",
+      "test/language/statements/for-of/string-bmp.js#strict",
+      "test/language/statements/for-of/string-astral.js#strict",
+      "test/language/statements/for-of/string-astral-truncated.js#strict",
+      "test/language/statements/for-of/dstr/array-elision-val-string.js#strict"
+    ],
     "map-development": [
       "test/built-ins/Map/map-iterable.js#strict",
       "test/built-ins/Map/prototype/Symbol.iterator.js#strict",
