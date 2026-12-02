@@ -1,0 +1,597 @@
+//! Persistent Promise operations and the delivery-local dispatcher.
+
+use pigiron_promise_codec::ResolverGateId;
+use pigiron_promise_jobs::{
+    CallableId, CapabilityId, CompartmentId, Completion, Job, JobKind, JobQueue, PromiseId,
+    PromiseState, Reaction, ReactionAction, ReactionBranch, Registration, ScriptId, ValueId,
+};
+
+use crate::{
+    compiler::Op,
+    heap::{
+        promise::{
+            IntrinsicCapability, ResolverKind, ResolverSlots, ScriptAssociation, MAX_PROMISE_JOBS,
+            MAX_PROMISE_REACTIONS,
+        },
+        Native, ObjectId, ObjectKind, OwnProperty, Value,
+    },
+    store::{PointKey, Space, StoreGroup},
+};
+
+use super::{
+    compartment_global, invalid_code, key_units, read_point, Frame, GuestError, Stop, Vm, VmResult,
+};
+
+#[derive(Clone, Copy)]
+pub(super) enum ActiveScript {
+    Unbound { code: [u8; 32], compartment: u64 },
+    Bound(Option<ScriptId>),
+}
+
+pub(super) fn endowment_home_key(identity: ObjectId, tag: u32) -> PointKey {
+    PointKey {
+        space: Space::Execution,
+        key: [
+            b"script-endowment-home/".as_slice(),
+            &identity.to_bytes(),
+            &tag.to_be_bytes(),
+        ]
+        .concat(),
+    }
+}
+
+pub(super) fn promise_object(promise: PromiseId) -> Value {
+    Value::Object(ObjectId::from_bytes(promise.0.to_be_bytes()))
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn execute_promise_delivery(&mut self, ops: &[Op]) -> VmResult<Value> {
+        if self.heap.promise_queue()?.count != 0 {
+            return Err(invalid_code("nonempty Promise queue at delivery entry"));
+        }
+        let completion = self.execute(ops, true);
+        if matches!(completion, Err(Stop::Abrupt(GuestError::Unsupported))) {
+            return completion;
+        }
+        if !matches!(completion, Ok(_) | Err(Stop::Abrupt(_) | Stop::Throw(_))) {
+            return completion;
+        }
+        self.frame.operands.clear();
+        self.frame.scopes.clear();
+        self.frame.completion = None;
+        self.frame.saved_completions.clear();
+        loop {
+            let mut queue = self.heap.promise_queue()?;
+            if queue.count == 0 {
+                return completion;
+            }
+            self.charge(1)?;
+            let index = queue
+                .pop_index()
+                .ok_or_else(|| invalid_code("missing occupied Promise job index"))?;
+            let job = self.heap.peek_promise_job(index)?;
+            let result = if matches!(
+                job.kind,
+                JobKind::Reaction {
+                    action: ReactionAction::Resume(_),
+                    ..
+                }
+            ) {
+                self.dispatch_resume(queue, index, job)
+            } else {
+                self.heap.pop_promise_job_with(queue, index, &[])?;
+                self.execute_promise_job(job)
+            };
+            match result {
+                Ok(()) => {}
+                Err(Stop::Abrupt(GuestError::Unsupported)) => return Err(Stop::UNSUPPORTED),
+                Err(Stop::Abrupt(_) | Stop::Throw(_)) => {
+                    return Err(invalid_code("uncaught Promise dispatcher completion"));
+                }
+                Err(stop) => return Err(stop),
+            }
+        }
+    }
+
+    pub(super) fn is_callable(&mut self, value: &Value) -> VmResult<bool> {
+        Ok(match value {
+            Value::Object(id) => self.checked_kind(*id)? == ObjectKind::Function,
+            Value::Native(native) => {
+                self.check_native(*native)?;
+                native.is_callable()
+            }
+            _ => false,
+        })
+    }
+
+    fn callable_home(&mut self, value: &Value, fallback: CompartmentId) -> VmResult<CompartmentId> {
+        match value {
+            Value::Object(id) if self.checked_kind(*id)? == ObjectKind::Function => {
+                if let Some(slots) = self.heap.resolver_slots(*id)? {
+                    Ok(slots.home)
+                } else {
+                    self.closure_home(*id).map(CompartmentId)
+                }
+            }
+            Value::Native(Native::ByteOut { identity, tag }) => {
+                self.endowment_home(*identity, *tag)
+            }
+            Value::Native(native) if native.is_callable() => Ok(fallback),
+            _ => Err(invalid_code("value is not callable")),
+        }
+    }
+
+    pub(super) fn endowment_home(
+        &mut self,
+        identity: ObjectId,
+        tag: u32,
+    ) -> VmResult<CompartmentId> {
+        if self.checked_kind(identity)? != ObjectKind::Function {
+            return Err(invalid_code("endowment identity is not a function"));
+        }
+        let home = read_point(self.heap.group(), endowment_home_key(identity, tag), 8)?
+            .ok_or_else(|| invalid_code("missing endowment authority"))?;
+        let home = home
+            .try_into()
+            .map_err(|_| invalid_code("invalid endowment home"))?;
+        let home = CompartmentId(u64::from_be_bytes(home));
+        self.promise_job_global(home)?;
+        Ok(home)
+    }
+
+    pub(super) fn fresh_promise_identity(&mut self) -> VmResult<u64> {
+        self.heap
+            .allocate_promise_identity()?
+            .ok_or(Stop::Resource("promise-identities"))
+    }
+
+    fn preserve_promise_value(&mut self, value: &Value) -> VmResult<ValueId> {
+        self.charge(1)?;
+        if let Value::String(units) = value {
+            self.charge_units(units.len())?;
+        }
+        let id = ValueId(self.fresh_promise_identity()?);
+        self.heap.write_promise_value(id, value)?;
+        Ok(id)
+    }
+
+    fn new_resolvers(
+        &mut self,
+        promise: PromiseId,
+        home: CompartmentId,
+    ) -> VmResult<IntrinsicCapability> {
+        self.charge(1)?;
+        let gate = ResolverGateId(self.fresh_promise_identity()?);
+        Ok(self.heap.allocate_resolver_pair(promise, gate, home)?)
+    }
+
+    pub(super) fn new_promise(&mut self, home: CompartmentId) -> VmResult<IntrinsicCapability> {
+        self.charge(1)?;
+        let promise = self.heap.allocate_promise()?;
+        self.new_resolvers(promise, home)
+    }
+
+    fn active_script_id(&mut self) -> VmResult<Option<ScriptId>> {
+        match self.script_association {
+            ActiveScript::Bound(id) => Ok(id),
+            ActiveScript::Unbound { code, compartment } => {
+                self.charge(1)?;
+                let id = ScriptId(self.fresh_promise_identity()?);
+                self.heap.write_promise_script(
+                    id,
+                    ScriptAssociation {
+                        code,
+                        compartment: CompartmentId(compartment),
+                    },
+                )?;
+                self.script_association = ActiveScript::Bound(Some(id));
+                Ok(Some(id))
+            }
+        }
+    }
+
+    pub(super) fn prepare_enqueue(&mut self) -> VmResult<(JobQueue, Option<ScriptId>)> {
+        let script = self.active_script_id()?;
+        self.charge(1)?;
+        let queue = self.heap.promise_queue()?;
+        if queue.count == MAX_PROMISE_JOBS {
+            return Err(Stop::Resource("promise-jobs"));
+        }
+        Ok((queue, script))
+    }
+
+    fn enqueue(
+        &mut self,
+        mut queue: JobQueue,
+        job: Job,
+        consumed: Option<(PromiseId, u64)>,
+    ) -> VmResult<()> {
+        let write = queue
+            .enqueue(job)
+            .map_err(|_| Stop::Resource("promise-jobs"))?;
+        Ok(self.heap.stage_promise_enqueue(queue, write, consumed)?)
+    }
+
+    pub(super) fn guest_throw(&mut self, stop: Stop) -> VmResult<Value> {
+        match stop {
+            Stop::Throw(value) => Ok(value),
+            Stop::Abrupt(
+                error @ (GuestError::TypeError
+                | GuestError::ReferenceError
+                | GuestError::RangeError
+                | GuestError::SyntaxError),
+            ) => self.guest_error_object(error),
+            other => Err(other),
+        }
+    }
+
+    fn invoke_executor(
+        &mut self,
+        executor: &Value,
+        receiver: &Value,
+        pair: IntrinsicCapability,
+    ) -> VmResult<()> {
+        let args = [Value::Object(pair.resolve), Value::Object(pair.reject)];
+        if let Err(stop) = self.call(receiver, executor, &args) {
+            let reason = self.guest_throw(stop)?;
+            self.call(&Value::Undefined, &args[1], &[reason])?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn construct_promise(&mut self, executor: &Value) -> VmResult<Value> {
+        if !self.is_callable(executor)? {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let pair = self.new_promise(CompartmentId(self.frame.compartment))?;
+        self.invoke_executor(executor, &Value::Undefined, pair)?;
+        Ok(promise_object(pair.promise))
+    }
+
+    pub(super) fn call_resolver_in_home(
+        &mut self,
+        slots: ResolverSlots,
+        value: &Value,
+    ) -> VmResult<Value> {
+        if slots.home.0 == self.frame.compartment {
+            return self.call_resolver(slots, value);
+        }
+        let global = self.promise_job_global(slots.home)?;
+        let frame = Frame::new(slots.home.0, global, Value::Undefined, None, Vec::new());
+        let caller = std::mem::replace(&mut self.frame, frame);
+        let result = self.call_resolver(slots, value);
+        self.frame = caller;
+        result
+    }
+
+    fn call_resolver(&mut self, slots: ResolverSlots, value: &Value) -> VmResult<Value> {
+        self.charge(1)?;
+        if !self.heap.claim_resolver_gate(slots.gate)? {
+            return Ok(Value::Undefined);
+        }
+        if slots.kind == ResolverKind::Reject {
+            self.settle_promise(slots.promise, value, false)?;
+        } else if *value == promise_object(slots.promise) {
+            let reason = self.guest_error_object(GuestError::TypeError)?;
+            self.settle_promise(slots.promise, &reason, false)?;
+        } else if matches!(value, Value::Object(_) | Value::Native(_)) {
+            let then = self.promise_get(value, "then");
+            match then {
+                Err(stop) => {
+                    let reason = self.guest_throw(stop)?;
+                    self.settle_promise(slots.promise, &reason, false)?;
+                }
+                Ok(method) if self.is_callable(&method)? => {
+                    let (queue, active_script) = self.prepare_enqueue()?;
+                    let compartment = self.callable_home(&method, slots.home)?;
+                    let receiver = self.preserve_promise_value(value)?;
+                    let method = CallableId(self.preserve_promise_value(&method)?.0);
+                    self.enqueue(
+                        queue,
+                        Job {
+                            compartment,
+                            active_script,
+                            kind: JobKind::Thenable {
+                                promise: slots.promise,
+                                receiver,
+                                method,
+                            },
+                        },
+                        None,
+                    )?;
+                }
+                Ok(_) => self.settle_promise(slots.promise, value, true)?,
+            }
+        } else {
+            self.settle_promise(slots.promise, value, true)?;
+        }
+        Ok(Value::Undefined)
+    }
+
+    fn settle_promise(&mut self, promise: PromiseId, value: &Value, fulfill: bool) -> VmResult<()> {
+        self.charge(1)?;
+        let mut state = self.heap.promise_state(promise)?;
+        let PromiseState::Pending { .. } = state else {
+            return Ok(());
+        };
+        let value_id = self.preserve_promise_value(value)?;
+        let completion = if fulfill {
+            Completion::Fulfill(value_id)
+        } else {
+            Completion::Reject(value_id)
+        };
+        let mut fanout = state
+            .settle(completion, None)
+            .ok_or_else(|| invalid_code("pending Promise failed to settle"))?;
+        self.heap.write_promise_state(promise, state)?;
+        while let Some(index) = fanout.next_index() {
+            self.charge(1)?;
+            let reaction = self.heap.promise_reaction(promise, index)?;
+            let (queue, active_script) = self.prepare_enqueue()?;
+            let mut job = fanout
+                .schedule_next(reaction)
+                .ok_or_else(|| invalid_code("missing Promise fanout index"))?;
+            job.active_script = active_script;
+            let is_resume = |branch: ReactionBranch| match branch.action {
+                ReactionAction::Resume(id) => Some(id),
+                ReactionAction::Then { .. } => None,
+            };
+            if let Some(id) = is_resume(reaction.on_fulfilled).or(is_resume(reaction.on_rejected)) {
+                if self.profile != crate::compiler::ScriptProfile::Async {
+                    return Err(invalid_code(
+                        "Promise continuation requires the async profile",
+                    ));
+                }
+                self.charge(1)?;
+                let mut queue = queue;
+                let write = queue
+                    .enqueue(job)
+                    .map_err(|_| Stop::Resource("promise-jobs"))?;
+                let owner = self.heap.transfer_continuation_owner(
+                    id,
+                    promise,
+                    index,
+                    reaction,
+                    write.index,
+                )?;
+                self.heap.stage_promise_enqueue_with(
+                    queue,
+                    write,
+                    Some((promise, index)),
+                    &[owner],
+                )?;
+            } else {
+                self.enqueue(queue, job, Some((promise, index)))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn reaction_branch(
+        &mut self,
+        handler: &Value,
+        result: CapabilityId,
+        home: CompartmentId,
+    ) -> VmResult<ReactionBranch> {
+        let (handler, compartment) = if self.is_callable(handler)? {
+            let compartment = self.callable_home(handler, home)?;
+            let handler = CallableId(self.preserve_promise_value(handler)?.0);
+            (Some(handler), compartment)
+        } else {
+            (None, home)
+        };
+        Ok(ReactionBranch {
+            compartment,
+            action: ReactionAction::Then { handler, result },
+        })
+    }
+
+    pub(super) fn promise_then(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+        let Value::Object(object) = receiver else {
+            return Err(Stop::TYPE_ERROR);
+        };
+        if self.heap.kind(*object)? != ObjectKind::Promise {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let promise = PromiseId(u64::from_be_bytes(object.to_bytes()));
+        let species = self.promise_species_constructor(receiver)?;
+        if species != Value::Native(Native::Promise) {
+            self.run_non_intrinsic_species(&species)?;
+            return Err(Stop::TYPE_ERROR);
+        }
+
+        let home = CompartmentId(self.frame.compartment);
+        let pair = self.new_promise(home)?;
+        self.charge(1)?;
+        let capability = CapabilityId(self.fresh_promise_identity()?);
+        self.heap.write_promise_capability(capability, pair)?;
+
+        self.charge(1)?;
+        let mut state = self.heap.promise_state(promise)?;
+        match state {
+            PromiseState::Pending { count } => {
+                if count == MAX_PROMISE_REACTIONS {
+                    return Err(Stop::Resource("promise-reactions"));
+                }
+                let reaction = Reaction {
+                    on_fulfilled: self.reaction_branch(
+                        super::native::argument(args, 0),
+                        capability,
+                        home,
+                    )?,
+                    on_rejected: self.reaction_branch(
+                        super::native::argument(args, 1),
+                        capability,
+                        home,
+                    )?,
+                };
+                let Registration::Retain { index, reaction } = state
+                    .register(reaction, None)
+                    .map_err(|_| Stop::Resource("promise-reactions"))?
+                else {
+                    return Err(invalid_code("pending Promise registered a job"));
+                };
+                self.heap
+                    .retain_promise_reaction(promise, state, index, reaction)?;
+            }
+            PromiseState::Settled(completion) => {
+                let (queue, active_script) = self.prepare_enqueue()?;
+                let index = usize::from(matches!(completion, Completion::Reject(_)));
+                let branch =
+                    self.reaction_branch(super::native::argument(args, index), capability, home)?;
+                let Registration::Enqueue(job) = state
+                    .register(
+                        Reaction {
+                            on_fulfilled: branch,
+                            on_rejected: branch,
+                        },
+                        active_script,
+                    )
+                    .map_err(|_| Stop::Resource("promise-reactions"))?
+                else {
+                    return Err(invalid_code("settled Promise retained a reaction"));
+                };
+                self.enqueue(queue, job, None)?;
+            }
+        }
+        Ok(promise_object(pair.promise))
+    }
+
+    fn promise_species_constructor(&mut self, receiver: &Value) -> VmResult<Value> {
+        let default = Value::Native(Native::Promise);
+        let constructor = self.promise_get(receiver, "constructor")?;
+        match constructor {
+            Value::Undefined => return Ok(default),
+            Value::Object(_) | Value::Native(_) => {}
+            _ => return Err(Stop::TYPE_ERROR),
+        }
+        self.charge(1)?;
+        let species = match constructor {
+            Value::Native(Native::Promise) => {
+                self.call(&constructor, &Value::Native(Native::PromiseSpecies), &[])?
+            }
+            Value::Object(id) => match self.heap.species_property(id)? {
+                Some(OwnProperty::Data(value)) => value,
+                Some(OwnProperty::FunctionMetadata(_)) => {
+                    return Err(invalid_code("invalid species property descriptor"));
+                }
+                Some(OwnProperty::Accessor {
+                    get: Some(getter), ..
+                }) => self.invoke_getter(&constructor, &getter)?,
+                Some(OwnProperty::Accessor { get: None, .. }) => Value::Undefined,
+                None => {
+                    let kind = self.checked_kind(id)?;
+                    self.charge_prototype_edges(super::native::default_prototype_edges(kind))?;
+                    Value::Undefined
+                }
+            },
+            Value::Native(native) => {
+                self.charge_prototype_edges(super::native::native_prototype_edges(native))?;
+                Value::Undefined
+            }
+            _ => return Err(invalid_code("invalid object constructor")),
+        };
+        match species {
+            Value::Undefined | Value::Null => Ok(default),
+            species @ Value::Native(
+                Native::Promise | Native::Map | Native::Uint8Array | Native::ErrorConstructor(_),
+            ) => Ok(species),
+            _ => Err(Stop::TYPE_ERROR),
+        }
+    }
+
+    fn execute_promise_job(&mut self, job: Job) -> VmResult<()> {
+        let realm = self.promise_job_global(job.compartment)?;
+        let script = self.bind_job_script(job.active_script)?;
+        self.frame = Frame::new(
+            job.compartment.0,
+            realm,
+            Value::Undefined,
+            script,
+            Vec::new(),
+        );
+        match job.kind {
+            JobKind::Thenable {
+                promise,
+                receiver,
+                method,
+            } => {
+                let receiver = self.heap.promise_value(receiver)?;
+                if !matches!(receiver, Value::Native(_) | Value::Object(_)) {
+                    return Err(invalid_code("thenable receiver is not an object"));
+                }
+                let method = self.heap.promise_callable(method)?;
+                if self.callable_home(&method, job.compartment)? != job.compartment {
+                    return Err(invalid_code("thenable method home mismatch"));
+                }
+                self.heap.promise_state(promise)?;
+                let pair = self.new_resolvers(promise, job.compartment)?;
+                self.invoke_executor(&method, &receiver, pair)
+            }
+            JobKind::Reaction {
+                action: ReactionAction::Then { handler, result },
+                completion,
+            } => {
+                let pair = self.heap.promise_capability(result)?;
+                let (value, fulfilled) = match completion {
+                    Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
+                    Completion::Reject(id) => (self.heap.promise_value(id)?, false),
+                };
+                let (resolver, value) = if let Some(handler) = handler {
+                    let handler = self.heap.promise_callable(handler)?;
+                    if self.callable_home(&handler, job.compartment)? != job.compartment {
+                        return Err(invalid_code("Promise handler home mismatch"));
+                    }
+                    match self.call(&Value::Undefined, &handler, &[value]) {
+                        Ok(value) => (pair.resolve, value),
+                        Err(stop) => (pair.reject, self.guest_throw(stop)?),
+                    }
+                } else {
+                    let slots = self
+                        .heap
+                        .resolver_slots(pair.resolve)?
+                        .ok_or_else(|| invalid_code("missing propagated Promise resolver"))?;
+                    if slots.home != job.compartment {
+                        return Err(invalid_code("Promise propagation home mismatch"));
+                    }
+                    (if fulfilled { pair.resolve } else { pair.reject }, value)
+                };
+                self.call(&Value::Undefined, &Value::Object(resolver), &[value])?;
+                Ok(())
+            }
+            JobKind::Reaction {
+                action: ReactionAction::Resume(_),
+                ..
+            } => Err(invalid_code(
+                "Promise continuation requires a later profile",
+            )),
+        }
+    }
+
+    pub(super) fn bind_job_script(&mut self, id: Option<ScriptId>) -> VmResult<Option<[u8; 32]>> {
+        let script = if let Some(id) = id {
+            let script = self.heap.promise_script(id)?;
+            self.promise_job_global(script.compartment)?;
+            self.load_closure_program(script.code)?;
+            Some(script.code)
+        } else {
+            None
+        };
+        self.script_association = ActiveScript::Bound(id);
+        Ok(script)
+    }
+
+    fn promise_job_global(&mut self, compartment: CompartmentId) -> VmResult<ObjectId> {
+        let global = compartment_global(self.heap.group(), compartment.0)?
+            .ok_or_else(|| invalid_code("missing Promise job compartment"))?;
+        if self.checked_kind(global)? != ObjectKind::Ordinary {
+            return Err(invalid_code("invalid Promise job compartment global"));
+        }
+        Ok(global)
+    }
+
+    pub(super) fn promise_get(&mut self, receiver: &Value, name: &str) -> VmResult<Value> {
+        self.charge(1)?;
+        self.get_property_with_edges(receiver, &key_units(name), true)
+    }
+}

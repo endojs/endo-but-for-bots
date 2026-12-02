@@ -1,6 +1,6 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
-use crate::compiler::{Binary, Binding, Op, Unary};
+use crate::compiler::{Binary, Binding, Op, ScriptProfile, Unary};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNARY: &[Unary] = &[
@@ -120,6 +120,9 @@ pub(super) fn encode_code(
             MakeFunction(_) => 0x30,
             ReturnFunction => 0x31,
             DeclareGlobalFunction(_) => 0x32,
+            Throw => 0x33,
+            Delete => 0x34,
+            Await => 0x35,
         };
         bytes.push(tag);
         match op {
@@ -184,7 +187,8 @@ pub(super) fn decode_code(
     code: &[u8],
     table: &[&[u8]],
     remaining: &mut usize,
-) -> Result<Vec<Op>, WireError> {
+    profile: ScriptProfile,
+) -> Result<(Vec<Op>, Vec<u32>), WireError> {
     let mut ops = Vec::new();
     let mut offsets = Vec::new();
     let mut r = Reader(code);
@@ -263,6 +267,10 @@ pub(super) fn decode_code(
             0x30 => Op::MakeFunction(r.u32()?),
             0x31 => Op::ReturnFunction,
             0x32 => Op::DeclareGlobalFunction(read_name(constant(&mut r)?, remaining)?),
+            0x33 if profile.has_promises() => Op::Throw,
+            0x34 if profile.has_promises() => Op::Delete,
+            0x35 if profile == ScriptProfile::Async => Op::Await,
+            0x33..=0x35 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -274,5 +282,5 @@ pub(super) fn decode_code(
                 .map_err(|_| WireError::ControlFlow)? as u32;
         }
     }
-    Ok(ops)
+    Ok((ops, offsets))
 }

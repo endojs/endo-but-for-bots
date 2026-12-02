@@ -1,11 +1,15 @@
 //! Point-addressed guest records staged in the active checkpoint group.
 
 mod bytes;
+pub(crate) mod continuation;
 mod map;
+pub(crate) mod promise;
+mod property;
 mod value;
 
 pub use bytes::Uint8View;
-pub use value::{decode_value, encode_value, Native, ObjectId, Value};
+pub(crate) use property::OwnProperty;
+pub use value::{decode_value, encode_value, ErrorKind, Native, ObjectId, Value};
 
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup};
 
@@ -17,6 +21,8 @@ pub enum ObjectKind {
     Function,
     Uint8Array,
     ArrayBuffer,
+    Promise,
+    Error(ErrorKind),
 }
 
 #[derive(Clone, Copy)]
@@ -27,6 +33,8 @@ enum Object {
     Function,
     Uint8Array(Uint8View),
     ArrayBuffer(u32),
+    Promise,
+    Error(ErrorKind),
 }
 
 impl Object {
@@ -38,6 +46,8 @@ impl Object {
             Self::Function => ObjectKind::Function,
             Self::Uint8Array(_) => ObjectKind::Uint8Array,
             Self::ArrayBuffer(_) => ObjectKind::ArrayBuffer,
+            Self::Promise => ObjectKind::Promise,
+            Self::Error(kind) => ObjectKind::Error(kind),
         }
     }
 
@@ -59,6 +69,8 @@ impl Object {
                 record
             }
             Self::ArrayBuffer(length) => tagged(6, length.to_be_bytes()),
+            Self::Promise => vec![7],
+            Self::Error(kind) => vec![8, kind.selector()],
         }
     }
 
@@ -89,6 +101,8 @@ impl Object {
                 }))
             }
             [6, rest @ ..] => Ok(Self::ArrayBuffer(u32_record(rest)?)),
+            [7] => Ok(Self::Promise),
+            [8, kind] => Ok(Self::Error(ErrorKind::read(*kind)?)),
             _ => Err(corrupt("invalid object metadata")),
         }
     }
@@ -137,6 +151,8 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::Function => Object::Function,
             ObjectKind::Uint8Array => return self.allocate_uint8_array(0),
             ObjectKind::ArrayBuffer => Object::ArrayBuffer(0),
+            ObjectKind::Promise => Object::Promise,
+            ObjectKind::Error(kind) => Object::Error(kind),
         };
         self.allocate_object(object)
     }
@@ -163,7 +179,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
                 return Ok(Value::Number(f64::from(length)));
             }
         }
-        self.read_value(property_key(id, name))
+        self.get_own_property_value(property_key(id, name))
     }
 
     pub fn has_property(&mut self, id: ObjectId, name: &[u16]) -> Result<bool, StoreError> {
@@ -238,7 +254,8 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
 
     fn object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
         let record = self
-            .read(object_key(id, 1))?
+            .group
+            .read_bounded(&object_key(id, 1), 17)?
             .ok_or_else(|| corrupt("missing object record"))?;
         Object::decode(&record)
     }

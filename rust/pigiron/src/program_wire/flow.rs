@@ -1,10 +1,11 @@
 use super::{WireError, MAX_OPS};
-use crate::compiler::Op;
+use crate::compiler::{Op, Suspension, SuspensionMap};
 
 #[derive(Clone, Copy, PartialEq)]
 struct Frame {
     stack: u32,
     scope: Option<usize>,
+    scope_depth: usize,
     completions: u32,
 }
 
@@ -12,19 +13,26 @@ pub(super) fn verify(
     ops: &[Op],
     function_index: usize,
     functions: usize,
-) -> Result<u16, WireError> {
+    is_async: bool,
+    offsets: Option<&[u32]>,
+) -> Result<(u16, SuspensionMap), WireError> {
     if ops.len() > MAX_OPS {
         return Err(WireError::Bounds);
     }
     if !matches!(ops.first(), Some(Op::EnterScope(_))) {
         return Err(WireError::ControlFlow);
     }
+    if !is_async && ops.iter().any(|op| matches!(op, Op::Await)) {
+        return Err(WireError::ControlFlow);
+    }
+    let mut suspensions = SuspensionMap::default();
     let mut states = vec![None; ops.len()];
     let mut todo = vec![(
         0,
         Frame {
             stack: 0,
             scope: None,
+            scope_depth: 0,
             completions: 0,
         },
     )];
@@ -52,6 +60,13 @@ pub(super) fn verify(
                 if names.len() > 1024 {
                     return Err(WireError::Bounds);
                 }
+                s.scope_depth += 1;
+                if is_async && s.scope_depth > 256 {
+                    return Err(WireError::Bounds);
+                }
+                if is_async && offsets.is_some() {
+                    suspensions.scope_parents.insert(pc, s.scope);
+                }
                 s.scope = Some(pc);
                 (0, 0)
             }
@@ -61,10 +76,11 @@ pub(super) fn verify(
                     .filter(|id| *id != 0)
                     .ok_or(WireError::ControlFlow)?;
                 s.scope = states[entry].ok_or(WireError::ControlFlow)?.scope;
+                s.scope_depth -= 1;
                 (0, 0)
             }
             Initialize(_) | Store(_) | Unary(_) | Key => (1, 1),
-            Get | Define(_) | Binary(_) => (2, 1),
+            Get | Delete | Define(_) | Binary(_) => (2, 1),
             Set => (3, 1),
             Dup => (1, 2),
             Dup2 => (2, 4),
@@ -98,6 +114,25 @@ pub(super) fn verify(
                 }
                 continue;
             }
+            Await => {
+                let operand_count = s.stack.checked_sub(1).ok_or(WireError::ControlFlow)?;
+                if let Some(offsets) = offsets {
+                    suspensions.sites.push(Suspension {
+                        op_index: pc,
+                        byte_offset: offsets[pc],
+                        operand_count: operand_count as usize,
+                        saved_completion_count: s.completions as usize,
+                        scope: s.scope,
+                    });
+                }
+                (1, 1)
+            }
+            Throw => {
+                if s.stack == 0 {
+                    return Err(WireError::ControlFlow);
+                }
+                continue;
+            }
         };
         s.stack = s.stack.checked_sub(take).ok_or(WireError::ControlFlow)? + give;
         max = max.max(s.stack);
@@ -117,5 +152,6 @@ pub(super) fn verify(
     if states.iter().any(Option::is_none) {
         return Err(WireError::ControlFlow);
     }
-    Ok(max as u16)
+    suspensions.sites.sort_unstable_by_key(|site| site.op_index);
+    Ok((max as u16, suspensions))
 }

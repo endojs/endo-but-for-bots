@@ -4,6 +4,13 @@
 use pigiron::sqlite::{
     Change, NextHead, Output, PointKey, Publication, Reconciliation, Space, SqliteStore,
 };
+use pigiron::{
+    program_wire::{
+        compile_artifact_for_profile, install_for_profile, resolve_for_profile, ScriptProfile,
+    },
+    store::{StoreGroup, ASYNC_FORMAT, PROMISE_FORMAT},
+    vm::{create_compartment, create_promise_compartment},
+};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -202,7 +209,7 @@ fn future_format_is_recognized_before_v1_schema_validation() {
     let path = fixture.0.join("fixture.sqlite");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
-        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '2'",
+        "ALTER TABLE pigiron_meta ADD COLUMN extra INTEGER; UPDATE pigiron_meta SET version = '4'",
     )
     .unwrap();
     drop(conn);
@@ -218,6 +225,54 @@ fn future_format_is_recognized_before_v1_schema_validation() {
         SqliteStore::open(&path).err().unwrap().kind,
         StoreErrorKind::Corrupt
     );
+}
+
+#[test]
+fn promise_format_is_published_with_script_grants_and_cannot_be_downgraded() {
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    let source = "new Promise(function (resolve) { resolve(1); });";
+    let artifact = compile_artifact_for_profile(source, ScriptProfile::Promise).unwrap();
+    create_promise_compartment(&mut group, 1, &[]).unwrap();
+    install_for_profile(&mut group, 1, &artifact, ScriptProfile::Promise).unwrap();
+    assert!(matches!(
+        group.commit(next("bad"), &[]),
+        Publication::Failed(_)
+    ));
+    assert_eq!(store.snapshot().unwrap(), None);
+
+    let mut group = store.begin(None).unwrap();
+    create_promise_compartment(&mut group, 1, &[]).unwrap();
+    install_for_profile(&mut group, 1, &artifact, ScriptProfile::Promise).unwrap();
+    let mut head = next("promise");
+    head.format_version = PROMISE_FORMAT.into();
+    assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+    drop(store);
+
+    let reopened = fixture.open();
+    assert_eq!(
+        reopened.snapshot().unwrap().unwrap().format_version,
+        PROMISE_FORMAT
+    );
+    let mut group = reopened.begin(Some("promise")).unwrap();
+    assert!(create_compartment(&mut group, 2, &[]).is_err());
+    assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Promise).is_ok());
+    assert!(matches!(
+        group.commit(next("downgrade"), &[]),
+        Publication::Failed(_)
+    ));
+    assert_eq!(reopened.snapshot().unwrap().unwrap().revision, "promise");
+
+    let core = Fixture::new();
+    let core = core.open();
+    let group = core.begin(None).unwrap();
+    assert!(matches!(
+        group.commit(next("core"), &[]),
+        Publication::Committed(_)
+    ));
+    let mut group = core.begin(Some("core")).unwrap();
+    assert!(create_promise_compartment(&mut group, 1, &[]).is_err());
 }
 
 // SQLITE-TRANSACTIONS-1, STORE-FAILURE-1: exit without unwinding at either side of COMMIT.
@@ -268,4 +323,92 @@ fn process_loss_on_each_side_of_publication() {
             );
         }
     }
+}
+
+#[test]
+fn async_format_selection_only_applies_to_fresh_sqlite_checkpoints() {
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    assert!(matches!(
+        group.commit(next("core"), &[]),
+        Publication::Committed(_)
+    ));
+    group = store.begin(Some("core")).unwrap();
+    assert!(group.enable_async_format().is_err());
+    drop(group);
+
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    group.enable_promise_format().unwrap();
+    let mut head = next("promise");
+    head.format_version = PROMISE_FORMAT.into();
+    assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+    group = store.begin(Some("promise")).unwrap();
+    assert!(group.enable_async_format().is_err());
+
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    group.enable_async_format().unwrap();
+    assert!(group.enable_promise_format().is_err());
+    let source = "async function f() { return await 1; }";
+    let artifact = compile_artifact_for_profile(source, ScriptProfile::Async).unwrap();
+    install_for_profile(&mut group, 1, &artifact, ScriptProfile::Async).unwrap();
+    let mut head = next("async");
+    head.format_version = ASYNC_FORMAT.into();
+    assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+    drop(store);
+
+    let reopened = fixture.open();
+    assert_eq!(
+        reopened.snapshot().unwrap().unwrap().format_version,
+        ASYNC_FORMAT
+    );
+    let mut group = reopened.begin(Some("async")).unwrap();
+    assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Async).is_ok());
+    assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Promise).is_err());
+    assert!(matches!(
+        group.commit(next("downgrade"), &[]),
+        Publication::Failed(_)
+    ));
+}
+
+#[test]
+fn bounded_point_reads_reject_oversized_blobs_without_copying_the_payload() {
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let mut group = store.begin(None).unwrap();
+    group
+        .stage_group(&[
+            Change::Put(key(1), vec![0; 4 * 1024 * 1024]),
+            Change::Put(key(2), vec![]),
+        ])
+        .unwrap();
+    assert!(matches!(
+        group.commit(next("bounded"), &[]),
+        Publication::Committed(_)
+    ));
+
+    let mut group = store.begin(Some("bounded")).unwrap();
+    assert_eq!(group.read_bounded(&key(2), 0).unwrap(), Some(vec![]));
+    assert_eq!(group.read_bounded(&key(3), 0).unwrap(), None);
+    group.begin_delivery().unwrap();
+    group
+        .stage(&[Change::Put(key(1), vec![7, 8])], &[])
+        .unwrap();
+    assert_eq!(group.read_bounded(&key(1), 2).unwrap(), Some(vec![7, 8]));
+    group.discard_delivery().unwrap();
+
+    let before = store.work();
+    let error = group.read_bounded(&key(1), 2).unwrap_err();
+    assert_eq!(error.kind, pigiron::store::StoreErrorKind::Corrupt);
+    let after = store.work();
+    assert_eq!(after.read_records - before.read_records, 1);
+    assert_eq!(after.read_bytes - before.read_bytes, 5, "point key only");
+    assert_eq!(after.fullscan_steps, before.fullscan_steps);
+
+    let group = store.begin(Some("bounded")).unwrap();
+    group.discard().unwrap();
 }

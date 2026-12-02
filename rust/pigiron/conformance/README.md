@@ -92,11 +92,26 @@ and report process exit.
 Test source and harness are passed as data to the PigIron executable.
 A browser transport error or Wasm trap is a harness failure.
 
+The following probe uses the same Chrome and Wasm build.
+The first harness script schedules a Promise reaction.
+The second harness script checks the reaction's result and updates it again.
+The test script checks the final value.
+The expected reply has `status: "normal"` and `harnessEvaluated: 2`.
+
+```sh
+node rust/pigiron/conformance/browser-adapter.mjs "$chrome" "$wasm" <<'JSON'
+{"harness":["let observed = 0; new Promise(function (resolve) { resolve(7); }).then(function (value) { observed = value; });","if (observed !== 7) { throw new RangeError('reaction did not run'); } observed = observed + 1;"],"source":"if (observed !== 8) { throw new RangeError('harness did not run'); }"}
+JSON
+```
+
 ## Adapter protocol
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime.
+runtime with Script execution profile 3 (async).
+Each script is compiled and granted under that profile.
+The runtime drains Promise jobs from each script before the adapter observes its completion
+or evaluates the next script.
 For strict variants the runner prefixes the upstream directive and preserves all original line
 endings.
 For raw variants it sends the exact source contents.
@@ -112,10 +127,12 @@ and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
 `unimplemented`, or `harness-error`).
 A throw reports `phase` (`parse` or `runtime`) and `type`, the exact name of the
-exception's constructor.
-A normal async completion requires `asyncComplete: true`, which the adapter sets upon
-observing the official success string from `print` after executing the test and draining
-the job queue, with no failure signal.
+identified intrinsic exception constructor.
+A runtime throw carries `type: null` if the adapter cannot identify an intrinsic
+constructor, including for primitive throws or ordinary objects with error-like properties.
+A normal async completion requires `asyncComplete: true` based on the official success
+string from `print` after job-queue drain, with no failure signal.
+The current adapter reports `asyncComplete: false` because it has no `print` completion channel.
 A quiescent run without that string fails.
 An unsupported compiler feature, invalid reply, or missing harness execution cannot
 satisfy an expected throw.
@@ -126,20 +143,21 @@ The pinned inventory contains 54,137 files and 103,719 variant or fixture record
 The selector currently identifies 38,297 runnable variants, 64,542 exclusions, and 880
 unclassified variants awaiting review.
 
-The native and headless Chrome 158.0.8127.37 `language-development` runs attempted the same
-18 variants and agreed case by case.
+The profile 2 and profile 3 native and headless Chrome 158.0.8127.37 `language-development` runs attempted
+the same 18 variants and agreed case by case.
 Two passed on each target, both strict early-error tests for deleting an identifier.
 The remaining 16 were unimplemented on each target.
 There were zero harness errors or timeouts.
-A separate full native run attempted all 38,297 provisionally selected variants.
+A full native run using the profile 3 adapter attempted all 38,297
+provisionally selected variants.
 Two passed, 38,253 were unimplemented, and 42 hit compiler source limits, recorded as
 harness errors.
 There were zero unexpected completions or timeouts in the full native run.
 
-The adapter uses the verified Script artifact path for executable tests.
-At the revision measured above, the compiler stopped in the upstream `assert.js` harness.
-The harness exercises `switch`, `try`, and `throw` before most test bodies can run.
+The compiler still reports unimplemented for the pinned upstream `assert.js`
+harness before most executable test bodies can run.
 Focused adapter tests exercise state shared by harness and test scripts, isolation between
-cases, parse-only handling, and fuel exhaustion.
-Browser evidence covers the 18-case development shard.
+cases, parse-only handling, runtime throw classification, Promise-job drain, and fuel exhaustion.
+The focused Chrome probe observed the Promise reaction's effect through the subsequent harness
+script and returned normally after evaluating both harness scripts.
 The exclusion ledger, ECMAScript coverage, and the full browser run remain outstanding.

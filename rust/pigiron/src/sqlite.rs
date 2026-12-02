@@ -17,7 +17,10 @@ pub use crate::store::{
     Reconciliation, Space, StoreError, StoreErrorKind,
 };
 
-use crate::store::{add_frontier, problem, Store, StoreGroup, FORMAT};
+use crate::store::{
+    add_frontier, incompatible_format, problem, selected_format, Store, StoreGroup, ASYNC_FORMAT,
+    FORMAT, PROMISE_FORMAT,
+};
 
 const APPLICATION: i64 = 0x50494749; // PIGI
 
@@ -75,6 +78,8 @@ pub struct SqliteGroup<'a> {
     connection: Option<Connection>,
     store: &'a SqliteStore,
     expected: Option<Head>,
+    format: &'static str,
+    staged: bool,
     delivery: Option<Delivery>,
     completed: u64,
     output_count: i64,
@@ -188,8 +193,12 @@ fn check_format(connection: &Connection) -> Result<(), StoreError> {
             }
             _ => database_error(error),
         })?;
-    match version.as_str() {
-        FORMAT => Ok(()),
+    validate_format(&version)
+}
+
+fn validate_format(version: &str) -> Result<(), StoreError> {
+    match version {
+        FORMAT | PROMISE_FORMAT | ASYNC_FORMAT => Ok(()),
         "" => Err(problem(StoreErrorKind::Corrupt, "empty format version")),
         _ => Err(problem(
             StoreErrorKind::UnsupportedFormat,
@@ -315,15 +324,7 @@ impl SqliteStore {
                 + frontier.len()
                 + consumer.len(),
         );
-        if format_version != FORMAT {
-            if format_version.is_empty() {
-                return Err(problem(StoreErrorKind::Corrupt, "empty format version"));
-            }
-            return Err(problem(
-                StoreErrorKind::UnsupportedFormat,
-                format!("format {format_version:?}"),
-            ));
-        }
+        validate_format(&format_version)?;
         if frontier.is_empty()
             || !frontier.bytes().all(|b| b.is_ascii_digit())
             || (frontier.len() > 1 && frontier.starts_with('0'))
@@ -331,7 +332,7 @@ impl SqliteStore {
             return Err(problem(StoreErrorKind::Corrupt, "invalid input frontier"));
         }
         match revision {
-            None if frontier == "0" && consumer.is_empty() => Ok(None),
+            None if format_version == FORMAT && frontier == "0" && consumer.is_empty() => Ok(None),
             Some(revision) if !revision.is_empty() => Ok(Some(Head {
                 revision,
                 format_version,
@@ -422,6 +423,8 @@ impl SqliteStore {
         Ok(SqliteGroup {
             connection: Some(connection),
             store: self,
+            format: selected_format(head.as_ref()),
+            staged: false,
             expected: head,
             delivery: None,
             completed: 0,
@@ -499,6 +502,41 @@ impl SqliteStore {
         self.work.set(work);
     }
 
+    fn read_bounded_record(
+        &self,
+        connection: &Connection,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        // SQLite can obtain the length of a BLOB from its record header.
+        // CASE prevents returning the BLOB column for an oversized value.
+        let mut statement = connection
+            .prepare_cached(
+                "SELECT CASE WHEN length(value) <= ?3 THEN value END
+                 FROM pigiron_record WHERE space = ?1 AND key = ?2",
+            )
+            .map_err(database_error)?;
+        let max_bytes = i64::try_from(max_bytes).unwrap_or(i64::MAX);
+        let result = statement
+            .query_row(params![key.space as u8, key.key, max_bytes], |row| {
+                row.get::<_, Option<Vec<u8>>>(0)
+            })
+            .optional();
+        self.note_statement(&statement);
+        let hit = result.map_err(database_error)?;
+        self.note_read_access(
+            u64::from(hit.is_some()),
+            1 + key.key.len() + hit.as_ref().and_then(Option::as_ref).map_or(0, Vec::len),
+        );
+        match hit {
+            Some(None) => Err(problem(
+                StoreErrorKind::Corrupt,
+                "point record exceeds encoded length bound",
+            )),
+            hit => Ok(hit.flatten()),
+        }
+    }
+
     fn read_records(
         &self,
         connection: &Connection,
@@ -527,6 +565,28 @@ impl SqliteStore {
 }
 
 impl SqliteGroup<'_> {
+    fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
+        assert!(self.delivery.is_none(), "delivery is active");
+        if self.format == format {
+            return Ok(());
+        }
+        if self.format != FORMAT || self.expected.is_some() || self.staged || self.completed != 0 {
+            return Err(incompatible_format());
+        }
+        let occupied = self.apply(|connection| {
+            connection
+                .query_row("SELECT EXISTS(SELECT 1 FROM pigiron_record)", [], |row| {
+                    row.get(0)
+                })
+                .map_err(database_error)
+        })?;
+        if occupied {
+            return Err(incompatible_format());
+        }
+        self.format = format;
+        Ok(())
+    }
+
     fn apply<T>(
         &mut self,
         operation: impl FnOnce(&Connection) -> Result<T, StoreError>,
@@ -575,7 +635,9 @@ impl SqliteGroup<'_> {
     pub fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
         let store = self.store;
-        self.apply(|connection| Self::stage_records(store, connection, changes))
+        self.apply(|connection| Self::stage_records(store, connection, changes))?;
+        self.staged |= !changes.is_empty();
+        Ok(())
     }
 
     pub fn begin_delivery(&mut self) -> Result<(), StoreError> {
@@ -705,7 +767,7 @@ impl SqliteGroup<'_> {
                 "publication expected a different checkpoint",
             ));
         }
-        if next.format_version != FORMAT
+        if next.format_version != self.checkpoint_format()
             || next.revision.is_empty()
             || Some(next.revision.as_str()) == expected
         {
@@ -750,10 +812,15 @@ impl SqliteGroup<'_> {
         );
         let mut head = connection
             .prepare(
-                "UPDATE pigiron_meta SET revision = ?1, frontier = ?2, consumer = ?3 WHERE id = 1",
+                "UPDATE pigiron_meta SET revision = ?1, frontier = ?2, consumer = ?3, version = ?4 WHERE id = 1",
             )
             .map_err(database_error)?;
-        let result = head.execute(params![next.revision, frontier, next.consumer]);
+        let result = head.execute(params![
+            next.revision,
+            frontier,
+            next.consumer,
+            next.format_version
+        ]);
         self.store.note_statement(&head);
         let rows = result.map_err(database_error)?;
         if rows != 1 {
@@ -764,7 +831,8 @@ impl SqliteGroup<'_> {
         }
         self.store.note_write(
             rows,
-            (next.revision.len() + frontier.len() + next.consumer.len()) as u64,
+            (next.revision.len() + frontier.len() + next.consumer.len() + next.format_version.len())
+                as u64,
         );
         Ok(())
     }
@@ -795,6 +863,18 @@ impl Store for SqliteStore {
 }
 
 impl StoreGroup for SqliteGroup<'_> {
+    fn checkpoint_format(&self) -> &str {
+        self.format
+    }
+
+    fn enable_promise_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(PROMISE_FORMAT)
+    }
+
+    fn enable_async_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ASYNC_FORMAT)
+    }
+
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         Self::stage_group(self, changes)
     }
@@ -809,6 +889,15 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         Self::read(self, keys)
+    }
+
+    fn read_bounded(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        let store = self.store;
+        self.apply(|connection| store.read_bounded_record(connection, key, max_bytes))
     }
 
     fn finish_delivery(&mut self) -> Result<(), StoreError> {

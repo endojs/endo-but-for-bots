@@ -1,0 +1,242 @@
+//! Logical interchange for the trusted async browser fixture.
+//! The consumer enrolls inputs and grants execution and dispatch authority.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{json, Value};
+
+use super::browser::{bytes, corrupt, key, parse_head, string};
+use super::{
+    problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
+};
+use crate::program_wire::{load_artifact, ScriptProfile};
+
+#[derive(Clone)]
+pub(super) struct HistoryEntry {
+    pub(super) head: Head,
+    pub(super) parent: Option<String>,
+}
+
+/// Validated interchange image. The explicit consumer operation may enumerate
+/// records. The ordinary store interface never obtains one of these.
+pub struct LogicalCheckpoint {
+    pub(super) lineage: String,
+    pub(super) head: Head,
+    pub(super) points: BTreeMap<PointKey, Vec<u8>>,
+    pub(super) history: BTreeMap<String, HistoryEntry>,
+    pub(super) batches: BTreeMap<String, Vec<OutboundRecord>>,
+}
+
+fn head_json(head: &Head) -> Value {
+    json!({
+        "revision": head.revision,
+        "formatVersion": head.format_version,
+        "frontier": head.frontier,
+        "consumer": head.consumer,
+    })
+}
+
+fn list(value: &Value) -> Result<&[Value], StoreError> {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| corrupt("expected transfer array"))
+}
+
+fn tuple(value: &Value) -> Result<(&Value, &Value), StoreError> {
+    let [left, right] = list(value)? else {
+        return Err(corrupt("expected transfer pair"));
+    };
+    Ok((left, right))
+}
+
+fn check_history(head: &Head, history: &BTreeMap<String, HistoryEntry>) -> Result<(), StoreError> {
+    let Some(leaf) = history.get(&head.revision) else {
+        return Err(corrupt("transfer missing its head revision"));
+    };
+    if &leaf.head != head {
+        return Err(corrupt("transfer history does not agree with the head"));
+    }
+    let mut visited = BTreeSet::new();
+    let mut entry = leaf;
+    loop {
+        if !visited.insert(&entry.head.revision) || entry.head.format_version != head.format_version
+        {
+            return Err(corrupt("transfer history is cyclic or incompatible"));
+        }
+        let Some(parent) = &entry.parent else {
+            break;
+        };
+        let next = history
+            .get(parent)
+            .ok_or_else(|| corrupt("transfer is missing a parent revision"))?;
+        let frontier = &entry.head.frontier;
+        let previous = &next.head.frontier;
+        if (previous.len(), previous) > (frontier.len(), frontier) {
+            return Err(corrupt(
+                "transfer history moved the input frontier backward",
+            ));
+        }
+        entry = next;
+    }
+    if visited.len() != history.len() {
+        return Err(corrupt("transfer contains unrelated history"));
+    }
+    Ok(())
+}
+
+fn check_artifacts(points: &BTreeMap<PointKey, Vec<u8>>) -> Result<(), StoreError> {
+    for (key, record) in points {
+        if key.space == Space::Code {
+            let program = load_artifact(record)
+                .map_err(|error| corrupt(format!("invalid transfer artifact: {error:?}")))?;
+            if program.profile() != ScriptProfile::Async
+                || program.identity().as_ref().map(|digest| digest.as_slice())
+                    != Some(key.key.as_slice())
+            {
+                return Err(corrupt(
+                    "transfer artifact profile or identity does not match",
+                ));
+            }
+        } else if key.space == Space::Execution && key.key.starts_with(b"admit:") {
+            let source = key
+                .key
+                .get(14..46)
+                .filter(|_| key.key.len() == 46)
+                .ok_or_else(|| corrupt("invalid transfer admission key"))?;
+            let artifact = points
+                .get(&PointKey {
+                    space: Space::Code,
+                    key: record.clone(),
+                })
+                .ok_or_else(|| corrupt("missing transfer admission artifact"))?;
+            if artifact.get(24..56) != Some(source) {
+                return Err(corrupt("transfer admission source digest does not match"));
+            }
+        }
+    }
+    Ok(())
+}
+
+impl LogicalCheckpoint {
+    /// Parse complete lineage and verify compatible canonical artifact bytes.
+    pub fn from_json(image: &Value, enrolled_lineage: &str) -> Result<Self, StoreError> {
+        let lineage = string(&image["lineage"])?;
+        if lineage != enrolled_lineage {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "transfer lineage is not authorized",
+            ));
+        }
+        let head = parse_head(&image["head"])?;
+        if head.format_version != ASYNC_FORMAT {
+            return Err(problem(
+                StoreErrorKind::UnsupportedFormat,
+                "fixture requires the async format",
+            ));
+        }
+        let mut history = BTreeMap::new();
+        for entry in list(&image["history"])? {
+            let head = parse_head(&entry["head"])?;
+            let parent = match entry.get("parent") {
+                Some(Value::Null) => None,
+                Some(value) => Some(string(value)?),
+                None => {
+                    return Err(corrupt(
+                        "transfer history entry is missing its parent field",
+                    ))
+                }
+            };
+            if history
+                .insert(head.revision.clone(), HistoryEntry { head, parent })
+                .is_some()
+            {
+                return Err(corrupt("duplicate transfer history entry"));
+            }
+        }
+        check_history(&head, &history)?;
+        let mut points = BTreeMap::new();
+        for entry in list(&image["points"])? {
+            let (point, data) = tuple(entry)?;
+            let (space, point) = tuple(point)?;
+            let space = match space.as_u64() {
+                Some(0) => Space::Root,
+                Some(1) => Space::Heap,
+                Some(2) => Space::Code,
+                Some(3) => Space::Execution,
+                Some(4) => Space::Allocation,
+                _ => return Err(corrupt("invalid transfer point namespace")),
+            };
+            let key = PointKey {
+                space,
+                key: bytes(point)?,
+            };
+            if points.insert(key, bytes(data)?).is_some() {
+                return Err(corrupt("duplicate transfer point"));
+            }
+        }
+        check_artifacts(&points)?;
+        let mut batches = BTreeMap::new();
+        for entry in list(&image["batches"])? {
+            let (revision, outputs) = tuple(entry)?;
+            let revision = string(revision)?;
+            let outputs = list(outputs)?;
+            if !history.contains_key(&revision) || outputs.is_empty() {
+                return Err(corrupt("invalid transfer batch"));
+            }
+            let records = outputs
+                .iter()
+                .enumerate()
+                .map(|(index, output)| {
+                    Ok(OutboundRecord {
+                        revision: revision.clone(),
+                        ordinal: index as u64,
+                        tag: output["tag"]
+                            .as_u64()
+                            .and_then(|tag| u32::try_from(tag).ok())
+                            .ok_or_else(|| corrupt("invalid transfer output tag"))?,
+                        payload: bytes(&output["payload"])?,
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if batches.insert(revision, records).is_some() {
+                return Err(corrupt("duplicate transfer batch"));
+            }
+        }
+        Ok(Self {
+            lineage,
+            head,
+            points,
+            history,
+            batches,
+        })
+    }
+
+    pub fn to_json(&self) -> Value {
+        let history: Vec<_> = self
+            .history
+            .values()
+            .map(|entry| json!({ "head": head_json(&entry.head), "parent": entry.parent }))
+            .collect();
+        let points: Vec<_> = self
+            .points
+            .iter()
+            .map(|(point, value)| json!([key(point), value]))
+            .collect();
+        let batches: Vec<_> = self
+            .batches
+            .iter()
+            .map(|(revision, records)| {
+                let outputs: Vec<_> = records
+                    .iter()
+                    .map(|record| json!({ "tag": record.tag, "payload": record.payload }))
+                    .collect();
+                json!([revision, outputs])
+            })
+            .collect();
+        json!({
+            "lineage": self.lineage, "head": head_json(&self.head),
+            "history": history, "points": points, "batches": batches,
+        })
+    }
+}

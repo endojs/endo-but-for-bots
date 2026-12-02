@@ -1,0 +1,698 @@
+//! Point records for suspended Script activations.
+
+use pigiron_promise_jobs::{
+    CapabilityId, CompartmentId, Completion, ContinuationId, PromiseId, PromiseState, Reaction,
+    ReactionAction, ReactionBranch,
+};
+
+use super::{
+    corrupt, decode_value, encode_value, promise::MAX_VALUE_BYTES, tagged, u32_record, u64_record,
+    Heap, Native, ObjectId, ObjectKind, Value,
+};
+use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
+
+const HEADER_BYTES: usize = 101;
+const MAX_SCOPES: u32 = 256 + 1 + 256;
+const MAX_OPERANDS: u32 = 1_024;
+const MAX_COMPLETIONS: u32 = 1_024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResumeOwner {
+    PendingReaction(u64),
+    RunnableJob(u64),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SuspendedHeader {
+    pub artifact: [u8; 32],
+    pub function: u32,
+    pub await_offset: u32,
+    pub callee: ObjectId,
+    pub home: CompartmentId,
+    pub global: ObjectId,
+    pub result: CapabilityId,
+    pub awaited: PromiseId,
+    pub owner: ResumeOwner,
+    pub scope_count: u32,
+    pub operand_count: u32,
+    pub saved_completion_count: u32,
+}
+
+/// Authorization to remove the frame in the same update as its validated job.
+pub(crate) struct ValidatedResume {
+    id: ContinuationId,
+    header: SuspendedHeader,
+}
+
+impl ValidatedResume {
+    pub(crate) fn consume_changes(self) -> Vec<Change> {
+        self.header.consume_changes(self.id)
+    }
+}
+
+pub(crate) struct Suspended {
+    pub header: SuspendedHeader,
+    pub receiver: Value,
+    pub scopes: Vec<Option<ObjectId>>,
+    pub operands: Vec<Value>,
+    pub completion: Option<Value>,
+    pub saved_completions: Vec<Option<Value>>,
+}
+
+impl SuspendedHeader {
+    fn encode(self) -> Vec<u8> {
+        let mut record = Vec::with_capacity(HEADER_BYTES);
+        record.extend(self.artifact);
+        record.extend(self.function.to_be_bytes());
+        record.extend(self.await_offset.to_be_bytes());
+        record.extend(self.callee.to_bytes());
+        record.extend(self.home.0.to_be_bytes());
+        record.extend(self.global.to_bytes());
+        record.extend(self.result.0.to_be_bytes());
+        record.extend(self.awaited.0.to_be_bytes());
+        let (tag, index) = match self.owner {
+            ResumeOwner::PendingReaction(index) => (0, index),
+            ResumeOwner::RunnableJob(index) => (1, index),
+        };
+        record.push(tag);
+        record.extend(index.to_be_bytes());
+        record.extend(self.scope_count.to_be_bytes());
+        record.extend(self.operand_count.to_be_bytes());
+        record.extend(self.saved_completion_count.to_be_bytes());
+        record
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
+        if bytes.len() != HEADER_BYTES {
+            return Err(corrupt("invalid async frame header length"));
+        }
+        let index = u64_record(&bytes[81..89])?;
+        let owner = match bytes[80] {
+            0 if index < super::promise::MAX_PROMISE_REACTIONS => {
+                ResumeOwner::PendingReaction(index)
+            }
+            1 => ResumeOwner::RunnableJob(index),
+            _ => return Err(corrupt("invalid async frame owner")),
+        };
+        let header = Self {
+            artifact: bytes[..32].try_into().expect("artifact address range"),
+            function: u32_record(&bytes[32..36])?,
+            await_offset: u32_record(&bytes[36..40])?,
+            callee: ObjectId::read(&bytes[40..48])?,
+            home: CompartmentId(u64_record(&bytes[48..56])?),
+            global: ObjectId::read(&bytes[56..64])?,
+            result: CapabilityId(nonzero_word(&bytes[64..72])?),
+            awaited: PromiseId(nonzero_word(&bytes[72..80])?),
+            owner,
+            scope_count: u32_record(&bytes[89..93])?,
+            operand_count: u32_record(&bytes[93..97])?,
+            saved_completion_count: u32_record(&bytes[97..101])?,
+        };
+        if header.function == 0
+            || header.scope_count > MAX_SCOPES
+            || header.operand_count > MAX_OPERANDS
+            || header.saved_completion_count > MAX_COMPLETIONS
+        {
+            return Err(corrupt("invalid async frame dimensions"));
+        }
+        Ok(header)
+    }
+
+    fn consume_changes(self, id: ContinuationId) -> Vec<Change> {
+        let mut changes = vec![Change::Delete(root_key(id)), Change::Delete(frame_key(id))];
+        changes.extend((0..self.scope_count).map(|index| Change::Delete(scope_key(id, index))));
+        changes.extend(
+            (0..2 + self.operand_count + self.saved_completion_count)
+                .map(|index| Change::Delete(value_key(id, index))),
+        );
+        changes
+    }
+}
+
+impl Suspended {
+    pub(crate) fn changes(&self, id: ContinuationId) -> Result<Vec<Change>, StoreError> {
+        require_continuation_id(id)?;
+        let header = self.header.encode();
+        SuspendedHeader::decode(&header)?;
+        if self.scopes.len() != self.header.scope_count as usize
+            || self.operands.len() != self.header.operand_count as usize
+            || self.saved_completions.len() != self.header.saved_completion_count as usize
+        {
+            return Err(corrupt("async frame slot counts differ from header"));
+        }
+        let mut changes = vec![
+            Change::Put(root_key(id), vec![1]),
+            Change::Put(frame_key(id), header),
+            value_change(id, 0, &self.receiver, false)?,
+        ];
+        for (index, scope) in (0..).zip(&self.scopes) {
+            let record = match scope {
+                Some(scope) => {
+                    let bytes = scope.to_bytes();
+                    nonzero_word(&bytes)?;
+                    tagged(1, bytes)
+                }
+                None => vec![0],
+            };
+            changes.push(Change::Put(scope_key(id, index), record));
+        }
+        for (index, operand) in (2..).zip(&self.operands) {
+            changes.push(value_change(id, index, operand, false)?);
+        }
+        changes.push(optional_value_change(id, 1, self.completion.as_ref())?);
+        for (index, completion) in (2 + self.header.operand_count..).zip(&self.saved_completions) {
+            changes.push(optional_value_change(id, index, completion.as_ref())?);
+        }
+        Ok(changes)
+    }
+}
+
+impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn continuation_header(
+        &mut self,
+        id: ContinuationId,
+    ) -> Result<SuspendedHeader, StoreError> {
+        require_continuation_id(id)?;
+        if self.required_frame_record(root_key(id), 1)? != [1] {
+            return Err(corrupt("invalid async execution root"));
+        }
+        SuspendedHeader::decode(&self.required_frame_record(frame_key(id), HEADER_BYTES)?)
+    }
+
+    pub(crate) fn continuation_scope(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+    ) -> Result<Option<ObjectId>, StoreError> {
+        match self
+            .required_frame_record(scope_key(id, index), 9)?
+            .as_slice()
+        {
+            [0] => Ok(None),
+            [1, bytes @ ..] => Ok(Some(ObjectId::read(bytes)?)),
+            _ => Err(corrupt("invalid async frame scope")),
+        }
+    }
+
+    pub(crate) fn continuation_receiver(
+        &mut self,
+        id: ContinuationId,
+    ) -> Result<Value, StoreError> {
+        let bytes = self.required_frame_record(value_key(id, 0), MAX_VALUE_BYTES)?;
+        self.required_frame_value(&bytes)
+    }
+
+    pub(crate) fn continuation_operand(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+    ) -> Result<Value, StoreError> {
+        if index >= MAX_OPERANDS {
+            return Err(corrupt("invalid async frame operand index"));
+        }
+        let bytes = self.required_frame_record(value_key(id, 2 + index), MAX_VALUE_BYTES)?;
+        self.required_frame_value(&bytes)
+    }
+
+    pub(crate) fn continuation_completion(
+        &mut self,
+        id: ContinuationId,
+    ) -> Result<Option<Value>, StoreError> {
+        self.optional_frame_value(id, 1)
+    }
+
+    pub(crate) fn continuation_saved_completion(
+        &mut self,
+        id: ContinuationId,
+        operand_count: u32,
+        index: u32,
+    ) -> Result<Option<Value>, StoreError> {
+        if operand_count > MAX_OPERANDS || index >= MAX_COMPLETIONS {
+            return Err(corrupt("invalid async frame completion index"));
+        }
+        self.optional_frame_value(id, 2 + operand_count + index)
+    }
+
+    pub(crate) fn transfer_continuation_owner(
+        &mut self,
+        id: ContinuationId,
+        awaited: PromiseId,
+        reaction_index: u64,
+        reaction: Reaction,
+        queue_index: u64,
+    ) -> Result<Change, StoreError> {
+        let mut header = self.continuation_header(id)?;
+        let branch = ReactionBranch {
+            compartment: header.home,
+            action: ReactionAction::Resume(id),
+        };
+        if reaction.on_fulfilled != branch
+            || reaction.on_rejected != branch
+            || header.awaited != awaited
+            || header.owner != ResumeOwner::PendingReaction(reaction_index)
+        {
+            return Err(corrupt("mismatched async pending reaction and frame"));
+        }
+        header.owner = ResumeOwner::RunnableJob(queue_index);
+        Ok(Change::Put(frame_key(id), header.encode()))
+    }
+
+    pub(crate) fn validate_continuation_job(
+        &mut self,
+        id: ContinuationId,
+        header: SuspendedHeader,
+        queue_index: u64,
+        job_home: CompartmentId,
+        completion: Completion,
+    ) -> Result<ValidatedResume, StoreError> {
+        require_continuation_id(id)?;
+        if header.owner != ResumeOwner::RunnableJob(queue_index)
+            || header.home != job_home
+            || self.promise_state(header.awaited)? != PromiseState::Settled(completion)
+        {
+            return Err(corrupt("mismatched async runnable job and frame"));
+        }
+        Ok(ValidatedResume { id, header })
+    }
+
+    fn required_frame_record(
+        &mut self,
+        key: PointKey,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, StoreError> {
+        self.group
+            .read_bounded(&key, max_bytes)?
+            .ok_or_else(|| corrupt("missing async frame record"))
+    }
+
+    fn required_frame_value(&mut self, bytes: &[u8]) -> Result<Value, StoreError> {
+        if bytes.len() > MAX_VALUE_BYTES {
+            return Err(corrupt("async frame value exceeds heap bounds"));
+        }
+        let value = decode_value(bytes)?;
+        match value {
+            Value::Object(id) => {
+                self.kind(id)?;
+            }
+            Value::Native(Native::ByteOut { identity, .. }) => {
+                if self.kind(identity)? != ObjectKind::Function {
+                    return Err(corrupt("async frame endowment is not a function"));
+                }
+            }
+            _ => {}
+        }
+        Ok(value)
+    }
+
+    fn optional_frame_value(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+    ) -> Result<Option<Value>, StoreError> {
+        match self
+            .required_frame_record(value_key(id, index), 1 + MAX_VALUE_BYTES)?
+            .as_slice()
+        {
+            [0] => Ok(None),
+            [1, bytes @ ..] => Ok(Some(self.required_frame_value(bytes)?)),
+            _ => Err(corrupt("invalid async optional frame value")),
+        }
+    }
+}
+
+fn value_change(
+    id: ContinuationId,
+    index: u32,
+    value: &Value,
+    optional: bool,
+) -> Result<Change, StoreError> {
+    let record = encode_value(value);
+    if record.len() > MAX_VALUE_BYTES {
+        return Err(corrupt("async frame value exceeds heap bounds"));
+    }
+    let record = if optional { tagged(1, record) } else { record };
+    Ok(Change::Put(value_key(id, index), record))
+}
+
+fn optional_value_change(
+    id: ContinuationId,
+    index: u32,
+    value: Option<&Value>,
+) -> Result<Change, StoreError> {
+    match value {
+        Some(value) => value_change(id, index, value, true),
+        None => Ok(Change::Put(value_key(id, index), vec![0])),
+    }
+}
+
+fn require_continuation_id(id: ContinuationId) -> Result<(), StoreError> {
+    nonzero_word(&id.0.to_be_bytes()).map(drop)
+}
+
+fn nonzero_word(bytes: &[u8]) -> Result<u64, StoreError> {
+    let word = u64_record(bytes)?;
+    if word == 0 {
+        return Err(corrupt("zero async frame identity"));
+    }
+    Ok(word)
+}
+
+fn frame_point(space: Space, prefix: &[u8], id: ContinuationId) -> PointKey {
+    PointKey {
+        space,
+        key: [prefix, &id.0.to_be_bytes()].concat(),
+    }
+}
+
+fn slot_point(prefix: &[u8], id: ContinuationId, index: u32) -> PointKey {
+    let mut point = frame_point(Space::Execution, prefix, id);
+    point.key.extend(index.to_be_bytes());
+    point
+}
+
+fn root_key(id: ContinuationId) -> PointKey {
+    frame_point(Space::Root, b"script-async/", id)
+}
+
+fn frame_key(id: ContinuationId) -> PointKey {
+    frame_point(Space::Execution, b"script-async-frame/", id)
+}
+
+fn value_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-value/", id, index)
+}
+
+fn scope_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-scope/", id, index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{MemoryStore, NextHead, Publication, Store, StoreErrorKind};
+    use pigiron_promise_jobs::{JobQueue, Registration, ValueId};
+
+    fn frame(callee: ObjectId, global: ObjectId, awaited: PromiseId) -> Suspended {
+        Suspended {
+            header: SuspendedHeader {
+                artifact: [0xa5; 32],
+                function: 2,
+                await_offset: 0x1234,
+                callee,
+                home: CompartmentId(0),
+                global,
+                result: CapabilityId(8),
+                awaited,
+                owner: ResumeOwner::PendingReaction(0),
+                scope_count: 2,
+                operand_count: 1,
+                saved_completion_count: 2,
+            },
+            receiver: Value::Object(global),
+            scopes: vec![Some(global), None],
+            operands: vec![Value::Number(-0.0)],
+            completion: None,
+            saved_completions: vec![Some(Value::Undefined), Some(Value::Object(global))],
+        }
+    }
+
+    #[test]
+    fn async_header_and_slots_have_exact_canonical_encodings() {
+        let id = ContinuationId(0x0102_0304_0506_0708);
+        let callee = ObjectId::from_bytes(3_u64.to_be_bytes());
+        let global = ObjectId::from_bytes(4_u64.to_be_bytes());
+        let frame = frame(callee, global, PromiseId(7));
+        let header = frame.header.encode();
+        assert_eq!(header.len(), 101);
+        assert_eq!(
+            &header[32..],
+            &[
+                0, 0, 0, 2, 0, 0, 0x12, 0x34, // function and byte offset
+                0, 0, 0, 0, 0, 0, 0, 3, // callee
+                0, 0, 0, 0, 0, 0, 0, 0, // home
+                0, 0, 0, 0, 0, 0, 0, 4, // global
+                0, 0, 0, 0, 0, 0, 0, 8, // result
+                0, 0, 0, 0, 0, 0, 0, 7, // awaited
+                0, 0, 0, 0, 0, 0, 0, 0, 0, // owner and index
+                0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, // counts
+            ]
+        );
+        assert_eq!(SuspendedHeader::decode(&header).unwrap(), frame.header);
+
+        let changes = frame.changes(id).unwrap();
+        assert_eq!(
+            changes[0],
+            Change::Put(
+                PointKey {
+                    space: Space::Root,
+                    key: b"script-async/\x01\x02\x03\x04\x05\x06\x07\x08".to_vec(),
+                },
+                vec![1],
+            )
+        );
+        assert!(changes.contains(&Change::Put(value_key(id, 1), vec![0])));
+        assert!(changes.contains(&Change::Put(
+            value_key(id, 2),
+            vec![4, 128, 0, 0, 0, 0, 0, 0, 0]
+        )));
+        assert!(changes.contains(&Change::Put(value_key(id, 3), vec![1, 0])));
+        assert!(changes.contains(&Change::Put(scope_key(id, 1), vec![0])));
+    }
+
+    #[test]
+    fn async_records_reject_malformed_headers_roots_and_slots() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let callee = heap.allocate(ObjectKind::Function).unwrap();
+        let global = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let awaited = heap.allocate_promise().unwrap();
+        let id = ContinuationId(heap.allocate_promise_identity().unwrap().unwrap());
+        let frame = frame(callee, global, awaited);
+        heap.stage(&frame.changes(id).unwrap()).unwrap();
+
+        for offset in [0, 1, 100] {
+            let mut truncated = frame.header.encode();
+            truncated.truncate(offset);
+            assert!(SuspendedHeader::decode(&truncated).is_err());
+        }
+        let mut trailing = frame.header.encode();
+        trailing.push(0);
+        assert!(SuspendedHeader::decode(&trailing).is_err());
+        for (offset, byte) in [(35, 0), (71, 0), (80, 2), (89, 1), (93, 1), (97, 1)] {
+            let mut malformed = frame.header.encode();
+            malformed[offset] = byte;
+            assert!(SuspendedHeader::decode(&malformed).is_err());
+        }
+
+        for bytes in [
+            vec![0, 0],
+            vec![1],
+            vec![2],
+            vec![1, 6, 0, 0, 0, 0, 0, 0, 0, 17],
+        ] {
+            heap.stage(&[Change::Put(value_key(id, 1), bytes)]).unwrap();
+            assert_eq!(
+                heap.continuation_completion(id).unwrap_err().kind,
+                StoreErrorKind::Corrupt
+            );
+        }
+        for bytes in [
+            vec![0, 0],
+            vec![1],
+            vec![1, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![2],
+        ] {
+            heap.stage(&[Change::Put(scope_key(id, 0), bytes)]).unwrap();
+            assert_eq!(
+                heap.continuation_scope(id, 0).unwrap_err().kind,
+                StoreErrorKind::Corrupt
+            );
+        }
+        heap.stage(&[Change::Put(root_key(id), vec![0])]).unwrap();
+        assert_eq!(
+            heap.continuation_header(id).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        heap.stage(&[Change::Delete(root_key(id))]).unwrap();
+        assert_eq!(
+            heap.continuation_header(id).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        heap.stage(&[Change::Put(value_key(id, 0), vec![0; MAX_VALUE_BYTES + 1])])
+            .unwrap();
+        assert_eq!(
+            heap.continuation_receiver(id).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+
+    #[test]
+    fn async_frame_consumption_is_atomic_after_cold_reopen_and_queue_wrap() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_async_format().unwrap();
+        Heap::for_initialization(&mut group)
+            .initialize_promise_queue()
+            .unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let callee = heap.allocate(ObjectKind::Function).unwrap();
+        let global = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let awaited = heap.allocate_promise().unwrap();
+        let id = ContinuationId(heap.allocate_promise_identity().unwrap().unwrap());
+        let frame = frame(callee, global, awaited);
+        let branch = ReactionBranch {
+            compartment: frame.header.home,
+            action: ReactionAction::Resume(id),
+        };
+        let reaction = Reaction {
+            on_fulfilled: branch,
+            on_rejected: branch,
+        };
+        let mut state = heap.promise_state(awaited).unwrap();
+        let Registration::Retain { index, reaction } = state.register(reaction, None).unwrap()
+        else {
+            panic!("awaited Promise must be pending");
+        };
+        heap.retain_promise_reaction_with(
+            awaited,
+            state,
+            index,
+            reaction,
+            &frame.changes(id).unwrap(),
+        )
+        .unwrap();
+        group.finish_delivery().unwrap();
+        let next = NextHead {
+            revision: "suspended".into(),
+            format_version: "3".into(),
+            consumer: vec![],
+        };
+        assert!(matches!(group.commit(next, &[]), Publication::Committed(_)));
+
+        let mut group = store.begin(Some("suspended")).unwrap();
+        let dispatch = |heap: &mut Heap<'_, _>| {
+            let header = heap.continuation_header(id).unwrap();
+            assert_eq!(header, frame.header);
+            assert_eq!(heap.continuation_receiver(id).unwrap(), frame.receiver);
+            assert_eq!(heap.continuation_scope(id, 0).unwrap(), Some(global));
+            assert_eq!(heap.continuation_scope(id, 1).unwrap(), None);
+            let Value::Number(operand) = heap.continuation_operand(id, 0).unwrap() else {
+                panic!("expected Number");
+            };
+            assert_eq!(operand.to_bits(), (-0.0_f64).to_bits());
+            assert_eq!(heap.continuation_completion(id).unwrap(), None);
+            assert_eq!(
+                heap.continuation_saved_completion(id, 1, 0).unwrap(),
+                Some(Value::Undefined)
+            );
+            assert_eq!(
+                heap.continuation_saved_completion(id, 1, 1).unwrap(),
+                Some(Value::Object(global))
+            );
+
+            let mut state = heap.promise_state(awaited).unwrap();
+            let value = Value::Object(global);
+            heap.write_promise_value(ValueId(2), &value).unwrap();
+            heap.write_promise_value(ValueId(3), &value).unwrap();
+            let completion = Completion::Fulfill(ValueId(2));
+            let mut fanout = state.settle(completion, None).unwrap();
+            heap.write_promise_state(awaited, state).unwrap();
+            let index = fanout.next_index().unwrap();
+            let reaction = heap.promise_reaction(awaited, index).unwrap();
+            let job = fanout.schedule_next(reaction).unwrap();
+            let mut queue = JobQueue {
+                head: u64::MAX,
+                count: 0,
+            };
+            let queued = queue.enqueue(job).unwrap();
+            assert_eq!(queued.index, u64::MAX);
+            let wrong_branch = ReactionBranch {
+                compartment: CompartmentId(7),
+                ..branch
+            };
+            let mismatched = Reaction {
+                on_rejected: wrong_branch,
+                ..reaction
+            };
+            assert!(heap
+                .transfer_continuation_owner(id, awaited, index, mismatched, queued.index)
+                .is_err());
+            assert!(heap
+                .transfer_continuation_owner(id, awaited, index + 1, reaction, queued.index)
+                .is_err());
+            assert!(heap
+                .transfer_continuation_owner(
+                    id,
+                    PromiseId(awaited.0 + 1),
+                    index,
+                    reaction,
+                    queued.index
+                )
+                .is_err());
+            let change = heap
+                .transfer_continuation_owner(id, awaited, index, reaction, queued.index)
+                .unwrap();
+            heap.stage_promise_enqueue_with(queue, queued, Some((awaited, index)), &[change])
+                .unwrap();
+            assert!(heap.promise_reaction(awaited, index).is_err());
+
+            let mut queue = heap.promise_queue().unwrap();
+            let index = queue.pop_index().unwrap();
+            assert_eq!(index, u64::MAX);
+            assert_eq!(queue.head, 0);
+            assert_eq!(heap.peek_promise_job(index).unwrap(), job);
+            let header = heap.continuation_header(id).unwrap();
+            assert!(heap
+                .validate_continuation_job(id, header, 0, job.compartment, completion)
+                .is_err());
+            assert!(heap
+                .validate_continuation_job(id, header, index, wrong_branch.compartment, completion)
+                .is_err());
+            assert!(heap
+                .validate_continuation_job(
+                    id,
+                    header,
+                    index,
+                    job.compartment,
+                    Completion::Reject(ValueId(2))
+                )
+                .is_err());
+            assert!(heap
+                .validate_continuation_job(
+                    id,
+                    header,
+                    index,
+                    job.compartment,
+                    Completion::Fulfill(ValueId(3))
+                )
+                .is_err());
+            let validated = heap
+                .validate_continuation_job(id, header, index, job.compartment, completion)
+                .unwrap();
+            heap.pop_promise_job_with(queue, index, &validated.consume_changes())
+                .unwrap();
+            assert!(heap.peek_promise_job(index).is_err());
+            assert!(heap.continuation_header(id).is_err());
+            assert!(heap.continuation_receiver(id).is_err());
+            assert!(heap.continuation_scope(id, 0).is_err());
+        };
+
+        group.begin_delivery().unwrap();
+        dispatch(&mut Heap::new(&mut group));
+        group.discard_delivery().unwrap();
+        group.begin_delivery().unwrap();
+        dispatch(&mut Heap::new(&mut group));
+        group.finish_delivery().unwrap();
+        let next = NextHead {
+            revision: "resumed".into(),
+            format_version: "3".into(),
+            consumer: vec![],
+        };
+        assert!(matches!(group.commit(next, &[]), Publication::Committed(_)));
+        let mut group = store.begin(Some("resumed")).unwrap();
+        assert!(Heap::new(&mut group).continuation_header(id).is_err());
+    }
+}

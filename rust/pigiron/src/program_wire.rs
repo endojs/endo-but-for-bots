@@ -4,8 +4,12 @@ mod flow;
 mod instructions;
 
 use crate::artifact::sha256;
-use crate::compiler::{compile_script, CompileError, Function, ScriptProgram};
-use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
+pub use crate::compiler::ScriptProfile;
+use crate::compiler::{compile_script_for_profile, CompileError, Function, ScriptProgram};
+use crate::store::{
+    incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
+    ASYNC_FORMAT, FORMAT, PROMISE_FORMAT,
+};
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
 
@@ -13,6 +17,45 @@ const MAX_BYTES: usize = 1 << 20;
 const MAX_OPS: usize = 65536;
 const MAX_CONSTANTS: usize = 8192;
 const MAGIC: &[u8] = b"PIGIRON\0";
+const CORE_HEADER: [u8; 12] = [1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+const PROMISE_HEADER: [u8; 12] = [1, 0, 2, 0, 1, 0, 0, 0, 3, 0, 0, 0];
+const ASYNC_HEADER: [u8; 12] = [1, 0, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0];
+const ASYNC_FLAG: u16 = 1;
+
+pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
+    match group.checkpoint_format() {
+        FORMAT => Ok(ScriptProfile::Core),
+        PROMISE_FORMAT => Ok(ScriptProfile::Promise),
+        ASYNC_FORMAT => Ok(ScriptProfile::Async),
+        _ => Err(problem(
+            StoreErrorKind::UnsupportedFormat,
+            "unknown Script checkpoint profile",
+        )),
+    }
+}
+
+pub(crate) fn initialize_profile(
+    group: &mut impl StoreGroup,
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    let current = execution_profile(group)?;
+    if current == profile {
+        return Ok(());
+    }
+    match (current, profile) {
+        (ScriptProfile::Core, ScriptProfile::Promise) => group.enable_promise_format(),
+        (ScriptProfile::Core, ScriptProfile::Async) => group.enable_async_format(),
+        _ => Err(incompatible_format()),
+    }
+}
+
+fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
+    match profile {
+        ScriptProfile::Core => &CORE_HEADER,
+        ScriptProfile::Promise => &PROMISE_HEADER,
+        ScriptProfile::Async => &ASYNC_HEADER,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WireError {
@@ -80,13 +123,13 @@ fn section(output: &mut Vec<u8>, bytes: &[u8]) {
     output.extend_from_slice(bytes);
 }
 
-fn source_digest(source: &str) -> Result<[u8; 32], WireError> {
+fn source_digest(source: &str, profile: ScriptProfile) -> Result<[u8; 32], WireError> {
     let n = source.encode_utf16().take(262145).count();
     if n > 262144 {
         return Err(WireError::Bounds);
     }
     let mut bytes = b"pigiron-source-v1\0".to_vec();
-    bytes.extend_from_slice(&[1, 0, 1, 0]);
+    bytes.extend_from_slice(&profile_header(profile)[2..6]);
     count(&mut bytes, n);
     for unit in source.encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes())
@@ -111,8 +154,15 @@ impl CompiledArtifact {
 
 /// req: AOT-LOWERING-1, AOT-FORMAT-1, AOT-VERIFY-1
 pub fn compile_artifact(source: &str) -> Result<CompiledArtifact, ProgramError> {
-    let program = compile_script(source).map_err(ProgramError::Compile)?;
-    let source = source_digest(source)?;
+    compile_artifact_for_profile(source, ScriptProfile::Core)
+}
+
+pub fn compile_artifact_for_profile(
+    source: &str,
+    profile: ScriptProfile,
+) -> Result<CompiledArtifact, ProgramError> {
+    let program = compile_script_for_profile(source, profile).map_err(ProgramError::Compile)?;
+    let source = source_digest(source, profile)?;
     let bytes = encode(&program, &source)?;
     let identity = sha256(&bytes);
     Ok(CompiledArtifact {
@@ -123,11 +173,15 @@ pub fn compile_artifact(source: &str) -> Result<CompiledArtifact, ProgramError> 
 }
 
 fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireError> {
-    let bodies = std::iter::once((&[][..], program.ops())).chain(
-        program
-            .functions()
-            .iter()
-            .map(|f| (f.parameters.as_slice(), f.ops.as_slice())),
+    let bodies = std::iter::once((&[][..], program.ops(), false, &[][..])).chain(
+        program.functions().iter().map(|f| {
+            (
+                f.parameters.as_slice(),
+                f.ops.as_slice(),
+                f.is_async,
+                f.name.as_slice(),
+            )
+        }),
     );
     let entries = 1 + program.functions().len();
     if entries > 1024 {
@@ -135,7 +189,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     }
     let mut keys = std::collections::BTreeSet::new();
     let mut op_total = 0;
-    for (params, ops) in bodies.clone() {
+    for (params, ops, _, name) in bodies.clone() {
         if params.len() > 1024 {
             return Err(WireError::Bounds);
         }
@@ -144,6 +198,9 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                 .iter()
                 .map(|p| instructions::text_key(p.encode_utf16())),
         );
+        if !name.is_empty() {
+            keys.insert(instructions::text_key(name.iter().copied()));
+        }
         keys.extend(collect_constants(ops)?);
         op_total += ops.len();
         if keys.len() > MAX_CONSTANTS || op_total > MAX_OPS {
@@ -160,15 +217,25 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     let mut functions = Vec::new();
     count(&mut functions, entries);
     let mut code = Vec::new();
-    for (index, (params, ops)) in bodies.enumerate() {
-        let depth = flow::verify(ops, index, entries - 1)?;
+    for (index, (params, ops, is_async, name)) in bodies.enumerate() {
+        if (is_async || !name.is_empty()) && program.profile() != ScriptProfile::Async {
+            return Err(WireError::Incompatible);
+        }
+        let (depth, _) = flow::verify(ops, index, entries - 1, is_async, None)?;
         let body = encode_code(ops, &indexes)?;
         count(&mut functions, code.len());
         count(&mut functions, body.len());
         functions.extend_from_slice(&(params.len() as u16).to_le_bytes());
-        functions.extend_from_slice(&[0; 4]);
+        let name = if name.is_empty() {
+            0
+        } else {
+            indexes[&instructions::text_key(name.iter().copied())] + 1
+        };
+        functions.extend_from_slice(&name.to_le_bytes());
         functions.extend_from_slice(&depth.to_le_bytes());
-        functions.extend_from_slice(&[0; 4]);
+        functions.extend_from_slice(&[0; 2]);
+        let flags = if is_async { ASYNC_FLAG } else { 0 };
+        functions.extend_from_slice(&flags.to_le_bytes());
         for p in params {
             functions.extend_from_slice(
                 &indexes[&instructions::text_key(p.encode_utf16())].to_le_bytes(),
@@ -184,7 +251,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         return Err(WireError::Bounds);
     }
     let mut out = MAGIC.to_vec();
-    out.extend_from_slice(&[1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+    out.extend_from_slice(profile_header(program.profile()));
     count(&mut out, body.len());
     out.extend_from_slice(source);
     out.extend_from_slice(&body);
@@ -197,9 +264,15 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         return Err(WireError::Bounds);
     }
     let mut r = Reader(bytes);
-    if r.take(8)? != MAGIC || r.take(12)? != [1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0] {
+    if r.take(8)? != MAGIC {
         return Err(WireError::Incompatible);
     }
+    let profile = match r.take(12)? {
+        header if header == CORE_HEADER => ScriptProfile::Core,
+        header if header == PROMISE_HEADER => ScriptProfile::Promise,
+        header if header == ASYNC_HEADER => ScriptProfile::Async,
+        _ => return Err(WireError::Incompatible),
+    };
     let body = r.u32()? as usize;
     let source: &[u8; 32] = r.take(32)?.try_into().unwrap();
     if r.0.len() != body {
@@ -241,13 +314,26 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         let len = f.u32()? as usize;
         let end = offset.checked_add(len).ok_or(WireError::Bounds)?;
         let arity = f.u16()? as usize;
-        if len == 0 || arity > 1024 || (id == 0 && arity != 0) || f.take(4)? != [0; 4] {
+        if len == 0 || arity > 1024 || (id == 0 && arity != 0) {
             return Err(WireError::Format);
         }
+        let name = match f.u32()? {
+            0 => Vec::new(),
+            index if id != 0 && profile == ScriptProfile::Async => {
+                let key = table.get((index - 1) as usize).ok_or(WireError::Format)?;
+                instructions::read_string(key, &mut remaining)?
+            }
+            _ => return Err(WireError::Format),
+        };
         let depth = f.u16()?;
-        if f.take(4)? != [0; 4] {
+        if f.u16()? != 0 {
             return Err(WireError::Format);
         }
+        let flags = f.u16()?;
+        if flags & !ASYNC_FLAG != 0 || flags != 0 && (id == 0 || profile != ScriptProfile::Async) {
+            return Err(WireError::Format);
+        }
+        let is_async = flags == ASYNC_FLAG;
         let mut parameters = Vec::new();
         let mut names = std::collections::BTreeSet::new();
         for _ in 0..arity {
@@ -258,7 +344,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             }
             parameters.push(name);
         }
-        ranges.push((offset..end, parameters, depth));
+        ranges.push((offset..end, parameters, depth, is_async, name));
         offset = end;
     }
     f.end()?;
@@ -272,23 +358,34 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     }
     let mut script = Vec::new();
     let mut functions = Vec::new();
+    let mut suspensions = BTreeMap::new();
     let mut total = 0;
-    for (index, (range, parameters, depth)) in ranges.into_iter().enumerate() {
-        let ops = decode_code(&code[range], &table, &mut remaining)?;
+    for (index, (range, parameters, depth, is_async, name)) in ranges.into_iter().enumerate() {
+        let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
         total += ops.len();
         if total > MAX_OPS {
             return Err(WireError::Bounds);
         }
-        if flow::verify(&ops, index, entries - 1)? != depth {
+        let (actual_depth, sites) =
+            flow::verify(&ops, index, entries - 1, is_async, Some(&offsets))?;
+        if actual_depth != depth {
             return Err(WireError::ControlFlow);
+        }
+        if !sites.sites.is_empty() {
+            suspensions.insert(index, sites);
         }
         if index == 0 {
             script = ops
         } else {
-            functions.push(Function { parameters, ops });
+            functions.push(Function {
+                name,
+                parameters,
+                ops,
+                is_async,
+            });
         }
     }
-    let program = ScriptProgram::from_verified_parts(script, functions);
+    let program = ScriptProgram::from_verified_parts(script, functions, profile, suspensions);
     if encode(&program, source)? != bytes {
         return Err(WireError::Noncanonical);
     }
@@ -318,13 +415,41 @@ pub fn install(
     compartment: u64,
     artifact: &CompiledArtifact,
 ) -> Result<(), StoreError> {
+    install_for_profile(group, compartment, artifact, ScriptProfile::Core).map_err(|error| {
+        match error {
+            ProgramError::Store(error) => error,
+            error => problem(StoreErrorKind::UnsupportedFormat, format!("{error:?}")),
+        }
+    })
+}
+
+fn load_for_profile(bytes: &[u8], profile: ScriptProfile) -> Result<ScriptProgram, WireError> {
+    let program = load_artifact(bytes)?;
+    if program.profile() != profile {
+        return Err(WireError::Incompatible);
+    }
+    Ok(program)
+}
+
+/// Install a verified artifact compatible with the isolate's execution profile.
+pub fn install_for_profile(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    artifact: &CompiledArtifact,
+    profile: ScriptProfile,
+) -> Result<(), ProgramError> {
+    if execution_profile(group)? != profile {
+        return Err(WireError::Incompatible.into());
+    }
+    load_for_profile(&artifact.bytes, profile)?;
     group.stage_group(&[
         Change::Put(code_key(&artifact.identity), artifact.bytes.clone()),
         Change::Put(
             grant_key(compartment, &artifact.source),
             artifact.identity.to_vec(),
         ),
-    ])
+    ])?;
+    Ok(())
 }
 
 /// Resolve the authentic compiler binding, then verify its exact code on a cold load.
@@ -333,36 +458,495 @@ pub fn resolve(
     compartment: u64,
     source: &str,
 ) -> Result<ScriptProgram, ProgramError> {
-    let digest = source_digest(source)?;
+    resolve_for_profile(group, compartment, source, ScriptProfile::Core)
+}
+
+pub fn resolve_for_profile(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    source: &str,
+    profile: ScriptProfile,
+) -> Result<ScriptProgram, ProgramError> {
+    if execution_profile(group)? != profile {
+        return Err(WireError::Incompatible.into());
+    }
+    let digest = source_digest(source, profile)?;
     let id = group
-        .read(&[grant_key(compartment, &digest)])?
-        .pop()
-        .flatten()
+        .read_bounded(&grant_key(compartment, &digest), 32)?
         .ok_or(ProgramError::Ungranted)?;
     let id: [u8; 32] = id.try_into().map_err(|_| ProgramError::MissingCode)?;
     let code = group
-        .read(&[code_key(&id)])?
-        .pop()
-        .flatten()
+        .read_bounded(&code_key(&id), MAX_BYTES)?
         .ok_or(ProgramError::MissingCode)?;
     if code.get(24..56) != Some(&digest[..]) || sha256(&code) != id {
         return Err(ProgramError::MissingCode);
     }
-    Ok(load_artifact(&code)?)
+    Ok(load_for_profile(&code, profile)?)
 }
 
 /// Recover verified executable code for an existing durable closure.
-pub(crate) fn resolve_identity(
+pub(crate) fn resolve_identity_for_profile(
     group: &mut impl StoreGroup,
     id: &[u8; 32],
+    profile: ScriptProfile,
 ) -> Result<ScriptProgram, ProgramError> {
+    if execution_profile(group)? != profile {
+        return Err(WireError::Incompatible.into());
+    }
     let code = group
-        .read(&[code_key(id)])?
-        .pop()
-        .flatten()
+        .read_bounded(&code_key(id), MAX_BYTES)?
         .ok_or(ProgramError::MissingCode)?;
     if sha256(&code) != *id {
         return Err(ProgramError::MissingCode);
     }
-    Ok(load_artifact(&code)?)
+    Ok(load_for_profile(&code, profile)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        compiler::Op,
+        store::{MemoryStore, NextHead, Publication, Store},
+    };
+
+    fn async_artifact(source: &str) -> CompiledArtifact {
+        compile_artifact_for_profile(source, ScriptProfile::Async).unwrap()
+    }
+
+    #[test]
+    fn async_context_is_lexical_and_respects_line_terminators() {
+        let fixture = r"
+            let async = 1, await = 2;
+            async
+            function ordinary(await) { return await; }
+            async /* no line break */ function outer(value) {
+                function inner(await) { return await; }
+                const expression = async function (arg) { return await arg; };
+                return await expression(inner(value));
+            }
+            ordinary(await);
+        ";
+        let artifact = async_artifact(fixture);
+        let program = load_artifact(artifact.bytes()).unwrap();
+        assert_eq!(&artifact.bytes()[8..20], &ASYNC_HEADER);
+        assert_eq!(program.profile().schedule(), "pigiron-script-work-3");
+        assert_eq!(
+            program
+                .functions()
+                .iter()
+                .map(|f| f.is_async)
+                .collect::<Vec<_>>(),
+            [false, true, false, true]
+        );
+        assert!(!program.ops().contains(&Op::Await));
+        for (index, function) in program.functions().iter().enumerate() {
+            assert_eq!(function.ops.contains(&Op::Await), index == 1 || index == 3);
+        }
+        for trivia in [
+            "\n",
+            "\r\n",
+            "\u{2028}",
+            "\u{2029}",
+            "/*\n*/",
+            "// comment\n",
+        ] {
+            let split = async_artifact(&format!("async{trivia}function ordinary() {{}}"));
+            assert!(!load_artifact(split.bytes()).unwrap().functions()[0].is_async);
+        }
+        for source in [
+            "await 1;",
+            "async function f(await) {}",
+            r"async function f(\u0061wait) {}",
+            "async function f() { let await = 1; }",
+            r"async function f() { return \u0061wait 1; }",
+            "async function f() { function await() {} }",
+            "async function f() { function g() { return await 1; } }",
+            "async function f() { return new await value; }",
+            "if (true) async function f() {}",
+        ] {
+            assert!(
+                matches!(
+                    compile_artifact_for_profile(source, ScriptProfile::Async),
+                    Err(ProgramError::Compile(CompileError::Syntax))
+                ),
+                "{source:?}"
+            );
+        }
+        for source in [
+            "async function* f() {}",
+            "const f = async (arg) => arg;",
+            "const object = { async f() {} };",
+        ] {
+            assert!(
+                compile_artifact_for_profile(source, ScriptProfile::Async).is_err(),
+                "{source:?}"
+            );
+        }
+        assert!(
+            compile_artifact_for_profile("async function f() {}", ScriptProfile::Promise).is_err()
+        );
+        let ordinary = async_artifact("async function await() { return ({await: 1}).await; }");
+        assert!(load_artifact(ordinary.bytes()).is_ok());
+    }
+
+    #[test]
+    fn await_metadata_describes_the_consumed_operand_and_scope_path() {
+        let artifact = async_artifact("async function f() { { let x = 1; return x + await x; } }");
+        let program = load_artifact(artifact.bytes()).unwrap();
+        let ops = &program.functions()[0].ops;
+        let pc = ops.iter().position(|op| *op == Op::Await).unwrap();
+        let site = program.await_site(1, pc).unwrap();
+        assert_eq!(site.op_index, pc);
+        assert_eq!(site.operand_count, 1);
+        assert_eq!(site.saved_completion_count, 1);
+        assert_eq!(site.scope_entries.len(), 2);
+        assert_eq!(site.scope_entries[0], 0);
+        assert!(matches!(ops[site.scope_entries[1]], Op::EnterScope(_)));
+        assert!(matches!(ops[site.op_index + 1], Op::Binary(_)));
+        assert_eq!(
+            program.await_site_at_offset(1, site.byte_offset),
+            Some(site.clone())
+        );
+        assert_eq!(program.await_site_at_offset(1, site.byte_offset + 1), None);
+        assert_eq!(program.await_site(0, pc), None);
+        assert_eq!(program.await_site(1, 0), None);
+    }
+
+    #[test]
+    fn switch_await_metadata_keeps_test_operands_and_clause_bindings() {
+        let artifact = async_artifact(
+            "async function f() {
+                switch (1) {
+                    case 0: break;
+                    case await 1: let x = 2; { await x; } break;
+                }
+            }",
+        );
+        let program = load_artifact(artifact.bytes()).unwrap();
+        let ops = &program.functions()[0].ops;
+        let mut sites = ops
+            .iter()
+            .enumerate()
+            .filter(|(_, op)| **op == Op::Await)
+            .map(|(pc, _)| program.await_site(1, pc).unwrap());
+        let selector = sites.next().unwrap();
+        let clause = sites.next().unwrap();
+        assert!(sites.next().is_none());
+        assert_eq!(selector.operand_count, 2);
+        assert_eq!(selector.saved_completion_count, 0);
+        assert_eq!(selector.scope_entries.len(), 2);
+        assert!(matches!(
+            &ops[selector.scope_entries[1]],
+            Op::EnterScope(bindings) if bindings.len() == 1 && bindings[0].name == "x"
+        ));
+        assert_eq!(clause.operand_count, 0);
+        assert_eq!(clause.saved_completion_count, 1);
+        assert_eq!(clause.scope_entries.len(), 3);
+        assert_eq!(&clause.scope_entries[..2], &selector.scope_entries);
+    }
+
+    #[test]
+    fn profile_three_function_names_use_canonical_text_references() {
+        let artifact = async_artifact("async function first(one, two) { return 42; }");
+        let bytes = artifact.bytes();
+        let entry = 60 + u32::from_le_bytes(bytes[56..60].try_into().unwrap()) as usize + 8;
+        let entry_name = entry + 10;
+        let function_name = entry_name + 20;
+        let program = load_artifact(bytes).unwrap();
+        assert_eq!(
+            program.functions()[0].name,
+            "first".encode_utf16().collect::<Vec<_>>()
+        );
+        assert_eq!(program.functions()[0].parameters.len(), 2);
+        // Number constants sort before strings, so one is an invalid name reference here.
+        for (offset, index) in [
+            (entry_name, 1u32),
+            (function_name, 1),
+            (function_name, u32::MAX),
+        ] {
+            let mut invalid = bytes.to_vec();
+            invalid[offset..offset + 4].copy_from_slice(&index.to_le_bytes());
+            assert_eq!(load_artifact(&invalid), Err(WireError::Format));
+        }
+        for profile in [ScriptProfile::Core, ScriptProfile::Promise] {
+            let artifact =
+                compile_artifact_for_profile("function first(one, two) {}", profile).unwrap();
+            assert!(load_artifact(artifact.bytes()).unwrap().functions()[0]
+                .name
+                .is_empty());
+        }
+    }
+
+    #[test]
+    fn verifier_checks_async_flags_placement_and_await_flow() {
+        let artifact = async_artifact("(async function () { return await null; });");
+        let bytes = artifact.bytes();
+        let constants_len = u32::from_le_bytes(bytes[56..60].try_into().unwrap()) as usize;
+        let entry_flags = 60 + constants_len + 4 + 4 + 18;
+        let function_flags = entry_flags + 20;
+        assert_eq!(&bytes[entry_flags..entry_flags + 2], &[0, 0]);
+        assert_eq!(&bytes[function_flags..function_flags + 2], &[1, 0]);
+        assert!(bytes.ends_with(&[0x11, 0x35, 0x31]));
+        let mut invalid = bytes.to_vec();
+        invalid[entry_flags] = 1;
+        assert_eq!(load_artifact(&invalid), Err(WireError::Format));
+        invalid[entry_flags] = 0;
+        invalid[function_flags + 1] = 1;
+        assert_eq!(load_artifact(&invalid), Err(WireError::Format));
+        invalid[function_flags + 1] = 0;
+        invalid[function_flags] = 0;
+        assert_eq!(load_artifact(&invalid), Err(WireError::ControlFlow));
+        for header in [CORE_HEADER, PROMISE_HEADER] {
+            invalid[8..20].copy_from_slice(&header);
+            assert_eq!(load_artifact(&invalid), Err(WireError::Incompatible));
+            invalid[function_flags] = 1;
+            assert_eq!(load_artifact(&invalid), Err(WireError::Format));
+            invalid[function_flags] = 0;
+        }
+        invalid.copy_from_slice(bytes);
+        invalid[16] = 3;
+        assert_eq!(load_artifact(&invalid), Err(WireError::Incompatible));
+        let len = bytes.len();
+        invalid.copy_from_slice(bytes);
+        invalid[len - 3] = 0x2d; // ResetCompletion leaves no operand for Await.
+        assert_eq!(load_artifact(&invalid), Err(WireError::ControlFlow));
+        invalid.copy_from_slice(bytes);
+        invalid[len - 1] = 0x35; // A final Await lacks a successor.
+        assert_eq!(load_artifact(&invalid), Err(WireError::ControlFlow));
+        invalid[function_flags] = 0;
+        invalid[len - 2] = 0x31; // Await is unreachable and still forbidden here.
+        assert_eq!(load_artifact(&invalid), Err(WireError::ControlFlow));
+    }
+
+    #[test]
+    fn async_source_and_cold_artifacts_require_format_three() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        let source = "function ordinary() {}";
+        let artifact = async_artifact(source);
+        let promise = compile_artifact_for_profile(source, ScriptProfile::Promise).unwrap();
+        assert_ne!(artifact.source, promise.source);
+        assert_ne!(artifact.identity(), promise.identity());
+        assert!(install_for_profile(&mut group, 1, &artifact, ScriptProfile::Async).is_err());
+        initialize_profile(&mut group, ScriptProfile::Async).unwrap();
+        assert!(initialize_profile(&mut group, ScriptProfile::Promise).is_err());
+        assert!(group.enable_promise_format().is_err());
+        assert!(install_for_profile(&mut group, 1, &promise, ScriptProfile::Async).is_err());
+        install_for_profile(&mut group, 1, &artifact, ScriptProfile::Async).unwrap();
+        assert!(matches!(
+            group.commit(
+                NextHead {
+                    revision: "async".to_owned(),
+                    format_version: ASYNC_FORMAT.to_owned(),
+                    consumer: Vec::new(),
+                },
+                &[],
+            ),
+            Publication::Committed(_)
+        ));
+        let mut group = store.begin(Some("async")).unwrap();
+        let resolved = resolve_for_profile(&mut group, 1, source, ScriptProfile::Async).unwrap();
+        assert_eq!(resolved.identity(), Some(artifact.identity()));
+        assert!(resolve_for_profile(&mut group, 1, source, ScriptProfile::Promise).is_err());
+        assert!(resolve_for_profile(
+            &mut group,
+            1,
+            "function ordinary() { }",
+            ScriptProfile::Async
+        )
+        .is_err());
+        group
+            .stage_group(&[Change::Put(
+                code_key(&promise.identity()),
+                promise.bytes().to_vec(),
+            )])
+            .unwrap();
+        assert!(matches!(
+            resolve_identity_for_profile(&mut group, &promise.identity(), ScriptProfile::Async),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+        group
+            .stage_group(&[Change::Put(
+                code_key(&artifact.identity()),
+                promise.bytes().to_vec(),
+            )])
+            .unwrap();
+        assert!(matches!(
+            resolve_identity_for_profile(&mut group, &artifact.identity(), ScriptProfile::Async),
+            Err(ProgramError::MissingCode)
+        ));
+    }
+
+    #[test]
+    fn promise_throw_is_terminal_inside_script_and_function_scopes() {
+        let source = "function f() { { throw 1, 2 } } { throw f() } 99;";
+        let artifact = compile_artifact_for_profile(source, ScriptProfile::Promise).unwrap();
+        let program = load_artifact(artifact.bytes()).unwrap();
+        assert_eq!(program.profile(), ScriptProfile::Promise);
+        assert_eq!(program.ops().last(), Some(&Op::Throw));
+        assert_eq!(program.functions()[0].ops.last(), Some(&Op::Throw));
+        assert!(!program.ops().contains(&Op::Number(99.0)));
+        assert!(matches!(
+            compile_artifact(source),
+            Err(ProgramError::Compile(CompileError::Unsupported))
+        ));
+
+        for whitespace in [
+            "\n",
+            "\r\n",
+            "\u{2028}",
+            "\u{2029}",
+            "/*\n*/",
+            "// comment\n",
+        ] {
+            let source = format!("throw{whitespace}1;");
+            assert!(
+                matches!(
+                    compile_artifact_for_profile(&source, ScriptProfile::Promise),
+                    Err(ProgramError::Compile(CompileError::Syntax))
+                ),
+                "{source:?}"
+            );
+        }
+        assert!(
+            compile_artifact_for_profile("throw /* trivia */ 1", ScriptProfile::Promise).is_ok()
+        );
+    }
+
+    #[test]
+    fn promise_opcode_checks_profile_and_operands_during_verification() {
+        let artifact = compile_artifact_for_profile("throw null;", ScriptProfile::Promise).unwrap();
+        let mut bytes = artifact.bytes().to_vec();
+        assert!(bytes.ends_with(&[0x11, 0x33]));
+        bytes[8..20].copy_from_slice(&CORE_HEADER);
+        assert_eq!(load_artifact(&bytes), Err(WireError::Incompatible));
+        bytes[8..20].copy_from_slice(&PROMISE_HEADER);
+        let len = bytes.len();
+        // ReturnScript terminates the flow before this Throw opcode.
+        bytes[len - 2] = 0x2f;
+        assert_eq!(load_artifact(&bytes), Err(WireError::ControlFlow));
+        bytes[8..20].copy_from_slice(&CORE_HEADER);
+        assert_eq!(load_artifact(&bytes), Err(WireError::Incompatible));
+        bytes[8..20].copy_from_slice(&PROMISE_HEADER);
+        bytes[len - 2] = 0x2d;
+        assert_eq!(load_artifact(&bytes), Err(WireError::ControlFlow));
+        bytes[16] = 1;
+        assert_eq!(load_artifact(&bytes), Err(WireError::Incompatible));
+    }
+
+    #[test]
+    fn member_delete_preserves_base_and_raw_key_order() {
+        let source = "delete (base()[key()]);";
+        let artifact = compile_artifact_for_profile(source, ScriptProfile::Promise).unwrap();
+        let program = load_artifact(artifact.bytes()).unwrap();
+        assert_eq!(
+            program.ops(),
+            &[
+                Op::EnterScope(Vec::new()),
+                Op::Undefined,
+                Op::Load("base".to_owned()),
+                Op::Call(0),
+                Op::Undefined,
+                Op::Load("key".to_owned()),
+                Op::Call(0),
+                Op::Delete,
+                Op::SetCompletion,
+                Op::ReturnScript,
+            ]
+        );
+        assert!(artifact.bytes().ends_with(&[0x34, 0x2e, 0x2f]));
+        let mut bytes = artifact.bytes().to_vec();
+        bytes[8..20].copy_from_slice(&CORE_HEADER);
+        assert_eq!(load_artifact(&bytes), Err(WireError::Incompatible));
+        assert!(matches!(
+            compile_artifact(source),
+            Err(ProgramError::Compile(CompileError::Unsupported))
+        ));
+        assert!(matches!(
+            compile_artifact_for_profile("delete (((name)));", ScriptProfile::Promise),
+            Err(ProgramError::Compile(CompileError::Syntax))
+        ));
+    }
+
+    #[test]
+    fn artifact_grants_and_cold_code_use_the_isolate_profile() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        let source = "1;";
+        let core = compile_artifact(source).unwrap();
+        let promise = compile_artifact_for_profile(source, ScriptProfile::Promise).unwrap();
+        assert_ne!(core.source, promise.source);
+        assert_ne!(core.identity(), promise.identity());
+        assert!(install_for_profile(&mut group, 1, &promise, ScriptProfile::Promise).is_err());
+        initialize_profile(&mut group, ScriptProfile::Promise).unwrap();
+        assert!(initialize_profile(&mut group, ScriptProfile::Core).is_err());
+        assert!(install(&mut group, 1, &core).is_err());
+        assert!(install_for_profile(&mut group, 1, &core, ScriptProfile::Promise).is_err());
+        install_for_profile(&mut group, 1, &promise, ScriptProfile::Promise).unwrap();
+        assert!(matches!(
+            group.commit(
+                NextHead {
+                    revision: "1".to_owned(),
+                    format_version: PROMISE_FORMAT.to_owned(),
+                    consumer: Vec::new(),
+                },
+                &[],
+            ),
+            Publication::Committed(_)
+        ));
+        let mut group = store.begin(Some("1")).unwrap();
+        assert_eq!(
+            resolve_for_profile(&mut group, 1, source, ScriptProfile::Promise)
+                .unwrap()
+                .identity(),
+            Some(promise.identity())
+        );
+        assert!(resolve(&mut group, 1, source).is_err());
+        assert_eq!(
+            resolve_identity_for_profile(&mut group, &promise.identity(), ScriptProfile::Promise)
+                .unwrap()
+                .identity(),
+            Some(promise.identity())
+        );
+        assert!(matches!(
+            resolve_identity_for_profile(&mut group, &promise.identity(), ScriptProfile::Core),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+        // A corrupt closure can carry a real content address for the wrong profile.
+        group
+            .stage_group(&[Change::Put(
+                code_key(&core.identity()),
+                core.bytes().to_vec(),
+            )])
+            .unwrap();
+        assert!(matches!(
+            resolve_identity_for_profile(&mut group, &core.identity(), ScriptProfile::Promise),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+    }
+
+    #[test]
+    fn existing_core_grants_pin_the_checkpoint_format() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        install(&mut group, 1, &compile_artifact("1;").unwrap()).unwrap();
+        assert!(initialize_profile(&mut group, ScriptProfile::Promise).is_err());
+        assert!(initialize_profile(&mut group, ScriptProfile::Async).is_err());
+        assert!(matches!(
+            group.commit(
+                NextHead {
+                    revision: "core".to_owned(),
+                    format_version: FORMAT.to_owned(),
+                    consumer: Vec::new(),
+                },
+                &[],
+            ),
+            Publication::Committed(_)
+        ));
+        let mut group = store.begin(Some("core")).unwrap();
+        assert!(initialize_profile(&mut group, ScriptProfile::Promise).is_err());
+        assert!(initialize_profile(&mut group, ScriptProfile::Async).is_err());
+        assert!(resolve(&mut group, 1, "1;").is_ok());
+    }
 }

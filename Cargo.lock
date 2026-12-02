@@ -3775,12 +3775,30 @@ name = "pigiron"
 version = "0.1.0"
 dependencies = [
  "pigiron-fuel-balance",
+ "pigiron-promise-codec",
+ "pigiron-promise-jobs",
+ "pigiron-switch-plan",
  "rusqlite",
  "serde_json",
 ]
 
 [[package]]
 name = "pigiron-fuel-balance"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-promise-codec"
+version = "0.0.0"
+dependencies = [
+ "pigiron-promise-jobs",
+]
+
+[[package]]
+name = "pigiron-promise-jobs"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-switch-plan"
 version = "0.0.0"
 
 [[package]]

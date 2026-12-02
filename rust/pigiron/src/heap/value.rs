@@ -28,6 +28,35 @@ impl ObjectId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ErrorKind {
+    TypeError,
+    ReferenceError,
+    RangeError,
+    SyntaxError,
+}
+
+impl ErrorKind {
+    pub(super) fn selector(self) -> u8 {
+        match self {
+            Self::TypeError => 1,
+            Self::ReferenceError => 2,
+            Self::RangeError => 3,
+            Self::SyntaxError => 4,
+        }
+    }
+
+    pub(super) fn read(selector: u8) -> Result<Self, StoreError> {
+        match selector {
+            1 => Ok(Self::TypeError),
+            2 => Ok(Self::ReferenceError),
+            3 => Ok(Self::RangeError),
+            4 => Ok(Self::SyntaxError),
+            _ => Err(corrupt("invalid Error kind selector")),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Native {
     Map,
     MapGet,
@@ -39,6 +68,18 @@ pub enum Native {
     ByteOut { identity: ObjectId, tag: u32 },
     ObjectToString,
     ObjectValueOf,
+    Promise,
+    PromiseThen,
+    PromiseSpecies,
+    PromisePrototype,
+    ErrorConstructor(ErrorKind),
+    ErrorPrototype(ErrorKind),
+}
+
+impl Native {
+    pub(crate) fn is_callable(self) -> bool {
+        !matches!(self, Self::PromisePrototype | Self::ErrorPrototype(_))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +142,12 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
                 }
                 Native::ObjectToString => record.push(9),
                 Native::ObjectValueOf => record.push(10),
+                Native::Promise => record.push(11),
+                Native::PromiseThen => record.push(12),
+                Native::PromiseSpecies => record.push(13),
+                Native::PromisePrototype => record.push(14),
+                Native::ErrorConstructor(kind) => record.extend([15, kind.selector()]),
+                Native::ErrorPrototype(kind) => record.extend([16, kind.selector()]),
             }
         }
     }
@@ -149,6 +196,12 @@ pub fn decode_value(record: &[u8]) -> Result<Value, StoreError> {
             },
             [9] => Native::ObjectToString,
             [10] => Native::ObjectValueOf,
+            [11] => Native::Promise,
+            [12] => Native::PromiseThen,
+            [13] => Native::PromiseSpecies,
+            [14] => Native::PromisePrototype,
+            [15, kind] => Native::ErrorConstructor(ErrorKind::read(*kind)?),
+            [16, kind] => Native::ErrorPrototype(ErrorKind::read(*kind)?),
             _ => return Err(corrupt("invalid native selector")),
         })),
         _ => Err(corrupt("invalid value record")),

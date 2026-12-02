@@ -3,15 +3,20 @@
 //! TEST262-RUN-1. This executable is a test host for the implemented PigIron slices.
 use pigiron::{
     compiler::CompileError,
-    program_wire::{compile_artifact, install, CompiledArtifact, ProgramError, WireError},
+    heap::{ErrorKind, Heap, ObjectKind, Value as GuestValue},
+    program_wire::{
+        compile_artifact_for_profile, install_for_profile, CompiledArtifact, ProgramError,
+        ScriptProfile, WireError,
+    },
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
-    vm::{create_compartment, evaluate, DeliveryProgress, Evaluation, GuestError},
+    vm::{create_async_compartment, evaluate, DeliveryProgress, Evaluation, GuestError},
 };
 use serde_json::{json, Value};
 use std::io::{self, Read};
 
 const COMPARTMENT: u64 = 1;
+const PROFILE: ScriptProfile = ScriptProfile::Async;
 const SCRIPT_FUEL: u64 = 1_000_000;
 
 fn harness_error(detail: impl std::fmt::Display) -> Value {
@@ -19,7 +24,7 @@ fn harness_error(detail: impl std::fmt::Display) -> Value {
 }
 
 fn compile(source: &str) -> Result<CompiledArtifact, Value> {
-    compile_artifact(source).map_err(|error| match error {
+    compile_artifact_for_profile(source, PROFILE).map_err(|error| match error {
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
             // The lowering parser can reject grammar beyond its slice. Only the
             // strict-delete classifier establishes an ECMAScript early error here.
@@ -35,16 +40,48 @@ fn compile(source: &str) -> Result<CompiledArtifact, Value> {
     })
 }
 
+fn runtime_throw(name: Option<&str>, harness_evaluated: usize) -> Value {
+    json!({"status":"throw","phase":"runtime","type":name,"harnessEvaluated":harness_evaluated})
+}
+
+fn thrown_error_type(
+    group: &mut impl StoreGroup,
+    value: GuestValue,
+) -> Result<Option<&'static str>, Value> {
+    let GuestValue::Object(id) = value else {
+        return Ok(None);
+    };
+    let mut heap = Heap::new(group);
+    let ObjectKind::Error(kind) = heap.kind(id).map_err(harness_error)? else {
+        return Ok(None);
+    };
+    // Trust the intrinsic constructor only while its inherited binding is visible.
+    let constructor: Vec<_> = "constructor".encode_utf16().collect();
+    if heap.has_property(id, &constructor).map_err(harness_error)? {
+        return Ok(None);
+    }
+    Ok(Some(match kind {
+        ErrorKind::TypeError => "TypeError",
+        ErrorKind::ReferenceError => "ReferenceError",
+        ErrorKind::RangeError => "RangeError",
+        ErrorKind::SyntaxError => "SyntaxError",
+    }))
+}
+
 fn execute(
     group: &mut impl StoreGroup,
     source: &str,
     artifact: &CompiledArtifact,
     harness_evaluated: usize,
 ) -> Result<Value, Value> {
-    install(group, COMPARTMENT, artifact).map_err(harness_error)?;
+    install_for_profile(group, COMPARTMENT, artifact, PROFILE)
+        .map_err(|error| harness_error(format!("Script installation failed: {error:?}")))?;
     let (progress, completion) =
         evaluate(group, COMPARTMENT, source, SCRIPT_FUEL).map_err(harness_error)?;
     match (progress, completion) {
+        (DeliveryProgress::Rejected, Some(Evaluation::Abrupt(GuestError::Unsupported))) => {
+            Ok(json!({"status":"unimplemented"}))
+        }
         (DeliveryProgress::Quiescent { .. }, Some(Evaluation::Completed(_))) => Ok(
             json!({"status":"normal","harnessEvaluated":harness_evaluated,"asyncComplete":false}),
         ),
@@ -56,10 +93,12 @@ fn execute(
                 GuestError::SyntaxError => "SyntaxError",
                 GuestError::Unsupported => return Ok(json!({"status":"unimplemented"})),
             };
-            Ok(
-                json!({"status":"throw","phase":"runtime","type":name,"harnessEvaluated":harness_evaluated}),
-            )
+            Ok(runtime_throw(Some(name), harness_evaluated))
         }
+        (DeliveryProgress::Quiescent { .. }, Some(Evaluation::Thrown(value))) => Ok(runtime_throw(
+            thrown_error_type(group, value)?,
+            harness_evaluated,
+        )),
         (DeliveryProgress::FuelExhausted { .. }, _) => Err(harness_error("fuel exhausted")),
         (DeliveryProgress::ResourceExhausted { resource, .. }, _) => {
             Err(harness_error(format!("resource exhausted: {resource}")))
@@ -81,7 +120,7 @@ fn run(request: &Value) -> Result<Value, Value> {
 
     let store = MemoryStore::new();
     let mut group = store.begin(None).map_err(harness_error)?;
-    create_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
+    create_async_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
     for (index, script) in harness.iter().enumerate() {
         let script = script.as_str().ok_or_else(malformed)?;
         let result = compile(script)
@@ -129,6 +168,68 @@ mod tests {
             Ok(json!({
                 "status":"throw","phase":"runtime","type":"ReferenceError","harnessEvaluated":0
             }))
+        );
+    }
+
+    #[test]
+    fn promise_jobs_drain_before_the_next_script() {
+        assert_eq!(
+            run(&json!({
+                "harness": [
+                    "let observed = 0; new Promise(function (resolve) { resolve(7); }).then(function (value) { observed = value; });",
+                    "if (observed !== 7) { throw new RangeError('reaction did not run'); } observed = observed + 1;"
+                ],
+                "source": "if (observed !== 8) { throw new RangeError('harness did not run'); }"
+            })),
+            Ok(json!({"status":"normal","harnessEvaluated":2,"asyncComplete":false}))
+        );
+    }
+
+    #[test]
+    fn runtime_throw_identifies_intrinsic_error_instances() {
+        for (source, kind) in [
+            ("throw new RangeError('guest');", "RangeError"),
+            ("let x; x.missing;", "TypeError"),
+        ] {
+            assert_eq!(
+                run(&json!({"source":source,"harness":[]})),
+                Ok(runtime_throw(Some(kind), 0)),
+                "{source}"
+            );
+        }
+        for source in [
+            "throw 'TypeError';",
+            "throw {name: 'TypeError', constructor: TypeError};",
+            "throw TypeError.prototype;",
+            "let error = new TypeError(); error.constructor = RangeError; throw error;",
+        ] {
+            assert_eq!(
+                run(&json!({"source":source,"harness":[]})),
+                Ok(runtime_throw(None, 0)),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn runtime_throw_remains_observable_after_promise_jobs_drain() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        create_async_compartment(&mut group, COMPARTMENT, &[]).unwrap();
+        let throwing = "
+            let observed = 0;
+            let p = new Promise(function (resolve) { resolve(7); });
+            p.then(function (value) { observed = value; });
+            throw new SyntaxError('guest');
+        ";
+        assert_eq!(
+            execute(&mut group, throwing, &compile(throwing).unwrap(), 0),
+            Ok(runtime_throw(Some("SyntaxError"), 0))
+        );
+        let checking = "if (observed !== 7) { throw new RangeError('reaction did not run'); }";
+        assert_eq!(
+            execute(&mut group, checking, &compile(checking).unwrap(), 0),
+            Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
         );
     }
 

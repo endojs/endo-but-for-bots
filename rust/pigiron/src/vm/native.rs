@@ -1,17 +1,26 @@
 use crate::{
-    heap::{Native, ObjectKind, Value},
+    heap::{ErrorKind, Native, ObjectId, ObjectKind, Value},
     store::{Output, StoreGroup},
 };
 
 use super::{
-    global_identity_key, immutable_global, key_units, read_point, values::number_string, Stop, Vm,
-    VmResult,
+    global_identity_key, immutable_global, invalid_code, key_units, read_point,
+    values::number_string, GuestError, Stop, Vm, VmResult,
 };
 
 const MAX_VIEW_BYTES: u32 = 65_536;
 const MAX_OUTPUT_BYTES: u32 = 65_536;
 const MAX_OUTPUT_RECORDS: u32 = 1_024;
 const MAX_INITIALIZER_STRING_UNITS: usize = 1 << 20;
+
+pub(super) fn error_name(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::TypeError => "TypeError",
+        ErrorKind::ReferenceError => "ReferenceError",
+        ErrorKind::RangeError => "RangeError",
+        ErrorKind::SyntaxError => "SyntaxError",
+    }
+}
 
 fn is_key(key: &[u16], name: &str) -> bool {
     name.encode_utf16().eq(key.iter().copied())
@@ -37,7 +46,7 @@ fn index_key(key: &[u16]) -> Option<Option<u32>> {
     )
 }
 
-fn argument(args: &[Value], index: usize) -> &Value {
+pub(super) fn argument(args: &[Value], index: usize) -> &Value {
     args.get(index).unwrap_or(&Value::Undefined)
 }
 
@@ -67,16 +76,59 @@ fn byte(number: f64) -> u8 {
     }
 }
 
+// Instance kinds determine their fixed intrinsic prototype chains.
+pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
+    match kind {
+        ObjectKind::Ordinary => 1,
+        ObjectKind::Array
+        | ObjectKind::Map
+        | ObjectKind::ArrayBuffer
+        | ObjectKind::Function
+        | ObjectKind::Promise => 2,
+        ObjectKind::Uint8Array | ObjectKind::Error(_) => 3,
+    }
+}
+
+pub(super) fn native_prototype_edges(native: Native) -> u64 {
+    match native {
+        Native::PromisePrototype => 1,
+        Native::ErrorPrototype(_) => 2,
+        _ => 2,
+    }
+}
+
+// In this slice, non-Promise built-in constructors cannot publish or call a
+// species capability executor. Represent it only as a constructor argument.
+enum ConstructorArgument<'a> {
+    Guest(&'a Value),
+    CapabilityExecutor,
+}
+
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn charge_prototype_edges(&mut self, edges: u64) -> VmResult<()> {
+        for _ in 0..edges {
+            self.charge(1)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn get_property(&mut self, receiver: &Value, key: &[u16]) -> VmResult<Value> {
+        self.get_property_with_edges(receiver, key, false)
+    }
+
+    pub(super) fn get_property_with_edges(
+        &mut self,
+        receiver: &Value,
+        key: &[u16],
+        meter_edges: bool,
+    ) -> VmResult<Value> {
         let Value::Object(id) = receiver else {
             return Ok(match receiver {
                 Value::Undefined | Value::Null => return Err(Stop::TYPE_ERROR),
                 Value::String(units) if is_key(key, "length") => Value::Number(units.len() as f64),
-                Value::Native(_) if is_key(key, "toString") => {
-                    Value::Native(Native::ObjectToString)
+                Value::Native(native) => {
+                    return self.get_native_property(*native, key, meter_edges);
                 }
-                Value::Native(_) if is_key(key, "valueOf") => Value::Native(Native::ObjectValueOf),
                 Value::String(units) => index_key(key)
                     .flatten()
                     .and_then(|index| units.get(index as usize))
@@ -84,7 +136,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 _ => Value::Undefined,
             });
         };
-        let kind = self.heap.kind(*id)?;
+        let kind = self.checked_kind(*id)?;
         if kind == ObjectKind::Uint8Array {
             if let Some(index) = index_key(key) {
                 let Some(index) = index else {
@@ -96,8 +148,50 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .map_or(Value::Undefined, |byte| Value::Number(f64::from(byte))));
             }
         }
+        if self.profile.has_promises() {
+            if let Some(getter) = self.heap.property_getter(*id, key)? {
+                return self.invoke_getter(receiver, &getter);
+            }
+        }
         if self.heap.has_property(*id, key)? {
             return Ok(self.heap.get_property(*id, key)?);
+        }
+        if let Some(prototype) = match kind {
+            ObjectKind::Promise => Some(Native::PromisePrototype),
+            ObjectKind::Error(kind) => Some(Native::ErrorPrototype(kind)),
+            _ => None,
+        } {
+            if meter_edges {
+                self.charge(1)?;
+            }
+            return self.get_native_property(prototype, key, meter_edges);
+        }
+        if kind == ObjectKind::Function && self.profile.has_promises() {
+            let length = is_key(key, "length");
+            if length || is_key(key, "name") {
+                let resolver = self.heap.resolver_slots(*id)?;
+                if resolver.is_some_and(|slots| slots.has_own_metadata(length)) {
+                    return Ok(if length {
+                        Value::Number(1.0)
+                    } else {
+                        Value::from("")
+                    });
+                }
+                if resolver.is_some() || self.profile == crate::compiler::ScriptProfile::Async {
+                    if meter_edges {
+                        self.charge_prototype_edges(default_prototype_edges(kind))?;
+                    }
+                    // Deleting the own descriptor reveals Function.prototype's defaults.
+                    return Ok(if length {
+                        Value::Number(0.0)
+                    } else {
+                        Value::from("")
+                    });
+                }
+            }
+        }
+        if meter_edges {
+            self.charge_prototype_edges(default_prototype_edges(kind))?;
         }
         match kind {
             _ if is_key(key, "toString") => Ok(Value::Native(Native::ObjectToString)),
@@ -131,6 +225,183 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
+    pub(super) fn invoke_getter(&mut self, receiver: &Value, getter: &Value) -> VmResult<Value> {
+        if matches!(getter, Value::Undefined) {
+            return Ok(Value::Undefined);
+        }
+        if !self.is_callable(getter)? {
+            return Err(invalid_code("accessor getter is not callable"));
+        }
+        self.call(receiver, getter, &[])
+    }
+
+    pub(super) fn checked_kind(&mut self, id: ObjectId) -> VmResult<ObjectKind> {
+        let kind = self.heap.kind(id)?;
+        if self.profile == crate::compiler::ScriptProfile::Core
+            && matches!(kind, ObjectKind::Promise | ObjectKind::Error(_))
+        {
+            return Err(invalid_code("heap object requires the Promise profile"));
+        }
+        Ok(kind)
+    }
+
+    pub(super) fn check_native(&self, native: Native) -> VmResult<()> {
+        if self.profile == crate::compiler::ScriptProfile::Core
+            && matches!(
+                native,
+                Native::Promise
+                    | Native::PromiseThen
+                    | Native::PromiseSpecies
+                    | Native::PromisePrototype
+                    | Native::ErrorConstructor(_)
+                    | Native::ErrorPrototype(_)
+            )
+        {
+            return Err(invalid_code("intrinsic requires the Promise profile"));
+        }
+        Ok(())
+    }
+
+    fn get_native_property(
+        &mut self,
+        native: Native,
+        key: &[u16],
+        meter_edges: bool,
+    ) -> VmResult<Value> {
+        self.check_native(native)?;
+        let property = match native {
+            Native::Promise if is_key(key, "prototype") => Value::Native(Native::PromisePrototype),
+            Native::Promise if is_key(key, "length") => Value::Number(1.0),
+            Native::Promise if is_key(key, "name") => Value::from("Promise"),
+            Native::PromisePrototype if is_key(key, "then") => Value::Native(Native::PromiseThen),
+            Native::PromisePrototype if is_key(key, "constructor") => {
+                Value::Native(Native::Promise)
+            }
+            Native::PromiseThen if is_key(key, "length") => Value::Number(2.0),
+            Native::PromiseThen if is_key(key, "name") => Value::from("then"),
+            Native::ErrorConstructor(kind) if is_key(key, "prototype") => {
+                Value::Native(Native::ErrorPrototype(kind))
+            }
+            Native::ErrorConstructor(kind) | Native::ErrorPrototype(kind)
+                if is_key(key, "name") =>
+            {
+                Value::from(error_name(kind))
+            }
+            Native::ErrorPrototype(kind) if is_key(key, "constructor") => {
+                Value::Native(Native::ErrorConstructor(kind))
+            }
+            Native::ErrorPrototype(_) if is_key(key, "message") => Value::from(""),
+            _ => {
+                if meter_edges {
+                    self.charge_prototype_edges(native_prototype_edges(native))?;
+                }
+                if is_key(key, "toString") {
+                    Value::Native(Native::ObjectToString)
+                } else if is_key(key, "valueOf") {
+                    Value::Native(Native::ObjectValueOf)
+                } else {
+                    Value::Undefined
+                }
+            }
+        };
+        Ok(property)
+    }
+
+    pub(super) fn guest_error_object(&mut self, error: GuestError) -> VmResult<Value> {
+        let kind = match error {
+            GuestError::TypeError => ErrorKind::TypeError,
+            GuestError::ReferenceError => ErrorKind::ReferenceError,
+            GuestError::RangeError => ErrorKind::RangeError,
+            GuestError::SyntaxError => ErrorKind::SyntaxError,
+            GuestError::Unsupported => return Err(Stop::UNSUPPORTED),
+        };
+        Ok(Value::Object(self.heap.allocate(ObjectKind::Error(kind))?))
+    }
+
+    fn construct_error(&mut self, kind: ErrorKind, message: &Value) -> VmResult<Value> {
+        let id = self.heap.allocate(ObjectKind::Error(kind))?;
+        if !matches!(message, Value::Undefined) {
+            let message = self.primitive(message, true)?;
+            let units = self.string(&message)?;
+            self.heap
+                .set_property(id, &key_units("message"), &Value::String(units))?;
+        }
+        Ok(Value::Object(id))
+    }
+
+    pub(super) fn run_non_intrinsic_species(&mut self, species: &Value) -> VmResult<()> {
+        self.construct_with_argument(species, ConstructorArgument::CapabilityExecutor)?;
+        Ok(())
+    }
+
+    pub(super) fn delete_property(&mut self, receiver: &Value, key: &[u16]) -> VmResult<()> {
+        let allowed = match receiver {
+            Value::Object(id) => match self.checked_kind(*id)? {
+                ObjectKind::Array if is_key(key, "length") => false,
+                ObjectKind::Uint8Array if index_key(key).is_some() => {
+                    match index_key(key).flatten() {
+                        Some(index) => index >= self.heap.uint8_length(*id)?,
+                        None => true,
+                    }
+                }
+                _ if immutable_global(key)
+                    && read_point(self.heap.group(), global_identity_key(*id), 1)?.is_some() =>
+                {
+                    false
+                }
+                ObjectKind::Function
+                    if self.profile.has_promises()
+                        && (is_key(key, "length") || is_key(key, "name")) =>
+                {
+                    let resolver = self.heap.resolver_slots(*id)?;
+                    let deleted = self.heap.delete_property(*id, key)?;
+                    if deleted {
+                        if let Some(slots) = resolver {
+                            self.heap.mark_resolver_metadata_deleted(
+                                *id,
+                                slots,
+                                is_key(key, "length"),
+                            )?;
+                        }
+                    }
+                    deleted
+                }
+                _ => self.heap.delete_property(*id, key)?,
+            },
+            Value::Native(native) => {
+                self.check_native(*native)?;
+                !match native {
+                    Native::Promise | Native::ErrorConstructor(_) => {
+                        ["prototype", "name", "length"]
+                            .iter()
+                            .any(|name| is_key(key, name))
+                    }
+                    Native::PromisePrototype => {
+                        ["constructor", "then"].iter().any(|name| is_key(key, name))
+                    }
+                    Native::PromiseThen => ["name", "length"].iter().any(|name| is_key(key, name)),
+                    Native::ErrorPrototype(_) => ["constructor", "name", "message"]
+                        .iter()
+                        .any(|name| is_key(key, name)),
+                    _ => false,
+                }
+            }
+            Value::String(units) => {
+                !is_key(key, "length")
+                    && index_key(key)
+                        .flatten()
+                        .is_none_or(|index| (index as usize) >= units.len())
+            }
+            Value::Null | Value::Undefined => false,
+            _ => true,
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(Stop::TYPE_ERROR)
+        }
+    }
+
     pub(super) fn set_property(
         &mut self,
         receiver: &Value,
@@ -141,11 +412,32 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::TYPE_ERROR);
         };
         if immutable_global(key)
-            && read_point(self.heap.group(), global_identity_key(*id))?.is_some()
+            && read_point(self.heap.group(), global_identity_key(*id), 1)?.is_some()
         {
             return Err(Stop::TYPE_ERROR);
         }
-        match self.heap.kind(*id)? {
+        if self.profile.has_promises() {
+            if let Some(setter) = self.heap.property_setter(*id, key)? {
+                if matches!(setter, Value::Undefined) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                if !self.is_callable(&setter)? {
+                    return Err(invalid_code("accessor setter is not callable"));
+                }
+                self.call(receiver, &setter, std::slice::from_ref(value))?;
+                return Ok(());
+            }
+        }
+        match self.checked_kind(*id)? {
+            ObjectKind::Function
+                if self.profile.has_promises()
+                    && (is_key(key, "length") || is_key(key, "name"))
+                    && !self.heap.has_property(*id, key)?
+                    && (self.profile == crate::compiler::ScriptProfile::Async
+                        || self.heap.resolver_slots(*id)?.is_some()) =>
+            {
+                Err(Stop::TYPE_ERROR)
+            }
             ObjectKind::Map if is_key(key, "size") => Err(Stop::TYPE_ERROR),
             ObjectKind::Uint8Array => {
                 if let Some(index) = index_key(key) {
@@ -185,13 +477,34 @@ impl<G: StoreGroup> Vm<'_, G> {
         args: &[Value],
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
-            if self.heap.kind(*id)? == ObjectKind::Function {
+            if self.checked_kind(*id)? == ObjectKind::Function {
+                if self.profile.has_promises() {
+                    if let Some(slots) = self.heap.resolver_slots(*id)? {
+                        return self.with_call_depth(|vm| {
+                            vm.charge(1)?;
+                            vm.call_resolver_in_home(slots, argument(args, 0))
+                        });
+                    }
+                }
                 return self.call_function(*id, receiver, args);
             }
         }
         let Value::Native(native) = callee else {
             return Err(Stop::TYPE_ERROR);
         };
+        if self.profile.has_promises() {
+            return self.with_call_depth(|vm| vm.call_native(native, receiver, args));
+        }
+        self.call_native(native, receiver, args)
+    }
+
+    fn call_native(
+        &mut self,
+        native: &Native,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        self.check_native(*native)?;
         self.charge(1)?;
         match native {
             Native::ObjectToString => self.object_to_string(receiver),
@@ -200,7 +513,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
                 _ => Err(Stop::UNSUPPORTED),
             },
-            Native::Map | Native::Uint8Array => Err(Stop::TYPE_ERROR),
+            Native::Map
+            | Native::Uint8Array
+            | Native::Promise
+            | Native::PromisePrototype
+            | Native::ErrorPrototype(_) => Err(Stop::TYPE_ERROR),
+            Native::PromiseThen => self.promise_then(receiver, args),
+            Native::PromiseSpecies => Ok(receiver.clone()),
+            Native::ErrorConstructor(kind) => self.construct_error(*kind, argument(args, 0)),
             Native::MapGet | Native::MapHas | Native::MapSet | Native::MapDelete => {
                 let Value::Object(id) = receiver else {
                     return Err(Stop::TYPE_ERROR);
@@ -239,7 +559,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .max(start);
                 Ok(Value::Object(self.heap.uint8_subarray(*id, start, end)?))
             }
-            Native::ByteOut { tag, .. } => {
+            Native::ByteOut { identity, tag } => {
+                if self.profile.has_promises() {
+                    self.endowment_home(*identity, *tag)?;
+                }
                 let [Value::Object(id)] = args else {
                     return Err(Stop::TYPE_ERROR);
                 };
@@ -278,10 +601,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
             Value::Object(id) => match self.heap.kind(*id)? {
                 ObjectKind::Ordinary => "[object Object]",
+                ObjectKind::Promise => "[object Promise]",
+                ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",
                 ObjectKind::ArrayBuffer => "[object ArrayBuffer]",
                 ObjectKind::Array | ObjectKind::Uint8Array | ObjectKind::Function => {
-                    return Err(Stop::UNSUPPORTED)
+                    return Err(Stop::UNSUPPORTED);
                 }
             },
         };
@@ -289,16 +614,31 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn construct(&mut self, callee: &Value, args: &[Value]) -> VmResult<Value> {
+        let input = ConstructorArgument::Guest(argument(args, 0));
+        if self.profile.has_promises() {
+            return self.with_call_depth(|vm| vm.construct_with_argument(callee, input));
+        }
+        self.construct_with_argument(callee, input)
+    }
+
+    fn construct_with_argument(
+        &mut self,
+        callee: &Value,
+        input: ConstructorArgument<'_>,
+    ) -> VmResult<Value> {
         let Value::Native(native) = callee else {
             return Err(Stop::TYPE_ERROR);
         };
+        self.check_native(*native)?;
         self.charge(1)?;
         match native {
             Native::Map => {
                 let map = self.heap.allocate(ObjectKind::Map)?;
-                match argument(args, 0) {
-                    Value::Undefined | Value::Null => {}
-                    Value::Object(array) if self.heap.kind(*array)? == ObjectKind::Array => {
+                match input {
+                    ConstructorArgument::Guest(Value::Undefined | Value::Null) => {}
+                    ConstructorArgument::Guest(Value::Object(array))
+                        if self.heap.kind(*array)? == ObjectKind::Array =>
+                    {
                         let Value::Number(length) =
                             self.heap.get_property(*array, &key_units("length"))?
                         else {
@@ -325,7 +665,27 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 Ok(Value::Object(map))
             }
-            Native::Uint8Array => self.construct_bytes(argument(args, 0)),
+            Native::Uint8Array => match input {
+                ConstructorArgument::Guest(value) => self.construct_bytes(value),
+                ConstructorArgument::CapabilityExecutor => {
+                    // The built-in executor has length 2 and no indexed properties.
+                    self.charge_byte_allocation(2)?;
+                    self.charge(2)?;
+                    Ok(Value::Object(self.heap.allocate_uint8_bytes(&[0, 0])?))
+                }
+            },
+            Native::Promise => match input {
+                ConstructorArgument::Guest(executor) => self.construct_promise(executor),
+                ConstructorArgument::CapabilityExecutor => Err(invalid_code(
+                    "intrinsic Promise species uses a native capability",
+                )),
+            },
+            Native::ErrorConstructor(kind) => match input {
+                ConstructorArgument::Guest(value) => self.construct_error(*kind, value),
+                ConstructorArgument::CapabilityExecutor => {
+                    self.construct_error(*kind, &Value::from("function () { [native code] }"))
+                }
+            },
             _ => Err(Stop::TYPE_ERROR),
         }
     }

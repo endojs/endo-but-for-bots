@@ -361,6 +361,41 @@ struct Observed<'a, G> {
 }
 
 impl<G: StoreGroup> Observed<'_, G> {
+    fn record_read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
+        let class = self.trace.class(key);
+        if class == "entry" && self.trace.phase != "control" {
+            assert_eq!(Some(identity_in(key)), self.trace.map);
+            assert_eq!(key.key.len(), 18, "map prefix, identity and fixed key");
+            if let Some(entry) = result {
+                assert_eq!(entry.len(), 17, "ordinal and object reference");
+                self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
+            }
+        }
+        if class == "retained" {
+            let id = identity_in(key);
+            if Some(id) != self.trace.selected {
+                self.trace.unrelated_body_reads += 1;
+            } else if key.key[0] == 2 {
+                assert_eq!(*key, property_key(id, "marker"));
+                assert_eq!(result.unwrap().len(), 9, "Number field record");
+                self.trace.marker_reads += 1;
+            } else {
+                assert_eq!(
+                    result.map(Vec::as_slice),
+                    Some([1].as_slice()),
+                    "ordinary body kind"
+                );
+            }
+        }
+        self.trace
+            .classes
+            .entry(class)
+            .or_default()
+            .read(key, result);
+        self.trace
+            .add_event("read", class, key, result.map_or(0, Vec::len));
+    }
+
     fn changes(&mut self, changes: &[Change]) {
         for change in changes {
             let (key, bytes) = match change {
@@ -415,40 +450,19 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
     fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         let results = self.group.read(keys)?;
         for (key, result) in keys.iter().zip(&results) {
-            let class = self.trace.class(key);
-            if class == "entry" && self.trace.phase != "control" {
-                assert_eq!(Some(identity_in(key)), self.trace.map);
-                assert_eq!(key.key.len(), 18, "map prefix, identity and fixed key");
-                if let Some(entry) = result {
-                    assert_eq!(entry.len(), 17, "ordinal and object reference");
-                    self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
-                }
-            }
-            if class == "retained" {
-                let id = identity_in(key);
-                if Some(id) != self.trace.selected {
-                    self.trace.unrelated_body_reads += 1;
-                } else if key.key[0] == 2 {
-                    assert_eq!(*key, property_key(id, "marker"));
-                    assert_eq!(result.as_ref().unwrap().len(), 9, "Number field record");
-                    self.trace.marker_reads += 1;
-                } else {
-                    assert_eq!(
-                        result.as_deref(),
-                        Some([1].as_slice()),
-                        "ordinary body kind"
-                    );
-                }
-            }
-            self.trace
-                .classes
-                .entry(class)
-                .or_default()
-                .read(key, result.as_ref());
-            self.trace
-                .add_event("read", class, key, result.as_ref().map_or(0, Vec::len));
+            self.record_read(key, result.as_ref());
         }
         Ok(results)
+    }
+
+    fn read_bounded(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        let result = self.group.read_bounded(key, max_bytes)?;
+        self.record_read(key, result.as_ref());
+        Ok(result)
     }
 
     fn finish_delivery(&mut self) -> Result<(), StoreError> {

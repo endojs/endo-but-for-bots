@@ -131,9 +131,31 @@ before embedding this adapter.
 
 The [Test262 runner and results](conformance/README.md) cover the full provisional selection
 on native and a development shard on Chrome using the Rust VM compiled to WebAssembly.
-Release qualification still requires guest Promise and async execution, the full
-compartment and lockdown surface, broader standard libraries, and restart equivalence
-across every supported object and pending job.
+The [Promise delivery tests](tests/promise_execution.rs) compare a pending Promise on
+SQLite against uninterrupted execution, including a failed delivery retried with exact fuel.
+They check the identity of retained resolvers, reaction order, output payloads and queue cursor.
+The [async execution tests](tests/async_execution.rs) suspend a guest function with a live
+receiver, captured cells, a partially evaluated expression and overlapping byte views.
+They reopen SQLite, resume from the saved instruction and compare fuel and guest effects.
+The [browser VM fixture](browser/test-vm.mjs) resumes a pending await in a fresh Chrome
+process backed by IndexedDB and transfers the checkpoint to and from the native memory store.
+A delayed IndexedDB read preserves the guest job order and consumed fuel.
+The [browser storage fixture](browser/test-indexed-store.mjs) exercises publication failure,
+acknowledgement loss, point reads and output retention.
+Both fixtures run from the repository root with the following commands.
+
+```sh
+cargo build --locked -p pigiron --features browser-cli --bin pigiron-browser
+cargo build --locked -p pigiron --features browser-cli --bin pigiron-browser --target wasm32-wasip1
+node rust/pigiron/browser/test-indexed-store.mjs
+node rust/pigiron/browser/test-vm.mjs
+```
+
+The browser tests use Chrome with JavaScript Promise Integration for WebAssembly.
+Set `PIGIRON_CHROME` to select the browser executable.
+Release qualification still requires exception-handler suspension, the full compartment
+and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
+evidence for every supported adapter.
 
 ## Inspect the graph
 

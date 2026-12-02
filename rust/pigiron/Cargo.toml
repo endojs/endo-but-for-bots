@@ -11,9 +11,13 @@ crate-type = ["rlib", "cdylib"]
 default = []
 native-sqlite = ["dep:rusqlite"]
 conformance-cli = ["dep:serde_json"]
+browser-cli = ["dep:serde_json"]
 
 [dependencies]
 pigiron-fuel-balance = { path = "gen/fuel-balance" }
+pigiron-promise-codec = { path = "gen/promise-codec" }
+pigiron-promise-jobs = { path = "gen/promise-jobs" }
+pigiron-switch-plan = { path = "gen/switch-plan" }
 serde_json = { version = "1", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -23,6 +27,11 @@ rusqlite = { version = "=0.31.0", features = ["bundled", "backup"], optional = t
 name = "pigiron-test262"
 path = "conformance/bin.rs"
 required-features = ["conformance-cli"]
+
+[[bin]]
+name = "pigiron-browser"
+path = "browser/main.rs"
+required-features = ["browser-cli"]
 
 [lints.rust]
 unsafe_code = "forbid"

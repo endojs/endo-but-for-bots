@@ -25,7 +25,8 @@ fn primitive_type(value: &Value) -> Value {
         Value::Bool(_) => "boolean",
         Value::Number(_) => "number",
         Value::String(_) => "string",
-        Value::Native(_) => "function",
+        Value::Native(native) if native.is_callable() => "function",
+        Value::Native(_) => "object",
     }))
 }
 
@@ -141,9 +142,12 @@ fn strict_equal(left: &Value, right: &Value) -> bool {
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn type_of(&mut self, value: &Value) -> VmResult<Value> {
         if let Value::Object(id) = value {
-            if self.heap.kind(*id)? == ObjectKind::Function {
+            if self.checked_kind(*id)? == ObjectKind::Function {
                 return Ok(Value::from("function"));
             }
+        }
+        if let Value::Native(native) = value {
+            self.check_native(*native)?;
         }
         Ok(primitive_type(value))
     }
@@ -153,7 +157,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.string(&primitive)
     }
 
-    fn primitive<'v>(&mut self, value: &'v Value, string_hint: bool) -> VmResult<Cow<'v, Value>> {
+    pub(super) fn primitive<'v>(
+        &mut self,
+        value: &'v Value,
+        string_hint: bool,
+    ) -> VmResult<Cow<'v, Value>> {
         if !matches!(value, Value::Object(_) | Value::Native(_)) {
             return Ok(Cow::Borrowed(value));
         }
@@ -166,7 +174,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         for method in methods {
             let method = self.get_property(value, &key_units(method))?;
             let callable = match method {
-                Value::Native(_) => true,
+                Value::Native(native) => native.is_callable(),
                 Value::Object(id) => self.heap.kind(id)? == ObjectKind::Function,
                 _ => false,
             };
@@ -180,7 +188,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Err(Stop::TYPE_ERROR)
     }
 
-    fn string(&mut self, value: &Value) -> VmResult<Vec<u16>> {
+    pub(super) fn string(&mut self, value: &Value) -> VmResult<Vec<u16>> {
         Ok(match value {
             Value::Undefined => key_units("undefined"),
             Value::Null => key_units("null"),

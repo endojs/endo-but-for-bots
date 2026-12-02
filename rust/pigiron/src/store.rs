@@ -1,6 +1,10 @@
 //! Logical checkpoint storage shared by native and WebAssembly adapters.
 
+#[cfg(feature = "browser-cli")]
+pub mod browser;
 pub mod memory;
+#[cfg(feature = "browser-cli")]
+pub mod transfer;
 pub use memory::MemoryStore;
 
 /// A checkpoint's committed identity and metadata.
@@ -103,6 +107,25 @@ pub enum Reconciliation {
 }
 
 pub(crate) const FORMAT: &str = "1";
+/// Checkpoint format for the Script Promise execution profile.
+pub const PROMISE_FORMAT: &str = "2";
+/// Checkpoint format for the Script async execution profile.
+pub const ASYNC_FORMAT: &str = "3";
+
+pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
+    match head.map(|head| head.format_version.as_str()) {
+        Some(ASYNC_FORMAT) => ASYNC_FORMAT,
+        Some(PROMISE_FORMAT) => PROMISE_FORMAT,
+        _ => FORMAT,
+    }
+}
+
+pub(crate) fn incompatible_format() -> StoreError {
+    problem(
+        StoreErrorKind::UnsupportedFormat,
+        "cannot change the execution format on an existing checkpoint or staged group",
+    )
+}
 
 pub(crate) fn problem(kind: StoreErrorKind, message: impl Into<String>) -> StoreError {
     StoreError {
@@ -185,10 +208,36 @@ fn reconcile_head(
 /// Staging, read or rollback failures invalidate the group. Dropping a live
 /// group aborts the entire group. All publication outcomes consume the group.
 pub trait StoreGroup {
+    /// The format selected for this group's next publication.
+    fn checkpoint_format(&self) -> &str {
+        FORMAT
+    }
+
+    /// Select the Promise format at a fresh administrative safe point.
+    /// Implementations that support it must publish the format with the records.
+    fn enable_promise_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select the async format at a fresh administrative safe point.
+    /// Implementations that support it must publish the format with the records.
+    fn enable_async_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError>;
     fn begin_delivery(&mut self) -> Result<(), StoreError>;
     fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError>;
     fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError>;
+    /// Read one point from the same view as [Self::read].
+    /// An absent point returns `None`. The byte limit is inclusive.
+    /// An oversized value returns [StoreErrorKind::Corrupt] and invalidates the group
+    /// before copying the payload into the result.
+    fn read_bounded(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError>;
     fn finish_delivery(&mut self) -> Result<(), StoreError>;
     fn discard_delivery(&mut self) -> Result<(), StoreError>;
     fn discard(self) -> Result<(), StoreError>;

@@ -1,7 +1,10 @@
 //! Execute trusted Script programs in the private checkpoint overlay.
 
+mod async_functions;
 mod closures;
+pub(crate) use closures::MAX_CLOSURE_BYTES;
 mod native;
+mod promises;
 mod values;
 
 use std::{
@@ -11,14 +14,20 @@ use std::{
 
 use crate::{
     compiler::{Binding, Op, ScriptProgram},
-    heap::{decode_value, encode_value, Heap, Native, ObjectId, ObjectKind, Value},
-    program_wire::{resolve, ProgramError},
+    heap::{decode_value, encode_value, ErrorKind, Heap, Native, ObjectId, ObjectKind, Value},
+    program_wire::{
+        execution_profile, initialize_profile, resolve_for_profile, ProgramError, ScriptProfile,
+    },
     store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup},
 };
 
-pub const SCHEDULE: &str = "pigiron-script-work-1";
+pub const SCHEDULE: &str = ScriptProfile::Core.schedule();
+pub const PROMISE_SCHEDULE: &str = ScriptProfile::Promise.schedule();
+pub const ASYNC_SCHEDULE: &str = ScriptProfile::Async.schedule();
 const STACK_LIMIT: usize = 1_024;
+const MAX_CALL_DEPTH: u32 = 64;
 const MAX_STRING_UNITS: usize = 65_536;
+const MAX_CELL_BYTES: usize = 2 + 2 * MAX_STRING_UNITS;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Endowment {
@@ -58,13 +67,55 @@ pub fn create_compartment(
     compartment: u64,
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
-    let bindings = BTreeMap::from([
+    provision_compartment(group, compartment, endowments, ScriptProfile::Core)
+}
+
+/// Provision a compartment with the Promise execution extension.
+pub fn create_promise_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Promise)
+}
+
+/// Provision a compartment with persistent async functions.
+pub fn create_async_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Async)
+}
+
+fn provision_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    let promises = profile.has_promises();
+    let mut bindings = BTreeMap::from([
         ("undefined", Value::Undefined),
         ("Infinity", Value::Number(f64::INFINITY)),
         ("NaN", Value::Number(f64::NAN)),
         ("Map", Value::Native(Native::Map)),
         ("Uint8Array", Value::Native(Native::Uint8Array)),
     ]);
+    if promises {
+        bindings.insert("Promise", Value::Native(Native::Promise));
+        for kind in [
+            ErrorKind::TypeError,
+            ErrorKind::ReferenceError,
+            ErrorKind::RangeError,
+            ErrorKind::SyntaxError,
+        ] {
+            bindings.insert(
+                native::error_name(kind),
+                Value::Native(Native::ErrorConstructor(kind)),
+            );
+        }
+    }
     let mut names = BTreeSet::new();
     for endowment in endowments {
         let name = endowment.name.as_str();
@@ -78,13 +129,24 @@ pub fn create_compartment(
         }
     }
     let key = compartment_key(compartment);
-    if read_point(group, key.clone())?.is_some() {
+    if read_point(group, key.clone(), 8)?.is_some() {
         return Err(problem(
             StoreErrorKind::Conflict,
             "compartment already exists",
         ));
     }
+    let previous_profile = execution_profile(group)?;
+    initialize_profile(group, profile)?;
     let mut heap = Heap::for_initialization(group);
+    if promises {
+        if previous_profile != profile {
+            heap.initialize_promise_queue()?;
+        } else if heap.promise_queue()?.count != 0 {
+            return Err(corrupt(
+                "nonempty Promise queue while provisioning compartment",
+            ));
+        }
+    }
     let global = heap.allocate(ObjectKind::Ordinary)?;
     for (name, value) in bindings {
         heap.set_property(global, &key_units(name), &value)?;
@@ -96,6 +158,12 @@ pub fn create_compartment(
             tag: endowment.tag,
         });
         heap.set_property(global, &key_units(&endowment.name), &value)?;
+        if promises {
+            heap.group().stage_group(&[Change::Put(
+                promises::endowment_home_key(identity, endowment.tag),
+                compartment.to_be_bytes().to_vec(),
+            )])?;
+        }
     }
     heap.set_property(global, &key_units("globalThis"), &Value::Object(global))?;
     heap.group().stage_group(&[
@@ -109,7 +177,7 @@ pub fn compartment_global(
     group: &mut impl StoreGroup,
     compartment: u64,
 ) -> Result<Option<ObjectId>, StoreError> {
-    read_point(group, compartment_key(compartment))?
+    read_point(group, compartment_key(compartment), 8)?
         .as_deref()
         .map(ObjectId::read)
         .transpose()
@@ -140,6 +208,7 @@ pub enum GuestError {
 pub enum Evaluation {
     Completed(Value),
     Abrupt(GuestError),
+    Thrown(Value),
 }
 
 /// The conformance runner can observe Script completion inside its own test store.
@@ -153,9 +222,16 @@ pub fn evaluate(
     let (progress, completion) = evaluate_delivery(group, compartment, source, budget)?;
     let completion = completion.map(|value| match value {
         Ok(value) => Evaluation::Completed(value),
-        Err(error) => Evaluation::Abrupt(error),
+        Err(GuestAbrupt::Error(error)) => Evaluation::Abrupt(error),
+        Err(GuestAbrupt::Throw(value)) => Evaluation::Thrown(value),
     });
     Ok((progress, completion))
+}
+
+#[cfg_attr(not(feature = "conformance-cli"), allow(dead_code))]
+enum GuestAbrupt {
+    Error(GuestError),
+    Throw(Value),
 }
 
 fn evaluate_delivery(
@@ -163,14 +239,15 @@ fn evaluate_delivery(
     compartment: u64,
     source: &str,
     budget: u64,
-) -> Result<(DeliveryProgress, Option<Result<Value, GuestError>>), StoreError> {
+) -> Result<(DeliveryProgress, Option<Result<Value, GuestAbrupt>>), StoreError> {
     let Some(global) = compartment_global(group, compartment)? else {
         return Ok((DeliveryProgress::Rejected, None));
     };
     if source.len() > crate::compiler::MAX_SOURCE_BYTES {
         return Ok((DeliveryProgress::Rejected, None));
     }
-    let program = match resolve(group, compartment, source) {
+    let profile = execution_profile(group)?;
+    let program = match resolve_for_profile(group, compartment, source, profile) {
         Ok(program) => Rc::new(program),
         Err(ProgramError::Ungranted) => return Ok((DeliveryProgress::Rejected, None)),
         Err(ProgramError::Store(error)) => return Err(error),
@@ -179,6 +256,7 @@ fn evaluate_delivery(
     let identity = program
         .identity()
         .ok_or_else(|| corrupt("missing admitted Script identity"))?;
+    let promises = profile.has_promises();
     group.begin_delivery()?;
     let mut vm = Vm {
         heap: Heap::new(group),
@@ -192,15 +270,24 @@ fn evaluate_delivery(
         call_depth: 0,
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         fuel: FuelAccounting {
-            schedule: SCHEDULE,
+            schedule: profile.schedule(),
             initial: budget,
             consumed: 0,
             remaining: budget,
         },
+        profile,
+        script_association: promises::ActiveScript::Unbound {
+            code: identity,
+            compartment,
+        },
         output_records: 0,
         output_bytes: 0,
     };
-    let result = vm.execute(program.ops(), true);
+    let result = if promises {
+        vm.execute_promise_delivery(program.ops())
+    } else {
+        vm.execute(program.ops(), true)
+    };
     let fuel = vm.fuel;
     let group = vm.heap.group();
     match result {
@@ -208,9 +295,26 @@ fn evaluate_delivery(
             group.finish_delivery()?;
             Ok((DeliveryProgress::Quiescent { fuel }, Some(Ok(value))))
         }
+        Err(Stop::Abrupt(GuestError::Unsupported)) if promises => {
+            group.discard_delivery()?;
+            Ok((
+                DeliveryProgress::Rejected,
+                Some(Err(GuestAbrupt::Error(GuestError::Unsupported))),
+            ))
+        }
         Err(Stop::Abrupt(error)) => {
             group.finish_delivery()?;
-            Ok((DeliveryProgress::Quiescent { fuel }, Some(Err(error))))
+            Ok((
+                DeliveryProgress::Quiescent { fuel },
+                Some(Err(GuestAbrupt::Error(error))),
+            ))
+        }
+        Err(Stop::Throw(value)) => {
+            group.finish_delivery()?;
+            Ok((
+                DeliveryProgress::Quiescent { fuel },
+                Some(Err(GuestAbrupt::Throw(value))),
+            ))
         }
         Err(Stop::Fuel) => {
             group.discard_delivery()?;
@@ -221,16 +325,18 @@ fn evaluate_delivery(
             Ok((DeliveryProgress::ResourceExhausted { resource, fuel }, None))
         }
         Err(Stop::Store(error)) => Err(error),
+        Err(Stop::Suspended) => Err(corrupt("suspension escaped an async activation")),
     }
 }
 
 #[derive(Debug)]
 enum Stop {
-    // A JavaScript exception ends this slice's only job.
     Abrupt(GuestError),
+    Throw(Value),
     Fuel,
     Resource(&'static str),
     Store(StoreError),
+    Suspended,
 }
 
 impl Stop {
@@ -263,6 +369,7 @@ struct Frame {
     scopes: Vec<Option<ObjectId>>,
     completion: Option<Value>,
     saved_completions: Vec<Option<Value>>,
+    async_activation: Option<async_functions::Activation>,
 }
 
 impl Frame {
@@ -282,6 +389,7 @@ impl Frame {
             scopes: scopes.into_iter().map(Some).collect(),
             completion: None,
             saved_completions: Vec::new(),
+            async_activation: None,
         }
     }
 }
@@ -292,6 +400,8 @@ struct Vm<'a, G: StoreGroup> {
     call_depth: u32,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     fuel: FuelAccounting,
+    profile: ScriptProfile,
+    script_association: promises::ActiveScript,
     output_records: u32,
     output_bytes: u32,
 }
@@ -342,11 +452,12 @@ fn invalid_code(message: &str) -> Stop {
     Stop::Store(corrupt(message))
 }
 
-fn read_point(group: &mut impl StoreGroup, key: PointKey) -> Result<Option<Vec<u8>>, StoreError> {
-    let mut values = group.read(&[key])?;
-    values
-        .pop()
-        .ok_or_else(|| corrupt("missing store point result"))
+fn read_point(
+    group: &mut impl StoreGroup,
+    key: PointKey,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    group.read_bounded(&key, max_bytes)
 }
 
 fn key_units(name: &str) -> Vec<u16> {
@@ -403,6 +514,16 @@ impl Cell {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    fn with_call_depth<T>(&mut self, call: impl FnOnce(&mut Self) -> VmResult<T>) -> VmResult<T> {
+        if self.call_depth == MAX_CALL_DEPTH {
+            return Err(Stop::Resource("call-depth"));
+        }
+        self.call_depth += 1;
+        let result = call(self);
+        self.call_depth -= 1;
+        result
+    }
+
     fn charge(&mut self, work: u64) -> VmResult<()> {
         if !pigiron_fuel_balance::debit(&mut self.fuel.remaining, work) {
             return Err(Stop::Fuel);
@@ -441,7 +562,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn read_cell(&mut self, key: PointKey) -> VmResult<Option<Cell>> {
-        read_point(self.heap.group(), key)?
+        read_point(self.heap.group(), key, MAX_CELL_BYTES)?
             .map(|data| Cell::decode(&data).map_err(Stop::from))
             .transpose()
     }
@@ -470,6 +591,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     || read_point(
                         self.heap.group(),
                         closures::global_function_key(self.frame.compartment, &binding.name),
+                        1,
                     )?
                     .is_some()
                 {
@@ -510,7 +632,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let key = key_units(name);
         if self.heap.has_property(self.frame.global, &key)? {
-            return Ok(Some(self.heap.get_property(self.frame.global, &key)?));
+            let global = self.frame.global;
+            if self.profile.has_promises() {
+                return self.get_property(&Value::Object(global), &key).map(Some);
+            }
+            return Ok(Some(self.heap.get_property(global, &key)?));
         }
         Ok(None)
     }
@@ -545,7 +671,10 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn execute(&mut self, ops: &[Op], script: bool) -> VmResult<Value> {
-        let mut pc = 0;
+        self.execute_at(ops, script, 0)
+    }
+
+    fn execute_at(&mut self, ops: &[Op], script: bool, mut pc: usize) -> VmResult<Value> {
         loop {
             let op = ops
                 .get(pc)
@@ -582,6 +711,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     let key = self.property_key(&key)?;
                     self.get_property(&receiver, &key)?
+                }
+                Op::Delete => {
+                    let key = self.pop()?;
+                    let receiver = self.pop()?;
+                    if matches!(receiver, Value::Undefined | Value::Null) {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    let key = self.property_key(&key)?;
+                    self.delete_property(&receiver, &key)?;
+                    Value::Bool(true)
                 }
                 Op::Set => {
                     let value = self.pop()?;
@@ -715,6 +854,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Ok(self.frame.completion.take().unwrap_or(Value::Undefined));
                 }
                 Op::ReturnFunction => return self.pop(),
+                Op::Throw => return Err(Stop::Throw(self.pop()?)),
+                Op::Await => {
+                    let operand = self.pop()?;
+                    self.suspend_async(index, &operand)?;
+                    return Err(Stop::Suspended);
+                }
                 Op::MakeFunction(index) => self.make_function(*index)?,
                 Op::DeclareGlobalFunction(name) => {
                     let value = self.pop()?;

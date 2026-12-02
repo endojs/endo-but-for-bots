@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use super::{
-    add_frontier, problem, Change, Checkpoint, Head, NextHead, OutboundRecord, Output, PointKey,
-    Publication, Reconciliation, Store, StoreError, StoreErrorKind, StoreGroup, FORMAT,
+    add_frontier, incompatible_format, problem, selected_format, Change, Checkpoint, Head,
+    NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
+    StoreErrorKind, StoreGroup, ASYNC_FORMAT, FORMAT, PROMISE_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -37,6 +38,8 @@ struct Image {
     records: BTreeMap<PointKey, Vec<u8>>,
     batches: BTreeMap<String, Vec<OutboundRecord>>,
     revisions: BTreeSet<String>,
+    #[cfg(feature = "browser-cli")]
+    history: BTreeMap<String, super::transfer::HistoryEntry>,
     writer: bool,
     fault: Option<MemoryFault>,
     pending: Option<Prepared>,
@@ -52,6 +55,7 @@ struct Prepared {
 pub struct MemoryGroup<'a> {
     store: &'a MemoryStore,
     expected: Option<Head>,
+    format: &'static str,
     sealed: Delta,
     delivery: Option<Delivery>,
     outputs: Vec<Output>,
@@ -149,6 +153,14 @@ impl Image {
             self.batches.insert(head.revision.clone(), records);
         }
         self.revisions.insert(head.revision.clone());
+        #[cfg(feature = "browser-cli")]
+        self.history.insert(
+            head.revision.clone(),
+            super::transfer::HistoryEntry {
+                head: head.clone(),
+                parent: self.head.as_ref().map(|parent| parent.revision.clone()),
+            },
+        );
         self.head = Some(head);
     }
 }
@@ -201,6 +213,7 @@ impl Store for MemoryStore {
         Ok(MemoryGroup {
             store: self,
             expected: image.head.clone(),
+            format: selected_format(image.head.as_ref()),
             sealed: Delta::new(),
             delivery: None,
             outputs: Vec::new(),
@@ -218,6 +231,23 @@ impl Store for MemoryStore {
 }
 
 impl MemoryGroup<'_> {
+    fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
+        self.assert_open();
+        assert!(self.delivery.is_none(), "delivery is active");
+        if self.format == format {
+            return Ok(());
+        }
+        if self.format != FORMAT
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.format = format;
+        Ok(())
+    }
+
     fn assert_open(&self) {
         assert!(self.live, "group is closed");
     }
@@ -253,6 +283,18 @@ impl Drop for MemoryGroup<'_> {
 }
 
 impl StoreGroup for MemoryGroup<'_> {
+    fn checkpoint_format(&self) -> &str {
+        self.format
+    }
+
+    fn enable_promise_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(PROMISE_FORMAT)
+    }
+
+    fn enable_async_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ASYNC_FORMAT)
+    }
+
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         self.assert_open();
         assert!(self.delivery.is_none(), "delivery is active");
@@ -310,6 +352,37 @@ impl StoreGroup for MemoryGroup<'_> {
             .collect())
     }
 
+    fn read_bounded(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        self.assert_open();
+        let result = {
+            let image = self.store.image.borrow();
+            let value = match self
+                .delivery
+                .as_ref()
+                .and_then(|delivery| delivery.records.get(key))
+                .or_else(|| self.sealed.get(key))
+            {
+                Some(value) => value.as_ref(),
+                None => image.records.get(key),
+            };
+            match value {
+                Some(value) if value.len() > max_bytes => Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "point record exceeds encoded length bound",
+                )),
+                value => Ok(value.cloned()),
+            }
+        };
+        if result.is_err() {
+            self.abort();
+        }
+        result
+    }
+
     fn finish_delivery(&mut self) -> Result<(), StoreError> {
         self.assert_open();
         let delivery = self.delivery.take().expect("no active delivery");
@@ -344,7 +417,7 @@ impl StoreGroup for MemoryGroup<'_> {
         if image.head != self.expected {
             return Publication::Conflict;
         }
-        if next.format_version != FORMAT
+        if next.format_version != self.checkpoint_format()
             || next.revision.is_empty()
             || image.revisions.contains(&next.revision)
             || retire.contains(&next.revision)
@@ -401,5 +474,50 @@ impl StoreGroup for MemoryGroup<'_> {
             ));
         }
         Publication::Committed(checkpoint)
+    }
+}
+
+#[cfg(feature = "browser-cli")]
+impl MemoryStore {
+    /// Export from an isolated fixture after stopping execution and dispatch.
+    pub fn export_checkpoint(
+        &self,
+        lineage: &str,
+    ) -> Result<super::transfer::LogicalCheckpoint, StoreError> {
+        let image = self.image.borrow();
+        if image.writer || image.pending.is_some() {
+            return Err(problem(
+                StoreErrorKind::Contention,
+                "source has active work",
+            ));
+        }
+        let head = image.head.clone().ok_or_else(|| {
+            problem(
+                StoreErrorKind::Storage,
+                "source has no committed checkpoint",
+            )
+        })?;
+        Ok(super::transfer::LogicalCheckpoint {
+            lineage: lineage.into(),
+            head,
+            points: image.records.clone(),
+            history: image.history.clone(),
+            batches: image.batches.clone(),
+        })
+    }
+
+    /// Construct a fresh inactive fixture. The trusted caller authorizes lineage
+    /// handoff before calling the transfer decoder.
+    pub fn from_checkpoint(checkpoint: super::transfer::LogicalCheckpoint) -> Self {
+        Self {
+            image: Rc::new(RefCell::new(Image {
+                head: Some(checkpoint.head),
+                records: checkpoint.points,
+                revisions: checkpoint.history.keys().cloned().collect(),
+                history: checkpoint.history,
+                batches: checkpoint.batches,
+                ..Image::default()
+            })),
+        }
     }
 }

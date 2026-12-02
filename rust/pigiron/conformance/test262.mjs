@@ -376,7 +376,8 @@ const runCase = (root, entry, engine, args, timeout) => {
   if (
     reply.status === 'throw' &&
     (!['parse', 'runtime'].includes(reply.phase) ||
-      typeof reply.type !== 'string')
+      (typeof reply.type !== 'string' &&
+        !(reply.phase === 'runtime' && reply.type === null)))
   ) {
     return {
       outcome: 'harness-error',

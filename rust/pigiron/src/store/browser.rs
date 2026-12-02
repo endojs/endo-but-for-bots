@@ -1,0 +1,546 @@
+//! Safe Rust transport for the trusted browser harness.
+//! A WASI read can suspend on an IndexedDB transaction while this stack and
+//! its private checkpoint group stay live.
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Read, Write};
+
+use serde_json::{json, Value};
+
+use super::{
+    add_frontier, incompatible_format, problem, selected_format, Change, Checkpoint, Head,
+    NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
+    StoreErrorKind, StoreGroup, ASYNC_FORMAT, FORMAT, PROMISE_FORMAT,
+};
+
+const FRAME_LIMIT: u64 = 64 * 1024 * 1024;
+
+pub fn read_frame() -> Result<Value, StoreError> {
+    let mut frame = Vec::new();
+    io::stdin()
+        .lock()
+        .take(FRAME_LIMIT)
+        .read_until(b'\n', &mut frame)
+        .map_err(|error| transport(error.to_string()))?;
+    if frame.last() != Some(&b'\n') {
+        return Err(transport("missing frame terminator or oversized frame"));
+    }
+    serde_json::from_slice(&frame).map_err(|error| corrupt(error.to_string()))
+}
+
+pub fn write_frame(value: &Value) -> Result<(), StoreError> {
+    let mut stdout = io::stdout().lock();
+    serde_json::to_writer(&mut stdout, value).map_err(|error| transport(error.to_string()))?;
+    stdout
+        .write_all(b"\n")
+        .and_then(|()| stdout.flush())
+        .map_err(|error| transport(error.to_string()))
+}
+
+pub(super) fn corrupt(message: impl Into<String>) -> StoreError {
+    problem(StoreErrorKind::Corrupt, message)
+}
+
+fn transport(message: impl Into<String>) -> StoreError {
+    problem(StoreErrorKind::Storage, message)
+}
+
+fn status(response: &Value) -> &str {
+    response["status"].as_str().unwrap_or_default()
+}
+
+fn outcome_error(response: &Value) -> StoreError {
+    let kind = match status(response) {
+        "stale" => StoreErrorKind::Stale,
+        "conflict" => StoreErrorKind::Conflict,
+        "contention" => StoreErrorKind::Contention,
+        "unsupported-format" => StoreErrorKind::UnsupportedFormat,
+        "failed" | "storage-error" | "indeterminate" => StoreErrorKind::Storage,
+        _ => StoreErrorKind::Corrupt,
+    };
+    problem(kind, format!("browser store outcome: {}", status(response)))
+}
+
+pub(super) fn string(value: &Value) -> Result<String, StoreError> {
+    value
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| corrupt("missing text field"))
+}
+
+pub(super) fn bytes(value: &Value) -> Result<Vec<u8>, StoreError> {
+    value
+        .as_array()
+        .ok_or_else(|| corrupt("missing byte array"))?
+        .iter()
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|byte| u8::try_from(byte).ok())
+                .ok_or_else(|| corrupt("invalid byte"))
+        })
+        .collect()
+}
+
+pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
+    let format_version = string(&value["formatVersion"])?;
+    if !matches!(
+        format_version.as_str(),
+        FORMAT | PROMISE_FORMAT | ASYNC_FORMAT
+    ) {
+        return Err(problem(StoreErrorKind::UnsupportedFormat, format_version));
+    }
+    Ok(Checkpoint {
+        revision: string(&value["revision"])?,
+        format_version,
+    })
+}
+
+pub(super) fn parse_head(head: &Value) -> Result<Head, StoreError> {
+    let Checkpoint {
+        revision,
+        format_version,
+    } = checkpoint(head)?;
+    let frontier = string(&head["frontier"])?;
+    if (frontier.starts_with('0') && frontier.len() != 1)
+        || !frontier.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(corrupt("invalid checkpoint frontier"));
+    }
+    Ok(Head {
+        revision,
+        format_version,
+        frontier,
+        consumer: bytes(&head["consumer"])?,
+    })
+}
+
+pub(super) fn key(point: &PointKey) -> Value {
+    json!([point.space as u8, point.key])
+}
+
+#[derive(Default)]
+pub struct BrowserStore {
+    sequence: Cell<u64>,
+    writer: Cell<bool>,
+    pending: RefCell<Option<(Option<String>, String)>>,
+}
+
+impl BrowserStore {
+    fn request(&self, mut request: Value) -> Result<Value, StoreError> {
+        let id = self.sequence.get();
+        self.sequence.set(
+            id.checked_add(1)
+                .ok_or_else(|| transport("exhausted store request identifiers"))?,
+        );
+        let id = id.to_string();
+        request["id"] = json!(id);
+        write_frame(&request)?;
+        let response = read_frame()?;
+        if response["id"].as_str() != Some(id.as_str()) {
+            return Err(corrupt("store response does not match the live request"));
+        }
+        Ok(response)
+    }
+
+    fn read_points(
+        &self,
+        revision: Option<&str>,
+        keys: &[PointKey],
+        max_bytes: Option<usize>,
+    ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let mut request = json!({
+            "op": "read", "revision": revision,
+            "keys": keys.iter().map(key).collect::<Vec<_>>(),
+        });
+        if let Some(max_bytes) = max_bytes {
+            request["maxBytes"] = json!(max_bytes);
+        }
+        let response = self.request(request)?;
+        if status(&response) != "read" {
+            return Err(outcome_error(&response));
+        }
+        let records = response["records"]
+            .as_array()
+            .filter(|records| records.len() == keys.len())
+            .ok_or_else(|| corrupt("point response length does not match request"))?;
+        records
+            .iter()
+            .map(|record| {
+                if record.is_null() {
+                    Ok(None)
+                } else {
+                    if let Some(max_bytes) = max_bytes {
+                        if record
+                            .as_array()
+                            .is_some_and(|array| array.len() > max_bytes)
+                        {
+                            return Err(corrupt("point exceeds its byte limit"));
+                        }
+                    }
+                    bytes(record).map(Some)
+                }
+            })
+            .collect()
+    }
+}
+
+impl Store for BrowserStore {
+    type Group<'a> = BrowserGroup<'a>;
+
+    fn snapshot(&self) -> Result<Option<Head>, StoreError> {
+        let response = self.request(json!({"op": "open"}))?;
+        match status(&response) {
+            "fresh" => Ok(None),
+            "open" => parse_head(&response["head"]).map(Some),
+            _ => Err(outcome_error(&response)),
+        }
+    }
+
+    fn read(&self, snapshot: &Head, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        self.read_points(Some(&snapshot.revision), keys, None)
+    }
+
+    fn batch(
+        &self,
+        snapshot: &Head,
+        revision: &str,
+    ) -> Result<Option<Vec<OutboundRecord>>, StoreError> {
+        if self.pending.borrow().is_some() {
+            return Err(problem(
+                StoreErrorKind::Contention,
+                "publication must be reconciled before reading output",
+            ));
+        }
+        let response = self.request(json!({
+            "op": "batch", "revision": snapshot.revision, "batchRevision": revision,
+        }))?;
+        match status(&response) {
+            "absent" => Ok(None),
+            "batch" => response["records"]
+                .as_array()
+                .ok_or_else(|| corrupt("missing retained batch records"))?
+                .iter()
+                .enumerate()
+                .map(|(index, record)| {
+                    let ordinal = index as u64;
+                    if record["id"][0].as_str() != Some(revision)
+                        || record["id"][1].as_u64() != Some(ordinal)
+                    {
+                        return Err(corrupt("invalid retained batch identifier"));
+                    }
+                    Ok(OutboundRecord {
+                        revision: revision.into(),
+                        ordinal,
+                        tag: record["tag"]
+                            .as_u64()
+                            .and_then(|tag| u32::try_from(tag).ok())
+                            .ok_or_else(|| corrupt("invalid output tag"))?,
+                        payload: bytes(&record["payload"])?,
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Some),
+            _ => Err(outcome_error(&response)),
+        }
+    }
+
+    fn begin(&self, expected: Option<&str>) -> Result<Self::Group<'_>, StoreError> {
+        if self.writer.get() || self.pending.borrow().is_some() {
+            return Err(problem(
+                StoreErrorKind::Contention,
+                "checkpoint writer is active",
+            ));
+        }
+        let head = self.snapshot()?;
+        if head.as_ref().map(|head| head.revision.as_str()) != expected {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "begin expected a different checkpoint",
+            ));
+        }
+        self.writer.set(true);
+        Ok(BrowserGroup {
+            store: self,
+            format: selected_format(head.as_ref()),
+            expected: head,
+            sealed: Delta::new(),
+            delivery: None,
+            outputs: Vec::new(),
+            completed: 0,
+            live: true,
+        })
+    }
+
+    fn reconcile(&self, expected: Option<&str>, attempt: &str, settled: bool) -> Reconciliation {
+        if !settled {
+            return Reconciliation::Unresolved;
+        }
+        if let Some((pending_expected, pending_revision)) = self.pending.borrow().as_ref() {
+            if pending_expected.as_deref() != expected || pending_revision != attempt {
+                return Reconciliation::Unresolved;
+            }
+        }
+        let Ok(response) = self.request(json!({
+            "op": "reconcile", "expected": expected, "attempt": attempt, "settled": settled,
+        })) else {
+            return Reconciliation::Unresolved;
+        };
+        let result = match status(&response) {
+            "committed" => match checkpoint(&response["checkpoint"]) {
+                Ok(value) if value.revision == attempt => Reconciliation::Committed(value),
+                _ => Reconciliation::Unresolved,
+            },
+            "unpublished" => Reconciliation::Unpublished,
+            _ => Reconciliation::Unresolved,
+        };
+        if result != Reconciliation::Unresolved {
+            self.pending.replace(None);
+        }
+        result
+    }
+}
+
+type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
+
+pub struct BrowserGroup<'a> {
+    store: &'a BrowserStore,
+    expected: Option<Head>,
+    format: &'static str,
+    sealed: Delta,
+    delivery: Option<(Delta, usize)>,
+    outputs: Vec<Output>,
+    completed: u64,
+    live: bool,
+}
+
+fn stage_records(delta: &mut Delta, changes: &[Change]) {
+    for change in changes {
+        match change {
+            Change::Put(point, value) => delta.insert(point.clone(), Some(value.clone())),
+            Change::Delete(point) => delta.insert(point.clone(), None),
+        };
+    }
+}
+
+impl BrowserGroup<'_> {
+    fn check_open(&self) -> Result<(), StoreError> {
+        if !self.live {
+            return Err(transport("checkpoint group is closed"));
+        }
+        Ok(())
+    }
+
+    fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
+        self.check_open()?;
+        assert!(self.delivery.is_none(), "delivery is active");
+        if self.format == format {
+            return Ok(());
+        }
+        if self.format != FORMAT
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.format = format;
+        Ok(())
+    }
+}
+
+impl Drop for BrowserGroup<'_> {
+    fn drop(&mut self) {
+        self.store.writer.set(false);
+    }
+}
+
+impl StoreGroup for BrowserGroup<'_> {
+    fn checkpoint_format(&self) -> &str {
+        self.format
+    }
+
+    fn enable_promise_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(PROMISE_FORMAT)
+    }
+
+    fn enable_async_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ASYNC_FORMAT)
+    }
+
+    fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        self.check_open()?;
+        assert!(self.delivery.is_none(), "delivery is active");
+        stage_records(&mut self.sealed, changes);
+        Ok(())
+    }
+
+    fn begin_delivery(&mut self) -> Result<(), StoreError> {
+        self.check_open()?;
+        assert!(self.delivery.is_none(), "delivery is active");
+        self.delivery = Some((Delta::new(), self.outputs.len()));
+        Ok(())
+    }
+
+    fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
+        self.check_open()?;
+        let (records, _) = self.delivery.as_mut().expect("no active delivery");
+        stage_records(records, changes);
+        self.outputs.extend_from_slice(outputs);
+        Ok(())
+    }
+
+    fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        self.check_open()?;
+        let mut missing = Vec::new();
+        let mut entries = Vec::with_capacity(keys.len());
+        for (index, key) in keys.iter().enumerate() {
+            match self
+                .delivery
+                .as_ref()
+                .and_then(|(records, _)| records.get(key))
+                .or_else(|| self.sealed.get(key))
+            {
+                Some(value) => entries.push(value.clone()),
+                None => {
+                    missing.push((index, key.clone()));
+                    entries.push(None);
+                }
+            }
+        }
+        if !missing.is_empty() {
+            let (indices, points): (Vec<_>, Vec<_>) = missing.into_iter().unzip();
+            let revision = self.expected.as_ref().map(|head| head.revision.as_str());
+            match self.store.read_points(revision, &points, None) {
+                Ok(values) => {
+                    for (index, value) in indices.into_iter().zip(values) {
+                        entries[index] = value;
+                    }
+                }
+                Err(error) => {
+                    self.live = false;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(entries)
+    }
+
+    fn read_bounded(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        self.check_open()?;
+        let cached = self
+            .delivery
+            .as_ref()
+            .and_then(|(delta, _)| delta.get(key))
+            .or_else(|| self.sealed.get(key));
+        let result = match cached {
+            Some(Some(value)) if value.len() > max_bytes => {
+                Err(corrupt("point exceeds its byte limit"))
+            }
+            Some(value) => Ok(value.clone()),
+            None => {
+                let revision = self.expected.as_ref().map(|head| head.revision.as_str());
+                self.store
+                    .read_points(revision, std::slice::from_ref(key), Some(max_bytes))
+                    .map(|mut entries| entries.pop().expect("one bounded read entry"))
+            }
+        };
+        if result.is_err() {
+            self.live = false;
+        }
+        result
+    }
+
+    fn finish_delivery(&mut self) -> Result<(), StoreError> {
+        self.check_open()?;
+        let (records, _) = self.delivery.take().expect("no active delivery");
+        let Some(completed) = self.completed.checked_add(1) else {
+            self.live = false;
+            return Err(transport("group has too many deliveries"));
+        };
+        self.completed = completed;
+        self.sealed.extend(records);
+        Ok(())
+    }
+
+    fn discard_delivery(&mut self) -> Result<(), StoreError> {
+        self.check_open()?;
+        let (_, first_output) = self.delivery.take().expect("no active delivery");
+        self.outputs.truncate(first_output);
+        Ok(())
+    }
+
+    fn discard(self) -> Result<(), StoreError> {
+        self.check_open()
+    }
+
+    fn commit(self, next: NextHead, retire: &[String]) -> Publication {
+        if let Err(error) = self.check_open() {
+            return Publication::Failed(error);
+        }
+        assert!(self.delivery.is_none(), "delivery is active");
+        if next.format_version != self.format
+            || next.revision.is_empty()
+            || retire.contains(&next.revision)
+        {
+            return Publication::Failed(transport("invalid publication metadata"));
+        }
+        let expected = self.expected.as_ref().map(|head| head.revision.as_str());
+        let initial = self
+            .expected
+            .as_ref()
+            .map_or("0", |head| head.frontier.as_str());
+        let changes: Vec<_> = self
+            .sealed
+            .iter()
+            .map(|(point, value)| match value {
+                Some(value) => json!(["put", key(point), value]),
+                None => json!(["delete", key(point)]),
+            })
+            .collect();
+        let outputs: Vec<_> = self
+            .outputs
+            .iter()
+            .map(|output| json!({"tag": output.tag, "payload": output.payload}))
+            .collect();
+        let response = self.store.request(json!({
+            "op": "publish", "expected": expected, "changes": changes,
+            "outputs": outputs, "retire": retire,
+            "next": {
+                "revision": next.revision, "formatVersion": next.format_version,
+                "frontier": add_frontier(initial, self.completed), "consumer": next.consumer,
+            },
+        }));
+        let result = match response {
+            Ok(response) => match status(&response) {
+                "committed" => match checkpoint(&response["checkpoint"]) {
+                    Ok(value)
+                        if value.revision == next.revision
+                            && value.format_version == next.format_version =>
+                    {
+                        Publication::Committed(value)
+                    }
+                    _ => Publication::Indeterminate(corrupt(
+                        "publication checkpoint did not match request",
+                    )),
+                },
+                "conflict" => Publication::Conflict,
+                "contention" => Publication::Contention(outcome_error(&response)),
+                "failed" => Publication::Failed(outcome_error(&response)),
+                _ => Publication::Indeterminate(outcome_error(&response)),
+            },
+            Err(error) => Publication::Indeterminate(error),
+        };
+        if matches!(result, Publication::Indeterminate(_)) {
+            self.store
+                .pending
+                .replace(Some((expected.map(str::to_owned), next.revision)));
+        }
+        result
+    }
+}

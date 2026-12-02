@@ -58,3 +58,36 @@ fn pending_publication_must_settle_before_replay_or_dispatch() {
         }
     }
 }
+
+#[test]
+fn bounded_point_reads_follow_the_overlay_and_abort_on_oversize() {
+    use pigiron::store::{Change, PointKey, Space, StoreErrorKind};
+
+    let store = MemoryStore::new();
+    let key = PointKey {
+        space: Space::Execution,
+        key: b"bounded".to_vec(),
+    };
+    let mut group = store.begin(None).unwrap();
+    assert_eq!(group.read_bounded(&key, 0).unwrap(), None);
+    group
+        .stage_group(&[Change::Put(key.clone(), vec![7])])
+        .unwrap();
+    assert_eq!(group.read_bounded(&key, 1).unwrap(), Some(vec![7]));
+
+    group.begin_delivery().unwrap();
+    group.stage(&[Change::Delete(key.clone())], &[]).unwrap();
+    assert_eq!(group.read_bounded(&key, 0).unwrap(), None);
+    group
+        .stage(&[Change::Put(key.clone(), vec![])], &[])
+        .unwrap();
+    assert_eq!(group.read_bounded(&key, 0).unwrap(), Some(vec![]));
+    group.discard_delivery().unwrap();
+
+    assert_eq!(
+        group.read_bounded(&key, 0).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+    let mut retry = store.begin(None).unwrap();
+    assert_eq!(retry.read_bounded(&key, 0).unwrap(), None);
+}

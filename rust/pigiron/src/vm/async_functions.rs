@@ -1,0 +1,429 @@
+//! Async activations retain guest state in point records and resume as Promise jobs.
+
+use std::collections::BTreeSet;
+
+use pigiron_promise_jobs::{
+    CapabilityId, CompartmentId, Completion, ContinuationId, Job, JobKind, JobQueue, PromiseId,
+    PromiseState, Reaction, ReactionAction, ReactionBranch, Registration,
+};
+
+use crate::{
+    compiler::{Op, ScriptProfile},
+    heap::{
+        continuation::{ResumeOwner, Suspended, SuspendedHeader},
+        promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
+        Heap, Native, ObjectId, ObjectKind, Value,
+    },
+    store::StoreGroup,
+};
+
+use super::{
+    compartment_global, invalid_code, promises::promise_object, read_point, scoped_key, Cell,
+    Frame, Stop, Vm, VmResult, MAX_CELL_BYTES,
+};
+
+#[derive(Clone, Copy)]
+pub(super) struct Activation {
+    callee: ObjectId,
+    function: u32,
+    result: CapabilityId,
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn start_async(
+        &mut self,
+        callee: ObjectId,
+        function: u32,
+        home: u64,
+    ) -> VmResult<(Activation, IntrinsicCapability)> {
+        let pair = self.new_promise(CompartmentId(home))?;
+        self.charge(1)?;
+        let result = CapabilityId(self.fresh_promise_identity()?);
+        self.heap.write_promise_capability(result, pair)?;
+        Ok((
+            Activation {
+                callee,
+                function,
+                result,
+            },
+            pair,
+        ))
+    }
+
+    pub(super) fn finish_async(
+        &mut self,
+        completion: VmResult<Value>,
+        pair: IntrinsicCapability,
+    ) -> VmResult<Value> {
+        let (resolver, value) = match completion {
+            Err(Stop::Suspended) => return Ok(promise_object(pair.promise)),
+            Ok(value) => (pair.resolve, value),
+            Err(stop) => (pair.reject, self.guest_throw(stop)?),
+        };
+        self.call(&Value::Undefined, &Value::Object(resolver), &[value])?;
+        let activation = self
+            .frame
+            .async_activation
+            .ok_or_else(|| invalid_code("missing active async capability"))?;
+        self.heap.group().stage(
+            &[Heap::<G>::delete_promise_capability_change(
+                activation.result,
+            )],
+            &[],
+        )?;
+        Ok(promise_object(pair.promise))
+    }
+
+    fn await_promise(&mut self, operand: &Value, home: CompartmentId) -> VmResult<PromiseId> {
+        if let Value::Object(object) = operand {
+            if self.checked_kind(*object)? == ObjectKind::Promise
+                && self.promise_get(operand, "constructor")? == Value::Native(Native::Promise)
+            {
+                return Ok(PromiseId(u64::from_be_bytes(object.to_bytes())));
+            }
+        }
+        let pair = self.new_promise(home)?;
+        self.call(
+            &Value::Undefined,
+            &Value::Object(pair.resolve),
+            std::slice::from_ref(operand),
+        )?;
+        Ok(pair.promise)
+    }
+
+    pub(super) fn suspend_async(&mut self, op_index: usize, operand: &Value) -> VmResult<()> {
+        let activation = self
+            .frame
+            .async_activation
+            .ok_or_else(|| invalid_code("Await outside async activation"))?;
+        let home = CompartmentId(self.frame.compartment);
+        let awaited = self.await_promise(operand, home)?;
+
+        self.charge(1)?; // Frame capture
+        self.charge(1)?; // Intrinsic Promise reaction registration
+        let mut state = self.heap.promise_state(awaited)?;
+        let enqueue = match state {
+            PromiseState::Pending { count } if count == MAX_PROMISE_REACTIONS => {
+                return Err(Stop::Resource("promise-reactions"));
+            }
+            PromiseState::Pending { .. } => None,
+            PromiseState::Settled(_) => Some(self.prepare_enqueue()?),
+        };
+
+        let id = ContinuationId(self.fresh_promise_identity()?);
+        let artifact = self
+            .frame
+            .code
+            .ok_or_else(|| invalid_code("missing active async code"))?;
+        let program = self.load_closure_program(artifact)?;
+        let site = program
+            .await_site(activation.function as usize, op_index)
+            .ok_or_else(|| invalid_code("unverified Await instruction"))?;
+        let branch = ReactionBranch {
+            compartment: home,
+            action: ReactionAction::Resume(id),
+        };
+        let registration = state
+            .register(
+                Reaction {
+                    on_fulfilled: branch,
+                    on_rejected: branch,
+                },
+                enqueue.and_then(|(_, script)| script),
+            )
+            .map_err(|_| Stop::Resource("promise-reactions"))?;
+        let (owner, scheduled) = match (registration, enqueue) {
+            (Registration::Retain { index, .. }, None) => {
+                (ResumeOwner::PendingReaction(index), None)
+            }
+            (Registration::Enqueue(job), Some((mut queue, _))) => {
+                let write = queue
+                    .enqueue(job)
+                    .map_err(|_| Stop::Resource("promise-jobs"))?;
+                (ResumeOwner::RunnableJob(write.index), Some((queue, write)))
+            }
+            _ => {
+                return Err(invalid_code(
+                    "async registration and Promise state disagree",
+                ));
+            }
+        };
+        if self.frame.operands.len() != site.operand_count
+            || self.frame.saved_completions.len() != site.saved_completion_count
+        {
+            return Err(invalid_code(
+                "active async frame does not match verified Await",
+            ));
+        }
+        let header = SuspendedHeader {
+            artifact,
+            function: activation.function,
+            await_offset: site.byte_offset,
+            callee: activation.callee,
+            home,
+            global: self.frame.global,
+            result: activation.result,
+            awaited,
+            owner,
+            scope_count: self.frame.scopes.len() as u32,
+            operand_count: site.operand_count as u32,
+            saved_completion_count: site.saved_completion_count as u32,
+        };
+        self.charge_capture_slots()?;
+        let frame = Suspended {
+            header,
+            receiver: std::mem::replace(&mut self.frame.receiver, Value::Undefined),
+            scopes: std::mem::take(&mut self.frame.scopes),
+            operands: std::mem::take(&mut self.frame.operands),
+            completion: self.frame.completion.take(),
+            saved_completions: std::mem::take(&mut self.frame.saved_completions),
+        };
+        let changes = frame.changes(id)?;
+        match (registration, scheduled) {
+            (Registration::Retain { index, reaction }, None) => {
+                self.heap
+                    .retain_promise_reaction_with(awaited, state, index, reaction, &changes)?;
+            }
+            (Registration::Enqueue(_), Some((queue, write))) => {
+                self.heap
+                    .stage_promise_enqueue_with(queue, write, None, &changes)?;
+            }
+            _ => return Err(invalid_code("async registration changed during capture")),
+        }
+        Ok(())
+    }
+
+    fn charge_capture_slots(&mut self) -> VmResult<()> {
+        fn string_len(value: Option<&Value>) -> usize {
+            match value {
+                Some(Value::String(units)) => units.len(),
+                _ => 0,
+            }
+        }
+
+        self.charge(1)?;
+        self.charge_units(string_len(Some(&self.frame.receiver)))?;
+        for _ in 0..self.frame.scopes.len() {
+            self.charge(1)?;
+        }
+        for index in 0..self.frame.operands.len() {
+            self.charge(1)?;
+            self.charge_units(string_len(self.frame.operands.get(index)))?;
+        }
+        self.charge(1)?;
+        self.charge_units(string_len(self.frame.completion.as_ref()))?;
+        for index in 0..self.frame.saved_completions.len() {
+            self.charge(1)?;
+            self.charge_units(string_len(self.frame.saved_completions[index].as_ref()))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn dispatch_resume(
+        &mut self,
+        queue: JobQueue,
+        index: u64,
+        job: Job,
+    ) -> VmResult<()> {
+        let JobKind::Reaction {
+            action: ReactionAction::Resume(id),
+            completion,
+        } = job.kind
+        else {
+            return Err(invalid_code("Resume dispatcher received another job kind"));
+        };
+        if self.profile != ScriptProfile::Async || self.call_depth != 0 {
+            return Err(invalid_code(
+                "Resume requires an empty async dispatcher stack",
+            ));
+        }
+        self.charge(1)?;
+        let header = self.heap.continuation_header(id)?;
+        let resume =
+            self.heap
+                .validate_continuation_job(id, header, index, job.compartment, completion)?;
+        let program = self.load_closure_program(header.artifact)?;
+        let function = program
+            .functions()
+            .get((header.function - 1) as usize)
+            .filter(|function| function.is_async)
+            .ok_or_else(|| invalid_code("continuation function is not async"))?;
+        let site = program
+            .await_site_at_offset(header.function as usize, header.await_offset)
+            .ok_or_else(|| invalid_code("continuation site is not a reachable Await"))?;
+        if self.checked_kind(header.callee)? != ObjectKind::Function {
+            return Err(invalid_code("continuation callee is not a closure"));
+        }
+        let closure = self.read_closure(header.callee)?;
+        if closure.code != header.artifact
+            || closure.function != header.function
+            || closure.compartment != header.home.0
+            || closure.global != header.global
+            || compartment_global(self.heap.group(), header.home.0)? != Some(header.global)
+            || self.checked_kind(header.global)? != ObjectKind::Ordinary
+        {
+            return Err(invalid_code("continuation callee realm mismatch"));
+        }
+        let parameter_index = closure.scopes.len();
+        if header.scope_count as usize != parameter_index + 1 + site.scope_entries.len()
+            || header.operand_count as usize != site.operand_count
+            || header.saved_completion_count as usize != site.saved_completion_count
+        {
+            return Err(invalid_code(
+                "continuation dimensions do not match verified Await",
+            ));
+        }
+        let pair = self
+            .heap
+            .open_promise_capability(header.result, header.home)?;
+        self.bind_job_script(job.active_script)?;
+
+        self.charge(1)?;
+        let receiver = self.heap.continuation_receiver(id)?;
+        self.check_restored_value(Some(&receiver))?;
+        let mut scopes = Vec::with_capacity(header.scope_count as usize);
+        let mut scope_identities = BTreeSet::new();
+        for scope_index in 0..header.scope_count {
+            self.charge(1)?;
+            let scope = self.heap.continuation_scope(id, scope_index)?;
+            let position = scope_index as usize;
+            if let Some(scope) = scope {
+                if self.checked_kind(scope)? != ObjectKind::Ordinary
+                    || !scope_identities.insert(scope)
+                {
+                    return Err(invalid_code("invalid continuation lexical scope identity"));
+                }
+            }
+            if position < parameter_index {
+                if scope != Some(closure.scopes[position]) {
+                    return Err(invalid_code("continuation captured scope mismatch"));
+                }
+            } else if position == parameter_index {
+                let scope = scope.ok_or_else(|| invalid_code("missing parameter scope"))?;
+                for name in &function.parameters {
+                    self.check_scope_binding(scope, name, true, true)?;
+                }
+                self.check_scope_binding(scope, "arguments", true, true)?;
+            } else {
+                let entry = site.scope_entries[position - parameter_index - 1];
+                let Some(Op::EnterScope(bindings)) = function.ops.get(entry) else {
+                    return Err(invalid_code("invalid verified continuation scope layout"));
+                };
+                match scope {
+                    Some(scope) if !bindings.is_empty() => {
+                        for binding in bindings {
+                            self.check_scope_binding(scope, &binding.name, binding.mutable, false)?;
+                        }
+                    }
+                    None if bindings.is_empty() => {}
+                    _ => return Err(invalid_code("continuation scope occupancy mismatch")),
+                }
+            }
+            scopes.push(scope);
+        }
+        let mut operands = Vec::with_capacity(site.operand_count);
+        for slot in 0..header.operand_count {
+            self.charge(1)?;
+            let value = self.heap.continuation_operand(id, slot)?;
+            self.check_restored_value(Some(&value))?;
+            operands.push(value);
+        }
+        self.charge(1)?;
+        let saved = self.heap.continuation_completion(id)?;
+        self.check_restored_value(saved.as_ref())?;
+        let mut saved_completions = Vec::with_capacity(site.saved_completion_count);
+        for slot in 0..header.saved_completion_count {
+            self.charge(1)?;
+            let value = self
+                .heap
+                .continuation_saved_completion(id, header.operand_count, slot)?;
+            self.check_restored_value(value.as_ref())?;
+            saved_completions.push(value);
+        }
+        let (value, fulfilled) = match completion {
+            Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
+            Completion::Reject(id) => (self.heap.promise_value(id)?, false),
+        };
+        self.check_value_reference(&value)?;
+        self.heap
+            .pop_promise_job_with(queue, index, &resume.consume_changes())?;
+
+        self.frame = Frame {
+            compartment: header.home.0,
+            global: header.global,
+            receiver,
+            code: Some(header.artifact),
+            operands,
+            scopes,
+            completion: saved,
+            saved_completions,
+            async_activation: Some(Activation {
+                callee: header.callee,
+                function: header.function,
+                result: header.result,
+            }),
+        };
+        self.call_depth = 1;
+        let completion = if fulfilled {
+            self.push(value)
+                .and_then(|()| self.execute_at(&function.ops, false, site.op_index + 1))
+        } else {
+            // The admitted grammar has no exception regions, so a throw at Await exits the body.
+            Err(Stop::Throw(value))
+        };
+        let result = self.finish_async(completion, pair);
+        self.call_depth = 0;
+        self.frame = Frame::new(
+            header.home.0,
+            header.global,
+            Value::Undefined,
+            None,
+            Vec::new(),
+        );
+        result.map(|_| ())
+    }
+
+    fn check_scope_binding(
+        &mut self,
+        scope: ObjectId,
+        name: &str,
+        mutable: bool,
+        initialized: bool,
+    ) -> VmResult<()> {
+        self.charge(1)?;
+        let record = read_point(self.heap.group(), scoped_key(scope, name), MAX_CELL_BYTES)?
+            .ok_or_else(|| invalid_code("missing continuation scope binding"))?;
+        let cell = Cell::decode(&record)?;
+        if cell.mutable != mutable || (initialized && cell.value.is_none()) {
+            return Err(invalid_code("invalid continuation scope binding"));
+        }
+        if let Some(value) = &cell.value {
+            self.check_value_reference(value)?;
+        }
+        Ok(())
+    }
+
+    fn check_restored_value(&mut self, value: Option<&Value>) -> VmResult<()> {
+        if let Some(value) = value {
+            if let Value::String(units) = value {
+                self.charge_units(units.len())?;
+            }
+            self.check_value_reference(value)?;
+        }
+        Ok(())
+    }
+
+    fn check_value_reference(&mut self, value: &Value) -> VmResult<()> {
+        match value {
+            Value::Object(id) => {
+                self.checked_kind(*id)?;
+            }
+            Value::Native(Native::ByteOut { identity, tag }) => {
+                self.endowment_home(*identity, *tag)?;
+            }
+            Value::Native(native) => self.check_native(*native)?,
+            _ => {}
+        }
+        Ok(())
+    }
+}
