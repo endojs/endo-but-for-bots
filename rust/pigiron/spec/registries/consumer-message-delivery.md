@@ -2,7 +2,7 @@
 id: consumer-message-delivery
 kind: registry
 target: rust
-depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
+depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-boxed-scalars, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
 affects: [TURN-DELIVERY-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-PUBLISH-1, TURN-REPLAY-1, HEAP-ROOTS-1, HEAP-LAZY-1, HEAP-EXECUTION-1, REALM-CAPABILITY-1, REALM-REENTRY-1, AOT-RESTART-1, STORE-SNAPSHOT-1, STORE-COMMIT-1, STORE-FAILURE-1, STORE-COMPATIBILITY-1, STORE-POINT-LOOKUP-1, METER-SCHEDULE-1, METER-NATIVE-1, METER-RESOURCE-1, METER-BOUNDARY-1, METER-HOST-1, BROWSER-PARITY-1]
 ---
 
@@ -31,17 +31,18 @@ a compartment.
 | --- | --- | --- | --- |
 | `21+consumer-invoke-1` | [Number Exponentiation (21)](script-exponentiation.md) | `pigiron-script-work-21` | `pigiron-script-work-21+consumer-invoke-1` |
 | `22+consumer-invoke-1` | [Number Bitwise (22)](script-bitwise.md) | `pigiron-script-work-22` | `pigiron-script-work-22+consumer-invoke-1` |
+| `23+consumer-invoke-1` | [Boxed Scalars (23)](script-boxed-scalars.md) | `pigiron-script-work-23` | `pigiron-script-work-23+consumer-invoke-1` |
 
 The initial `NextHead` publishes the exact selected format with the lineage and issuance
 records described below.
 Open, commit and transfer recognize each complete tuple and preserve its exact format.
 The underlying Script profile ID, artifact ABI, feature mask, intrinsics and point record
 encodings retain their existing values.
-Both extended formats use exactly the same closed pin codec and lineage and issuance records.
+The extended formats use exactly the same closed pin codec and lineage and issuance records.
 Parse the complete checkpoint format before using its base profile for the heap, compilation,
 admission, and executable verification.
-The plain `21` and `22` formats continue to support Script deliveries with their existing
-schedules. Consumer ingress is available only on the two registered extended tuples.
+Each plain base format supports Script deliveries with its own schedule.
+Consumer ingress requires a registered extended format.
 Readers treat unregistered combinations as unsupported.
 An existing group cannot switch base profiles or enable the extension.
 Existing checkpoints retain their selected format across publication and transfer, including
@@ -332,6 +333,9 @@ original IDs, order and bytes.
   identical fuel and produce identical output.
 
 ## Implementation evidence
+
+The native adapters implement the profile 21 and 22 formats.
+The profile 23 tuple is specified for the boxed scalar implementation.
 
 The [native SQLite fixture](../../tests/consumer_sqlite.rs) retains the child's resolver,
 releases the guest references used for setup and resumes an await in a fresh process.

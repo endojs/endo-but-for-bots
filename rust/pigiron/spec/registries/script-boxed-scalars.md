@@ -23,6 +23,8 @@ existing intrinsic-name reference encoding and validate names against the
 selected manifest, including rejection of v10 additions under older tuples.
 Preserve all predecessor tuples and meaning. There are no grammar, instruction,
 Value, or operand role additions.
+The [consumer delivery registry](consumer-message-delivery.md) specifies the extended
+checkpoint format for invoking a retained Promise resolver with a typed reply.
 
 This increment leaves BigInt, Number.parseFloat, Number.parseInt,
 Number.prototype.toExponential, toFixed, toLocaleString and toPrecision as release
@@ -130,7 +132,10 @@ own definition still succeeds.
 Persist mutable, hardened and null-prototype wrappers, aliases, captured methods,
 Map keys and a wrapper across an Await in separate SQLite processes. Compare
 exact Number bits, object and method identity, committed effects and fuel against
-an uninterrupted native control. Reject malformed metadata and a predecessor
+an uninterrupted native control.
+In the extended format, let a fresh SQLite process deliver an external Number to a retained
+resolver. Have the resumed continuation read a stored wrapper and format the reply in an
+admitted radix. Check the exact bytes, profile 23 resolver schedule and checkpoint frontier. Reject malformed metadata and a predecessor
 header relabel. Exhaust immediately before conversion, allocation and formatting
 and replay at the exact budget. Compare the formatter debit against its input
 bit and radix formula, including subnormal leading exponents and radix ten. Transfer the same checkpoint between supported
