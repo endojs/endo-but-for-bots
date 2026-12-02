@@ -151,3 +151,118 @@ consumed by the error. After a successful exhaustion step, growth never reactiva
 the iterator. Repeat detachment and transfer before, during and after iteration.
 These are independent release controls and supply no qualification credit for the
 fixed-view slice.
+
+## Frozen native results
+
+The official profile 31 qualification remains blocked.
+The frozen native release binary was built offline with the locked Cargo dependencies
+from the profile 31 runtime and v15 manifest before profile 32 class work.
+The predecessor uses the read-only binary from the
+[profile 30 template qualification](template-literals-test262.md#frozen-native-results).
+Both builds ran on Darwin ARM64 with Node 22.23.4 and a 5,000 ms per-case timeout.
+The runner verified the pinned corpus tree before execution.
+The runner and selector differ from the historical template qualification only by admitting
+profile 31 on the command line and registering the Uint8Array iterator development shard.
+
+### Full official inventory
+
+| Profile | Attempted | Passed | Harness error | Unimplemented | Timed out |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 | 38,163 | 589 | 21,173 | 16,401 | 0 |
+| 31 | 38,163 | 589 | 21,173 | 16,401 | 0 |
+
+Both full runs exited with status 1.
+The rerun of profile 30 matches the historical full report case for case.
+All 103,719 case records, including selection classifications and adapter replies,
+are identical between the matched profile 30 and 31 full runs.
+The full inventory includes 64,942 excluded and 614 unclassified variants in both runs.
+Of the rows classified as harness errors, 21,127 stop in `sta.js`, 44 hit the source
+limit, and two hit the artifact limit.
+There are no new wrong completions, body admissions or lockdown classification changes.
+The [case ledger](uint8array-iteration-test262-cases.tsv) records the selected official
+and diagnostic shard rows with exact replies.
+There are no changed full-report rows to list.
+The official shard row exactly matches the corresponding full-report row in each profile.
+
+### Uint8Array shard and native controls
+
+| Check | Profile 30 | Profile 31 |
+| --- | --- | --- |
+| Official strict shard | Harness error | Harness error |
+| Own-method diagnostic | Runtime TypeError in body | Normal completion |
+| Direct borrowed-Array control | Normal completion | Normal completion |
+
+The shard's single strict case executes `assert.js` and then fails in the original
+`sta.js`, where the assignment to `Test262Error.prototype.toString` encounters the
+inherited frozen `toString`.
+The adapter reports harness script 1, runtime TypeError and one evaluated script.
+The case body never runs, so the official result supplies no body completion or
+iterator conformance verdict.
+
+The runner's existing own-method diagnostic adapts that assignment and runs both
+harness scripts before executing the exact case body.
+Profile 30 reaches the body but lacks the default provider and throws TypeError.
+Profile 31 reaches the body and completes normally with both harness scripts evaluated.
+The official shards and the profile 30 diagnostic exit with status 1.
+The profile 31 diagnostic exits with status 0.
+Submitting the same strict body with the original `assert.js` alone produces the
+same body outcomes with one evaluated script.
+These diagnostics remain outside the official totals.
+
+The direct native control borrows `Array.prototype.values` over a genuine Uint8Array
+view at byte offset 4,095 of a 4,097-byte backing.
+It observes live writes through an alias on both sides of the page boundary, ignores
+the throwing ordinary `length` getter, and exhausts normally in both profiles.
+
+### Replay
+
+The reports, read-only binary, source snapshot, file digest list, comparison script and
+native controls are in `/private/tmp/pigiron-uint8iter31-final.E7jBWI7y`.
+The separately frozen baseline is in `/private/tmp/pigiron-template30-final.sX2oG3CV`.
+
+```sh
+run=/private/tmp/pigiron-uint8iter31-final.E7jBWI7y
+baseline=/private/tmp/pigiron-template30-final.sX2oG3CV
+runner="$run/source/rust/pigiron/conformance/test262.mjs"
+corpus="$run/test262-380d42b73e4b386bdd4364655ca130b03c3ba735"
+replay=$(mktemp -d)
+
+for profile in 30 31; do
+  engine="$run/pigiron-test262"
+  if [ "$profile" -eq 30 ]; then engine="$baseline/pigiron-test262"; fi
+  node "$runner" --corpus "$corpus" --engine "$engine" --script-profile "$profile" \
+    --report "$replay/full-$profile.json"
+  node "$runner" --corpus "$corpus" --engine "$engine" --script-profile "$profile" \
+    --shard uint8array-iteration-development --report "$replay/shard-$profile.json"
+  node "$runner" --corpus "$corpus" --engine "$engine" --script-profile "$profile" \
+    --shard uint8array-iteration-development --diagnose-own-method \
+    --report "$replay/shard-$profile-diagnostic.json"
+done
+```
+
+The native binary in the frozen profile 31 snapshot was built with
+`cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --offline --locked`.
+The selector SHA-256 covers the runner and selector profile bytes concatenated in that order.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Combined selector | `df41292f5b4e5caaf996af8bb8dd88ab9dd35a9012887a3ad1d4dad756b16184` |
+| Runner | `38721e32ad672a2e51aa8a08f5855d109a14c4a49e0dd2f57a5352d4de6ce22e` |
+| Selector profile | `a9933c571ba915b668cbe024c6ac3528358d52f6a2f95cf40247d1bfedb92470` |
+| Frozen profile 30 release binary | `e9cbf25a33aa21f996ae3aef3f29d45d01574861db36447e2d87b3b78276f08b` |
+| Frozen profile 31 release binary | `9fc1b167aa4e0802540e51d7db1f05fe972e7578669bea256a547b417b98cc57` |
+| Profile 30 manifest crate source (v14) | `13ea1e29b8e95d308e29506699910aff48ca4cbc4f7bd18dbf60905169e43ffb` |
+| Profile 31 manifest crate source (v15) | `fb9e6957768cdfe0655c8d198c952579f017616c22d0453ba539b9fb5e140b51` |
+| Profile 31 source digest list | `e894bb8ffd355113c1fcb282b1338bde1d1e66d782a2bb9d540ab7e6c48b2ff9` |
+| Selected Uint8Array case source | `2b1b6271db582cdfa4336ab2c52a73784eb5e27dd0953e68e4328e2de240add6` |
+| Original `assert.js` | `206e274ca325eb8a652e3911c3fbd090e2480d11ed7579dc17a5d17a2360ed48` |
+| Original `sta.js` | `1930c54af79455c484799f43e9a28e2b2f15c40d0917c9941ca54e26db243f35` |
+| Historical `full-30.json` | `7f2e8a037600bfbce2b9dd8c8bcab4638dcebb0dc617de35a4695279aedb9759` |
+| Matched `full-30.json` | `6d99588beca16e7f85aadd9a17db8eb701883fc216a3cd124140363ced8450cc` |
+| `full-31.json` | `0aa3e7881204a185d668db4ce3afc02320a05861ff09218299cbf6cc1d37a637` |
+| `shard-30.json` | `43c13914fa13405b80792f55808e9fbaf945875d4242eb7d6d278d7f00809e84` |
+| `shard-31.json` | `028a3983c418c040ec4ad401b24f23f99ab155d97a25a0f7b38c5f4de576bc71` |
+| `shard-30-diagnostic.json` | `cb2a5f9422ce08d25aef3551b91ec84d3b96f5ab4b24365baf95e1091958a4ec` |
+| `shard-31-diagnostic.json` | `03a68911f07535fa74f3dd3d5bd4f085c7dd6b7ad088b25d393c1552e4b3ec77` |
+| `controls.json` | `010f071b7aae2b18d0defcb352bbb97fa8f70f16b40406d0b4cf02295c9363c8` |
+| Case ledger | `10606f5fae075e77b445e590398584d2f2ba512293c425ef575b7b8d86b5b625` |

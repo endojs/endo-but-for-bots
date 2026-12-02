@@ -519,6 +519,13 @@ The repeat call read one eight-byte site record and one Array metadata record fo
 The [qualification registry](spec/registries/template-literals-test262.md) identifies the
 89 strict Test262 cases and the upstream Promise harness that depend on these operations.
 
+The [fixed Uint8Array iterator profile](spec/registries/script-uint8array-iteration.md)
+preserves iterator position and observes writes through overlapping views after restart.
+In the [native SQLite test](tests/uint8array_iteration_sqlite.rs), a keys step read
+zero buffer pages and a values or entries step read one at both 4,098 and 65,536 bytes.
+The [native qualification record](spec/registries/uint8array-iteration-test262.md)
+includes the official full-suite comparison and the separate borrowed-Array controls.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

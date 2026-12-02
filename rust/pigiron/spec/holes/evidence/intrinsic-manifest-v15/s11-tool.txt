@@ -1,0 +1,18 @@
+check gen/intrinsic-manifest-v15/  FAILED
+  pass   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+  pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+  manual RUST-SAFE-1safe-rust      not mechanised
+  manual RUST-BOUNDARY-1safe-rust      not mechanised
+  manual SPEC-AUTHOR-1spec-first     not mechanised
+  manual SPEC-TRACE-1spec-first     not mechanised
+  pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+  pass   TRACE-2   traceability   literal Rust implementation citations
+  pass   TRACE-3   traceability   citation IDs exist in the graph
+  FAIL   tests     cargo          1/6 passed
+           assertion gen/intrinsic-manifest-v15/check/checks.rs: canonical_catalog_and_predecessor_bridge: 
+           errored gen/intrinsic-manifest-v15/check/checks.rs: predecessor_objects_preserve_metadata_and_order: test predecessor_objects_preserve_metadata_and_order did not report one completed verdict
+           assertion gen/intrinsic-manifest-v15/check/checks.rs: typed_array_own_order_and_receiver_visibility: 
+           assertion gen/intrinsic-manifest-v15/check/checks.rs: new_functions_have_frozen_native_metadata: 
+           errored gen/intrinsic-manifest-v15/check/checks.rs: exact_utf16_and_symbol_own_lookup: test exact_utf16_and_symbol_own_lookup did not report one completed verdict
+           | {"results":[{"name":"canonical_catalog_and_predecessor_bridge","outcome":"assertion","error":""},{"name":"predecessor_objects_preserve_metadata_and_order","outcome":"errored","error":"test predecessor_objects_preserve_metadata_and_order did not report one completed verdict"},{"name":"typed_array_own_order_and_receiver_visibility","outcome":"assertion","error":""},{"name":"new_functions_have_frozen_native_metadata","outcome":"assertion","error":""},{"name":"global_recipes_protected_names_and_symbol_registry_are_unchanged","outcome":"pass","error":""},{"name":"exact_utf16_and_symbol_own_lookup","outcome":"errored","error":"test exact_utf16_and_symbol_own_lookup did not report one completed verdict"}]}
+check: 1 unit(s), 1 failed (intrinsic-manifest-v15)

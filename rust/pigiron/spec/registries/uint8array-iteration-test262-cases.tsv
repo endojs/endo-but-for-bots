@@ -1,0 +1,3 @@
+scope	case_id	before	after	before_reply	after_reply
+official-shard	test/built-ins/ArrayIteratorPrototype/next/Uint8Array.js#strict	harness-error	harness-error	{"detail":"harness script 1 failed: {\"harnessEvaluated\":1,\"phase\":\"runtime\",\"status\":\"throw\",\"type\":\"TypeError\"}","status":"harness-error"}	{"detail":"harness script 1 failed: {\"harnessEvaluated\":1,\"phase\":\"runtime\",\"status\":\"throw\",\"type\":\"TypeError\"}","status":"harness-error"}
+own-method-diagnostic-shard	test/built-ins/ArrayIteratorPrototype/next/Uint8Array.js#strict	failed	passed	{"harnessEvaluated":2,"phase":"runtime","status":"throw","type":"TypeError"}	{"asyncComplete":false,"harnessEvaluated":2,"status":"normal"}

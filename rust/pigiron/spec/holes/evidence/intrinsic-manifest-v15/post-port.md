@@ -19,6 +19,6 @@ S43 changes only the temporary vector's reserved capacity.
 S44 gives the same order because canonical names are distinct.
 
 S11 reverses the ordering used by exact-name lookup.
-The [materialized SpecGraph check](s11-tool.log) reports assertion failures and two
+The [materialized SpecGraph check](s11-tool.txt) reports assertion failures and two
 tests without completed verdicts, so the mutation runner counted S11 as invalid.
 S11 is excluded from the reported 43-of-43 mutation score.
