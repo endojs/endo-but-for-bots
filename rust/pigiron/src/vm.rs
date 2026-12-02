@@ -18,7 +18,7 @@ pub use consumer_delivery::{
     BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
     CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
     GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -37,6 +37,7 @@ mod native;
 mod object_literal;
 mod patterns;
 mod promise_aggregate;
+mod promise_combinators;
 mod promise_methods;
 mod promises;
 mod protected;
@@ -353,6 +354,19 @@ pub fn create_generators_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::Generators)
+}
+/// Provision a compartment with Promise combinators.
+pub fn create_promise_combinators_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::PromiseCombinators,
+    )
 }
 
 /// Provision a compartment with durable guest Symbols.

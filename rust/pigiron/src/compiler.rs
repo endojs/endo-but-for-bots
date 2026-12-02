@@ -45,6 +45,7 @@ pub enum ScriptProfile {
     NativeErrors = 26,
     AggregateError = 27,
     Generators = 28,
+    PromiseCombinators = 29,
 }
 
 impl ScriptProfile {
@@ -157,8 +158,14 @@ impl ScriptProfile {
         self.includes(Self::Generators)
     }
 
+    pub const fn has_promise_combinators(self) -> bool {
+        self.includes(Self::PromiseCombinators)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_generators() {
+        if self.has_promise_combinators() {
+            crate::realm_manifest::RealmManifest::V14
+        } else if self.supports_generators() {
             crate::realm_manifest::RealmManifest::V13
         } else if self.supports_set_composition() {
             crate::realm_manifest::RealmManifest::V12
@@ -217,6 +224,7 @@ impl ScriptProfile {
             Self::NativeErrors => "pigiron-script-work-26",
             Self::AggregateError => "pigiron-script-work-27",
             Self::Generators => "pigiron-script-work-28",
+            Self::PromiseCombinators => "pigiron-script-work-29",
         }
     }
 }

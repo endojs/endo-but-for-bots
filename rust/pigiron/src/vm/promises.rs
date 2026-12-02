@@ -107,6 +107,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                         });
                     }
                 }
+                if self.profile.has_promise_combinators() && self.heap.is_combinator_element(*id)? {
+                    return Ok(self.heap.combinator_element(*id)?.home);
+                }
                 if self.profile.has_promise_methods() {
                     if let Some(slots) = self.heap.finally_slots(*id)? {
                         return Ok(slots.home());

@@ -18,10 +18,10 @@ use pigiron::{
         create_exact_math_compartment, create_exponentiation_compartment,
         create_for_in_compartment, create_generators_compartment, create_guest_symbols_compartment,
         create_native_errors_compartment, create_object_methods_compartment,
-        create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_reflection_keys_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
-        Evaluation, GuestError,
+        create_object_rest_spread_compartment, create_promise_combinators_compartment,
+        create_promise_methods_compartment, create_reflection_keys_compartment,
+        create_set_composition_compartment, create_spread_compartment,
+        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -228,6 +228,9 @@ fn create_compartment(
             create_aggregate_error_compartment(group, compartment, &[])
         }
         ScriptProfile::Generators => create_generators_compartment(group, compartment, &[]),
+        ScriptProfile::PromiseCombinators => {
+            create_promise_combinators_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -269,6 +272,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(26) => ScriptProfile::NativeErrors,
         Some(value) if value.as_u64() == Some(27) => ScriptProfile::AggregateError,
         Some(value) if value.as_u64() == Some(28) => ScriptProfile::Generators,
+        Some(value) if value.as_u64() == Some(29) => ScriptProfile::PromiseCombinators,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

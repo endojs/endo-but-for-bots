@@ -19,6 +19,7 @@ pub(crate) mod method_home;
 pub(crate) mod method_transfer;
 pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
+pub(crate) mod promise_combinators;
 pub(crate) mod promise_finally;
 mod property;
 mod property_index;
@@ -98,6 +99,7 @@ enum Object {
     Array(u32),
     Function,
     PromiseFinallyFunction,
+    PromiseCombinatorElement,
     ConstructibleClosure,
     MethodFunction,
     BoundFunction { constructible: bool },
@@ -126,6 +128,7 @@ impl Object {
             Self::Array(_) => ObjectKind::Array,
             Self::Function
             | Self::PromiseFinallyFunction
+            | Self::PromiseCombinatorElement
             | Self::ConstructibleClosure
             | Self::MethodFunction
             | Self::BoundFunction { .. } => ObjectKind::Function,
@@ -162,6 +165,7 @@ impl Object {
             Self::BoundFunction { constructible } => {
                 vec![bound_function::OBJECT_TAG, u8::from(constructible)]
             }
+            Self::PromiseCombinatorElement => vec![promise_combinators::OBJECT_TAG],
             Self::PromiseFinallyFunction => vec![promise_finally::OBJECT_TAG],
             Self::Uint8Array(view) => {
                 let mut record = tagged(5, view.buffer.to_bytes());
@@ -218,6 +222,9 @@ impl Object {
             [bound_function::OBJECT_TAG, constructible @ (0 | 1)] => Ok(Self::BoundFunction {
                 constructible: *constructible == 1,
             }),
+            [promise_combinators::OBJECT_TAG] if profile.has_promise_combinators() => {
+                Ok(Self::PromiseCombinatorElement)
+            }
             [promise_finally::OBJECT_TAG] => Ok(Self::PromiseFinallyFunction),
             [5, rest @ ..] if rest.len() == 16 => {
                 let buffer = ObjectId::read(&rest[..8])?;
@@ -342,6 +349,8 @@ pub struct Heap<'a, G> {
     group: &'a mut G,
     initialization: bool,
     last_allocated: Option<u64>,
+    // A persisted enumerating header is valid only while this VM is driving it.
+    enumerating_combinators: std::collections::HashSet<u64>,
     set_captures: set::CaptureJournal,
 }
 
@@ -351,6 +360,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             group,
             initialization: false,
             last_allocated: None,
+            enumerating_combinators: Default::default(),
             set_captures: set::CaptureJournal::default(),
         }
     }
@@ -361,6 +371,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             group,
             initialization: true,
             last_allocated: None,
+            enumerating_combinators: Default::default(),
             set_captures: set::CaptureJournal::default(),
         }
     }

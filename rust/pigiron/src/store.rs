@@ -161,6 +161,8 @@ pub const NATIVE_ERRORS_FORMAT: &str = "26";
 pub const AGGREGATE_ERROR_FORMAT: &str = "27";
 /// Checkpoint format for Generators.
 pub const GENERATORS_FORMAT: &str = "28";
+/// Checkpoint format for Promise combinators.
+pub const PROMISE_COMBINATORS_FORMAT: &str = "29";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -177,6 +179,8 @@ pub const NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "26+consumer-in
 pub const AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "27+consumer-invoke-1";
 /// Generators with retained consumer invocation.
 pub const GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "28+consumer-invoke-1";
+/// Promise combinators with retained consumer invocation.
+pub const PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "29+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -193,6 +197,8 @@ pub(crate) const AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-27+consumer-invoke-1";
 pub(crate) const GENERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-28+consumer-invoke-1";
+pub(crate) const PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-29+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -242,6 +248,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: GENERATORS_FORMAT,
             schedule: GENERATORS_CONSUMER_INVOKE_SCHEDULE,
         },
+        PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: PROMISE_COMBINATORS_FORMAT,
+            schedule: PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -285,6 +296,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(NATIVE_ERRORS_FORMAT) => NATIVE_ERRORS_FORMAT,
         Some(AGGREGATE_ERROR_FORMAT) => AGGREGATE_ERROR_FORMAT,
         Some(GENERATORS_FORMAT) => GENERATORS_FORMAT,
+        Some(PROMISE_COMBINATORS_FORMAT) => PROMISE_COMBINATORS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -508,6 +520,10 @@ pub trait StoreGroup {
     fn enable_generators_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select Promise combinators at a fresh administrative safe point.
+    fn enable_promise_combinators_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -571,6 +587,12 @@ pub trait StoreGroup {
     }
     /// Select Generators and retained consumer invocation on a fresh group.
     fn enable_generators_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select Promise combinators and retained consumer invocation on a fresh group.
+    fn enable_promise_combinators_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

@@ -325,6 +325,7 @@ impl LogicalCheckpoint {
         let profile = profile_for_format(&self.head.format_version)
             .ok_or_else(|| corrupt("unknown transfer checkpoint format"))?;
         let mut view = TransferView::new(&self.points, &self.head.format_version, &self.lineage)?;
+        crate::heap::promise_combinators::validate_transfer(&self.points, profile, &mut view)?;
         if profile.supports_generators() {
             check_artifacts(&self.points, profile)?.validate(&self.points, profile, &mut view)?;
         }
@@ -412,6 +413,7 @@ impl LogicalCheckpoint {
         }
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
         let mut view = TransferView::new(&points, &head.format_version, enrolled_lineage)?;
+        crate::heap::promise_combinators::validate_transfer(&points, profile, &mut view)?;
         check_artifacts(&points, profile)?.validate(&points, profile, &mut view)?;
         crate::heap::generator_transfer::validate_transfer(&points, profile, &mut view)?;
         crate::heap::for_in::validate_transfer(&points, profile)?;

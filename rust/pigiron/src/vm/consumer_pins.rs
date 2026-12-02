@@ -222,6 +222,9 @@ pub fn initialize_consumer_for_profile(
             group.enable_aggregate_error_consumer_message_delivery_format()?
         }
         ScriptProfile::Generators => group.enable_generators_consumer_message_delivery_format()?,
+        ScriptProfile::PromiseCombinators => {
+            group.enable_promise_combinators_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

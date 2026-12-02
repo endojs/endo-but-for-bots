@@ -326,7 +326,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         )
     }
 
-    pub(crate) fn define_generator_function_metadata(
+    pub(crate) fn define_function_metadata_length_first(
         &mut self,
         id: ObjectId,
         name: Vec<u16>,

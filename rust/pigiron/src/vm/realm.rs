@@ -230,8 +230,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 {
                     return Err(invalid_code("missing explicit bound function prototype"));
                 }
-                let name = if (self.profile.has_promise_methods()
-                    && self.heap.is_finally_function(id)?)
+                let name = if (self.profile.has_promise_combinators()
+                    && self.heap.is_combinator_element(id)?)
+                    || (self.profile.has_promise_methods() && self.heap.is_finally_function(id)?)
                     || self.heap.is_compartment_constructor(id)?
                     || self.heap.resolver_slots(id)?.is_some()
                     || self.heap.promise_callback(id)?.is_some()

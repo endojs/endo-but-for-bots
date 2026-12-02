@@ -34,6 +34,8 @@ pub const AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE;
 pub const GENERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::GENERATORS_CONSUMER_INVOKE_SCHEDULE;
+pub const PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

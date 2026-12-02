@@ -514,6 +514,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
             if self.checked_kind(*id)? == ObjectKind::Function {
+                if self.profile.has_promise_combinators() && self.heap.is_combinator_element(*id)? {
+                    return self.with_call_depth(|vm| {
+                        vm.charge(1)?;
+                        vm.call_promise_combinator_element(*id, argument(args, 0))
+                    });
+                }
                 if self.profile.has_object_methods() && self.heap.is_method_function(*id)? {
                     return self.call_function(*id, receiver, args);
                 }
@@ -845,7 +851,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                             return self.dispatch_bound(*id, constructible, args, Some(new_target));
                         }
                     }
-                    if (self.profile.has_promise_methods() && self.heap.is_finally_function(*id)?)
+                    if (self.profile.has_promise_combinators()
+                        && self.heap.is_combinator_element(*id)?)
+                        || (self.profile.has_promise_methods()
+                            && self.heap.is_finally_function(*id)?)
                         || self.heap.resolver_slots(*id)?.is_some()
                         || self.heap.promise_callback(*id)?.is_some()
                     {

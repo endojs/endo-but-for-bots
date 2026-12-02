@@ -35,6 +35,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Promise.resolve" => self.promise_static_resolve(receiver, input),
             "Promise.reject" => self.promise_static_reject(receiver, input),
             "Promise.all" => self.promise_static_all(receiver, input),
+            "Promise.allSettled" => self.promise_static_combinator(
+                crate::heap::promise_combinators::Kind::AllSettled,
+                receiver,
+                input,
+            ),
+            "Promise.any" => self.promise_static_combinator(
+                crate::heap::promise_combinators::Kind::Any,
+                receiver,
+                input,
+            ),
             "Compartment.prototype.evaluate" => self.evaluate_compartment(receiver, args),
             "Compartment.prototype.get globalThis" => self.compartment_global_this(receiver),
             "Function.prototype" | "lockdown" => Ok(Value::Undefined),

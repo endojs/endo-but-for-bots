@@ -227,7 +227,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 as u16;
             if entry.is_generator {
                 self.heap
-                    .define_generator_function_metadata(id, name, arity)?;
+                    .define_function_metadata_length_first(id, name, arity)?;
                 let parent = self.realm_intrinsic("GeneratorFunction.prototype");
                 self.heap.set_prototype_override(id, &parent)?;
                 self.charge(1)?;

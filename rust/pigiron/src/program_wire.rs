@@ -128,8 +128,8 @@ use crate::store::{
     COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
     EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
     ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
-    SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -159,6 +159,7 @@ const SET_COMPOSITION_HEADER: [u8; 12] = [1, 0, 25, 0, 1, 0, 0, 0, 255, 255, 255
 const NATIVE_ERRORS_HEADER: [u8; 12] = [1, 0, 26, 0, 1, 0, 0, 0, 255, 255, 255, 3];
 const AGGREGATE_ERROR_HEADER: [u8; 12] = [1, 0, 27, 0, 1, 0, 0, 0, 255, 255, 255, 7];
 const GENERATORS_HEADER: [u8; 12] = [1, 0, 28, 0, 1, 0, 0, 0, 255, 255, 255, 15];
+const PROMISE_COMBINATORS_HEADER: [u8; 12] = [1, 0, 29, 0, 1, 0, 0, 0, 255, 255, 255, 31];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -293,6 +294,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         NATIVE_ERRORS_FORMAT => ScriptProfile::NativeErrors,
         AGGREGATE_ERROR_FORMAT => ScriptProfile::AggregateError,
         GENERATORS_FORMAT => ScriptProfile::Generators,
+        PROMISE_COMBINATORS_FORMAT => ScriptProfile::PromiseCombinators,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -339,6 +341,9 @@ pub(crate) fn initialize_profile(
             group.enable_aggregate_error_format()
         }
         (ScriptProfile::Core, ScriptProfile::Generators) => group.enable_generators_format(),
+        (ScriptProfile::Core, ScriptProfile::PromiseCombinators) => {
+            group.enable_promise_combinators_format()
+        }
         (ScriptProfile::Core, ScriptProfile::GuestSymbols) => group.enable_guest_symbols_format(),
         (ScriptProfile::Core, ScriptProfile::ExactMath) => group.enable_exact_math_format(),
         (ScriptProfile::Core, ScriptProfile::ObjectMethods) => group.enable_object_methods_format(),
@@ -392,6 +397,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::NativeErrors => &NATIVE_ERRORS_HEADER,
         ScriptProfile::AggregateError => &AGGREGATE_ERROR_HEADER,
         ScriptProfile::Generators => &GENERATORS_HEADER,
+        ScriptProfile::PromiseCombinators => &PROMISE_COMBINATORS_HEADER,
     }
 }
 
@@ -876,6 +882,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == NATIVE_ERRORS_HEADER => ScriptProfile::NativeErrors,
         header if header == AGGREGATE_ERROR_HEADER => ScriptProfile::AggregateError,
         header if header == GENERATORS_HEADER => ScriptProfile::Generators,
+        header if header == PROMISE_COMBINATORS_HEADER => ScriptProfile::PromiseCombinators,
         header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
         header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
         header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,
