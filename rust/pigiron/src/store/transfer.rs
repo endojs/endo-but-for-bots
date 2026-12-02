@@ -359,6 +359,7 @@ impl LogicalCheckpoint {
                 }
                 crate::heap::ObjectId::read(&key.key[1..])?;
             }
+            crate::heap::validate_native_error_transfer_point(&key, &record, profile)?;
             validate_string_iterator_transfer_point(&key, &record, profile)?;
             crate::heap::validate_boxed_scalar_transfer_point(&key, &record, profile)?;
             if points.insert(key, record).is_some() {

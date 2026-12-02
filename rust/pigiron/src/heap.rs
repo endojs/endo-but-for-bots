@@ -158,7 +158,10 @@ impl Object {
             }
             Self::ArrayBuffer(length) => tagged(6, length.to_be_bytes()),
             Self::Promise => vec![7],
-            Self::Error(kind) => vec![8, kind.selector()],
+            Self::Error(kind) => match kind.extended_object_tag() {
+                Some(tag) => vec![tag],
+                None => vec![8, kind.selector().expect("compact Error kind")],
+            },
             Self::String(length) => tagged(9, length.to_be_bytes()),
             Self::ArrayIterator(kind) => vec![10, kind as u8],
             Self::MapIterator(kind) => vec![11, kind as u8],
@@ -167,7 +170,11 @@ impl Object {
         }
     }
 
-    fn decode(record: &[u8], indexed_maps: bool) -> Result<Self, StoreError> {
+    fn decode(
+        record: &[u8],
+        indexed_maps: bool,
+        profile: crate::compiler::ScriptProfile,
+    ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
             [symbol::WRAPPER_TAG] => Ok(Self::SymbolWrapper),
@@ -209,6 +216,9 @@ impl Object {
             [6, rest @ ..] => Ok(Self::ArrayBuffer(u32_record(rest)?)),
             [7] => Ok(Self::Promise),
             [8, kind] => Ok(Self::Error(ErrorKind::read(*kind)?)),
+            [0x16] if profile.supports_native_errors() => Ok(Self::Error(ErrorKind::Error)),
+            [0x17] if profile.supports_native_errors() => Ok(Self::Error(ErrorKind::EvalError)),
+            [0x18] if profile.supports_native_errors() => Ok(Self::Error(ErrorKind::URIError)),
             [9, rest @ ..] => {
                 let length = u32_record(rest)?;
                 if length as usize > MAX_STRING_UNITS {
@@ -227,11 +237,27 @@ impl Object {
 }
 
 #[cfg(feature = "browser-cli")]
+pub(crate) fn validate_native_error_transfer_point(
+    key: &PointKey,
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<(), StoreError> {
+    if key.space == Space::Heap
+        && matches!(key.key.as_slice(), [1, id @ ..] if id.len() == 8)
+        && matches!(record.first(), Some(0x08 | 0x16 | 0x17 | 0x18))
+    {
+        ObjectId::read(&key.key[1..])?;
+        Object::decode(record, profile.has_indexed_maps(), profile)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "browser-cli")]
 fn transfer_object(
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
 ) -> Result<Object, StoreError> {
-    let object = Object::decode(record, true)?;
+    let object = Object::decode(record, true, profile)?;
     if matches!(object, Object::BoundFunction { .. }) && !profile.has_bound_functions() {
         return Err(corrupt("bound function requires checkpoint format 13"));
     }
@@ -345,7 +371,14 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::Uint8Array => return self.allocate_uint8_array(0),
             ObjectKind::ArrayBuffer => Object::ArrayBuffer(0),
             ObjectKind::Promise => Object::Promise,
-            ObjectKind::Error(kind) => Object::Error(kind),
+            ObjectKind::Error(kind) => {
+                if kind.extended_object_tag().is_some()
+                    && !self.script_profile().supports_native_errors()
+                {
+                    return Err(corrupt("Error kind requires checkpoint format 26"));
+                }
+                Object::Error(kind)
+            }
             ObjectKind::String => return self.allocate_string_object(&[]),
             ObjectKind::ArrayIterator => return Err(corrupt("missing Array Iterator slots")),
             ObjectKind::MapIterator => return Err(corrupt("missing Map Iterator slots")),
@@ -552,7 +585,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             .group
             .read_bounded(&object_key(id, 1), max_bytes)?
             .ok_or_else(|| corrupt("missing object record"))?;
-        let object = Object::decode(&record, indexed_maps)?;
+        let object = Object::decode(&record, indexed_maps, self.script_profile())?;
         if matches!(object, Object::String(_)) && !self.is_bindings_format() {
             return Err(corrupt("String object requires checkpoint format 5"));
         }
@@ -712,4 +745,38 @@ fn u64_record(bytes: &[u8]) -> Result<u64, StoreError> {
 
 fn corrupt(message: &str) -> StoreError {
     problem(StoreErrorKind::Corrupt, message)
+}
+
+#[cfg(test)]
+mod native_error_header_tests {
+    use super::*;
+    use crate::compiler::ScriptProfile;
+    use crate::store::{MemoryStore, Store};
+
+    #[test]
+    fn native_errors_use_exact_profile_specific_headers() {
+        for (bytes, kind) in [
+            ([0x16], ErrorKind::Error),
+            ([0x17], ErrorKind::EvalError),
+            ([0x18], ErrorKind::URIError),
+        ] {
+            let object = Object::Error(kind);
+            assert_eq!(object.encode(), bytes);
+            assert_eq!(
+                Object::decode(&bytes, true, ScriptProfile::NativeErrors)
+                    .unwrap()
+                    .kind(),
+                object.kind()
+            );
+            assert!(Object::decode(&bytes, true, ScriptProfile::SetComposition).is_err());
+            assert!(Object::decode(&[bytes[0], 0], true, ScriptProfile::NativeErrors).is_err());
+            assert!(Object::decode(&[8, 5], true, ScriptProfile::NativeErrors).is_err());
+        }
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        crate::vm::create_set_composition_compartment(&mut group, 1, &[]).unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        assert!(heap.allocate(ObjectKind::Error(ErrorKind::Error)).is_err());
+    }
 }

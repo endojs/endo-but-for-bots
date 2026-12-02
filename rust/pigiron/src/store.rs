@@ -155,6 +155,8 @@ pub const BOXED_SCALARS_FORMAT: &str = "23";
 pub const DURABLE_SET_FORMAT: &str = "24";
 /// Checkpoint format for Set composition.
 pub const SET_COMPOSITION_FORMAT: &str = "25";
+/// Checkpoint format for native Errors.
+pub const NATIVE_ERRORS_FORMAT: &str = "26";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -165,6 +167,8 @@ pub const BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "23+consumer-in
 pub const DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "24+consumer-invoke-1";
 /// Set composition with retained consumer invocation.
 pub const SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "25+consumer-invoke-1";
+/// native Errors with retained consumer invocation.
+pub const NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "26+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -175,6 +179,8 @@ pub(crate) const DURABLE_SET_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-24+consumer-invoke-1";
 pub(crate) const SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-25+consumer-invoke-1";
+pub(crate) const NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-26+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -208,6 +214,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             format: SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             base: SET_COMPOSITION_FORMAT,
             schedule: SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+        },
+        NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: NATIVE_ERRORS_FORMAT,
+            schedule: NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
         },
         _ => return None,
     })
@@ -249,6 +260,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(BOXED_SCALARS_FORMAT) => BOXED_SCALARS_FORMAT,
         Some(DURABLE_SET_FORMAT) => DURABLE_SET_FORMAT,
         Some(SET_COMPOSITION_FORMAT) => SET_COMPOSITION_FORMAT,
+        Some(NATIVE_ERRORS_FORMAT) => NATIVE_ERRORS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -460,6 +472,10 @@ pub trait StoreGroup {
     fn enable_set_composition_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select native Errors at a fresh administrative safe point.
+    fn enable_native_errors_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -509,6 +525,10 @@ pub trait StoreGroup {
     fn enable_set_composition_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select native Errors and retained consumer invocation on a fresh group.
+    fn enable_native_errors_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

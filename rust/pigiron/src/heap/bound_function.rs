@@ -274,7 +274,8 @@ pub(crate) fn validate_transfer(
                 return Err(corrupt("bound function in predecessor transfer"));
             }
             let id = ObjectId::read(&key.key[1..])?;
-            let Object::BoundFunction { constructible } = Object::decode(record, true)? else {
+            let Object::BoundFunction { constructible } = Object::decode(record, true, profile)?
+            else {
                 return Err(corrupt("invalid bound function brand in transfer"));
             };
             let prototype_record = required(object_key(id, 7), super::value::MAX_REFERENCE_BYTES)?;

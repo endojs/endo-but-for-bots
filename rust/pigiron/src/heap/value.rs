@@ -56,15 +56,52 @@ pub enum ErrorKind {
     ReferenceError,
     RangeError,
     SyntaxError,
+    Error,
+    EvalError,
+    URIError,
 }
 
 impl ErrorKind {
-    pub(super) fn selector(self) -> u8 {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::TypeError => 1,
-            Self::ReferenceError => 2,
-            Self::RangeError => 3,
-            Self::SyntaxError => 4,
+            Self::TypeError => "TypeError",
+            Self::ReferenceError => "ReferenceError",
+            Self::RangeError => "RangeError",
+            Self::SyntaxError => "SyntaxError",
+            Self::Error => "Error",
+            Self::EvalError => "EvalError",
+            Self::URIError => "URIError",
+        }
+    }
+
+    pub(crate) fn prototype_name(self) -> &'static str {
+        match self {
+            Self::TypeError => "TypeError.prototype",
+            Self::ReferenceError => "ReferenceError.prototype",
+            Self::RangeError => "RangeError.prototype",
+            Self::SyntaxError => "SyntaxError.prototype",
+            Self::Error => "Error.prototype",
+            Self::EvalError => "EvalError.prototype",
+            Self::URIError => "URIError.prototype",
+        }
+    }
+
+    pub(super) fn selector(self) -> Option<u8> {
+        match self {
+            Self::TypeError => Some(1),
+            Self::ReferenceError => Some(2),
+            Self::RangeError => Some(3),
+            Self::SyntaxError => Some(4),
+            _ => None,
+        }
+    }
+
+    pub(super) fn extended_object_tag(self) -> Option<u8> {
+        match self {
+            Self::Error => Some(0x16),
+            Self::EvalError => Some(0x17),
+            Self::URIError => Some(0x18),
+            _ => None,
         }
     }
 
@@ -168,16 +205,22 @@ impl Native {
             Self::PromiseThen => "Promise.prototype.then",
             Self::PromiseSpecies => "Promise.get [@@species]",
             Self::PromisePrototype => "Promise.prototype",
-            Self::ErrorConstructor(ErrorKind::TypeError) => "TypeError",
-            Self::ErrorConstructor(ErrorKind::ReferenceError) => "ReferenceError",
-            Self::ErrorConstructor(ErrorKind::RangeError) => "RangeError",
-            Self::ErrorConstructor(ErrorKind::SyntaxError) => "SyntaxError",
-            Self::ErrorPrototype(ErrorKind::TypeError) => "TypeError.prototype",
-            Self::ErrorPrototype(ErrorKind::ReferenceError) => "ReferenceError.prototype",
-            Self::ErrorPrototype(ErrorKind::RangeError) => "RangeError.prototype",
-            Self::ErrorPrototype(ErrorKind::SyntaxError) => "SyntaxError.prototype",
+            Self::ErrorConstructor(kind) => kind.name(),
+            Self::ErrorPrototype(kind) => kind.prototype_name(),
         };
         manifest::intrinsic(name).map(ManifestId::from)
+    }
+
+    pub(crate) fn error_constructor_kind(self) -> Option<ErrorKind> {
+        match self {
+            Self::ErrorConstructor(kind) => Some(kind),
+            _ => match self.manifest_id()?.name() {
+                "Error" => Some(ErrorKind::Error),
+                "EvalError" => Some(ErrorKind::EvalError),
+                "URIError" => Some(ErrorKind::URIError),
+                _ => None,
+            },
+        }
     }
 
     pub(crate) fn is_callable(self, profile: ScriptProfile) -> bool {
@@ -299,8 +342,21 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
                 Native::PromiseThen => record.push(12),
                 Native::PromiseSpecies => record.push(13),
                 Native::PromisePrototype => record.push(14),
-                Native::ErrorConstructor(kind) => record.extend([15, kind.selector()]),
-                Native::ErrorPrototype(kind) => record.extend([16, kind.selector()]),
+                Native::ErrorConstructor(kind) | Native::ErrorPrototype(kind) => {
+                    if let Some(selector) = kind.selector() {
+                        let role = if matches!(native, Native::ErrorConstructor(_)) {
+                            15
+                        } else {
+                            16
+                        };
+                        record.extend([role, selector]);
+                    } else {
+                        let id = native
+                            .intrinsic_identity()
+                            .expect("Error intrinsic identity");
+                        return encode_intrinsic_reference(id);
+                    }
+                }
                 Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
                     let id = native.manifest_id().expect("manifest intrinsic");
                     return encode_intrinsic_reference(id);
@@ -443,6 +499,51 @@ mod tests {
                     canonical
                 );
                 assert_eq!(encode_map_key(&alias), compact);
+            }
+        }
+    }
+
+    #[test]
+    fn native_error_value_selectors_are_stable() {
+        for (constructor, prototype) in [
+            ("Error", "Error.prototype"),
+            ("EvalError", "EvalError.prototype"),
+            ("URIError", "URIError.prototype"),
+        ] {
+            for name in [constructor, prototype] {
+                let named = [&[7, 17][..], name.as_bytes()].concat();
+                for profile in [ScriptProfile::SetComposition, ScriptProfile::NativeErrors] {
+                    let decoded = decode_value_for_profile(&named, profile).unwrap();
+                    assert_eq!(encode_value(&decoded), named);
+                    assert_eq!(encode_map_key(&decoded), named);
+                }
+            }
+        }
+        for (selector, kind) in [
+            (1, ErrorKind::TypeError),
+            (2, ErrorKind::ReferenceError),
+            (3, ErrorKind::RangeError),
+            (4, ErrorKind::SyntaxError),
+        ] {
+            for (role, name, native) in [
+                (15, kind.name(), Native::ErrorConstructor(kind)),
+                (16, kind.prototype_name(), Native::ErrorPrototype(kind)),
+            ] {
+                let named = [&[7, 17][..], name.as_bytes()].concat();
+                let canonical = Value::Native(native);
+                let compact = [7, role, selector];
+                assert_eq!(encode_value(&canonical), compact);
+                assert_eq!(
+                    decode_value_for_profile(&named, ScriptProfile::NativeErrors).unwrap(),
+                    canonical
+                );
+                assert_eq!(
+                    decode_value_for_profile(&compact, ScriptProfile::NativeErrors).unwrap(),
+                    canonical
+                );
+                assert!(
+                    decode_value_for_profile(&[7, role, 5], ScriptProfile::NativeErrors).is_err()
+                );
             }
         }
     }

@@ -173,7 +173,7 @@ impl<'a> ExpressionTransfer<'a> {
             }
             let value = decode_value_for_profile(bytes, self.profile)?;
             continuation::check_expression_operand(kind, &value)?;
-            validate_transfer_object(self.points, &value)?;
+            validate_transfer_object(self.points, &value, self.profile)?;
         }
         self.check_literal_roles(ContinuationId(frame), &site.active_object_literals)?;
         let mut entries = 0u32;
@@ -301,7 +301,11 @@ impl<'a> ExpressionTransfer<'a> {
             return Err(corrupt("oversized spread Value in transfer"));
         }
         *left -= bytes.len();
-        validate_transfer_object(self.points, &decode_spread_value(bytes, self.profile)?)
+        validate_transfer_object(
+            self.points,
+            &decode_spread_value(bytes, self.profile)?,
+            self.profile,
+        )
     }
 
     pub(super) fn finish(self) -> Result<(), StoreError> {

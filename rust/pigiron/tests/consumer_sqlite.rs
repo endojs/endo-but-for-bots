@@ -468,7 +468,10 @@ fn cold_child() {
         // Simulate loss of the issuance acknowledgement after the real COMMIT.
         process::exit(19);
     }
-    if matches!(mode.as_str(), "bitwise" | "boxed" | "set" | "composition") {
+    if matches!(
+        mode.as_str(),
+        "bitwise" | "boxed" | "set" | "composition" | "errors"
+    ) {
         let store = SqliteStore::open(path).unwrap();
         println!("PROFILE_FUEL {}", publish_profile_reply(&store, &mode));
         return;
@@ -686,6 +689,27 @@ fn cold_composition_reply_preserves_result_order_member_identity_and_intrinsics(
     cold_profile_reply(ScriptProfile::SetComposition, "composition", SETUP, 44);
 }
 
+#[test]
+fn cold_native_error_reply_preserves_the_thrown_object_and_its_cyclic_cause() {
+    const SETUP: &str = r#"
+        const gate = new Promise(resolve => { globalThis.reply = resolve; });
+        (async function () {
+            const reason = new URIError('\ud800', { cause: {} });
+            reason.cause.reason = reason;
+            Object.setPrototypeOf(reason, null);
+            const value = await gate;
+            try { await Promise.reject(reason); }
+            catch (caught) {
+                const ok = caught === reason && caught.cause.reason === caught
+                    && caught.message === '\ud800' && Object.getPrototypeOf(caught) === null
+                    && Object.prototype.toString.call(caught) === '[object Error]';
+                out(new Uint8Array([ok ? value + 3 : 0]));
+            }
+        })();
+    "#;
+    cold_profile_reply(ScriptProfile::NativeErrors, "errors", SETUP, 45);
+}
+
 fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
     let warm_fixture = Fixture::new();
     let warm = SqliteStore::open(warm_fixture.path()).unwrap();
@@ -783,6 +807,13 @@ fn provision_profile_reply(
                 "pigiron-script-work-25",
             )
         }
+        ScriptProfile::NativeErrors => {
+            pigiron::vm::create_native_errors_compartment(&mut group, 1, &globals).unwrap();
+            (
+                pigiron::store::NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-26",
+            )
+        }
         _ => panic!("unexpected fixture profile"),
     };
 
@@ -844,6 +875,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
         "boxed" => "pigiron-script-work-23+consumer-invoke-1",
         "set" => "pigiron-script-work-24+consumer-invoke-1",
         "composition" => "pigiron-script-work-25+consumer-invoke-1",
+        "errors" => "pigiron-script-work-26+consumer-invoke-1",
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);

@@ -28,6 +28,8 @@ pub const DURABLE_SET_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::DURABLE_SET_CONSUMER_INVOKE_SCHEDULE;
 pub const SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE;
+pub const NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

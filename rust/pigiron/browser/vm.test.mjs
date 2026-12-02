@@ -54,6 +54,8 @@ const coldReadPrefix = {
   bitwise: framePrefix,
   'boxed-scalars': framePrefix,
   'durable-set': framePrefix,
+  'set-composition': framePrefix,
+  'native-errors': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -618,6 +620,8 @@ try {
                 'bitwise',
                 'boxed-scalars',
                 'durable-set',
+                'set-composition',
+                'native-errors',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -757,6 +761,8 @@ try {
           'bitwise',
           'boxed-scalars',
           'durable-set',
+          'set-composition',
+          'native-errors',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -802,6 +808,8 @@ try {
           'bitwise',
           'boxed-scalars',
           'durable-set',
+          'set-composition',
+          'native-errors',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1112,6 +1120,8 @@ try {
                   'bitwise',
                   'boxed-scalars',
                   'durable-set',
+                  'set-composition',
+                  'native-errors',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1128,6 +1138,8 @@ try {
           bitwise: 6,
           'boxed-scalars': 1,
           'durable-set': 1,
+          'set-composition': 1,
+          'native-errors': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1166,6 +1178,8 @@ try {
             'bitwise',
             'boxed-scalars',
             'durable-set',
+            'set-composition',
+            'native-errors',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

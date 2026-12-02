@@ -12,7 +12,9 @@ use pigiron::{
         CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
         FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, SPREAD_FORMAT,
+        NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
+        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
+        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
         STRING_ITERATORS_FORMAT,
     },
     vm::{
@@ -23,8 +25,9 @@ use pigiron::{
         create_durable_set_compartment, create_exact_math_compartment,
         create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_guest_symbols_compartment, create_iterator_compartment,
-        create_map_iteration_compartment, create_object_methods_compartment,
-        create_object_rest_spread_compartment, create_promise_methods_compartment,
+        create_map_iteration_compartment, create_native_errors_compartment,
+        create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_promise_methods_compartment, create_set_composition_compartment,
         create_spread_compartment, create_string_iterator_compartment,
         initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
         retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
@@ -299,6 +302,67 @@ const DURABLE_SET: Fixture = Fixture {
     verify: "out(set.has(set) && !set.has(member) && cursor.next().done ? 26 : 99);",
 };
 
+const SET_COMPOSITION: Fixture = Fixture {
+    profile: ScriptProfile::SetComposition,
+    format: SET_COMPOSITION_FORMAT,
+    setup: "
+        let resumeSet;
+        const ready = new Promise(resolve => { resumeSet = resolve; });
+        const member = {};
+        const left = new Set([member, 2]);
+        const right = new Set([2, 1, 3]);
+        const result = left.symmetricDifference(right);
+        const cursor = result.values();
+        const first = cursor.next();
+        (async function () {
+            await ready;
+            left.clear();
+            right.add(member);
+            const selected = result.intersection(right);
+            const second = cursor.next();
+            out(first.value === member && !second.done && second.value === 1
+                && selected.size === 3 && selected.has(member) ? 31 : 99);
+        })();
+        out(30);
+    ",
+    settle: "resumeSet();",
+    verify: "
+        const third = cursor.next();
+        out(!third.done && third.value === 3 && cursor.next().done &&
+            result.has(member) && !result.has(2) ? 32 : 99);
+    ",
+};
+
+const NATIVE_ERRORS: Fixture = Fixture {
+    profile: ScriptProfile::NativeErrors,
+    format: NATIVE_ERRORS_FORMAT,
+    setup: r#"
+        let rejectError;
+        const pending = new Promise((_, reject) => { rejectError = reject; });
+        const cause = {};
+        const error = Object.setPrototypeOf(Error('\ud800', { cause }), RangeError.prototype);
+        cause.back = error;
+        harden(error);
+        let caught;
+        (async function () {
+            try { await pending; }
+            catch (reason) {
+                caught = reason;
+                out(reason === error && reason.cause.back === reason ? 34 : 99);
+            }
+        })();
+        out(33);
+    "#,
+    settle: "rejectError(error);",
+    verify: r#"
+        const descriptor = Object.getOwnPropertyDescriptor(caught, 'cause');
+        out(Object.prototype.toString.call(caught) === '[object Error]' &&
+            Object.getPrototypeOf(caught) === RangeError.prototype &&
+            caught.message === '\ud800' && descriptor.value === cause &&
+            !descriptor.enumerable && !descriptor.writable && Object.isFrozen(cause) ? 35 : 99);
+    "#,
+};
+
 const BOXED_SCALARS: Fixture = Fixture {
     profile: ScriptProfile::BoxedScalars,
     format: BOXED_SCALARS_FORMAT,
@@ -450,6 +514,12 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::BoxedScalars => {
             create_boxed_scalars_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::SetComposition => {
+            create_set_composition_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::NativeErrors => {
+            create_native_errors_compartment(&mut group, COMPARTMENT, &endowments)
         }
         _ => unreachable!(),
     }
@@ -627,10 +697,54 @@ const CONSUMER_DURABLE_SET_SETUP: &str = "
         })();
     }
 ";
+const CONSUMER_SET_COMPOSITION_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(resolve => { reply = resolve; });
+        const member = {};
+        const result = new Set([member, 2]).symmetricDifference(new Set([2, 1]));
+        const cursor = result.values();
+        const first = cursor.next();
+        (async function () {
+            const value = await pending;
+            emit(new Uint8Array([first.value === member && cursor.next().value === 1
+                && cursor.next().done && result.has(member) && !result.has(2) ? value + 3 : 0]));
+        })();
+    }
+";
+const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
+    var reply;
+    {
+        const pending = new Promise(resolve => { reply = resolve; });
+        const cause = {};
+        const error = Object.setPrototypeOf(Error('\ud800', { cause }), RangeError.prototype);
+        cause.back = error;
+        const rejected = pending.then(value => { cause.value = value; throw error; });
+        (async function () {
+            try { await rejected; }
+            catch (reason) {
+                emit(new Uint8Array([reason === error && reason.cause.back === reason &&
+                    Object.prototype.toString.call(reason) === '[object Error]' &&
+                    Object.getPrototypeOf(reason) === RangeError.prototype &&
+                    reason.message === '\ud800' ? reason.cause.value + 4 : 0]));
+            }
+        })();
+    }
+"#;
 const CONSUMER_CLEAR: &str = "reply = undefined;";
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::SetComposition => (
+            CONSUMER_SET_COMPOSITION_SETUP,
+            SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_set_composition_compartment,
+        ),
+        ScriptProfile::NativeErrors => (
+            CONSUMER_NATIVE_ERRORS_SETUP,
+            NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_native_errors_compartment,
+        ),
         ScriptProfile::DurableSet => (
             CONSUMER_DURABLE_SET_SETUP,
             DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -748,6 +862,26 @@ fn consumer_sqlite_import(command: &Value) -> Value {
     }
 }
 
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+fn script_sqlite(command: &Value, fixture: &Fixture) -> Value {
+    use pigiron::sqlite::SqliteStore;
+
+    let path = command["database"].as_str().unwrap();
+    let open = || SqliteStore::open(path).unwrap();
+    let short_budget = command["shortBudget"].as_u64();
+    let observation = seed(&open(), fixture, command["shortSetupBudget"].as_u64());
+    if let Some(budget) = short_budget {
+        assert_eq!(
+            abort(&open(), fixture, budget)["state"],
+            observation["state"]
+        );
+        assert_eq!(inspect(&open(), &["pending"]), observation["state"]);
+    }
+    let resume = resume(&open(), fixture, short_budget);
+    let verify = verify(&open(), fixture);
+    json!({"backend": "sqlite", "seed": observation, "resume": resume, "verify": verify})
+}
+
 fn main() {
     let command = read_frame().unwrap();
     let short_budget = command["shortBudget"].as_u64();
@@ -774,13 +908,17 @@ fn main() {
         Some("bitwise") => &BITWISE,
         Some("boxed-scalars") => &BOXED_SCALARS,
         Some("durable-set") => &DURABLE_SET,
+        Some("set-composition") => &SET_COMPOSITION,
+        Some("native-errors") => &NATIVE_ERRORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
     let consumer_profile = match fixture.profile {
-        ScriptProfile::Bitwise | ScriptProfile::BoxedScalars | ScriptProfile::DurableSet => {
-            fixture.profile
-        }
+        ScriptProfile::Bitwise
+        | ScriptProfile::BoxedScalars
+        | ScriptProfile::DurableSet
+        | ScriptProfile::SetComposition
+        | ScriptProfile::NativeErrors => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -803,6 +941,8 @@ fn main() {
         Some("consumerNativeExport" | "consumerNativeImport") => {
             panic!("consumer transfer parity requires a native build with native-sqlite")
         }
+        #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+        Some("scriptSqlite") => script_sqlite(&command, fixture),
         Some("native") => {
             let store = MemoryStore::new();
             let seed = seed(&store, fixture, short_setup_budget);
@@ -834,6 +974,8 @@ fn main() {
                             | ScriptProfile::Bitwise
                             | ScriptProfile::BoxedScalars
                             | ScriptProfile::DurableSet
+                            | ScriptProfile::SetComposition
+                            | ScriptProfile::NativeErrors
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();

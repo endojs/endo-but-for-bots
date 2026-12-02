@@ -3,7 +3,7 @@
 //! TEST262-RUN-1. This executable is a test host for the implemented PigIron slices.
 use pigiron::{
     compiler::CompileError,
-    heap::{ErrorKind, Heap, ObjectId, ObjectKind, Value as GuestValue},
+    heap::{Heap, ObjectId, ObjectKind, Value as GuestValue},
     program_wire::{
         compile_artifact_for_profile, install_for_profile, CompiledArtifact, ProgramError,
         ScriptProfile, WireError,
@@ -16,11 +16,11 @@ use pigiron::{
         create_boxed_scalars_compartment, create_coalescing_compartment,
         create_durable_set_compartment, create_exact_math_compartment,
         create_exponentiation_compartment, create_for_in_compartment,
-        create_guest_symbols_compartment, create_object_methods_compartment,
-        create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_reflection_keys_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
-        Evaluation, GuestError,
+        create_guest_symbols_compartment, create_native_errors_compartment,
+        create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_promise_methods_compartment, create_reflection_keys_compartment,
+        create_set_composition_compartment, create_spread_compartment,
+        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -70,7 +70,12 @@ fn runtime_throw(name: Option<&str>, harness_evaluated: usize) -> Value {
 fn thrown_error_type(
     group: &mut impl StoreGroup,
     value: GuestValue,
+    profile: ScriptProfile,
 ) -> Result<Option<&'static str>, Value> {
+    if profile.supports_native_errors() {
+        return pigiron::vm::thrown_native_error_type(group, COMPARTMENT, &value)
+            .map_err(harness_error);
+    }
     let GuestValue::Object(id) = value else {
         return Ok(None);
     };
@@ -83,12 +88,7 @@ fn thrown_error_type(
     if heap.has_property(id, &constructor).map_err(harness_error)? {
         return Ok(None);
     }
-    Ok(Some(match kind {
-        ErrorKind::TypeError => "TypeError",
-        ErrorKind::ReferenceError => "ReferenceError",
-        ErrorKind::RangeError => "RangeError",
-        ErrorKind::SyntaxError => "SyntaxError",
-    }))
+    Ok(Some(kind.name()))
 }
 
 fn execute(
@@ -120,7 +120,7 @@ fn execute(
             Ok(runtime_throw(Some(name), harness_evaluated))
         }
         (DeliveryProgress::Quiescent { .. }, Some(Evaluation::Thrown(value))) => Ok(runtime_throw(
-            thrown_error_type(group, value)?,
+            thrown_error_type(group, value, profile)?,
             harness_evaluated,
         )),
         (DeliveryProgress::FuelExhausted { .. }, _) => Err(harness_error("fuel exhausted")),
@@ -221,6 +221,7 @@ fn create_compartment(
         ScriptProfile::SetComposition => {
             create_set_composition_compartment(group, compartment, &[])
         }
+        ScriptProfile::NativeErrors => create_native_errors_compartment(group, compartment, &[]),
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -259,6 +260,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(23) => ScriptProfile::BoxedScalars,
         Some(value) if value.as_u64() == Some(24) => ScriptProfile::DurableSet,
         Some(value) if value.as_u64() == Some(25) => ScriptProfile::SetComposition,
+        Some(value) if value.as_u64() == Some(26) => ScriptProfile::NativeErrors,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

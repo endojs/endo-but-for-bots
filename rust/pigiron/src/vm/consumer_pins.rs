@@ -215,6 +215,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::SetComposition => {
             group.enable_set_composition_consumer_message_delivery_format()?
         }
+        ScriptProfile::NativeErrors => {
+            group.enable_native_errors_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

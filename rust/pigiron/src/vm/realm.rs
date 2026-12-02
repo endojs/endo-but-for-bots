@@ -7,6 +7,7 @@ mod indexed;
 mod integrity;
 mod library;
 mod map_iterators;
+pub(super) mod native_errors;
 mod reflection_keys;
 mod scalar_objects;
 mod set_composition;
@@ -214,7 +215,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
             ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),
             ObjectKind::Promise => self.realm_intrinsic("Promise.prototype"),
-            ObjectKind::Error(kind) => Value::Native(Native::ErrorPrototype(kind)),
+            ObjectKind::Error(kind) => self.realm_intrinsic(kind.prototype_name()),
             ObjectKind::Function => {
                 if self.profile.has_bound_functions()
                     && self.heap.bound_constructible(id)?.is_some()

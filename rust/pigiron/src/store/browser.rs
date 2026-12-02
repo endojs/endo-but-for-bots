@@ -17,8 +17,9 @@ use super::{
     COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
     DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
     EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
+    PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
     STRING_ITERATORS_FORMAT,
 };
@@ -116,6 +117,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | BOXED_SCALARS_FORMAT
             | DURABLE_SET_FORMAT
             | SET_COMPOSITION_FORMAT
+            | NATIVE_ERRORS_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -529,6 +531,16 @@ impl StoreGroup for BrowserGroup<'_> {
         }
         self.select_format(SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_native_errors_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -545,6 +557,9 @@ impl StoreGroup for BrowserGroup<'_> {
     }
     fn enable_set_composition_format(&mut self) -> Result<(), StoreError> {
         self.select_format(SET_COMPOSITION_FORMAT)
+    }
+    fn enable_native_errors_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(NATIVE_ERRORS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

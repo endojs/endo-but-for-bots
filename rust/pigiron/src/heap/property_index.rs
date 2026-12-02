@@ -413,7 +413,11 @@ pub(super) fn validate_dynamic_property_transfer(
                 .map(Vec::as_slice)
                 .ok_or_else(|| corrupt("missing dynamic own property point"))
         };
-        Object::decode(required(object_key(owner, 1))?, profile.has_indexed_maps())?;
+        Object::decode(
+            required(object_key(owner, 1))?,
+            profile.has_indexed_maps(),
+            profile,
+        )?;
         validate_value_reference(points, &Value::DynamicSymbol(symbol))?;
         let descriptor = {
             let mut key = object_key(owner, DYNAMIC_SYMBOL_PREFIX);

@@ -16,7 +16,8 @@ mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
-    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
+    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -36,6 +37,8 @@ mod promise_methods;
 mod promises;
 mod protected;
 mod realm;
+#[cfg(feature = "conformance-cli")]
+pub use realm::native_errors::thrown_native_error_type;
 mod spread;
 mod super_reference;
 mod symbols;
@@ -318,6 +321,14 @@ pub fn create_set_composition_compartment(
         ScriptProfile::SetComposition,
     )
 }
+/// Provision a compartment with native Errors.
+pub fn create_native_errors_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::NativeErrors)
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -391,10 +402,7 @@ fn provision_compartment(
             ErrorKind::RangeError,
             ErrorKind::SyntaxError,
         ] {
-            bindings.insert(
-                native::error_name(kind),
-                Value::Native(Native::ErrorConstructor(kind)),
-            );
+            bindings.insert(kind.name(), Value::Native(Native::ErrorConstructor(kind)));
         }
     }
     let mut names = BTreeSet::new();

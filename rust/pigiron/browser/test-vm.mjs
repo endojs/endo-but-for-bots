@@ -34,15 +34,19 @@ const native = command => {
   }
   return JSON.parse(run.stdout).result;
 };
-/** @param {string} command @param {string} profile @param {unknown} [transfer] */
-const sqlite = (command, profile, transfer) => {
+/**
+ * @param {string} command
+ * @param {string} profile
+ * @param {{transfer?: unknown, shortBudget?: number, shortSetupBudget?: number}} [options]
+ */
+const sqlite = (command, profile, options) => {
   const directory = mkdtempSync(join(tmpdir(), 'pigiron-browser-sqlite-'));
   try {
     const result = native({
       command,
       profile,
       database: join(directory, 'handoff.db'),
-      transfer,
+      ...options,
     });
     if (result.backend !== 'sqlite') {
       throw Error(`native SQLite handoff failed: ${JSON.stringify(result)}`);
@@ -123,6 +127,8 @@ function checkNativeForInTransferFailures(image) {
 const expectedOutputs = {
   'boxed-scalars': [[22], [8, 23], [24]],
   'durable-set': [[24], [8, 25], [26]],
+  'set-composition': [[30], [8, 31], [32]],
+  'native-errors': [[33], [8, 34], [35]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -206,13 +212,18 @@ const profiles = [
   'bitwise',
   'boxed-scalars',
   'durable-set',
+  'set-composition',
+  'native-errors',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
   ['consumer-invoke-bitwise', 'bitwise'],
   ['consumer-invoke-boxed-scalars', 'boxed-scalars'],
   ['consumer-invoke-durable-set', 'durable-set'],
+  ['consumer-invoke-set-composition', 'set-composition'],
+  ['consumer-invoke-native-errors', 'native-errors'],
 ]);
+const sqliteScriptProfiles = new Set(['set-composition', 'native-errors']);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
   selection !== undefined &&
@@ -238,10 +249,15 @@ const fixtures = new Map(
         { backend, control: { reply }, nativeExport: transfer, retry: null },
       ];
     }
-    const control = native({ command: 'native', profile });
-    const retry = native({
-      command: 'native',
-      profile,
+    const useSqlite = sqliteScriptProfiles.has(profile);
+    const run = (
+      /** @type {{shortBudget?: number, shortSetupBudget?: number}} */ options,
+    ) =>
+      useSqlite
+        ? sqlite('scriptSqlite', profile, options)
+        : native({ command: 'native', profile, ...options });
+    const control = run({});
+    const retry = run({
       shortBudget: control.resume.settle.consumed - 1,
       shortSetupBudget: [
         'patterns',
@@ -260,6 +276,8 @@ const fixtures = new Map(
         'bitwise',
         'boxed-scalars',
         'durable-set',
+        'set-composition',
+        'native-errors',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -409,6 +427,8 @@ try {
             'bitwise',
             'boxed-scalars',
             'durable-set',
+            'set-composition',
+            'native-errors',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {
@@ -472,7 +492,7 @@ try {
         const { reply } = sqlite(
           'consumerNativeImport',
           consumerProfiles.get(executionProfile) ?? 'exponentiation',
-          browserExport,
+          { transfer: browserExport },
         );
         if (JSON.stringify(reply) !== JSON.stringify(fixture.control.reply)) {
           throw Error(

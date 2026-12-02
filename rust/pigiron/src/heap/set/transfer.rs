@@ -101,7 +101,7 @@ pub(crate) fn validate_transfer(
                     return Err(corrupt("noncanonical Set order Value in transfer"));
                 }
                 if live {
-                    validate_transfer_object(points, &value)?;
+                    validate_transfer_object(points, &value, profile)?;
                 } else {
                     // Preserve the inherited dynamic Symbol identity check on
                     // retired keys without making them retain object edges.

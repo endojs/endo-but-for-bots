@@ -792,7 +792,7 @@ pub(crate) fn validate_transfer(
             if total_bytes > MAX_ACTIVATION_NAME_BYTES {
                 return Err(corrupt("invalid for-in activation bytes in transfer"));
             }
-            validate_transfer_object(points, &cursor.object)?;
+            validate_transfer_object(points, &cursor.object, profile)?;
             validate_transfer_names(points, &cursor)?;
             // Slot, cursor, snapshot names, visited names and each reverse index.
             validated_points +=
@@ -809,6 +809,7 @@ pub(crate) fn validate_transfer(
 pub(super) fn validate_transfer_object(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     object: &Value,
+    profile: ScriptProfile,
 ) -> Result<(), StoreError> {
     use super::{compartment_key, object_key, promise::endowment_home_key, ObjectId};
 
@@ -819,7 +820,7 @@ pub(super) fn validate_transfer_object(
             let data = metadata(id)
                 .filter(|record| record.len() <= 25)
                 .ok_or_else(|| corrupt("missing or oversized object reference in transfer"))?;
-            Object::decode(data, true)?;
+            Object::decode(data, true, profile)?;
         }
         Value::Native(Native::ByteOut { identity, tag }) => {
             if metadata(identity) != Some(&[4]) {

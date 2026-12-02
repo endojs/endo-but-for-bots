@@ -15,15 +15,6 @@ const MAX_OUTPUT_BYTES: u32 = 65_536;
 const MAX_OUTPUT_RECORDS: u32 = 1_024;
 const MAX_INITIALIZER_STRING_UNITS: usize = 1 << 20;
 
-pub(super) fn error_name(kind: ErrorKind) -> &'static str {
-    match kind {
-        ErrorKind::TypeError => "TypeError",
-        ErrorKind::ReferenceError => "ReferenceError",
-        ErrorKind::RangeError => "RangeError",
-        ErrorKind::SyntaxError => "SyntaxError",
-    }
-}
-
 pub(super) fn is_key(key: &[u16], name: &str) -> bool {
     name.encode_utf16().eq(key.iter().copied())
 }
@@ -314,7 +305,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Native::ErrorConstructor(kind) | Native::ErrorPrototype(kind)
                 if is_key(key, "name") =>
             {
-                Value::from(error_name(kind))
+                Value::from(kind.name())
             }
             Native::ErrorPrototype(kind) if is_key(key, "constructor") => {
                 Value::Native(Native::ErrorConstructor(kind))
@@ -573,6 +564,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         self.check_native(*native)?;
         self.charge(1)?;
+        if self.profile.supports_native_errors() {
+            if let Some(kind) = native.error_constructor_kind() {
+                return self.construct_native_error(kind, &Value::Native(*native), args);
+            }
+        }
         match native {
             Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
                 let id = native.manifest_id().expect("manifest intrinsic");
@@ -860,6 +856,17 @@ impl<G: StoreGroup> Vm<'_, G> {
                         });
                     }
                     return self.construct_function(*id, new_target, args);
+                }
+                Value::Native(native)
+                    if self.profile.supports_native_errors()
+                        && native.error_constructor_kind().is_some() =>
+                {
+                    let kind = native.error_constructor_kind().expect("Error constructor");
+                    return self.with_call_depth(|vm| {
+                        vm.check_native(*native)?;
+                        vm.charge(1)?;
+                        vm.construct_native_error(kind, new_target, args)
+                    });
                 }
                 Value::Native(native) if native.manifest_id().is_some() => {
                     let id = native.manifest_id().expect("manifest intrinsic");

@@ -42,6 +42,7 @@ pub enum ScriptProfile {
     BoxedScalars = 23,
     DurableSet = 24,
     SetComposition = 25,
+    NativeErrors = 26,
 }
 
 impl ScriptProfile {
@@ -144,6 +145,9 @@ impl ScriptProfile {
     pub const fn supports_set_composition(self) -> bool {
         self.includes(Self::SetComposition)
     }
+    pub const fn supports_native_errors(self) -> bool {
+        self.includes(Self::NativeErrors)
+    }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_set_composition() {
@@ -200,6 +204,7 @@ impl ScriptProfile {
             Self::BoxedScalars => "pigiron-script-work-23",
             Self::DurableSet => "pigiron-script-work-24",
             Self::SetComposition => "pigiron-script-work-25",
+            Self::NativeErrors => "pigiron-script-work-26",
         }
     }
 }

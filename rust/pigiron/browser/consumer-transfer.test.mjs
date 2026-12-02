@@ -15,6 +15,8 @@ const profiles = {
   'consumer-invoke-bitwise': ['22', 'bitwise', 37],
   'consumer-invoke-boxed-scalars': ['23', 'boxed-scalars', 43],
   'consumer-invoke-durable-set': ['24', 'durable-set', 44],
+  'consumer-invoke-set-composition': ['25', 'set-composition', 45],
+  'consumer-invoke-native-errors': ['26', 'native-errors', 46],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];
