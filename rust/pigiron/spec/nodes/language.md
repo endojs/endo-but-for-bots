@@ -53,6 +53,8 @@ The [for-in registry](../registries/script-for-in.md) specifies strict synchrono
 enumeration, loop bindings and persistent cursor state for profile 11.
 The [boxed scalar registry](../registries/script-boxed-scalars.md) specifies
 Number and Boolean constructor, prototype and persistent wrapper behavior for profile 23.
+The [durable Set registry](../registries/script-durable-set.md) specifies profile 24
+construction, membership, iteration and persistence.
 
 ## Requirements
 
@@ -86,6 +88,11 @@ Number and Boolean constructor, prototype and persistent wrapper behavior for pr
   Apply the ECMAScript Map receiver checks, return values, and SameValueZero semantics in
   source record `ecma262-map`, including identity-based object and function keys.
   The persistence contract governs the storage representation and cold resolution of Map data.
+- **LANG-SET-1** — Provide the native Set constructor, iterable initialization,
+  standard methods, accessors and iterators using shared intrinsics.
+  Apply the receiver, SameValueZero, live traversal and return semantics of
+  `ecma262-set`. The [Set persistence contract](persistent-set.md) governs durable
+  state and point resolution. Profile 24 admits the core and defers composition.
 - **LANG-WEAK-1** — Provide WeakMap and WeakSet with ECMAScript receiver checks,
   key admissibility, identity comparison, and ephemeron semantics.
   The deterministic profile omits WeakRef and FinalizationRegistry and schedules no

@@ -2,7 +2,7 @@
 id: consumer-message-delivery
 kind: registry
 target: rust
-depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-boxed-scalars, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
+depends: [turn, heap, realm, aot, meter, store, store-authority, browser, script-exponentiation, script-bitwise, script-boxed-scalars, script-durable-set, script-async, script-promises, script-compartments, heap-point-records, fuel, promise-codec, promise-jobs, consumer-pin-codec]
 affects: [TURN-DELIVERY-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-PUBLISH-1, TURN-REPLAY-1, HEAP-ROOTS-1, HEAP-LAZY-1, HEAP-EXECUTION-1, REALM-CAPABILITY-1, REALM-REENTRY-1, AOT-RESTART-1, STORE-SNAPSHOT-1, STORE-COMMIT-1, STORE-FAILURE-1, STORE-COMPATIBILITY-1, STORE-POINT-LOOKUP-1, METER-SCHEDULE-1, METER-NATIVE-1, METER-RESOURCE-1, METER-BOUNDARY-1, METER-HOST-1, BROWSER-PARITY-1]
 ---
 
@@ -32,6 +32,7 @@ a compartment.
 | `21+consumer-invoke-1` | [Number Exponentiation (21)](script-exponentiation.md) | `pigiron-script-work-21` | `pigiron-script-work-21+consumer-invoke-1` |
 | `22+consumer-invoke-1` | [Number Bitwise (22)](script-bitwise.md) | `pigiron-script-work-22` | `pigiron-script-work-22+consumer-invoke-1` |
 | `23+consumer-invoke-1` | [Boxed Scalars (23)](script-boxed-scalars.md) | `pigiron-script-work-23` | `pigiron-script-work-23+consumer-invoke-1` |
+| `24+consumer-invoke-1` | [Durable Set (24)](script-durable-set.md) | `pigiron-script-work-24` | `pigiron-script-work-24+consumer-invoke-1` |
 
 The initial `NextHead` publishes the exact selected format with the lineage and issuance
 records described below.
@@ -337,6 +338,8 @@ original IDs, order and bytes.
 The native adapters support the profile 21, 22 and 23 formats.
 The profile 23 native test compares a suspended wrapper and bound method in a fresh
 SQLite process against the same execution on a continuously open store.
+The profile 24 acceptance case uses the same ingress to mutate a checkpointed Set
+and advance its saved iterator from a resumed job.
 
 The [native SQLite fixture](../../tests/consumer_sqlite.rs) retains the child's resolver,
 releases the guest references used for setup and resumes an await in a fresh process.
