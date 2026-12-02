@@ -537,6 +537,862 @@
       "detail": "Requires import.source to resolve a source-phase module object and checks its prototype chain against the harness’s AbstractModuleSource intrinsic."
     }
   },
+  "runtimeCompilationReviews": {
+    "test/annexB/built-ins/Function/createdynfn-html-close-comment-body.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function(\"\\n-->\")`."
+    },
+    "test/annexB/built-ins/Function/createdynfn-html-close-comment-params.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function(\"\\n-->\", \"\")`."
+    },
+    "test/annexB/built-ins/Function/createdynfn-html-open-comment-body.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function(\"<!--\")`."
+    },
+    "test/annexB/built-ins/Function/createdynfn-html-open-comment-params.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function(\"<!--\", \"\")`."
+    },
+    "test/annexB/built-ins/Function/createdynfn-no-line-terminator-html-close-comment-body.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function(\"-->\")`."
+    },
+    "test/annexB/built-ins/Function/createdynfn-no-line-terminator-html-close-comment-params.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects SyntaxError from parsing the source arguments in `Function(\"-->\", \"\")`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('a', 'a', 'return;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-2-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('a', 'a', 'return;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-3.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('eval', 'return;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-4-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('eval', 'return;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-5.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('a,a', 'return;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-6-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('a,a', 'return a;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-7-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `Function('arguments', 'return;')`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-8-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `new Function(\"baz\", \"qux\", \"baz\", \"return 0;\")`."
+    },
+    "test/built-ins/Function/15.3.2.1-11-9-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects successful dynamic compilation by `new Function(\"baz\", \"baz\", \"baz\", \"return 0;\")`."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects `new Function(body)` to propagate the thrown value `7` during Function argument coercion."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T10.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(null)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T11.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(undefined)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T12.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(void 0)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T13.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects SyntaxError from Function source assembly and parsing in `new Function({})`."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(body)` to create f, then checks `f(), 1` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T3.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(1)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T4.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(x)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T5.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(body)` to create f, then checks `f(), \"\\u0041\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T6.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(\"return true;\")` and expects the resulting function to return true."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T7.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(body)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T8.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects SyntaxError from Function source assembly and parsing in `new Function(body)`."
+    },
+    "test/built-ins/Function/S15.3.2.1_A1_T9.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(\"return arguments[0];\")` to create f, then checks `f(\"A\"), \"A\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A2_T1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `Function(\"arg1\", \"arg2\", \"arg3\", \"return arg1+arg2+arg3;\")` to create f, then checks `f(1, 2, 3), 6` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A2_T2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `Function(\"arg1, arg2\", \"arg3\", \"return arg1+arg2+arg3;\")` to create f, then checks `f(\"AB\", \"BA\", 1), \"ABBA1\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A2_T3.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `Function(\"arg1, arg2, arg3\", \"return arg1+arg2+arg3;\")` to create f, then checks `f(1, 1, \"ABBA\"), \"2ABBA\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A2_T4.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `Function(p, p, p, \"return arg1+arg2+arg3;\")` to create f, then checks `f(4, \"2\", \"QUESTION\"), \"42QUESTION\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A2_T5.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `Function(p + \",\" + p, p, \"return arg1+arg2+arg3;\")` to create f, then checks `f(\"\", 1, 2), \"12\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A2_T6.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `Function(p + \",\" + p + \",\" + p, \"return arg1+arg2+arg3;\")` to create f, then checks `f(\"\", 1, p), \"1arg4\"` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects `new Function(p, body)` to propagate the thrown value `1` during Function argument coercion."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T10.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects SyntaxError from Function source assembly and parsing in `new Function(p, body)`."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T11.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, void 0)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T12.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, undefined)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T13.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, null)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T14.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, body)` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T15.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(\"\", \"\")` to create f, then checks `f(), undefined` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, body)` to create f, then checks `f(42), 42` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T3.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects `new Function(p, body)` to propagate the thrown value `\"body\"` during Function argument coercion."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T4.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, body)` to create f, then checks `f(), 1.1` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T5.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(void 0, body)` to create f, then checks `f(), '\\u0041'` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T6.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects SyntaxError from Function source assembly and parsing in `new Function(null, body)`."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T7.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(p, body)` to create f, then checks `f(1), 1` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T8.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls `new Function(undefined, body)` to create f, then checks `f(), this` with assert.sameValue."
+    },
+    "test/built-ins/Function/S15.3.2.1_A3_T9.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Expects SyntaxError from Function source assembly and parsing in `new Function(p, body)`."
+    },
+    "test/built-ins/Function/StrictFunction_reservedwords_with.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects SyntaxError from parsing the source arguments in `new Function(\"'use strict'; with ({}) {}\")`."
+    },
+    "test/built-ins/Function/private-identifiers-not-empty.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The test expects SyntaxError from parsing the source arguments in `new Function(\"o.#f\")`."
+    },
+    "test/language/expressions/async-function/early-errors-expression-binding-identifier-eval.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The parse-negative source names an async function expression eval. There is no call to the intrinsic."
+    },
+    "test/language/expressions/async-generator/early-errors-expression-binding-identifier-eval.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The parse-negative source names an async generator expression eval. There is no call to the intrinsic."
+    },
+    "test/language/expressions/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super.x` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super[\"x\"]` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => new.target` in the lexical context of a class public field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super.x` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super[\"x\"]` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => arguments` must throw SyntaxError."
+    },
+    "test/language/expressions/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => new.target` in the lexical context of a class private field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/expressions/class/elements/derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class public field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/expressions/class/elements/nested-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/nested-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class public field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/expressions/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/nested-private-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-private-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-private-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-private-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/nested-private-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class private field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/expressions/class/elements/private-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/private-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/private-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/private-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/expressions/class/elements/private-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class private field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/expressions/function/name-eval-strict.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The parse-negative source names a strict function expression eval. There is no call to the intrinsic."
+    },
+    "test/language/expressions/object/properties-names-eval-arguments.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The method declared as eval on the object literal is called as o.eval() and returns 1."
+    },
+    "test/language/expressions/super/prop-dot-cls-val-from-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval inherits the class method’s home object so dot access to super.fromA and super.fromB returns a and b from the ancestor prototypes."
+    },
+    "test/language/expressions/super/prop-dot-obj-val-from-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval inherits the object literal method’s home object so dot access to super.fromA and super.fromB reads a and b from its linked prototypes."
+    },
+    "test/language/expressions/super/prop-expr-cls-val-from-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval inherits the class method’s home object so computed access to super[\"fromA\"] and super[\"fromB\"] returns a and b from the ancestor prototypes."
+    },
+    "test/language/expressions/super/prop-expr-obj-val-from-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval inherits the object literal method’s home object so computed access to super[\"fromA\"] and super[\"fromB\"] reads a and b from its linked prototypes."
+    },
+    "test/language/statements/async-function/early-errors-declaration-binding-identifier-eval.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The parse-negative source names an async function declaration eval. There is no call to the intrinsic."
+    },
+    "test/language/statements/class/definition/getters-restricted-ids.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "An instance getter named eval returns 1 and a static getter with the same name returns 3. They are ordinary class properties."
+    },
+    "test/language/statements/class/definition/methods-named-eval-arguments.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "Calls of the test-defined instance and static eval methods return 1 and 3 respectively."
+    },
+    "test/language/statements/class/definition/setters-restricted-ids.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "Assignments to instance and static setters named eval update x to 1 and 3 respectively."
+    },
+    "test/language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super.x` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/arrow-body-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super[\"x\"]` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `() => arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => new.target` in the lexical context of a class public field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super.x` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => super[\"x\"]` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-private-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `() => arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `() => new.target` in the lexical context of a class private field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/statements/class/elements/derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class public field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/statements/class/elements/nested-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/nested-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class public field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class public field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class public field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/statements/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/nested-private-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-private-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-private-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-private-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/nested-private-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class private field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/statements/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super.x` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/private-derived-cls-direct-eval-contains-superproperty-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `super[\"x\"]` in the lexical context of a class private field initializer. The assertion requires the eval body to execute."
+    },
+    "test/language/statements/class/elements/private-derived-cls-direct-eval-err-contains-supercall-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()[\"x\"]` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/private-derived-cls-direct-eval-err-contains-supercall-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super().x` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/private-derived-cls-direct-eval-err-contains-supercall.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `super()` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/private-direct-eval-err-contains-arguments.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Class construction invokes direct eval in the lexical context of a class private field initializer. Parsing `arguments` must throw SyntaxError and the eval body must leave executed false."
+    },
+    "test/language/statements/class/elements/private-direct-eval-err-contains-newtarget.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles `new.target` in the lexical context of a class private field initializer. The assertion requires execution and an undefined new.target value."
+    },
+    "test/language/statements/class/elements/private-field-visible-to-direct-eval-on-initializer.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class field initializer resolves `this.#m` using the lexical private field name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-field-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m` using the lexical private field name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-getter-visible-to-direct-eval-on-initializer.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class field initializer resolves `this.#m` using the lexical private getter name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-getter-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m` using the lexical private getter name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-method-visible-to-direct-eval-on-initializer.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class field initializer resolves `this.#m()` using the lexical private method name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-method-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m()` using the lexical private method name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-setter-visible-to-direct-eval-on-initializer.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class field initializer resolves `this.#m = 53` using the lexical private setter name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-setter-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m = v` using the lexical private setter name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-static-field-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m` using the lexical private static field name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-static-getter-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m` using the lexical private static getter name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-static-method-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m()` using the lexical private static method name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/private-static-setter-visible-to-direct-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval in a class method resolves `this.#m = \"Test262\"` using the lexical private static setter name declared in the enclosing class."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `this.#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-2.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `this.#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-3.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `this.#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-4.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `this.#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-5.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `new C().#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-6.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `new C().#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-7.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `obj.#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/class/elements/privatename-not-valid-eval-earlyerr-8.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must reject `this.#x` because #x is unavailable in the eval call’s lexical private environment. The executed flag stays false."
+    },
+    "test/language/statements/function/name-eval-strict.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The parse-negative source names a strict function declaration eval. There is no call to the intrinsic."
+    },
+    "test/language/statements/throw/S12.13_A2_T6.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The thrown object’s own eval method returns obj_eval through the catch binding. Its i property survives a second throw and catch."
+    },
+    "test/language/statements/try/S12.14_A18_T6.js#strict": {
+      "outcome": "unexecuted",
+      "detail": "The catch binding exposes the thrown object’s own eval method, and writing its i property through the binding updates the original object."
+    },
+    "test/staging/sm/PrivateName/read-private-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The call of A.g uses direct eval of this.#x to read the private field’s value of 14 from the outer method context."
+    },
+    "test/staging/sm/class/newTargetEval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Compares the result of direct eval of new.target to the caller’s constructor identity through nested eval and arrows. Indirect and top-level eval must reject the source."
+    },
+    "test/staging/sm/class/superPropEvalInsideArrow.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The returned arrow invokes direct eval of super.toString using its enclosing class method’s home object and returns Object.prototype.toString."
+    }
+  },
   "shards": {
     "arrow-development": [
       "test/language/expressions/arrow-function/params-duplicate.js#strict",

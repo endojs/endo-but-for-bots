@@ -222,10 +222,19 @@ const classify = (path, variant, metadata, proposed) => {
     );
   }
   if (/\b(?:eval|Function)\s*\(/u.test(body)) {
-    return {
-      outcome: 'unclassified',
-      reason: 'runtime-compilation-applicability-review',
-    };
+    const review = profile.runtimeCompilationReviews[`${path}#${variant}`];
+    if (review?.outcome === 'unexecuted') {
+      return {
+        outcome: review.outcome,
+        applicabilityDetail: review.detail,
+      };
+    }
+    return (
+      review ?? {
+        outcome: 'unclassified',
+        reason: 'runtime-compilation-applicability-review',
+      }
+    );
   }
   if (
     variant === 'raw' &&
