@@ -157,7 +157,12 @@ impl OwnProperty {
         })
     }
 
-    fn encode_data(value: &Value, writable: bool, enumerable: bool, configurable: bool) -> Vec<u8> {
+    pub(super) fn encode_data(
+        value: &Value,
+        writable: bool,
+        enumerable: bool,
+        configurable: bool,
+    ) -> Vec<u8> {
         let data = encode_value(value);
         if writable && enumerable && configurable {
             return data;
@@ -226,6 +231,16 @@ fn decode_accessor(
         Value::Native(native) if native.is_callable(profile) => Ok(Some(value)),
         _ => Err(corrupt("property accessor is not callable")),
     }
+}
+
+pub(super) fn prototype_override_change(id: ObjectId, prototype: &Value) -> Change {
+    let record = match prototype {
+        Value::Native(native) => native
+            .intrinsic_identity()
+            .map_or_else(|| encode_value(prototype), encode_intrinsic_reference),
+        _ => encode_value(prototype),
+    };
+    Change::Put(object_key(id, PROTOTYPE_PREFIX), record)
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
@@ -554,13 +569,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<(), StoreError> {
         self.kind(id)?;
         self.check_prototype(id, prototype)?;
-        let record = match prototype {
-            Value::Native(native) => native
-                .intrinsic_identity()
-                .map_or_else(|| encode_value(prototype), encode_intrinsic_reference),
-            _ => encode_value(prototype),
-        };
-        self.stage(&[Change::Put(object_key(id, PROTOTYPE_PREFIX), record)])
+        self.stage(&[prototype_override_change(id, prototype)])
     }
 
     pub(crate) fn clear_prototype_override(&mut self, id: ObjectId) -> Result<(), StoreError> {
@@ -837,7 +846,13 @@ impl<G: StoreGroup> Heap<'_, G> {
                 if current.is_none() {
                     self.index_new_property(id, &key, &mut changes)?;
                 }
-                self.push_own_property(&mut changes, key, record, descriptor.enumerable);
+                push_own_property(
+                    self.script_profile(),
+                    &mut changes,
+                    key,
+                    record,
+                    descriptor.enumerable,
+                );
                 changes.extend(extra);
                 self.stage(&changes)?;
                 Ok(true)
@@ -865,24 +880,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         if self.is_bindings_format() && self.read_own_property(key.clone())?.is_none() {
             self.index_new_property(id, &key, &mut changes)?;
         }
-        self.push_own_property(&mut changes, key, record, enumerable);
+        push_own_property(self.script_profile(), &mut changes, key, record, enumerable);
         self.stage(&changes)
-    }
-
-    fn push_own_property(
-        &self,
-        changes: &mut Vec<Change>,
-        key: PointKey,
-        record: Vec<u8>,
-        enumerable: bool,
-    ) {
-        if self.script_profile().has_for_in() && key.key[0] == STRING_PROPERTY_PREFIX {
-            changes.push(Change::Put(
-                enumerable_key(key.clone()),
-                vec![u8::from(enumerable)],
-            ));
-        }
-        changes.push(Change::Put(key, record));
     }
 
     fn delete_own_property(&mut self, id: ObjectId, key: PointKey) -> Result<bool, StoreError> {
@@ -900,6 +899,22 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         Ok(true)
     }
+}
+
+pub(super) fn push_own_property(
+    profile: ScriptProfile,
+    changes: &mut Vec<Change>,
+    key: PointKey,
+    record: Vec<u8>,
+    enumerable: bool,
+) {
+    if profile.has_for_in() && key.key[0] == STRING_PROPERTY_PREFIX {
+        changes.push(Change::Put(
+            enumerable_key(key.clone()),
+            vec![u8::from(enumerable)],
+        ));
+    }
+    changes.push(Change::Put(key, record));
 }
 
 fn enumerable_key(mut key: PointKey) -> PointKey {

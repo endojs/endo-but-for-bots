@@ -7,6 +7,17 @@ const RECEIVER: u8 = 14;
 pub(super) const CONSTRUCTOR: u8 = 15;
 const VERSION: u8 = 1;
 
+pub(super) fn check_constructor_marker(
+    record: Option<&[u8]>,
+    is_function: impl FnOnce() -> Result<bool, StoreError>,
+) -> Result<bool, StoreError> {
+    match record {
+        None => Ok(false),
+        Some([VERSION]) if is_function()? => Ok(true),
+        _ => Err(corrupt("invalid compartment constructor marker")),
+    }
+}
+
 pub(crate) fn compartment_key(compartment: u64) -> PointKey {
     PointKey {
         space: Space::Root,
@@ -101,15 +112,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         if !self.is_bindings_format() {
             return Ok(false);
         }
-        match self
+        let record = self
             .group
-            .read_bounded(&object_key(constructor, CONSTRUCTOR), 1)?
-            .as_deref()
-        {
-            None => Ok(false),
-            Some([VERSION]) if self.kind(constructor)? == ObjectKind::Function => Ok(true),
-            _ => Err(corrupt("invalid compartment constructor marker")),
-        }
+            .read_bounded(&object_key(constructor, CONSTRUCTOR), 1)?;
+        check_constructor_marker(record.as_deref(), || {
+            Ok(self.kind(constructor)? == ObjectKind::Function)
+        })
     }
 }
 

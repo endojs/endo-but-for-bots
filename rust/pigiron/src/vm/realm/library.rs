@@ -60,6 +60,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 };
                 self.call(input, receiver, &values)
             }
+            "Function.prototype.bind" if self.profile.has_bound_functions() => {
+                self.bind_function(receiver, args)
+            }
             "Function.prototype.toString" => {
                 if !self.is_callable(receiver)? {
                     return Err(Stop::TYPE_ERROR);

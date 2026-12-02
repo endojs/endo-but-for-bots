@@ -149,10 +149,10 @@ pub(crate) fn validate_transfer(
     profile: crate::compiler::ScriptProfile,
 ) -> Result<(), StoreError> {
     use super::{
-        compartment::{compartment_key, CONSTRUCTOR},
+        compartment::compartment_key,
         decode_value_for_profile, object_key,
         promise::{endowment_home_key, value_key, MAX_VALUE_BYTES, VALUE_PREFIX},
-        Native, CONSTRUCTIBLE_CLOSURE_TAG,
+        transfer_is_callable, transfer_is_constructor, transfer_object, Native,
     };
 
     let metadata = |id| points.get(&object_key(id, 1)).map(Vec::as_slice);
@@ -165,11 +165,11 @@ pub(crate) fn validate_transfer(
             .filter(|record| record.len() <= MAX_VALUE_BYTES)
             .ok_or_else(|| corrupt("missing or oversized Promise capture in transfer"))?;
         let value = decode_value_for_profile(value, profile)?;
-        match value {
+        let object = match value {
             Value::Object(id) => {
                 let data = metadata(id)
                     .ok_or_else(|| corrupt("missing Promise capture object in transfer"))?;
-                Object::decode(data, true)?;
+                Some(transfer_object(data, profile)?)
             }
             Value::Native(Native::ByteOut { identity, tag }) if profile.has_promise_methods() => {
                 if metadata(identity) != Some(&[4]) {
@@ -192,36 +192,11 @@ pub(crate) fn validate_transfer(
                         "invalid Promise capture endowment compartment in transfer",
                     ));
                 }
+                None
             }
-            _ => {}
-        }
-        Ok(value)
-    };
-    let callable = |value| match value {
-        Value::Native(native) => native.is_callable(profile),
-        Value::Object(id) => matches!(
-            metadata(id),
-            Some([4 | OBJECT_TAG | CONSTRUCTIBLE_CLOSURE_TAG])
-        ),
-        _ => false,
-    };
-    let constructible = |value| match value {
-        Value::Object(id) => {
-            metadata(id) == Some(&[CONSTRUCTIBLE_CLOSURE_TAG])
-                || (metadata(id) == Some(&[4])
-                    && points.get(&object_key(id, CONSTRUCTOR)).map(Vec::as_slice) == Some(&[1]))
-        }
-        Value::Native(native) => {
-            matches!(
-                native,
-                Native::Promise | Native::Map | Native::Uint8Array | Native::ErrorConstructor(_)
-            ) || native.manifest_id().is_some_and(|id| {
-                profile.manifest().object(id).is_some_and(|object| {
-                    object.construct != pigiron_intrinsic_manifest::Dispatch::Absent
-                })
-            })
-        }
-        _ => false,
+            _ => None,
+        };
+        Ok((value, object))
     };
     for (key, record) in points {
         if key.space == Space::Heap
@@ -263,7 +238,16 @@ pub(crate) fn validate_transfer(
                     constructor,
                     ..
                 } => {
-                    if !callable(capture(callback)?) || !constructible(capture(constructor)?) {
+                    let (callback, callback_object) = capture(callback)?;
+                    let (constructor, constructor_object) = capture(constructor)?;
+                    if !transfer_is_callable(&callback, callback_object, profile)
+                        || !transfer_is_constructor(
+                            &constructor,
+                            constructor_object,
+                            points,
+                            profile,
+                        )?
+                    {
                         return Err(corrupt(
                             "invalid Promise finally wrapper captures in transfer",
                         ));
@@ -286,12 +270,12 @@ pub(crate) fn validate_transfer(
                 return Err(corrupt("invalid generic Promise capability in transfer"));
             }
             ObjectId::read(id)?;
-            let result = capture(ValueId(u64_record(&refs[..8])?))?;
-            let resolve = capture(ValueId(u64_record(&refs[8..16])?))?;
-            let reject = capture(ValueId(u64_record(&refs[16..])?))?;
+            let (result, _) = capture(ValueId(u64_record(&refs[..8])?))?;
+            let (resolve, resolve_object) = capture(ValueId(u64_record(&refs[8..16])?))?;
+            let (reject, reject_object) = capture(ValueId(u64_record(&refs[16..])?))?;
             if !matches!(result, Value::Object(_) | Value::Native(_))
-                || !callable(resolve)
-                || !callable(reject)
+                || !transfer_is_callable(&resolve, resolve_object, profile)
+                || !transfer_is_callable(&reject, reject_object, profile)
             {
                 return Err(corrupt(
                     "invalid generic Promise capability values in transfer",

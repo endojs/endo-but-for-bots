@@ -129,9 +129,12 @@ pub const PROMISE_METHODS_FORMAT: &str = "10";
 pub const FOR_IN_FORMAT: &str = "11";
 /// Checkpoint format for own-key reflection.
 pub const REFLECTION_KEYS_FORMAT: &str = "12";
+/// Checkpoint format for durable bound functions.
+pub const BOUND_FUNCTIONS_FORMAT: &str = "13";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(BOUND_FUNCTIONS_FORMAT) => BOUND_FUNCTIONS_FORMAT,
         Some(REFLECTION_KEYS_FORMAT) => REFLECTION_KEYS_FORMAT,
         Some(FOR_IN_FORMAT) => FOR_IN_FORMAT,
         Some(PROMISE_METHODS_FORMAT) => PROMISE_METHODS_FORMAT,
@@ -294,6 +297,11 @@ pub trait StoreGroup {
 
     /// Select own-key reflection at a fresh administrative safe point.
     fn enable_reflection_keys_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select bound-function records at a fresh administrative safe point.
+    fn enable_bound_functions_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

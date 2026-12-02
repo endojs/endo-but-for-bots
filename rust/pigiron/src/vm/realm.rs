@@ -175,6 +175,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Promise => self.realm_intrinsic("Promise.prototype"),
             ObjectKind::Error(kind) => Value::Native(Native::ErrorPrototype(kind)),
             ObjectKind::Function => {
+                if self.profile.has_bound_functions()
+                    && self.heap.bound_constructible(id)?.is_some()
+                {
+                    return Err(invalid_code("missing explicit bound function prototype"));
+                }
                 let is_async = if (self.profile.has_promise_methods()
                     && self.heap.is_finally_function(id)?)
                     || self.heap.is_compartment_constructor(id)?
@@ -205,7 +210,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         id: ObjectId,
         prototype: &Value,
     ) -> VmResult<()> {
-        if self.default_binding_prototype(id)? == *prototype {
+        let bound =
+            self.profile.has_bound_functions() && self.heap.bound_constructible(id)?.is_some();
+        if !bound && self.default_binding_prototype(id)? == *prototype {
             if self.heap.prototype_override(id)?.is_some() {
                 self.heap.clear_prototype_override(id)?;
             }
@@ -480,7 +487,19 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn ordinary_has_instance(&mut self, right: &Value, left: &Value) -> VmResult<bool> {
-        if !self.is_callable(right)? || !is_object(left) {
+        if !self.is_callable(right)? {
+            return Ok(false);
+        }
+        if self.profile.has_bound_functions() {
+            if let Value::Object(id) = right {
+                if let Some(constructible) = self.heap.bound_constructible(*id)? {
+                    return self.with_bound_target(*id, constructible, |vm, target| {
+                        vm.instance_of(left, target)
+                    });
+                }
+            }
+        }
+        if !is_object(left) {
             return Ok(false);
         }
         self.charge(1)?;

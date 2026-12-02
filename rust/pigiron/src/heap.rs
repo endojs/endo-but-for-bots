@@ -1,6 +1,7 @@
 //! Point-addressed guest records staged in the active checkpoint group.
 
 mod array_iterator;
+pub(crate) mod bound_function;
 mod bytes;
 mod compartment;
 pub(crate) mod continuation;
@@ -62,6 +63,7 @@ enum Object {
     Function,
     PromiseFinallyFunction,
     ConstructibleClosure,
+    BoundFunction { constructible: bool },
     Uint8Array(Uint8View),
     ArrayBuffer(u32),
     Promise,
@@ -78,9 +80,10 @@ impl Object {
             Self::Ordinary => ObjectKind::Ordinary,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
             Self::Array(_) => ObjectKind::Array,
-            Self::Function | Self::PromiseFinallyFunction | Self::ConstructibleClosure => {
-                ObjectKind::Function
-            }
+            Self::Function
+            | Self::PromiseFinallyFunction
+            | Self::ConstructibleClosure
+            | Self::BoundFunction { .. } => ObjectKind::Function,
             Self::Uint8Array(_) => ObjectKind::Uint8Array,
             Self::ArrayBuffer(_) => ObjectKind::ArrayBuffer,
             Self::Promise => ObjectKind::Promise,
@@ -105,6 +108,9 @@ impl Object {
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
             Self::ConstructibleClosure => vec![CONSTRUCTIBLE_CLOSURE_TAG],
+            Self::BoundFunction { constructible } => {
+                vec![bound_function::OBJECT_TAG, u8::from(constructible)]
+            }
             Self::PromiseFinallyFunction => vec![promise_finally::OBJECT_TAG],
             Self::Uint8Array(view) => {
                 let mut record = tagged(5, view.buffer.to_bytes());
@@ -139,6 +145,9 @@ impl Object {
             [3, rest @ ..] => Ok(Self::Array(u32_record(rest)?)),
             [4] => Ok(Self::Function),
             [CONSTRUCTIBLE_CLOSURE_TAG] => Ok(Self::ConstructibleClosure),
+            [bound_function::OBJECT_TAG, constructible @ (0 | 1)] => Ok(Self::BoundFunction {
+                constructible: *constructible == 1,
+            }),
             [promise_finally::OBJECT_TAG] => Ok(Self::PromiseFinallyFunction),
             [5, rest @ ..] if rest.len() == 16 => {
                 let buffer = ObjectId::read(&rest[..8])?;
@@ -169,6 +178,56 @@ impl Object {
             _ => Err(corrupt("invalid object metadata")),
         }
     }
+}
+
+#[cfg(feature = "browser-cli")]
+fn transfer_object(
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<Object, StoreError> {
+    let object = Object::decode(record, true)?;
+    if matches!(object, Object::BoundFunction { .. }) && !profile.has_bound_functions() {
+        return Err(corrupt("bound function requires checkpoint format 13"));
+    }
+    Ok(object)
+}
+
+#[cfg(feature = "browser-cli")]
+fn transfer_is_callable(
+    value: &Value,
+    object: Option<Object>,
+    profile: crate::compiler::ScriptProfile,
+) -> bool {
+    match value {
+        Value::Native(native) => native.is_callable(profile),
+        Value::Object(_) => object.is_some_and(|object| object.kind() == ObjectKind::Function),
+        _ => false,
+    }
+}
+
+#[cfg(feature = "browser-cli")]
+fn transfer_is_constructor(
+    value: &Value,
+    object: Option<Object>,
+    points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
+    profile: crate::compiler::ScriptProfile,
+) -> Result<bool, StoreError> {
+    Ok(match (value, object) {
+        (Value::Object(_), Some(Object::BoundFunction { constructible })) => constructible,
+        (Value::Object(id), Some(object)) if object.kind() == ObjectKind::Function => {
+            compartment::check_constructor_marker(
+                points
+                    .get(&object_key(*id, compartment::CONSTRUCTOR))
+                    .map(Vec::as_slice),
+                || Ok(true),
+            )? || matches!(object, Object::ConstructibleClosure)
+        }
+        (Value::Native(native), _) => native
+            .intrinsic_identity()
+            .and_then(|id| profile.manifest().object(id))
+            .is_some_and(|object| object.construct != crate::realm_manifest::Dispatch::Absent),
+        _ => false,
+    })
 }
 
 /// Borrow a checkpoint group while doing point operations in one staging scope.
@@ -432,6 +491,11 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         ) && !self.script_profile().has_promise_methods()
         {
             return Err(corrupt("function metadata requires checkpoint format 10"));
+        }
+        if matches!(object, Object::BoundFunction { .. })
+            && !self.script_profile().has_bound_functions()
+        {
+            return Err(corrupt("bound function requires checkpoint format 13"));
         }
         Ok(object)
     }

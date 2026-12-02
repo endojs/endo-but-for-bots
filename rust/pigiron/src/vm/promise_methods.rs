@@ -88,9 +88,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             } => {
                 let callback = self.heap.promise_value(callback)?;
                 let constructor = self.heap.promise_value(constructor)?;
-                if !self.is_callable(&callback)?
-                    || !self.is_promise_capability_constructor(&constructor)?
-                {
+                if !self.is_callable(&callback)? || !self.is_constructor(&constructor)? {
                     return Err(invalid_code("invalid Promise finally wrapper captures"));
                 }
                 let cleanup = self.call(&Value::Undefined, &callback, &[])?;

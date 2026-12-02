@@ -1,3 +1,5 @@
+use pigiron_intrinsic_manifest as manifest;
+
 use crate::{
     heap::{ErrorKind, Native, ObjectId, ObjectKind, Value},
     store::{Output, StoreGroup},
@@ -512,6 +514,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
             if self.checked_kind(*id)? == ObjectKind::Function {
+                if self.profile.has_bound_functions() {
+                    if let Some(constructible) = self.heap.bound_constructible(*id)? {
+                        return self.dispatch_bound(*id, constructible, args, None);
+                    }
+                }
                 if self.profile.has_promise_methods() && self.heap.is_finally_function(*id)? {
                     return self.with_call_depth(|vm| {
                         vm.charge(1)?;
@@ -705,13 +712,78 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::from(text))
     }
 
+    pub(super) fn is_constructor(&mut self, constructor: &Value) -> VmResult<bool> {
+        match constructor {
+            Value::Native(native) => {
+                self.check_native(*native)?;
+                Ok(match native {
+                    Native::Promise
+                    | Native::Map
+                    | Native::Uint8Array
+                    | Native::ErrorConstructor(_) => true,
+                    Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
+                        self.manifest_descriptor(native.manifest_id().expect("manifest intrinsic"))?
+                            .construct
+                            != manifest::Dispatch::Absent
+                    }
+                    _ => false,
+                })
+            }
+            Value::Object(id) => {
+                if self.checked_kind(*id)? != ObjectKind::Function {
+                    return Ok(false);
+                }
+                if self.profile.has_bound_functions() {
+                    if let Some(constructible) = self.heap.bound_constructible(*id)? {
+                        return Ok(constructible);
+                    }
+                }
+                if self.profile.has_promise_methods() {
+                    return Ok(self.heap.is_compartment_constructor(*id)?
+                        || self.heap.is_constructible_guest_function(*id)?);
+                }
+                if self.heap.resolver_slots(*id)?.is_some()
+                    || self.heap.promise_callback(*id)?.is_some()
+                {
+                    return Ok(false);
+                }
+                if self.heap.is_compartment_constructor(*id)? {
+                    return Ok(true);
+                }
+                let closure = self.read_closure(*id)?;
+                let program = self.load_closure_program(closure.code)?;
+                let function = program
+                    .functions()
+                    .get((closure.function - 1) as usize)
+                    .ok_or_else(|| invalid_code("missing constructor body"))?;
+                Ok(!function.is_arrow && !function.is_async)
+            }
+            _ => Ok(false),
+        }
+    }
+
     pub(super) fn construct(&mut self, callee: &Value, args: &[Value]) -> VmResult<Value> {
+        self.construct_with_new_target(callee, callee, args)
+    }
+
+    pub(super) fn construct_with_new_target(
+        &mut self,
+        callee: &Value,
+        new_target: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
         if self.profile.has_bindings() {
             match callee {
                 Value::Object(id) => {
-                    if self.checked_kind(*id)? != ObjectKind::Function
-                        || (self.profile.has_promise_methods()
-                            && self.heap.is_finally_function(*id)?)
+                    if self.checked_kind(*id)? != ObjectKind::Function {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    if self.profile.has_bound_functions() {
+                        if let Some(constructible) = self.heap.bound_constructible(*id)? {
+                            return self.dispatch_bound(*id, constructible, args, Some(new_target));
+                        }
+                    }
+                    if (self.profile.has_promise_methods() && self.heap.is_finally_function(*id)?)
                         || self.heap.resolver_slots(*id)?.is_some()
                         || self.heap.promise_callback(*id)?.is_some()
                     {
@@ -723,7 +795,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                             vm.construct_compartment(args)
                         });
                     }
-                    return self.construct_function(*id, args);
+                    return self.construct_function(*id, new_target, args);
                 }
                 Value::Native(native) if native.manifest_id().is_some() => {
                     let id = native.manifest_id().expect("manifest intrinsic");

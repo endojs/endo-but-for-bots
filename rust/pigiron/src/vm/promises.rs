@@ -93,6 +93,13 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn callable_home(&mut self, value: &Value, fallback: CompartmentId) -> VmResult<CompartmentId> {
         match value {
             Value::Object(id) if self.checked_kind(*id)? == ObjectKind::Function => {
+                if self.profile.has_bound_functions() {
+                    if let Some(constructible) = self.heap.bound_constructible(*id)? {
+                        return self.with_bound_target(*id, constructible, |vm, target| {
+                            vm.callable_home(target, fallback)
+                        });
+                    }
+                }
                 if self.profile.has_promise_methods() {
                     if let Some(slots) = self.heap.finally_slots(*id)? {
                         return Ok(slots.home());
@@ -507,10 +514,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             species @ Value::Native(
                 Native::Promise | Native::Map | Native::Uint8Array | Native::ErrorConstructor(_),
             ) => Ok(species),
-            species
-                if self.profile.has_promise_methods()
-                    && self.is_promise_capability_constructor(&species)? =>
-            {
+            species if self.profile.has_promise_methods() && self.is_constructor(&species)? => {
                 Ok(species)
             }
             _ => Err(Stop::TYPE_ERROR),

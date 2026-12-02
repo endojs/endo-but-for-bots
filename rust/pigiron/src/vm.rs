@@ -2,6 +2,7 @@
 
 mod async_functions;
 mod bindings;
+mod bound_functions;
 mod closures;
 mod compartment;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
@@ -204,6 +205,20 @@ pub fn create_reflection_keys_compartment(
         compartment,
         endowments,
         ScriptProfile::ReflectionKeys,
+    )
+}
+
+/// Provision a compartment with durable bound functions.
+pub fn create_bound_functions_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::BoundFunctions,
     )
 }
 

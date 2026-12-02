@@ -11,9 +11,10 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_binding_pattern_compartment, create_for_in_compartment,
-        create_promise_methods_compartment, create_reflection_keys_compartment,
-        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
+        compartment_global, create_binding_pattern_compartment, create_bound_functions_compartment,
+        create_for_in_compartment, create_promise_methods_compartment,
+        create_reflection_keys_compartment, create_string_iterator_compartment, evaluate,
+        DeliveryProgress, Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -198,6 +199,9 @@ fn create_compartment(
             create_promise_methods_compartment(group, compartment, &[])
         }
         ScriptProfile::ForIn => create_for_in_compartment(group, compartment, &[]),
+        ScriptProfile::BoundFunctions => {
+            create_bound_functions_compartment(group, compartment, &[])
+        }
         ScriptProfile::ReflectionKeys => {
             create_reflection_keys_compartment(group, compartment, &[])
         }
@@ -218,6 +222,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(10) => ScriptProfile::PromiseMethods,
         Some(value) if value.as_u64() == Some(11) => ScriptProfile::ForIn,
         Some(value) if value.as_u64() == Some(12) => ScriptProfile::ReflectionKeys,
+        Some(value) if value.as_u64() == Some(13) => ScriptProfile::BoundFunctions,
         Some(_) => return Err(harness_error("unsupported Script profile")),
     };
 

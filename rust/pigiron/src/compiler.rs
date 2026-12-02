@@ -29,6 +29,7 @@ pub enum ScriptProfile {
     PromiseMethods = 10,
     ForIn = 11,
     ReflectionKeys = 12,
+    BoundFunctions = 13,
 }
 
 impl ScriptProfile {
@@ -81,6 +82,10 @@ impl ScriptProfile {
         self.includes(Self::ReflectionKeys)
     }
 
+    pub const fn has_bound_functions(self) -> bool {
+        self.includes(Self::BoundFunctions)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_reflection_keys() {
             crate::realm_manifest::RealmManifest::V6
@@ -111,6 +116,7 @@ impl ScriptProfile {
             Self::PromiseMethods => "pigiron-script-work-10",
             Self::ForIn => "pigiron-script-work-11",
             Self::ReflectionKeys => "pigiron-script-work-12",
+            Self::BoundFunctions => "pigiron-script-work-13",
         }
     }
 }

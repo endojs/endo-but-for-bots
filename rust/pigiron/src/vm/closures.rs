@@ -371,7 +371,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    pub(super) fn construct_function(&mut self, id: ObjectId, args: &[Value]) -> VmResult<Value> {
+    pub(super) fn construct_function(
+        &mut self,
+        id: ObjectId,
+        new_target: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
         let closure = self.read_closure(id)?;
         let program = self.load_closure_program(closure.code)?;
         let function = program
@@ -392,7 +397,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         self.charge(1)?;
         let prototype =
-            self.get_property_with_edges(&Value::Object(id), &super::key_units("prototype"), true)?;
+            self.get_property_with_edges(new_target, &super::key_units("prototype"), true)?;
         self.charge(1)?;
         let receiver = self.heap.allocate(ObjectKind::Ordinary)?;
         if matches!(prototype, Value::Object(_) | Value::Native(_))

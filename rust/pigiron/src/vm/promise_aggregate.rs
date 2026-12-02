@@ -1,6 +1,5 @@
 //! Static Promise methods for the iterator development profile.
 
-use pigiron_intrinsic_manifest as manifest;
 use pigiron_promise_jobs::{CallableId, CompartmentId, ValueId};
 
 use crate::{
@@ -35,7 +34,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 reject: Value::Object(pair.reject),
             });
         }
-        if !self.is_promise_capability_constructor(constructor)? {
+        if !self.is_constructor(constructor)? {
             return Err(Stop::TYPE_ERROR);
         }
         self.charge(1)?;
@@ -65,54 +64,6 @@ impl<G: StoreGroup> Vm<'_, G> {
             resolve,
             reject,
         })
-    }
-
-    pub(super) fn is_promise_capability_constructor(
-        &mut self,
-        constructor: &Value,
-    ) -> VmResult<bool> {
-        match constructor {
-            Value::Native(native) => {
-                self.check_native(*native)?;
-                Ok(match native {
-                    Native::Promise
-                    | Native::Map
-                    | Native::Uint8Array
-                    | Native::ErrorConstructor(_) => true,
-                    Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
-                        self.manifest_descriptor(native.manifest_id().expect("manifest intrinsic"))?
-                            .construct
-                            != manifest::Dispatch::Absent
-                    }
-                    _ => false,
-                })
-            }
-            Value::Object(id) => {
-                if self.checked_kind(*id)? != ObjectKind::Function {
-                    return Ok(false);
-                }
-                if self.profile.has_promise_methods() {
-                    return Ok(self.heap.is_compartment_constructor(*id)?
-                        || self.heap.is_constructible_guest_function(*id)?);
-                }
-                if self.heap.resolver_slots(*id)?.is_some()
-                    || self.heap.promise_callback(*id)?.is_some()
-                {
-                    return Ok(false);
-                }
-                if self.heap.is_compartment_constructor(*id)? {
-                    return Ok(true);
-                }
-                let closure = self.read_closure(*id)?;
-                let program = self.load_closure_program(closure.code)?;
-                let function = program
-                    .functions()
-                    .get((closure.function - 1) as usize)
-                    .ok_or_else(|| invalid_code("missing Promise capability constructor body"))?;
-                Ok(!function.is_arrow && !function.is_async)
-            }
-            _ => Ok(false),
-        }
     }
 
     fn allocate_promise_callback(&mut self, arity: u16) -> VmResult<ObjectId> {

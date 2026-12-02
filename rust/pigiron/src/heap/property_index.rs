@@ -299,6 +299,24 @@ impl Slot {
     }
 }
 
+/// Stage consecutive ordinals for a newly allocated object's first properties.
+pub(super) fn initial_index(id: ObjectId, keys: &[PointKey], changes: &mut Vec<Change>) {
+    let count = keys.len() as u64;
+    changes.push(Change::Put(
+        object_key(id, COUNT),
+        Index { count, next: count }.encode(),
+    ));
+    for (position, key) in (0u64..).zip(keys) {
+        let suffix = key_suffix(key);
+        let mut slot = position.to_be_bytes().to_vec();
+        slot.extend_from_slice(&suffix);
+        changes.extend([
+            Change::Put(slot_key(id, position), slot),
+            Change::Put(position_key(id, &suffix), position.to_be_bytes().to_vec()),
+        ]);
+    }
+}
+
 fn key_suffix(key: &PointKey) -> Vec<u8> {
     let mut suffix = vec![key.key[0]];
     suffix.extend_from_slice(&key.key[9..]);

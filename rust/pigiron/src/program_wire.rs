@@ -17,9 +17,9 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, FORMAT,
-    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, STRING_ITERATORS_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
+    EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -38,6 +38,7 @@ const MAP_ITERATION_HEADER: [u8; 12] = [1, 0, 7, 0, 1, 0, 0, 0, 127, 0, 0, 0];
 const BINDING_PATTERNS_HEADER: [u8; 12] = [1, 0, 8, 0, 1, 0, 0, 0, 255, 0, 0, 0];
 const STRING_ITERATORS_HEADER: [u8; 12] = [1, 0, 9, 0, 1, 0, 0, 0, 255, 1, 0, 0];
 const PROMISE_METHODS_HEADER: [u8; 12] = [1, 0, 10, 0, 1, 0, 0, 0, 255, 3, 0, 0];
+const BOUND_FUNCTIONS_HEADER: [u8; 12] = [1, 0, 13, 0, 1, 0, 0, 0, 255, 31, 0, 0];
 const REFLECTION_KEYS_HEADER: [u8; 12] = [1, 0, 12, 0, 1, 0, 0, 0, 255, 15, 0, 0];
 const FOR_IN_HEADER: [u8; 12] = [1, 0, 11, 0, 1, 0, 0, 0, 255, 7, 0, 0];
 const FORMALS_FLAG: u16 = 8;
@@ -66,6 +67,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         ITERATORS_FORMAT => ScriptProfile::Iterators,
         MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
         FOR_IN_FORMAT => ScriptProfile::ForIn,
+        BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
         REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
         PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
@@ -89,6 +91,9 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Bindings) => group.enable_bindings_format(),
         (ScriptProfile::Core, ScriptProfile::Iterators) => group.enable_iterators_format(),
         (ScriptProfile::Core, ScriptProfile::MapIteration) => group.enable_map_iteration_format(),
+        (ScriptProfile::Core, ScriptProfile::BoundFunctions) => {
+            group.enable_bound_functions_format()
+        }
         (ScriptProfile::Core, ScriptProfile::ReflectionKeys) => {
             group.enable_reflection_keys_format()
         }
@@ -120,6 +125,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
+        ScriptProfile::BoundFunctions => &BOUND_FUNCTIONS_HEADER,
     }
 }
 
@@ -528,6 +534,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
         header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
         header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
+        header if header == BOUND_FUNCTIONS_HEADER => ScriptProfile::BoundFunctions,
         header if header == REFLECTION_KEYS_HEADER => ScriptProfile::ReflectionKeys,
         header if header == FOR_IN_HEADER => ScriptProfile::ForIn,
         header if header == PROMISE_METHODS_HEADER => ScriptProfile::PromiseMethods,
@@ -1339,6 +1346,65 @@ mod tests {
             resolve_identity_for_profile(&mut group, &core.identity(), ScriptProfile::Promise),
             Err(ProgramError::Wire(WireError::Incompatible))
         ));
+    }
+
+    #[test]
+    fn reflection_and_bound_functions_keep_independent_artifacts_and_grants() {
+        let older = ScriptProfile::ReflectionKeys;
+        let newer = ScriptProfile::BoundFunctions;
+        let source = "function f() {} f.bind(null);";
+        let first = compile_artifact_for_profile(source, older).unwrap();
+        let second = compile_artifact_for_profile(source, newer).unwrap();
+        assert_ne!(first.source, second.source);
+        assert_ne!(first.identity(), second.identity());
+        assert_eq!(
+            &second.bytes()[8..20],
+            &[1, 0, 13, 0, 1, 0, 0, 0, 255, 31, 0, 0]
+        );
+
+        let mut bad_mask = second.bytes().to_vec();
+        bad_mask[17] = 15;
+        assert!(matches!(
+            load_artifact(&bad_mask),
+            Err(WireError::Incompatible)
+        ));
+
+        for (profile, admitted, other_profile, other, format) in [
+            (older, &first, newer, &second, REFLECTION_KEYS_FORMAT),
+            (newer, &second, older, &first, BOUND_FUNCTIONS_FORMAT),
+        ] {
+            let store = MemoryStore::new();
+            let mut group = store.begin(None).unwrap();
+            initialize_profile(&mut group, profile).unwrap();
+            assert!(matches!(
+                install_for_profile(&mut group, 1, other, profile),
+                Err(ProgramError::Wire(WireError::Incompatible))
+            ));
+            install_for_profile(&mut group, 1, admitted, profile).unwrap();
+            assert!(matches!(
+                group.commit(
+                    NextHead {
+                        revision: "ready".into(),
+                        format_version: format.into(),
+                        consumer: Vec::new(),
+                    },
+                    &[]
+                ),
+                Publication::Committed(_)
+            ));
+            let mut group = store.begin(Some("ready")).unwrap();
+            assert!(initialize_profile(&mut group, other_profile).is_err());
+            assert!(matches!(
+                resolve_for_profile(&mut group, 1, source, other_profile),
+                Err(ProgramError::Wire(WireError::Incompatible))
+            ));
+            assert_eq!(
+                resolve_for_profile(&mut group, 1, source, profile)
+                    .unwrap()
+                    .identity(),
+                Some(admitted.identity())
+            );
+        }
     }
 
     #[test]
