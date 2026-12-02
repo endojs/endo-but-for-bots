@@ -27,6 +27,8 @@ Omit `--shard` to attempt all selected variants for the target.
 Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to reproduce
 one case.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
+Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
+bindings, and formal parameters.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
 Invocation and corpus verification errors exit with status 2.
@@ -109,7 +111,7 @@ JSON
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime with Script execution profile 7 (indexed Map iteration).
+runtime with Script execution profile 8 (binding patterns).
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -149,11 +151,44 @@ cross-global setup with species semantics.
 
 | Run | Attempted | Passed | Unimplemented | Harness error |
 | --- | ---: | ---: | ---: | ---: |
+| Profile 8 native, full selection | 38,364 | 89 | 21,195 | 17,080 |
+| Profile 8 native and Chrome, each, `binding-pattern-development` | 19 | 2 | 6 | 11 |
 | Profile 7 native, full selection | 38,364 | 88 | 22,458 | 15,818 |
 | Profile 7 native and Chrome, each, `map-development` | 17 | 0 | 0 | 17 |
 | Profile 6 native with synchronous for-of, full selection | 38,364 | 88 | 22,458 | 15,818 |
 | Profile 6 native and Chrome, each, `language-development` | 18 | 2 | 3 | 13 |
 | Earlier profile 5 native and Chrome, each, `arrow-development` | 8 | 4 | 0 | 4 |
+
+The profile 8 release binaries were built from a working tree based on
+`169b57bb9d387eefaf7c1934acd8aba57b85424c` with uncommitted changes.
+The native executable SHA-256 was
+`ffa305a00a270ad2fa8c67ea1788023b173b167e3c3d20e3cf1e45abfea5eadf`.
+The `wasm32-wasip1` executable SHA-256 was
+`14af3b2559f3ebaff60364898cf97c4bc895795a22a65fba1ae24bad250c28c8`.
+The selector SHA-256 was
+`2c4368edab31d660fa3f5024ef876d7b392729e53d8981b178570653d71ab8e2`.
+The browser ran Google Chrome 158.0.8127.37 in headless mode.
+
+The profile 8 full native run tried the same 38,364 variants as profile 7.
+The single newly passing variant was
+`test/language/statements/async-function/early-errors-declaration-await-in-formals-default.js#strict`.
+It checks that an ordinary async function rejects an AwaitExpression in a formal default
+during parsing.
+Another 1,262 variants moved from unimplemented to the existing `sta.js` TypeError.
+Of the 6,553 selected variants tagged `destructuring-binding`, 1,136 reached that harness
+failure and 5,417 remained unimplemented.
+The full run recorded 17,034 instances of that harness failure, 44 source-limit cases, and
+two artifact-limit cases.
+
+All 19 binding-pattern cases were in the profile 7 native selection.
+Both adapters passed the same two parse negatives for a non-simple arrow or async arrow
+parameter list with a local strict directive.
+Profile 7 already passed both.
+Eleven cases moved from unimplemented to a TypeError in the unchanged upstream `sta.js`
+after the adapter evaluated upstream `assert.js`.
+Five parse negatives still lack a syntax error proven by the adapter.
+The remaining case includes generator and async generator formals, which require their
+own execution support.
 
 The profile 7 release binaries were built from a working tree based on
 `2ef463d6bab4716ac003197c6872546764de4942` with uncommitted changes.

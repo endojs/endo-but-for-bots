@@ -1404,6 +1404,27 @@
       "test/language/expressions/async-arrow-function/early-errors-arrow-formals-body-duplicate.js#strict",
       "test/language/expressions/async-arrow-function/name.js#strict"
     ],
+    "binding-pattern-development": [
+      "test/language/destructuring/binding/syntax/recursive-array-and-object-patterns.js#strict",
+      "test/language/destructuring/binding/syntax/destructuring-object-parameters-function-arguments-length.js#strict",
+      "test/language/statements/let/dstr/ary-ptrn-elem-id-init-exhausted.js#strict",
+      "test/language/statements/let/dstr/ary-ptrn-elem-id-iter-val-err.js#strict",
+      "test/language/statements/let/dstr/obj-ptrn-rest-skip-non-enumerable.js#strict",
+      "test/language/statements/let/dstr/ary-ptrn-rest-not-final-id.js#strict",
+      "test/language/statements/for-of/dstr/const-ary-ptrn-elem-id-init-exhausted.js#strict",
+      "test/language/statements/for-of/dstr/let-ary-init-iter-close.js#strict",
+      "test/language/statements/for-of/dstr/let-ary-ptrn-rest-not-final-id.js#strict",
+      "test/language/statements/try/dstr/ary-init-iter-close.js#strict",
+      "test/language/statements/try/dstr/obj-ptrn-rest-skip-non-enumerable.js#strict",
+      "test/language/statements/try/dstr/ary-ptrn-rest-not-final-id.js#strict",
+      "test/language/statements/function/dstr/dflt-ary-ptrn-elem-id-init-exhausted.js#strict",
+      "test/language/statements/function/dstr/ary-init-iter-close.js#strict",
+      "test/language/expressions/arrow-function/dstr/ary-init-iter-close.js#strict",
+      "test/language/expressions/arrow-function/dstr/ary-ptrn-rest-not-final-id.js#strict",
+      "test/language/expressions/arrow-function/array-destructuring-param-strict-body.js#strict",
+      "test/language/expressions/async-arrow-function/object-destructuring-param-strict-body.js#strict",
+      "test/language/statements/async-function/array-destructuring-param-strict-body.js#strict"
+    ],
     "map-development": [
       "test/built-ins/Map/map-iterable.js#strict",
       "test/built-ins/Map/prototype/Symbol.iterator.js#strict",

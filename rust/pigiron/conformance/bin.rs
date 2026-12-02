@@ -11,7 +11,7 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_map_iteration_compartment, evaluate, DeliveryProgress,
+        compartment_global, create_binding_pattern_compartment, evaluate, DeliveryProgress,
         Evaluation, GuestError,
     },
 };
@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use std::io::{self, Read};
 
 const COMPARTMENT: u64 = 1;
-const PROFILE: ScriptProfile = ScriptProfile::MapIteration;
+const PROFILE: ScriptProfile = ScriptProfile::BindingPatterns;
 const SCRIPT_FUEL: u64 = 1_000_000;
 
 fn harness_error(detail: impl std::fmt::Display) -> Value {
@@ -134,7 +134,7 @@ const PRINT_HOST: &str = r#"
 "#;
 
 fn install_print(group: &mut impl StoreGroup) -> Result<ObjectId, Value> {
-    create_map_iteration_compartment(group, PRINT_COMPARTMENT, &[]).map_err(harness_error)?;
+    create_binding_pattern_compartment(group, PRINT_COMPARTMENT, &[]).map_err(harness_error)?;
     let artifact = compile_artifact_for_profile(PRINT_HOST, PROFILE)
         .map_err(|error| harness_error(format!("print host compilation: {error:?}")))?;
     install_for_profile(group, PRINT_COMPARTMENT, &artifact, PROFILE)
@@ -190,7 +190,7 @@ fn run(request: &Value) -> Result<Value, Value> {
 
     let store = MemoryStore::new();
     let mut group = store.begin(None).map_err(harness_error)?;
-    create_map_iteration_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
+    create_binding_pattern_compartment(&mut group, COMPARTMENT, &[]).map_err(harness_error)?;
     let print_home = if request["async"].as_bool() == Some(true) {
         Some(install_print(&mut group)?)
     } else {
@@ -340,7 +340,7 @@ mod tests {
     fn runtime_throw_remains_observable_after_promise_jobs_drain() {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        create_map_iteration_compartment(&mut group, COMPARTMENT, &[]).unwrap();
+        create_binding_pattern_compartment(&mut group, COMPARTMENT, &[]).unwrap();
         let throwing = "
             let observed = 0;
             let p = new Promise(function (resolve) { resolve(7); });
@@ -379,6 +379,12 @@ mod tests {
             run(&json!({
                 "harness":harness,"source":"const { x } = { x: 1 };","negativePhase":"parse"
             })),
+            Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0}))
+        );
+        assert_eq!(
+            run(&json!({
+                "harness":harness,"source":"({ x } = { x: 1 });","negativePhase":"parse"
+            })),
             Err(json!({"status":"unimplemented"}))
         );
     }
@@ -397,8 +403,10 @@ mod tests {
         }
         for source in ["(x = 2) => x;", "({x}) => x;"] {
             assert_eq!(
-                run(&json!({"harness":[],"source":source,"negativePhase":"parse"})),
-                Err(json!({"status":"unimplemented"}))
+                run(
+                    &json!({"harness":["mustNotExecute()"],"source":source,"negativePhase":"parse"})
+                ),
+                Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0}))
             );
         }
         assert_eq!(
