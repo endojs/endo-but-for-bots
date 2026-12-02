@@ -15,9 +15,10 @@ use pigiron::{
         FOR_IN_FORMAT, GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT,
         GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
         NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
-        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
-        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
-        STRING_ITERATORS_FORMAT,
+        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
+        PROMISE_METHODS_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -30,11 +31,12 @@ use pigiron::{
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_object_methods_compartment,
-        create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_set_composition_compartment, create_spread_compartment,
-        create_string_iterator_compartment, initialize_consumer_for_profile, open_consumer,
-        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
-        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_object_rest_spread_compartment, create_promise_combinators_compartment,
+        create_promise_methods_compartment, create_set_composition_compartment,
+        create_spread_compartment, create_string_iterator_compartment,
+        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
+        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
+        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -391,6 +393,31 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const PROMISE_COMBINATORS: Fixture = Fixture {
+    profile: ScriptProfile::PromiseCombinators,
+    format: PROMISE_COMBINATORS_FORMAT,
+    setup: "
+        let finish, snapshots, caught;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const member = {};
+        member.self = member;
+        const failure = Promise.reject(member);
+        Promise.any([failure, gate.then(() => { throw member; })]).catch(e => { caught = e; });
+        (async function () {
+            snapshots = await Promise.allSettled([gate, failure]);
+            out(snapshots[0].status === 'fulfilled' && snapshots[1].status === 'rejected'
+                && snapshots[0].value === snapshots[1].reason ? 43 : 99);
+        })();
+        out(42);
+    ",
+    settle: "finish(member);",
+    verify: "
+        out(caught instanceof AggregateError && caught.errors.length === 2
+            && caught.errors[0] === caught.errors[1] && snapshots[0].value === member
+            && caught.errors[0].self === snapshots[1].reason ? 44 : 99);
+    ",
+};
+
 const GENERATORS: Fixture = Fixture {
     profile: ScriptProfile::Generators,
     format: GENERATORS_FORMAT,
@@ -580,6 +607,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::AggregateError => {
             create_aggregate_error_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::PromiseCombinators => {
+            create_promise_combinators_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::Generators => {
             create_generators_compartment(&mut group, COMPARTMENT, &endowments)
@@ -828,6 +858,19 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_COMBINATORS_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        const reason = {};
+        const failure = Promise.reject(reason);
+        const first = Promise.any([failure, gate]);
+        Promise.allSettled([failure, first]).then(rows => {
+            emit(new Uint8Array([rows[0].reason === reason && rows[1].value === 42
+                && rows[0].status === 'rejected' && rows[1].status === 'fulfilled' ? 49 : 99]));
+        });
+    }
+";
 const CONSUMER_CLEAR: &str = "reply = undefined;";
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
@@ -841,6 +884,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_AGGREGATE_SETUP,
             AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_aggregate_error_compartment,
+        ),
+        ScriptProfile::PromiseCombinators => (
+            CONSUMER_COMBINATORS_SETUP,
+            PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_promise_combinators_compartment,
         ),
         ScriptProfile::Generators => (
             CONSUMER_GENERATOR_SETUP,
@@ -1019,6 +1067,7 @@ fn main() {
         Some("native-errors") => &NATIVE_ERRORS,
         Some("aggregate-error") => &AGGREGATE_ERROR,
         Some("generators") => &GENERATORS,
+        Some("promise-combinators") => &PROMISE_COMBINATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -1029,7 +1078,8 @@ fn main() {
         | ScriptProfile::SetComposition
         | ScriptProfile::NativeErrors
         | ScriptProfile::AggregateError
-        | ScriptProfile::Generators => fixture.profile,
+        | ScriptProfile::Generators
+        | ScriptProfile::PromiseCombinators => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
@@ -1089,6 +1139,7 @@ fn main() {
                             | ScriptProfile::NativeErrors
                             | ScriptProfile::AggregateError
                             | ScriptProfile::Generators
+                            | ScriptProfile::PromiseCombinators
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -1199,6 +1250,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn promise_combinators_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &PROMISE_COMBINATORS,
+            "promise-combinators",
+            &[&[&[42]], &[&[8], &[43]], &[&[44]]],
         );
     }
 

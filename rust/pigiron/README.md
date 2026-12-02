@@ -476,6 +476,17 @@ its next output and work debits, and reject a mismatched consumer lineage.
 The [generator Test262 ledger](spec/registries/generator-test262.md) gives separate
 counts for official results and diagnostic runs of unchanged upstream test bodies.
 
+The [Promise combinator profile](spec/registries/script-promise-combinators.md) adds
+`Promise.any` and `Promise.allSettled`.
+The [native SQLite fixture](tests/promise_combinators_sqlite.rs) retains callbacks and
+pending results across process restarts and retries each resumed delivery after rollback.
+The [cold callback test](tests/promise_combinators_cost.rs) compares 1,024 and 8,192
+inputs for a result that still has outstanding inputs.
+The first `allSettled` callback read 34 records and used 13 credits at each size.
+Calling its opposing callback for the same input read 27 records, used nine credits
+and wrote no records. Every measured delivery had zero SQLite full-scan steps.
+Finishing an aggregate separately materializes its result in input order.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
