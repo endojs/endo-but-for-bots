@@ -306,6 +306,18 @@ The direct adapter controls use warm compartments.
 The repository's native class and SQLite gate independently exercises cold restore and
 continuation.
 
+### Native Rust suite
+
+At revision `1e47a108579f8adee82a94948711145815cc3f3a` the all-features
+native suite recorded 715 distinct passes and 17 ignored tests across runs.
+A SQLite fixture exhausted the available scratch storage while seeding its
+million-entry database.
+After reclaiming space, the same frozen native executable passed
+`cold_bound_map_lookup_reads_the_same_records_at_both_scales` in isolation.
+The doc-test target also passed.
+Run `cargo test --offline --locked -p pigiron --all-features -- --test-threads=1`
+on the frozen checkout to reproduce the suite.
+
 ### Replay
 
 The reports, adapter build log, comparison program and direct controls are in

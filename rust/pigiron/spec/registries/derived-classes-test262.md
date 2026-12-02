@@ -425,3 +425,12 @@ Reproduce these measurements from the repository root.
 ```sh
 cargo test --locked -p pigiron --features native-sqlite --test derived_classes_sqlite -- --nocapture
 ```
+
+The native checkpoint host built from the frozen source also ran the ordinary Script
+and retained-consumer transfer on SQLite.
+The ordinary fixture consumed 486 credits during setup, 373 during settlement and 185
+during verification.
+Repeating the run with one-credit-short setup and settlement attempts produced the
+same published state and ordered output after replay.
+The retained resolver emitted byte 63 using 959 credits in both the independently
+seeded SQLite control and the freshly imported SQLite store.

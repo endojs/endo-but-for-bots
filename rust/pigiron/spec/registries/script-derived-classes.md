@@ -8,7 +8,7 @@ affects: [DERIVEDCLASS-HERITAGE-1, DERIVEDCLASS-SUPER-1, DERIVEDCLASS-RECEIVER-1
 
 # Public derived class semantics
 
-## Planned Script row
+## Script profile
 
 | Profile | Wire | Goal | Checkpoint | Script schedule | Realm manifest |
 | --- | --- | --- | --- | --- | --- |
@@ -16,13 +16,14 @@ affects: [DERIVEDCLASS-HERITAGE-1, DERIVEDCLASS-SUPER-1, DERIVEDCLASS-RECEIVER-1
 | 34 with retained delivery | 2 | 1 | `34+consumer-invoke-1` | `pigiron-script-work-34+consumer-invoke-1` | `locked-realm-bootstrap-v15` |
 
 The 12 bytes after the wire magic are `02 00 22 00 01 00 00 00 00 00 00 00`.
-This row is staged. Admission, restart and transfer require exact row selection
+Admission, restart and transfer require exact row selection
 before decoding body sections or heap points.
 Keep the predecessor artifact and checkpoint formats, grants, schedules and
 outcomes independently valid under their existing rows.
 Use the [ABI registry](script-derived-class-abi.md) for function roles, private
 operands, point layouts, and numerical debits before emitting profile 34 artifacts.
-There is no profile 34 production admission or qualification evidence yet.
+The [native qualification record](derived-classes-test262.md) covers the implemented
+profile, official Test262 outcomes and cold SQLite restore.
 
 ## Grammar and definition
 
