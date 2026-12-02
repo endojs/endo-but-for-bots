@@ -30,7 +30,8 @@
   "files": {
     "Cargo.lock": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
     "Cargo.toml": "5d307bedf94db613ff17d5308554123ac6c1aedc20dc93a1a528355dc68d3264",
-    "check/checks.rs": "60bc9961e53eb1527dad4cf856e7903db9c4ace134e85907eaf363d844e7469a",
+    "check/adv-checkpoint-boundaries.rs": "8620d4975a7d70c12cae074b46acd4ca50d7d19222ebf6793bcbe0c736e02450",
+    "check/checks.rs": "b1fe59a87db82e1e4ef945906b6b2dec45e90a396bc48c195deedbb838e9ec10",
     "check/inputs.sha256": "9b932c82102b5b379707b8aa466abe86b0baefb46fc47dde13629de287a7e694",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "209ac68f3211c3596d4839a4a410b812db1ecd05534d968e020d19ac0b54a075"
@@ -38,5 +39,6 @@
   "generation": {
     "patches": 0,
     "changed": []
-  }
+  },
+  "regenerated": "Restore the original blind checks and port four Promise checkpoint mutation witnesses into a separate adversarial target"
 }

@@ -22,7 +22,9 @@
         "-vV"
       ],
       "unit": "promise-codec",
-      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db"
+      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+      "mountedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+      "mountedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620"
     },
     {
       "args": [
@@ -36,7 +38,9 @@
         "--frozen"
       ],
       "unit": "promise-codec",
-      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db"
+      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+      "mountedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+      "mountedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620"
     },
     {
       "args": [
@@ -48,7 +52,9 @@
         "--frozen"
       ],
       "unit": "promise-codec",
-      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db"
+      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+      "mountedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+      "mountedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620"
     },
     {
       "args": [
@@ -58,7 +64,11 @@
         "-vV"
       ],
       "unit": "promise-codec",
-      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db"
+      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+      "mountedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+      "mountedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620",
+      "mountedBlindChecksSha256": "b1fe59a87db82e1e4ef945906b6b2dec45e90a396bc48c195deedbb838e9ec10",
+      "mountedCheckpointBoundaryChecksSha256": "8620d4975a7d70c12cae074b46acd4ca50d7d19222ebf6793bcbe0c736e02450"
     },
     {
       "args": [
@@ -72,7 +82,11 @@
         "--frozen"
       ],
       "unit": "promise-codec",
-      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db"
+      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+      "mountedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+      "mountedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620",
+      "mountedBlindChecksSha256": "b1fe59a87db82e1e4ef945906b6b2dec45e90a396bc48c195deedbb838e9ec10",
+      "mountedCheckpointBoundaryChecksSha256": "8620d4975a7d70c12cae074b46acd4ca50d7d19222ebf6793bcbe0c736e02450"
     },
     {
       "args": [
@@ -81,13 +95,19 @@
         "cargo",
         "test",
         "--test",
+        "adv-checkpoint-boundaries",
+        "--test",
         "checks",
         "--no-run",
         "--message-format=json",
         "--frozen"
       ],
       "unit": "promise-codec",
-      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db"
+      "lockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+      "mountedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+      "mountedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620",
+      "mountedBlindChecksSha256": "b1fe59a87db82e1e4ef945906b6b2dec45e90a396bc48c195deedbb838e9ec10",
+      "mountedCheckpointBoundaryChecksSha256": "8620d4975a7d70c12cae074b46acd4ca50d7d19222ebf6793bcbe0c736e02450"
     }
   ],
   "specgraphResult": [
@@ -103,5 +123,10 @@
     "  pass   TRACE-3   traceability   citation IDs exist in the graph",
     "  pass   tests     cargo          15/15 passed",
     "check: 1 unit(s), 0 failed"
-  ]
+  ],
+  "reviewedPromiseJobsGraphLockSha256": "c47a8a3d41f4c9ac50e531eed3562464019f5f15f791d25c4b477509dc23139d",
+  "reviewedPromiseJobsSourceSha256": "155883396ca600493515017a77da973fae41c7719a2305f0ecdcede86f77f2f0",
+  "reviewedPromiseJobsCargoLockSha256": "2a0c65a0f4cb71bec5e02b83543e281011738dd9b9475b5eba10641ff51f6620",
+  "isolatedCargoLockSha256": "9e9752a37d7a41f75bb0a8c686e2a6256c10e845772ac4f0afaaa52b5dc032db",
+  "scopedRustGraphInputSha256": "e1c68466625bdd42e6c928fa594fbd9e1aeb4fc69e353826535a88302c424e9c"
 }

@@ -1,7 +1,7 @@
 {
   "implHash": "12711706f765419e47951687bf637f135948388a17bee3232598ac7bef1a21b8",
-  "checkHash": "2392aac76499e8a62847807555e40e7daaa342936f66b3f3bbcd41d3881c0a22",
-  "baselineMs": 1102,
+  "checkHash": "bb42aeb9fadaffa152aabeaa7ace779ca30933136dd675363abaad3ee1c28205",
+  "baselineMs": 1365,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -18,11 +18,11 @@
       "replacement": "self.len = end.saturating_sub(1);",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_state_values",
         "canonical_gate_values",
         "canonical_reaction_values",
-        "canonical_job_values",
-        "canonical_queue_values"
+        "canonical_job_values"
       ],
       "class": null,
       "note": "self.len = end.saturating_sub(1);"
@@ -36,11 +36,11 @@
       "replacement": "self.push(&word.to_le_bytes());",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_state_values",
         "canonical_reaction_values",
         "canonical_job_values",
-        "canonical_queue_values",
-        "reaction_job_compartment_and_completion_boundaries"
+        "canonical_queue_values"
       ],
       "class": null,
       "note": "self.push(&word.to_le_bytes());"
@@ -54,9 +54,9 @@
       "replacement": "None => { self.tag(0); self.word(0); },",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_reaction_values",
         "canonical_job_values",
-        "reaction_job_compartment_and_completion_boundaries",
         "reaction_layouts_and_tag_positions",
         "job_layouts_and_tag_positions"
       ],
@@ -72,11 +72,11 @@
       "replacement": "split_first_chunk().ok_or(DecodeError::InvalidTag)",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data",
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_state_values",
         "canonical_gate_values",
-        "canonical_reaction_values",
-        "canonical_job_values",
-        "canonical_queue_values"
+        "canonical_reaction_values"
       ],
       "class": null,
       "note": "split_first_chunk().ok_or(DecodeError::InvalidTag)"
@@ -90,11 +90,11 @@
       "replacement": "self.0 = rest.get(1..).unwrap_or(rest);",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data",
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_state_values",
         "canonical_gate_values",
-        "canonical_reaction_values",
-        "canonical_job_values",
-        "canonical_queue_values"
+        "canonical_reaction_values"
       ],
       "class": null,
       "note": "self.0 = rest.get(1..).unwrap_or(rest);"
@@ -108,11 +108,11 @@
       "replacement": "u64::from_le_bytes(self.take()?)",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_state_values",
         "canonical_reaction_values",
         "canonical_job_values",
-        "canonical_queue_values",
-        "reaction_job_compartment_and_completion_boundaries"
+        "canonical_queue_values"
       ],
       "class": null,
       "note": "u64::from_le_bytes(self.take()?)"
@@ -159,11 +159,11 @@
       "replacement": "if self.0.len() <= 1 {",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data",
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_state_values",
         "canonical_gate_values",
-        "canonical_reaction_values",
-        "canonical_job_values",
-        "canonical_queue_values"
+        "canonical_reaction_values"
       ],
       "class": null,
       "note": "if self.0.len() <= 1 {"
@@ -177,9 +177,9 @@
       "replacement": "if self.0.iter().all(|byte| *byte == 0) && self.0.len() != 1 {",
       "outcome": "killed",
       "killedBy": [
-        "canonical_decode_errors",
-        "queue_suffix_is_trailing_data",
-        "gate_rejection_work_is_independent_of_suffix_length"
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data",
+        "adv-checkpoint-boundaries::gate_rejection_work_is_independent_of_suffix_length",
+        "canonical_decode_errors"
       ],
       "class": null,
       "note": "if self.0.iter().all(|byte| *byte == 0) && self.0.len() != 1 {"
@@ -193,7 +193,7 @@
       "replacement": "if self.0.iter().fold(0u8, |acc, byte| acc ^ core::hint::black_box(*byte)) == 0 && self.0.is_empty() {",
       "outcome": "killed",
       "killedBy": [
-        "gate_rejection_work_is_independent_of_suffix_length"
+        "adv-checkpoint-boundaries::gate_rejection_work_is_independent_of_suffix_length"
       ],
       "class": null,
       "note": "Obsolete generic checksum scan of trailing bytes before rejecting them"
@@ -384,7 +384,7 @@
       "replacement": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {\n    if bytes.len() > 2 { return Err(DecodeError::TrailingBytes); }",
       "outcome": "killed",
       "killedBy": [
-        "invalid_gate_tag_precedes_trailing_bytes"
+        "adv-checkpoint-boundaries::invalid_gate_tag_precedes_trailing_bytes"
       ],
       "class": null,
       "note": "pub fn decode_resolver_gate(bytes: &[u8]) -> Result<ResolverGate, DecodeError> {\n    if bytes.len() > 2 { return Err(DecodeError::TrailingBytes); }"
@@ -398,8 +398,8 @@
       "replacement": "1..=2 => ResolverGate::Used,",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::invalid_gate_tag_precedes_trailing_bytes",
         "canonical_decode_errors",
-        "invalid_gate_tag_precedes_trailing_bytes",
         "arbitrary_state_gate_and_queue_words"
       ],
       "class": null,
@@ -414,8 +414,8 @@
       "replacement": "Ok(gate)",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::gate_rejection_work_is_independent_of_suffix_length",
         "canonical_gate_values",
-        "gate_rejection_work_is_independent_of_suffix_length",
         "arbitrary_state_gate_and_queue_words"
       ],
       "class": null,
@@ -491,9 +491,9 @@
       "replacement": "1 => Ok(ReactionAction::Resume(ContinuationId(reader.word()? ^ 1))),",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_reaction_values",
         "canonical_job_values",
-        "reaction_job_compartment_and_completion_boundaries",
         "reaction_layouts_and_tag_positions",
         "job_layouts_and_tag_positions"
       ],
@@ -568,7 +568,7 @@
       "replacement": "bytes.word(if matches!(job.kind, JobKind::Reaction { .. }) { job.compartment.0.max(1) } else { job.compartment.0 });",
       "outcome": "killed",
       "killedBy": [
-        "reaction_job_compartment_and_completion_boundaries"
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries"
       ],
       "class": null,
       "note": "Implicit default compartment only on reaction jobs"
@@ -596,8 +596,8 @@
       "replacement": "Completion::Reject(value) => (0, value),",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_job_values",
-        "reaction_job_compartment_and_completion_boundaries",
         "job_layouts_and_tag_positions"
       ],
       "class": null,
@@ -612,7 +612,7 @@
       "replacement": "bytes.word(value.0.max(1));",
       "outcome": "killed",
       "killedBy": [
-        "reaction_job_compartment_and_completion_boundaries",
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "job_layouts_and_tag_positions"
       ],
       "class": null,
@@ -627,7 +627,7 @@
       "replacement": "bytes.word(if value.0 == u64::MAX { 0 } else { value.0 });",
       "outcome": "killed",
       "killedBy": [
-        "reaction_job_compartment_and_completion_boundaries"
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries"
       ],
       "class": null,
       "note": "Accidental use of all-ones sentinel for job completion value"
@@ -714,8 +714,8 @@
       "replacement": "0 => Completion::Reject(ValueId(reader.word()?)),",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries",
         "canonical_job_values",
-        "reaction_job_compartment_and_completion_boundaries",
         "job_layouts_and_tag_positions"
       ],
       "class": null,
@@ -730,7 +730,7 @@
       "replacement": "1 => Completion::Reject(ValueId(reader.word()?.min(u64::MAX - 1))),",
       "outcome": "killed",
       "killedBy": [
-        "reaction_job_compartment_and_completion_boundaries"
+        "adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries"
       ],
       "class": null,
       "note": "Reserve all-ones sentinel in rejected job completion"
@@ -787,7 +787,7 @@
       "replacement": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {\n    if bytes.get(16..).is_some_and(|rest| rest.starts_with(&[0, 0])) { return Err(DecodeError::InvalidTag); }",
       "outcome": "killed",
       "killedBy": [
-        "queue_suffix_is_trailing_data"
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data"
       ],
       "class": null,
       "note": "pub fn decode_job_queue(bytes: &[u8]) -> Result<JobQueue, DecodeError> {\n    if bytes.get(16..).is_some_and(|rest| rest.starts_with(&[0, 0])) { return Err(DecodeError::InvalidTag); }"
@@ -801,8 +801,8 @@
       "replacement": "count: reader.word()?.min(1 << 63),\n    };",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data",
         "canonical_queue_values",
-        "queue_suffix_is_trailing_data",
         "arbitrary_state_gate_and_queue_words"
       ],
       "class": null,
@@ -817,8 +817,8 @@
       "replacement": "    if queue.count == 0 { reader.finish(JobQueue { head: 0, ..queue }) } else { reader.finish(queue) }",
       "outcome": "killed",
       "killedBy": [
+        "adv-checkpoint-boundaries::queue_suffix_is_trailing_data",
         "canonical_queue_values",
-        "queue_suffix_is_trailing_data",
         "arbitrary_state_gate_and_queue_words"
       ],
       "class": null,

@@ -1,8 +1,5 @@
 #![forbid(unsafe_code)]
 
-use std::hint::black_box;
-use std::time::{Duration, Instant};
-
 use pigiron_promise_codec::{
     decode_job, decode_job_queue, decode_promise_state, decode_reaction, decode_resolver_gate,
     encode_job, encode_job_queue, encode_promise_state, encode_reaction, encode_resolver_gate,
@@ -251,88 +248,6 @@ fn canonical_decode_errors() -> Result<(), &'static str> {
     long.resize(long.len() + 65_536, 0);
     verify(decode_job(&long) == Err(DecodeError::TrailingBytes))?;
     Ok(())
-}
-
-// check: PROMISE-CODEC-DECODE-1, PROMISE-CODEC-STATE-1
-#[test]
-fn invalid_gate_tag_precedes_trailing_bytes() -> Result<(), &'static str> {
-    for tag in [2, u8::MAX] {
-        for suffix in [0, 1, 2, u8::MAX] {
-            let bytes = [tag, suffix, 0, u8::MAX];
-            for len in 1..=bytes.len() {
-                verify(decode_resolver_gate(&bytes[..len]) == Err(DecodeError::InvalidTag))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-// check: PROMISE-CODEC-DECODE-1, PROMISE-CODEC-QUEUE-1
-#[test]
-fn queue_suffix_is_trailing_data() -> Result<(), &'static str> {
-    for (head, count) in [(0, 0), (0, u64::MAX), (u64::MAX, 0), (u64::MAX, u64::MAX)] {
-        let mut bytes = [0; 20];
-        bytes[..8].copy_from_slice(&head.to_be_bytes());
-        bytes[8..16].copy_from_slice(&count.to_be_bytes());
-        verify(decode_job_queue(&bytes[..15]) == Err(DecodeError::Truncated))?;
-        verify(decode_job_queue(&bytes[..16]) == Ok(queue(head, count)))?;
-        for suffix in [0, 1, 2, u8::MAX] {
-            bytes[16..].fill(suffix);
-            for len in 17..=bytes.len() {
-                verify(decode_job_queue(&bytes[..len]) == Err(DecodeError::TrailingBytes))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-// check: PROMISE-CODEC-JOB-1, PROMISE-CODEC-QUEUE-1, PROMISE-CODEC-DECODE-1
-#[test]
-fn reaction_job_compartment_and_completion_boundaries() -> Result<(), &'static str> {
-    for (compartment, compartment_hex) in [(0, "0000000000000000"), (C, "ffffffffffffffff")] {
-        for (value, value_hex) in [(0, "0000000000000000"), (C, "ffffffffffffffff")] {
-            for (tag, completion) in [("00", fulfill(value)), ("01", reject(value))] {
-                let record = job(compartment, None, reaction_job(resume(1), completion));
-                let hex = format!("00{compartment_hex}00010000000000000001{tag}{value_hex}");
-                job_case(record, &hex)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn gate_rejection_time(bytes: &[u8]) -> Result<Duration, &'static str> {
-    let start = Instant::now();
-    for _ in 0..64 {
-        verify(
-            black_box(decode_resolver_gate(black_box(bytes))) == Err(DecodeError::TrailingBytes),
-        )?;
-    }
-    Ok(start.elapsed())
-}
-
-// check: PROMISE-CODEC-DECODE-1, PROMISE-CODEC-WORK-1
-#[test]
-fn gate_rejection_work_is_independent_of_suffix_length() -> Result<(), &'static str> {
-    let short = [0; 64];
-    let long = vec![0; 1024 * 1024];
-    gate_rejection_time(&short)?;
-    gate_rejection_time(&long)?;
-    // Compare equal call counts on inputs whose lengths differ by 16,384×. Alternate
-    // order and use the median ratio so isolated scheduling delays do not decide the result.
-    let mut ratios = [0.0; 7];
-    for (index, ratio) in ratios.iter_mut().enumerate() {
-        let (small, large) = if index % 2 == 0 {
-            (gate_rejection_time(&short)?, gate_rejection_time(&long)?)
-        } else {
-            let large = gate_rejection_time(&long)?;
-            (gate_rejection_time(&short)?, large)
-        };
-        // Give batches near clock resolution a conservative comparison baseline.
-        *ratio = large.as_secs_f64() / small.max(Duration::from_micros(2)).as_secs_f64();
-    }
-    ratios.sort_by(f64::total_cmp);
-    verify(ratios[ratios.len() / 2] <= 32.0)
 }
 
 fn next_word(seed: &mut u64) -> u64 {

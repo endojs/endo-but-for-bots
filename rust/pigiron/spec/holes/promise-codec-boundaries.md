@@ -18,7 +18,17 @@ The sixth performed a linear scan of the unused suffix while returning the expec
 
 ## Resolution
 
-Four new checks exercise the error precedence, exact identities and bounded suffix work.
+The standalone witness results record the first adversarial run.
+The four permanent regression checks are in
+[adv-checkpoint-boundaries.rs](../../gen/promise-codec/check/adv-checkpoint-boundaries.rs).
+
+| Cargo check | Original survivors killed |
+| --- | --- |
+| `adv-checkpoint-boundaries::invalid_gate_tag_precedes_trailing_bytes` | S41 |
+| `adv-checkpoint-boundaries::queue_suffix_is_trailing_data` | S49 |
+| `adv-checkpoint-boundaries::reaction_job_compartment_and_completion_boundaries` | S51, S52, S53 |
+| `adv-checkpoint-boundaries::gate_rejection_work_is_independent_of_suffix_length` | S50 |
+
 The work check compares batches of identical native calls on short and long inputs.
 Timing detects the injected full scan. The fixed-width parsing paths provide the evidence
 for the byte bound, including on inputs longer than either timed fixture.
