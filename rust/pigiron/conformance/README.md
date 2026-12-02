@@ -250,6 +250,76 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 17 Exact Math
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 272 | 18,670 | 19,422 | 123.33 s | 1 |
+| `exact-math-development` | 137 | 0 | 0 | 137 | 3.37 s | 1 |
+
+All 103,719 case rows and adapter replies match the profile 16 native report.
+The 272 full passes remain parse-negative SyntaxError cases.
+The focused shard selects all strict variants in the 13 installed method and eight
+constant directories, the three Math root cases, and the ordinary
+`Object.defineProperty/15.2.3.6-4-58.js` descriptor case.
+All 137 shard rows match their full run rows.
+The original `assert.js` completed and `sta.js` threw TypeError before the test body
+or any prescribed include in every shard case.
+No selection rule or release denominator changed.
+The native release conformance gate remains unsatisfied.
+
+At the corpus pin, all five `f16round` cases carry the `Float16Array` feature tag.
+The files exercise `Math.f16round` and do not construct a Float16Array.
+Three use `propertyHelper.js`, one uses `isConstructor.js` with its
+`Reflect.construct` dependency, and `value-conversion.js` uses the 56-value
+`byteConversionValues.js` dataset and `Array.prototype.forEach`.
+The shard retains all five cases and the frozen descriptor cases.
+
+Separate native diagnostics omitted `sta.js` to locate later blockers.
+In profile 16, the original `propertyHelper.js` prefix failed at its eager
+`Math.max` capture. In profile 17, the same prefix succeeds through that capture
+and first fails at the missing `Function` global on the join-uncurrying line.
+A temporary diagnostic Function prototype binding allowed the original helper to
+initialize. The ordinary descriptor body then hit the missing `Array.isArray`
+dependency and completed only after that captured dependency was supplied.
+The original float conversion data initializes in profile 17, and the original
+body completes after supplying an own `forEach` loop for the data Array.
+These diagnostics contribute zero official passes.
+
+The bundle at `/private/tmp/pigiron-math-native.HF5tFL` contains the archived build inputs,
+a file hash manifest, read-only native executable, both reports, exact comparison,
+and diagnostic requests and replies. It captures the working tree based on
+`3c2f546112ff4e5628151d561387622faf267459`.
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+Both reports used selector SHA-256
+`44c9ff8c98b93aeeb035eafb438fb8d816fb461314ff298b9a283c96d66b5b9b` and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `22a6e8694f54553d4dc0473975ad46b0c57d46c16931e1d150d68f0556c26a4a` |
+| `source.sha256` | `b2dbd29c57b9969486cdbd392b3cb709418982b93a28e0288aa3b8ea05adecba` |
+| `native` | `c77cccee36d066e9e5b6033d9b398877a6b1f6cb05103d3dd422dbc44c4350b9` |
+| `full-native.json` | `264ceb0fa79d1ad778700873cc190abb5aff5552a492234130fd6ef2cd765742` |
+| `shard-native.json` | `b48d4b8db1e54486480dda26fb93f03426aadbb12b1f1eca351a89286016c720` |
+| `profile16-to-17.json` | `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570` |
+
+From the extracted archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile17-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 17 \
+  --shard exact-math-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 17 \
+  --report "$run/full-native.json"
+```
+
 ### Profile 16 object methods
 
 | Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
