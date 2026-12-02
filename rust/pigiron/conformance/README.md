@@ -250,6 +250,74 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 18 Array methods
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 272 | 18,670 | 19,422 | 118.09 s | 1 |
+| `array-methods-development` | 263 | 0 | 5 | 258 | 4.32 s | 1 |
+
+All 103,719 case rows and adapter replies match the profile 17 native report.
+The 272 full passes remain parse-negative SyntaxError cases.
+The shard selects 29 `Array.isArray`, 186 `forEach`, 23 `push`, and 23 `pop` cases, plus
+the ordinary `Object.defineProperty/15.2.3.6-4-58.js` descriptor case and the
+`Math/f16round/value-conversion.js` case.
+It preserves the existing frozen-primordial exclusion for
+`test/built-ins/Array/prototype/push/length.js#strict`.
+All attempted shard rows match their full profile 18 rows.
+
+The original `assert.js` completed and the original `sta.js` threw TypeError before the
+test body or any prescribed include in 258 cases.
+Five cases stopped during source compilation.
+Under `test/built-ins/Array/prototype/`, these are `pop/clamps-to-integer-limit.js`,
+`pop/length-near-integer-limit.js`, `push/clamps-to-integer-limit.js`,
+`push/length-near-integer-limit.js`, and `push/throws-if-integer-limit-exceeded.js`.
+Each contains exponentiation. Source-only diagnostics compile each after substituting
+an exact literal for `2 ** 53`.
+The official suite retains the original sources and release denominator.
+The native release conformance gate remains unsatisfied.
+
+In separate diagnostics, omitting `sta.js` let the original f16round data and 56-value body
+complete on profile 18 with the installed `forEach`.
+The original property helper still fails on the missing `Function` global.
+With a temporary Function prototype binding and `sta.js` omitted, its unchanged
+ordinary descriptor body completes using the installed `Array.isArray`.
+Both diagnostic bodies throw TypeError with the same diagnostic inputs on profile 17.
+These probes contribute zero official passes.
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-array-methods-native.jUy4j7` contains the archived source based on
+`4b7b27069a4ed182f862b0b2a4afeb4fe865d373`, input file digests, executable, reports, exact comparison,
+and diagnostic requests and replies.
+Both reports used selector SHA-256
+`b25ee537e28194a440b23c6b06006b09855784676ee34ebb1ab6b23c4df1ee69` and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `262b910227a608b6830e69fc902b7879ff05096912a2de0fdf751b42f9ffe6a4` |
+| `source.sha256` | `c969b424c714f85515a2cc6dfa253409e6b02755f66f1cf260ba7a0c3949adda` |
+| `native` | `f97ff6d0127a8da255d8e324fa1ff83e9575f78c15d44ff413c3df9db19bfada` |
+| `full-native.json` | `52454a47830ceffa8b63d9bc1d976ef8657f5a4f5b8a510cc19e599ebea72270` |
+| `shard-native.json` | `afb24afce1c2429a9f1eeca02f08ca8b493debf60fc0d3e9e3f49a28f469c894` |
+| `profile17-to-18.json` | `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570` |
+
+From the extracted archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile18-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 18 \
+  --shard array-methods-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 18 \
+  --report "$run/full-native.json"
+```
+
 ### Profile 17 Exact Math
 
 | Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
