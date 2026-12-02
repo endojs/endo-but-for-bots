@@ -5,6 +5,10 @@ denominator under the [locked Realm profile](../spec/decisions/realm-capabilitie
 The runner uses the official, pinned tests and harness sources from
 [TC39 Test262](https://github.com/tc39/test262/tree/380d42b73e4b386bdd4364655ca130b03c3ba735).
 
+Run the native Rust binary first for guest behavior, fuel, and the selected Test262
+corpus. Use native SQLite tests for persistence and restart. Follow those checks with
+focused Wasm tests for browser host imports, IndexedDB and cross-target transfers.
+
 ## Run the inventory and development shard
 
 Use the repository's Node and Yarn dependencies.
@@ -31,6 +35,8 @@ Use `--shard binding-pattern-development` for declarations, synchronous for-of h
 bindings, and formal parameters.
 Use `--shard string-iterator-development --script-profile 9` for the String iterator
 factory, prototype, and synchronous for-of cases, including the assignment-head control.
+Use `--shard reflection-keys-development --script-profile 12` for the two Object
+methods and the selected ordinary property descriptor case.
 Use `--shard for-in-development --script-profile 11` for synchronous `for-in`.
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
@@ -241,6 +247,54 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 12 Object reflection keys
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 220 | 20,659 | 17,485 | 119.05 s |
+| `reflection-keys-development` | 58 | 0 | 0 | 58 | 3.36 s |
+
+All 103,719 full native rows match profile 11 case for case, including selection,
+outcomes, and replies.
+The 220 passes are parse negatives.
+The reflection shard attempts 45 `Object.getOwnPropertyNames` cases,
+12 `Object.getOwnPropertySymbols` cases, and one `Object.defineProperty` case.
+Each shard case matches its full native row.
+The original `assert.js` runs and the original `sta.js` throws TypeError before
+the test body in all 58 cases.
+The [native integration tests](../tests/reflection_keys.rs) exercise reflection in
+the locked Realm.
+Both official runs exited with status 1 and the conformance gate remains unsatisfied.
+
+The native release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4 for the runner.
+The source archive in `/private/tmp/pigiron-reflection-native-final.7uh9E9`
+captures the working tree based on `ebb97b92160c82d4f98eeeca4a5b043f714321f3`, including
+the runner and Cargo lockfile.
+The selector SHA-256 was `8b50bb0e53b278b6ef9fa4a47471cc2adaeb35dd64b5e86c3748e7a0d5d207ba`.
+Both reports verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `4025bbd934a3c70e7dea0d62497078d43f81a068fa8e5bd1e1c5e445654da980` |
+| `native` | `c58edd88202132c703de623480e0fb3c24e7c6c5b919e0729cc026cd98a3b522` |
+| `full-native.json` | `def0bc553faf4ab99fe292de55c82a8f57155fc2c7a7f501c1c28fd22c91e84c` |
+| `shard-native.json` | `81c2f51b9912387eea9b8b78d7c268197186606bad76913cb8ea1d6b8510b061` |
+
+From the extracted `source.tar`, with the repository's Node dependencies available,
+build and run the native executable against the pinned corpus.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked
+runner=rust/pigiron/conformance/test262.mjs
+native="$CARGO_TARGET_DIR/release/pigiron-test262"
+node "$runner" --corpus "$corpus" --engine "$native" --script-profile 12 \
+  --report /tmp/pigiron-profile12-full-native.json
+node "$runner" --corpus "$corpus" --engine "$native" --script-profile 12 \
+  --shard reflection-keys-development --report /tmp/pigiron-profile12-shard-native.json
+```
 
 ### Profile 11 synchronous `for-in`
 

@@ -109,6 +109,9 @@ Graph validation alone establishes neither Rust conformance nor browser or SQLit
 
 ## Current implementation evidence
 
+Start with the native Rust VM and exercise durable behavior against SQLite.
+Use browser runs to check the Wasm host boundary, IndexedDB and native-to-browser transfers.
+
 Run the crate's independent checks with `cargo test --locked -p pigiron --all-features`.
 The [compiler](src/compiler.rs) emits strict Script artifacts for a growing subset.
 The [wire verifier](src/program_wire.rs) checks instruction boundaries, control-flow joins,
@@ -219,6 +222,15 @@ Across the entire run, doubling the key count increased point reads from 4,328 t
 Changing one packed property value from 3 to 65,537 bytes left the wake trace identical.
 The loop read one byte for that property's enumerable flag. An early break also had the
 same trace with 1,000 and 1,000,000 reachable indexed values across 1,000 typed arrays.
+
+The [profile 12 native tests](tests/reflection_keys.rs) cover
+`Object.getOwnPropertyNames` and `Object.getOwnPropertySymbols`.
+On cold SQLite, a sparse object with a three-byte descriptor and the same object
+with a 65,537-byte descriptor both used 26 credits, made 60 reads and returned
+574 payload bytes. Separate native processes seeded, settled and verified a
+checkpoint containing captured reflection methods and an async frame.
+Settlement rolled back at 118 credits and matched the control at 119, publishing
+one output. The verification process observed the result arrays and their mutations.
 
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
