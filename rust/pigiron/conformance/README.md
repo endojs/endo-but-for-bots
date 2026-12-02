@@ -250,6 +250,67 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 16 object methods
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 272 | 18,670 | 19,422 | 141.05 s | 1 |
+| `object-methods-development` | 289 | 40 | 40 | 209 | 4.18 s | 1 |
+
+The comparison with profile 15 covers all 103,719 case rows and their adapter replies.
+1,758 scripts newly compiled and reached the unchanged `sta.js` TypeError.
+51 further cases gained a certified parse-phase SyntaxError pass.
+Source-only native probes reproduced both sets of transitions.
+Each new SyntaxError matches the pinned case's parse-negative metadata, was reported
+before any harness evaluation, and was independently rejected by Node's Script parser.
+All other rows match the profile 15 report exactly.
+The native release conformance gate remains unsatisfied.
+
+The 19 prior object-literal companions are part of the 289-case shard.
+Of these, 18 now reach the original harness and one, `__proto__-permitted-dup.js`,
+still stops during compilation and contains generator and async-generator methods.
+The shard's 40 compilation stops include 30 parse negatives lacking an engine proof
+and 10 cases without negative metadata.
+No harness text was changed.
+All attempted shard rows match their full profile 16 rows.
+Both reports also match the earlier profile 16 freeze case by case.
+A separate native probe distinguishes the final numeric conversion and typed-index fixes.
+
+The bundle at `/private/tmp/pigiron-object-methods-native-final.kvAZba` contains the frozen source archive,
+input file digests, executable, reports, exit statuses, exact changed rows and
+the source-only admission and parser corroboration logs.
+It captures the integration working tree based on `0e46b5fe5207b4867b1402b9b17cfe3aec363733`.
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+Both reports used selector SHA-256
+`cbeb3dbb98a46dd0beb634a244c1ceebada770a995e0922f3c9abcef1d1065fb` and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `1e081c73d8b494be22b62bc944ac5fb2539ad2e318c97253209d87dc3129accc` |
+| `source.sha256` | `b26fbcb59eca587dab2060b8e200b1831511c6e03447c7923f46807a3ea1465d` |
+| `native` | `99aacbfefa7c00a15cf009da0c54d4bccde95a3177312290259930af31b7e0a9` |
+| `full-native.json` | `749a41984494279317874709a5ed201a65ec1fc175995dba4c1c8a79d8624c8a` |
+| `shard-native.json` | `9f75ebf3fbde629af92a43e74146eed56fd232bb863bd2a47afabc35ad9d556d` |
+| `profile15-to-16-full.json` | `a169ed53ce6527d2964099ee29ec7028e26d87168345168d3f40100cf3008cf4` |
+| `certified-syntax-full.json` | `c25ac6da60a769ad6b744a6cb7e2898d1f060212b3a418c11fe235b4e16a0139` |
+
+From the extracted source archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile16-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 16 \
+  --shard object-methods-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 16 \
+  --report "$run/full-native.json"
+```
+
 ### Profile 15 object rest and spread
 
 | Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
