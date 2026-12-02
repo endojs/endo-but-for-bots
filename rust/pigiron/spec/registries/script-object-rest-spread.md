@@ -106,7 +106,10 @@ follows from the implementation boundary.
 For a nonnullish source apply ToObject once. Primitive Strings have virtual own
 indexed UTF-16 code-unit properties and a nonenumerable length. A private boxing
 equivalent may avoid materializing wrapper data or reading chunks at snapshot time.
-Other admitted primitive wrappers contribute no own keys. For an admitted object or
+Other admitted primitive wrappers contribute no own keys.
+For explicit binding GetV, this manifest gives Number and Boolean the inherited Object
+prototype methods and gives Symbol its admitted Symbol prototype. An inherited getter
+receives the original primitive. For an admitted object or
 native identity use its real internal own properties, including admitted exotic
 indices, symbol identity and canonical intrinsic rows. A host callable uses its
 authorized identity and established own shape. No iterator method is consulted.
@@ -130,7 +133,8 @@ fallback and reads no backing bytes solely to test virtual indexed presence.
 Use the inherited String Enumerable projection where applicable, virtual metadata for
 indexed exotics and canonical metadata for intrinsics. An admitted symbol descriptor
 may use its bounded own descriptor record for the probe. Its stored descriptor
-encoding can share a point with the value; do not follow that value.
+encoding can share a point with the value. Check a packed String’s encoded width without
+materializing its code units during this probe. Do not follow a referenced object.
 Skip a missing or nonenumerable descriptor. For a live enumerable own property
 perform ordinary Get with the boxed source as receiver, then define the key as an
 own writable, enumerable, configurable data property on the private target.
@@ -340,7 +344,7 @@ V8 12.4 probes corroborated nullish spread versus rest, key conversion order,
 mutation of pending keys, ordinary copied `__proto__`, duplicate setter rejection,
 Symbol named evaluation in a computed literal property and identity across Await.
 The successor tuple, opcode allocation, snapshot limits, per-Value copy debits and
-the native-first integration gate are engineering choices for review.
+the native-first integration gate define this development profile.
 
 [literal]: https://262.ecma-international.org/16.0/#sec-object-initializer
 [copy]: https://262.ecma-international.org/16.0/#sec-copydataproperties
