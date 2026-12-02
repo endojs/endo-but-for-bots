@@ -298,6 +298,25 @@ and 883 guest credits. An 882-credit delivery staged three outputs and rolled ba
 The [cross-store fixture](browser/exact-math-fixture.rs) verified the same numeric results
 and coercion order when moving an image between native MemoryStore and browser IndexedDB.
 
+The [Array methods profile](spec/registries/script-array-methods.md) adds
+`Array.isArray`, `forEach`, `push` and `pop`.
+The [native cold-wake test](tests/array_methods_cold.rs) compared one unrelated
+reachable object with one million and found identical record reads and fuel.
+
+| Operation on wake | Records read | Bytes read | Guest credits |
+| --- | ---: | ---: | ---: |
+| `Array.isArray` | 50 | 5,567 | 22 |
+| `push` | 69 | 6,041 | 38 |
+| `pop` | 63 | 5,872 | 34 |
+
+The fixture checks the exact point keys and records zero SQLite full-scan steps.
+For sparse `forEach`, a missing index cost two credits and required no value read.
+The [cross-store fixture](browser/array-methods-fixture.rs) saved a bound `forEach`
+and observed later mutations within the captured length.
+After a caught guest error, completed writes and deletions survived restart.
+At 548 credits the complete delivery rolled back. At 549 credits both targets
+published the same ordered outputs.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

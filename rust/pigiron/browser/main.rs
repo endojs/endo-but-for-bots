@@ -6,20 +6,20 @@ use pigiron::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
-        StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
-        EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, SPREAD_FORMAT,
-        STRING_ITERATORS_FORMAT,
+        StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+        BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT,
+        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
-        admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_bound_functions_compartment,
-        create_exact_math_compartment, create_exception_compartment, create_for_in_compartment,
-        create_iterator_compartment, create_map_iteration_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
-        create_promise_methods_compartment, create_spread_compartment,
-        create_string_iterator_compartment, run_delivery, DeliveryProgress, Endowment,
-        FuelAccounting,
+        admit_guest_compartment, create_array_methods_compartment, create_async_compartment,
+        create_binding_pattern_compartment, create_bindings_compartment,
+        create_bound_functions_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_for_in_compartment, create_iterator_compartment,
+        create_map_iteration_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment, create_promise_methods_compartment,
+        create_spread_compartment, create_string_iterator_compartment, run_delivery,
+        DeliveryProgress, Endowment, FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -82,6 +82,10 @@ mod object_methods {
 
 mod exact_math {
     include!("exact-math-fixture.rs");
+}
+
+mod array_methods {
+    include!("array-methods-fixture.rs");
 }
 
 struct Fixture {
@@ -208,6 +212,14 @@ const EXACT_MATH: Fixture = Fixture {
     verify: exact_math::VERIFY,
 };
 
+const ARRAY_METHODS: Fixture = Fixture {
+    profile: ScriptProfile::ArrayMethods,
+    format: ARRAY_METHODS_FORMAT,
+    setup: array_methods::SETUP,
+    settle: array_methods::SETTLE,
+    verify: array_methods::VERIFY,
+};
+
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
@@ -316,6 +328,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::ExactMath => {
             create_exact_math_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::ArrayMethods => {
+            create_array_methods_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -346,6 +361,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::ObjectRestSpread
             | ScriptProfile::ObjectMethods
             | ScriptProfile::ExactMath
+            | ScriptProfile::ArrayMethods
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -459,6 +475,7 @@ fn main() {
         Some("object-rest-spread") => &OBJECT_REST_SPREAD,
         Some("object-methods") => &OBJECT_METHODS,
         Some("exact-math") => &EXACT_MATH,
+        Some("array-methods") => &ARRAY_METHODS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -487,6 +504,7 @@ fn main() {
                             | ScriptProfile::ObjectRestSpread
                             | ScriptProfile::ObjectMethods
                             | ScriptProfile::ExactMath
+                            | ScriptProfile::ArrayMethods
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
