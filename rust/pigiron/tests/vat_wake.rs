@@ -27,11 +27,12 @@ use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, S
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
     Head, StoreError, StoreGroup, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    TEMPLATE_LITERALS_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_bound_functions_compartment, create_compartment,
-    create_iterator_compartment, create_map_iteration_compartment, run_delivery, DeliveryProgress,
-    Endowment,
+    create_iterator_compartment, create_map_iteration_compartment,
+    create_template_literals_compartment, run_delivery, DeliveryProgress, Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -241,6 +242,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_bound_functions_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::BoundFunctions
         }
+        TEMPLATE_LITERALS_FORMAT => {
+            create_template_literals_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::TemplateLiterals
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -256,7 +261,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
         let artifact = compile_artifact_for_profile(UPDATE_ENTRY, profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
-    if format == BOUND_FUNCTIONS_FORMAT {
+    if matches!(format, BOUND_FUNCTIONS_FORMAT | TEMPLATE_LITERALS_FORMAT) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
             install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
@@ -313,9 +318,11 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
     if format == MAP_ITERATION_FORMAT {
         seed_key_histories(&mut heap, global, path);
     }
-    if format == BOUND_FUNCTIONS_FORMAT {
-        heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
-            .unwrap();
+    if matches!(format, BOUND_FUNCTIONS_FORMAT | TEMPLATE_LITERALS_FORMAT) {
+        if !object_keys {
+            heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
+                .unwrap();
+        }
         assert!(matches!(
             run_delivery(&mut group, COMPARTMENT, SAVE_LOOKUP, 20_000).unwrap(),
             DeliveryProgress::Quiescent { .. }
@@ -958,6 +965,41 @@ fn cold_bound_map_lookup_reads_the_same_records_at_both_scales() {
 }
 
 #[test]
+fn cold_bound_object_map_profile30_at_two_scales() {
+    // Advance this current-release fixture when its checkpoint tuple changes.
+    // Keep the profile 13 case as the historical control.
+    let mut previous = None;
+    for size in [1_024, 1_000_000] {
+        let fixture = Fixture::new();
+        fixture.profile_child("seed-objects", size, 0, "seed", TEMPLATE_LITERALS_FORMAT);
+        let (value, marker) = fixture.expected(size / 2);
+        let result = fixture.profile_child(
+            "bound-object-hit",
+            size,
+            0,
+            "found",
+            TEMPLATE_LITERALS_FORMAT,
+        );
+        check_output(&result, &marker.to_le_bytes());
+        assert_eq!(
+            result
+                .lines()
+                .find_map(|line| line.strip_prefix("identity ")),
+            Some(hex(&value.to_bytes()).as_str()),
+        );
+        let counts = result
+            .lines()
+            .find_map(|line| line.strip_prefix("bound object wake "))
+            .unwrap();
+        if let Some(small) = previous {
+            assert_eq!(counts, small, "logical point reads, bytes and guest fuel");
+        }
+        previous = Some(counts.to_owned());
+        println!("profile 30 bound Map.get at {size}: {counts}");
+    }
+}
+
+#[test]
 fn cold_guest_map_profile6_object_identity_at_large_scale() {
     cold_profile_object_identity(ITERATORS_FORMAT, 1_000_000);
 }
@@ -1132,6 +1174,8 @@ struct Trace {
     global: Option<ObjectId>,
     iterator: Option<ObjectId>,
     endowment: Option<ObjectId>,
+    bound: Option<ObjectId>,
+    lookup_key: Option<ObjectId>,
     objects: std::collections::BTreeSet<ObjectId>,
     classes: std::collections::BTreeMap<&'static str, Counts>,
     events: Vec<String>,
@@ -1155,7 +1199,7 @@ impl Trace {
             (Space::Heap, Some(5)) => "output-page",
             (Space::Heap, Some(0x12)) => "mask",
             (Space::Heap, Some(0x13)) => "cursor",
-            (Space::Heap, Some(1 | 2 | 7..=13)) => {
+            (Space::Heap, Some(1 | 2 | 7..=13 | 22)) => {
                 let id = identity_in(key);
                 if Some(id) == self.global {
                     "global"
@@ -1165,6 +1209,10 @@ impl Trace {
                     "iterator"
                 } else if Some(id) == self.endowment {
                     "endowment"
+                } else if Some(id) == self.bound {
+                    "bound"
+                } else if Some(id) == self.lookup_key {
+                    "lookup-key"
                 } else if self.objects.contains(&id) {
                     "created"
                 } else {
@@ -1209,6 +1257,15 @@ struct Observed<'a, G> {
 
 impl<G: StoreGroup> Observed<'_, G> {
     fn record_read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
+        if self.trace.format == TEMPLATE_LITERALS_FORMAT
+            && key.space == Space::Root
+            && key.key.starts_with(b"script-global/")
+        {
+            if let Some(record) = result {
+                self.trace.global =
+                    Some(ObjectId::from_bytes(record.as_slice().try_into().unwrap()));
+            }
+        }
         let class = self.trace.class(key);
         if class == "global"
             && key.key[0] == 2
@@ -1227,7 +1284,10 @@ impl<G: StoreGroup> Observed<'_, G> {
         }
         if class == "entry" && self.trace.phase != "control" {
             assert_eq!(Some(identity_in(key)), self.trace.map);
-            let prefix_bytes = if self.trace.format == MAP_ITERATION_FORMAT {
+            let prefix_bytes = if matches!(
+                self.trace.format,
+                MAP_ITERATION_FORMAT | TEMPLATE_LITERALS_FORMAT
+            ) {
                 17
             } else {
                 9
@@ -1237,6 +1297,9 @@ impl<G: StoreGroup> Observed<'_, G> {
                 prefix_bytes + 9,
                 "map prefix, identity, optional generation, and fixed key"
             );
+            if let Some(id) = self.trace.lookup_key {
+                assert_eq!(key.key.last_chunk::<8>(), Some(&id.to_bytes()));
+            }
             if let Some(entry) = result {
                 assert_eq!(entry.len(), 17, "ordinal and object reference");
                 self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
@@ -1606,6 +1669,71 @@ fn update_child(
     println!("payload {}", hex(&batch[0].payload));
 }
 
+fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &str) {
+    let mut trace = Trace {
+        phase: "discover",
+        format: TEMPLATE_LITERALS_FORMAT,
+        ..Trace::default()
+    };
+    let mut group = Observed {
+        group: store.begin(Some(&before.revision)).unwrap(),
+        trace: &mut trace,
+    };
+    let global = compartment_global(&mut group, COMPARTMENT)
+        .unwrap()
+        .unwrap();
+    group.trace.global = Some(global);
+    let mut heap = Heap::for_initialization(&mut group);
+    let map = object(heap.get_property(global, &units("items")).unwrap());
+    let bound = object(heap.get_property(global, &units("pick")).unwrap());
+    let key = object(heap.get_property(global, &units("input")).unwrap());
+    group.trace.map = Some(map);
+    group.trace.bound = Some(bound);
+    group.trace.lookup_key = Some(key);
+    group.trace.phase = "execute";
+
+    let DeliveryProgress::Quiescent { fuel } =
+        run_delivery(&mut group, COMPARTMENT, BOUND_LOOKUP, 20_000).unwrap()
+    else {
+        panic!("saved Map.get did not quiesce")
+    };
+    assert_eq!(fuel.schedule, ScriptProfile::TemplateLiterals.schedule());
+    assert!(store.batch(&before, revision).unwrap().is_none());
+    group.trace.phase = "publish";
+    assert!(matches!(
+        group.commit(next(revision, TEMPLATE_LITERALS_FORMAT), &[]),
+        Publication::Committed(_)
+    ));
+    let head = store.snapshot().unwrap().unwrap();
+    let batch = store.batch(&head, revision).unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].tag, OUTPUT_TAG);
+    assert_eq!(batch[0].ordinal, 0);
+    assert_eq!(batch[0].revision, revision);
+    check_accounting(&trace, size, true, true);
+    assert!(trace.count("cursor").attempts == 0 && trace.count("cursor").writes == 0);
+    for (class, limit) in [("bound", 8), ("lookup-key", 4)] {
+        let count = trace.count(class);
+        assert!(
+            count.attempts <= limit && count.bytes <= 256 && count.writes == 0,
+            "{class}: {count:?}"
+        );
+    }
+    let adapter = store.work();
+    assert_eq!(adapter.fullscan_steps, 0, "{adapter:?}");
+    assert!(adapter.vm_steps <= 16_384, "{adapter:?}");
+    assert!(adapter.read_records <= 512 && adapter.read_bytes <= 262_144);
+    let logical_reads: u64 = trace.classes.values().map(|count| count.attempts).sum();
+    let logical_bytes: u64 = trace.classes.values().map(|count| count.bytes).sum();
+    println!(
+        "bound object wake reads={logical_reads} bytes={logical_bytes} fuel={} sqlite_records={} sqlite_bytes={}",
+        fuel.consumed, adapter.read_records, adapter.read_bytes
+    );
+    println!("adapter publish released syscall {adapter:?}");
+    println!("identity {}", hex(&trace.selected.unwrap().to_bytes()));
+    println!("payload {}", hex(&batch[0].payload));
+}
+
 #[test]
 #[ignore = "subprocess entry; run cold_guest_map_at_two_scales or cold_guest_map_object_identity_at_large_scale"]
 fn cold_guest_child() {
@@ -1730,6 +1858,13 @@ fn cold_guest_child() {
             work.read_records, work.read_bytes, fuel.consumed
         );
         println!("payload {}", hex(&batch[0].payload));
+        return;
+    }
+    if mode == "bound-object-hit" {
+        bound_object_child(&store, before, size, &revision);
+        println!("adapter deferred start");
+        drop(store);
+        println!("adapter deferred complete");
         return;
     }
     if mode.starts_with("prepare-") || mode.starts_with("step-") {

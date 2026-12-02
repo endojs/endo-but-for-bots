@@ -324,6 +324,27 @@ and aliased bytes, then resumes in either direction between native and IndexedDB
 On each target, settlement rolled back at 208 credits and published the same five ordered
 outputs at 209.
 
+The [profile 30 native wake](tests/vat_wake.rs) repeats the saved bound Map lookup
+with 1,024 and 1,000,000 distinct ordinary-object keys and a distinct value object
+per key.
+Fresh processes used the stored reference to each fixture's midpoint key and
+released the value's independently recorded marker only after commit.
+
+| Entries | Logical point reads / key and payload bytes | SQLite returned records / payload bytes | Guest credits | Returned object ID (hex) | Marker bytes (hex) |
+| --- | --- | --- | --- | --- | --- |
+| 1,024 | 134 / 7,143 | 116 / 7,356 | 68 | `0000000000000405` | `29ac0789` |
+| 1,000,000 | 134 / 7,143 | 116 / 7,356 | 68 | `00000000000f4245` | `526f9e7b` |
+
+Both wakes read exactly one Map entry point and no order, mask, cursor or unrelated
+object-body points, with zero collection writes.
+SQLite recorded 3,838 VM steps and zero full-scan steps per wake.
+Logical point counts cover discovery and execution. SQLite record counts cover open
+through release of the committed outbound batch.
+The separate SQLite page probe measures pager-level work described by the
+[vat-wake contract](spec/nodes/vat-wake.md).
+Advance this fixture to the next release tuple without adding another million-entry
+fixture. Keep the profile 13 measurements as the historical control.
+
 The [iterable spread profile](spec/registries/script-spread.md) supports spreading
 a synchronous iterable into a call, a construction, or an Array literal.
 A suspended expression keeps its callee, receiver and partially assembled argument list.
