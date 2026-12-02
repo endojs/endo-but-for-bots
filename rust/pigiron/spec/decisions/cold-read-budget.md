@@ -43,6 +43,12 @@ WAL pages that might contain collection data.
 The direct-statement count isolates the Map search itself.
 The trace also shows SQLite checkpoints frames on last close after the syscall is released.
 
+[SQLite collection B-tree isolation](sqlite-collection-layout.md) addresses the mixed
+comparisons for newly created databases while preserving access to the historical layout.
+The probe retains the historical negative results under the original ceilings and checks
+the new layout with a separately collected pager page-ownership census.
+The two layouts use the same logical record keys, guest workload, and fixture controls.
+
 ## Alternatives
 
 An adapter can prove a tighter page or byte bound from its chosen index format and geometry.

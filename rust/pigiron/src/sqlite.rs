@@ -24,6 +24,8 @@ use crate::store::{
 };
 
 const APPLICATION: i64 = 0x50494749; // PIGI
+const SHARED_LAYOUT: i64 = 0;
+const SPLIT_LAYOUT: i64 = 1;
 
 const META: &str = "CREATE TABLE pigiron_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -36,6 +38,20 @@ const RECORDS: &str = "CREATE TABLE pigiron_record (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL,
     value BLOB NOT NULL,
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
+const SPLIT_RECORDS: &str = "CREATE TABLE pigiron_record (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    CHECK (space <> 1 OR substr(key, 1, 1) NOT IN (X'03', X'04', X'12')),
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
+const COLLECTION: &str = "CREATE TABLE pigiron_collection (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    CHECK (space = 1 AND substr(key, 1, 1) IN (X'03', X'04', X'12')),
     PRIMARY KEY (space, key)
 ) STRICT, WITHOUT ROWID";
 const OUTBOX: &str = "CREATE TABLE pigiron_outbox (
@@ -55,6 +71,120 @@ const PENDING: &str = "CREATE TEMP TABLE pending_output (
 // primary indexes. The caller encodes collection entries as individual keys;
 // the adapter performs no application-level indexing or cache population.
 
+#[derive(Clone, Copy)]
+enum Layout {
+    Shared,
+    Split,
+}
+
+#[derive(Clone, Copy)]
+enum PointTable {
+    Record,
+    Collection,
+}
+
+impl PointTable {
+    fn bounded(self) -> &'static str {
+        match self {
+            Self::Record => {
+                "SELECT CASE WHEN length(value) <= ?3 THEN value END
+                FROM pigiron_record WHERE space = ?1 AND key = ?2"
+            }
+            Self::Collection => {
+                "SELECT CASE WHEN length(value) <= ?3 THEN value END
+                FROM pigiron_collection WHERE space = ?1 AND key = ?2"
+            }
+        }
+    }
+
+    fn read(self) -> &'static str {
+        match self {
+            Self::Record => "SELECT value FROM pigiron_record WHERE space = ?1 AND key = ?2",
+            Self::Collection => {
+                "SELECT value FROM pigiron_collection WHERE space = ?1 AND key = ?2"
+            }
+        }
+    }
+
+    fn put(self) -> &'static str {
+        match self {
+            Self::Record => {
+                "INSERT INTO pigiron_record VALUES (?1, ?2, ?3)
+                ON CONFLICT (space, key) DO UPDATE SET value = excluded.value"
+            }
+            Self::Collection => {
+                "INSERT INTO pigiron_collection VALUES (?1, ?2, ?3)
+                ON CONFLICT (space, key) DO UPDATE SET value = excluded.value"
+            }
+        }
+    }
+
+    fn delete(self) -> &'static str {
+        match self {
+            Self::Record => "DELETE FROM pigiron_record WHERE space = ?1 AND key = ?2",
+            Self::Collection => "DELETE FROM pigiron_collection WHERE space = ?1 AND key = ?2",
+        }
+    }
+}
+
+impl Layout {
+    fn table(self, key: &PointKey) -> PointTable {
+        if matches!(self, Self::Split)
+            && key.space == Space::Heap
+            && matches!(key.key.first(), Some(3 | 4 | 0x12))
+        {
+            PointTable::Collection
+        } else {
+            PointTable::Record
+        }
+    }
+
+    fn check(connection: &Connection) -> Result<Self, StoreError> {
+        match physical_version(connection)? {
+            SHARED_LAYOUT => {
+                check_schema(connection, "pigiron_record", RECORDS)?;
+                let mixed: bool = connection
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                            WHERE name = 'pigiron_collection' COLLATE NOCASE)",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(database_error)?;
+                if mixed {
+                    return Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "mixed SQLite point layouts",
+                    ));
+                }
+                Ok(Self::Shared)
+            }
+            SPLIT_LAYOUT => {
+                check_schema(connection, "pigiron_record", SPLIT_RECORDS)?;
+                check_schema(connection, "pigiron_collection", COLLECTION)?;
+                Ok(Self::Split)
+            }
+            version => Err(problem(
+                StoreErrorKind::UnsupportedFormat,
+                format!("SQLite physical layout {version}"),
+            )),
+        }
+    }
+
+    fn occupied(self, connection: &Connection) -> Result<bool, StoreError> {
+        let sql = match self {
+            Self::Shared => "SELECT EXISTS(SELECT 1 FROM pigiron_record)",
+            Self::Split => {
+                "SELECT EXISTS(SELECT 1 FROM pigiron_record)
+                OR EXISTS(SELECT 1 FROM pigiron_collection)"
+            }
+        };
+        connection
+            .query_row(sql, [], |row| row.get(0))
+            .map_err(database_error)
+    }
+}
+
 /// Cumulative record-boundary observations for this handle.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SqliteWork {
@@ -71,6 +201,7 @@ pub struct SqliteWork {
 pub struct SqliteStore {
     path: PathBuf,
     reader: Connection,
+    layout: Layout,
     work: Cell<SqliteWork>,
 }
 
@@ -176,6 +307,18 @@ fn schema_empty(connection: &Connection) -> Result<bool, StoreError> {
         .map_err(database_error)
 }
 
+fn physical_version(connection: &Connection) -> Result<i64, StoreError> {
+    connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(database_error)
+}
+
+fn uninitialized(connection: &Connection) -> Result<bool, StoreError> {
+    Ok(schema_empty(connection)?
+        && application(connection)? == 0
+        && physical_version(connection)? == SHARED_LAYOUT)
+}
+
 // STORE-COMPATIBILITY-1: id and version are the stable format discriminator.
 // Read them before making any assumptions about the remainder of the schema.
 fn check_format(connection: &Connection) -> Result<(), StoreError> {
@@ -239,7 +382,7 @@ impl SqliteStore {
             &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
         )?;
-        let fresh = schema_empty(&connection)? && application(&connection)? == 0;
+        let fresh = uninitialized(&connection)?;
         if !fresh && application(&connection)? != APPLICATION {
             return Err(problem(
                 StoreErrorKind::Corrupt,
@@ -254,11 +397,14 @@ impl SqliteStore {
             connection
                 .execute_batch("BEGIN IMMEDIATE")
                 .map_err(database_error)?;
-            if schema_empty(&connection)? && application(&connection)? == 0 {
+            if uninitialized(&connection)? {
                 connection
                     .pragma_update(None, "application_id", APPLICATION)
                     .map_err(database_error)?;
-                for ddl in [META, RECORDS, OUTBOX] {
+                connection
+                    .pragma_update(None, "user_version", SPLIT_LAYOUT)
+                    .map_err(database_error)?;
+                for ddl in [META, SPLIT_RECORDS, COLLECTION, OUTBOX] {
                     connection.execute_batch(ddl).map_err(database_error)?;
                 }
                 connection
@@ -270,12 +416,13 @@ impl SqliteStore {
             }
             connection.execute_batch("COMMIT").map_err(database_error)?;
         }
-        let store = Self {
+        let mut store = Self {
             path,
             reader: connection,
+            layout: Layout::Shared,
             work: Cell::default(),
         };
-        store.read_transaction(|transaction| {
+        store.layout = store.read_transaction(|transaction| {
             if application(transaction)? != APPLICATION {
                 return Err(problem(
                     StoreErrorKind::Corrupt,
@@ -285,9 +432,8 @@ impl SqliteStore {
             check_format(transaction)?;
             check_schema(transaction, "pigiron_meta", META)?;
             store.read_head(transaction)?;
-            check_schema(transaction, "pigiron_record", RECORDS)?;
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
-            Ok(())
+            Layout::check(transaction)
         })?;
         Ok(store)
     }
@@ -513,10 +659,7 @@ impl SqliteStore {
         // SQLite can obtain the length of a BLOB from its record header.
         // CASE prevents returning the BLOB column for an oversized value.
         let mut statement = connection
-            .prepare_cached(
-                "SELECT CASE WHEN length(value) <= ?3 THEN value END
-                 FROM pigiron_record WHERE space = ?1 AND key = ?2",
-            )
+            .prepare_cached(self.layout.table(key).bounded())
             .map_err(database_error)?;
         let max_bytes = i64::try_from(max_bytes).unwrap_or(i64::MAX);
         let result = statement
@@ -544,11 +687,11 @@ impl SqliteStore {
         connection: &Connection,
         keys: &[PointKey],
     ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
-        let mut statement = connection
-            .prepare_cached("SELECT value FROM pigiron_record WHERE space = ?1 AND key = ?2")
-            .map_err(database_error)?;
         keys.iter()
             .map(|key| {
+                let mut statement = connection
+                    .prepare_cached(self.layout.table(key).read())
+                    .map_err(database_error)?;
                 let result = statement
                     .query_row(params![key.space as u8, key.key], |row| {
                         row.get::<_, Vec<u8>>(0)
@@ -575,13 +718,8 @@ impl SqliteGroup<'_> {
         if self.format != FORMAT || self.expected.is_some() || self.staged || self.completed != 0 {
             return Err(incompatible_format());
         }
-        let occupied = self.apply(|connection| {
-            connection
-                .query_row("SELECT EXISTS(SELECT 1 FROM pigiron_record)", [], |row| {
-                    row.get(0)
-                })
-                .map_err(database_error)
-        })?;
+        let layout = self.store.layout;
+        let occupied = self.apply(|connection| layout.occupied(connection))?;
         if occupied {
             return Err(incompatible_format());
         }
@@ -606,23 +744,20 @@ impl SqliteGroup<'_> {
         connection: &Connection,
         changes: &[Change],
     ) -> Result<(), StoreError> {
-        let mut put = connection
-            .prepare_cached(
-                "INSERT INTO pigiron_record VALUES (?1, ?2, ?3)
-            ON CONFLICT (space, key) DO UPDATE SET value = excluded.value",
-            )
-            .map_err(database_error)?;
-        let mut delete = connection
-            .prepare_cached("DELETE FROM pigiron_record WHERE space = ?1 AND key = ?2")
-            .map_err(database_error)?;
         for change in changes {
             let (result, bytes) = match change {
                 Change::Put(key, value) => {
+                    let mut put = connection
+                        .prepare_cached(store.layout.table(key).put())
+                        .map_err(database_error)?;
                     let result = put.execute(params![key.space as u8, key.key, value]);
                     store.note_statement(&put);
                     (result, key.key.len() + value.len())
                 }
                 Change::Delete(key) => {
+                    let mut delete = connection
+                        .prepare_cached(store.layout.table(key).delete())
+                        .map_err(database_error)?;
                     let result = delete.execute(params![key.space as u8, key.key]);
                     store.note_statement(&delete);
                     (result, key.key.len())

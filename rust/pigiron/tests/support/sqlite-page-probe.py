@@ -27,7 +27,8 @@ enum {
   PROBE_RECORD, PROBE_BUCKETS
 };
 enum {
-  PROBE_COMPARE, PROBE_MAP_CANDIDATE, PROBE_MIXED_ACQUISITION, PROBE_ADVANCE, PROBE_PAYLOAD,
+  PROBE_COMPARE, PROBE_MAP_CANDIDATE, PROBE_MIXED_ACQUISITION, PROBE_COLLECTION_PAGE, PROBE_DATABASE_HEADER,
+  PROBE_ADVANCE, PROBE_PAYLOAD,
   PROBE_VM_HEADER, PROBE_VM_COLUMN, PROBE_VM_HEX,
   PROBE_READ, PROBE_WRITE, PROBE_FETCH, PROBE_WAL_HASH, PROBE_WAL_RECOVER,
   PROBE_WAL_CHECKPOINT, PROBE_WAL_ITERATE, PROBE_WAL_SORT, PROBE_WORK_KINDS
@@ -36,13 +37,23 @@ static int probeBucket;
 static int probeEnabled = -1;
 static unsigned char probeMapId[8];
 static int probeHasMapId;
+static unsigned probeRecordRoot, probeCollectionRoot;
+static const char *probeDatabase;
+static FILE *probeOwners;
+static unsigned long probeOwnersSize;
+static unsigned long long probeOwnerLookups, probeOwnerReads;
+static struct {
+  unsigned page;
+  unsigned char owned;
+} probeOwnerCache[256];
 static int probeInGet;
 static int probeEvents;
 static const char *const probeNames[] = {
   "other", "map-point", "map-metadata", "range", "record-other"
 };
 static const char *const probeWorkNames[] = {
-  "index-compare", "map-candidate", "mixed-acquisition", "cursor-advance", "btree-payload",
+  "index-compare", "map-candidate", "mixed-acquisition", "collection-page", "database-header",
+  "cursor-advance", "btree-payload",
   "vm-header", "vm-column", "vm-hex",
   "vfs-read", "vfs-write", "vfs-fetch", "wal-hash", "wal-recover",
   "wal-checkpoint", "wal-iterate", "wal-sort"
@@ -61,6 +72,11 @@ static void probeReport(void){
   const char *revision = getenv("PIGIRON_VAT_REVISION");
   printf("sqlite-probe %s %s %s\n", mode ? mode : "-", size ? size : "-",
     revision ? revision : "-");
+  if( probeOwners ){
+    printf("sqlite-ownership %lu %llu %llu\n", probeOwnersSize,
+      probeOwnerLookups, probeOwnerReads);
+    if( fclose(probeOwners)!=0 ) abort();
+  }
   for(i = 0; i < PROBE_BUCKETS; ++i){
     printf("sqlite-pages %s %llu %llu %llu %llu\n", probeNames[i],
       probeCounts[i].visits[0], probeCounts[i].visits[1],
@@ -76,19 +92,50 @@ static void probeReport(void){
 
 static void probeInit(void){
   const char *id = getenv("PIGIRON_SQLITE_PROBE_MAP");
+  const char *roots = getenv("PIGIRON_SQLITE_PROBE_ROOTS");
+  const char *ownerPath = getenv("PIGIRON_SQLITE_PROBE_OWNER");
   int i;
   probeEnabled = getenv("PIGIRON_SQLITE_PAGE_PROBE")!=0;
   if( !probeEnabled ) return;
   if( atexit(probeReport)!=0 ) abort();
   probeEvents = getenv("PIGIRON_SQLITE_PAGE_EVENTS")!=0;
   if( id ){
+    if( !roots || sscanf(roots, "%u:%u", &probeRecordRoot, &probeCollectionRoot)!=2
+      || !probeRecordRoot || probeRecordRoot==probeCollectionRoot ) abort();
     if( strlen(id)!=2*sizeof(probeMapId) || strspn(id, "0123456789abcdef")!=strlen(id) ) abort();
     for(i = 0; i < (int)sizeof(probeMapId); ++i){
       char byte[3] = {id[2*i], id[2*i+1], 0};
       probeMapId[i] = (unsigned char)strtoul(byte, 0, 16);
     }
     probeHasMapId = 1;
+    probeDatabase = getenv("PIGIRON_SQLITE_PROBE_DB");
+    if( probeCollectionRoot ){
+      long size;
+      if( !probeDatabase || !ownerPath || !(probeOwners = fopen(ownerPath, "rb")) ) abort();
+      if( setvbuf(probeOwners, 0, _IONBF, 0)!=0
+        || fseek(probeOwners, 0, SEEK_END)!=0 || (size = ftell(probeOwners))<=0
+        || probeCollectionRoot>=(unsigned long)size ) abort();
+      probeOwnersSize = (unsigned long)size;
+    }
   }
+}
+
+/* Only pager events request census bytes. The direct-mapped cache is fixed
+** size and an uncached page costs one byte of unbuffered diagnostic I/O. */
+static int probeOwnsPage(unsigned page){
+  unsigned slot;
+  int byte;
+  if( !probeOwners || page==0 || page>=probeOwnersSize ) return 0;
+  ++probeOwnerLookups;
+  slot = page % (sizeof(probeOwnerCache)/sizeof(probeOwnerCache[0]));
+  if( probeOwnerCache[slot].page!=page ){
+    if( fseek(probeOwners, (long)page, SEEK_SET)!=0
+      || (byte = fgetc(probeOwners))<0 || byte>1 ) abort();
+    ++probeOwnerReads;
+    probeOwnerCache[slot].page = page;
+    probeOwnerCache[slot].owned = (unsigned char)byte;
+  }
+  return probeOwnerCache[slot].owned;
 }
 
 static void probeWork(int kind, unsigned long long bytes, unsigned root, unsigned page){
@@ -109,7 +156,11 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   int bytes = pager->pageSize;
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return;
-  if( header ) header->probeNeedsAttribution = probeBucket==PROBE_RECORD;
+  int mainDb = probeOwners && strcmp(sqlite3PagerFilename(pager, 0), probeDatabase)==0;
+  int owned = mainDb && probeOwnsPage(page);
+  if( owned ) probeWork(PROBE_COLLECTION_PAGE, bytes, probeCollectionRoot, page);
+  if( mainDb && page==1 ) probeWork(PROBE_DATABASE_HEADER, bytes, 1, page);
+  if( header ) header->probeNeedsAttribution = !owned && probeBucket==PROBE_RECORD;
   probeCounts[probeBucket].visits[method]++;
   probeCounts[probeBucket].bytes += bytes;
   if( probeEvents ){
@@ -149,8 +200,14 @@ static void probeIndex(
   unsigned pos = 0;
   const u8 *key;
   int prefix;
+  unsigned root = cursor->pgnoRoot;
+  if( probeBucket==PROBE_MAP_POINT && root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot) ){
+    abort();
+  }
+  if( probeBucket==PROBE_MAP_METADATA && root!=probeRecordRoot ) abort();
   probeCursor(PROBE_COMPARE, cursor, bytes+envelope);
-  if( !probeHasMapId || probeBucket==PROBE_OTHER || bytes<9 || search->nField<2
+  if( !probeHasMapId || (root!=probeRecordRoot && root!=probeCollectionRoot)
+    || bytes<9 || search->nField<2
     || !(search->aMem[0].flags & MEM_Int) || search->aMem[0].u.i!=1
     || !(search->aMem[1].flags & MEM_Blob) || search->aMem[1].n<=0
   ) return;
@@ -187,21 +244,39 @@ static int probeOriginalStep(Vdbe *p);
 static int sqlite3Step(Vdbe *p){
   int previous = probeBucket;
   int result;
-  const char *sql = p->zSql;
+  unsigned root = 0;
+  int i;
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return probeOriginalStep(p);
-  if( sql && strstr(sql, "pigiron_record") ){
+  if( probeHasMapId ){
+    for(i = 0; i < p->nOp; ++i){
+      const VdbeOp *op = &p->aOp[i];
+      if( (op->opcode==OP_OpenRead || op->opcode==OP_OpenWrite)
+        && op->p3==0 && !(op->p5&OPFLAG_P2ISREG)
+        && ((unsigned)op->p2==probeRecordRoot
+          || (probeCollectionRoot && (unsigned)op->p2==probeCollectionRoot))
+      ){
+        root = (unsigned)op->p2;
+        break;
+      }
+    }
+  }
+  if( root ){
     probeBucket = PROBE_RECORD;
-    if( probeHasMapId && strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key = ?2")
-      && p->nVar>=2 && (p->aVar[0].flags & MEM_Int) && p->aVar[0].u.i==1
+    if( p->readOnly && p->nVar>=2 && (p->aVar[0].flags & MEM_Int) && p->aVar[0].u.i==1
       && (p->aVar[1].flags & MEM_Blob) && p->aVar[1].n>=9
       && memcmp(p->aVar[1].z+1, probeMapId, sizeof(probeMapId))==0
     ){
       int prefix = p->aVar[1].z[0];
-      if( prefix==3 || prefix==4 || prefix==0x12 ) probeBucket = PROBE_MAP_POINT;
-      if( prefix==1 || prefix==2 ) probeBucket = PROBE_MAP_METADATA;
-    }else if( strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key >= ?2 AND key < ?3") ){
-      probeBucket = PROBE_RANGE;
+      if( p->nVar==3 && (p->aVar[2].flags & MEM_Blob) ){
+        probeBucket = PROBE_RANGE;
+      }else if( prefix==3 || prefix==4 || prefix==0x12 ){
+        if( root!=(probeCollectionRoot ? probeCollectionRoot : probeRecordRoot) ) abort();
+        probeBucket = PROBE_MAP_POINT;
+      }else if( prefix==1 || prefix==2 ){
+        if( root!=probeRecordRoot ) abort();
+        probeBucket = PROBE_MAP_METADATA;
+      }
     }
   }
   result = probeOriginalStep(p);

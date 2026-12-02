@@ -9,6 +9,8 @@ rust/pigiron/tests/support/sqlite-page-probe.py
 
 Pass `cold_guest_map` to include all million-entry object-key fixtures.
 Pass `cold_guest_map_profile` to target formats 6 and 7.
+Set `PIGIRON_SQLITE_HISTORICAL_LAYOUT=1` to run the same fixtures with the original shared
+table schema, including the same logical formats, million-entry seeds, and controls.
 Set `PIGIRON_SQLITE_PAGE_EVENTS=1` for individual acquisition and inspection events.
 The harness disables individual events for its high-volume range, repeated-point and
 retained-row controls.
@@ -20,11 +22,12 @@ The Cargo registry and the shipping build stay untouched.
 Each measured subprocess emits a `sqlite-probe` run identifier, five `sqlite-pages` rows,
 and a `sqlite-work` row for each observed operation and purpose.
 The rows classify the Map's entry, order and radix-mask point reads, its heap kind and
-property point reads, the indexed-range control, other statements naming the physical
-`pigiron_record` table, and remaining SQLite work.
-The probe classifies point reads using the SQLite VM's actual SQL and parameter values.
-The seeder supplies the Map identifier to the diagnostic so it can distinguish the Map's metadata
-from unrelated heap records in the same table.
+property point reads, the indexed-range control, other statements opening a physical point
+table, and remaining SQLite work.
+The probe classifies operations using compiled SQLite VM cursor opens and bound parameter values.
+The seeder supplies the measured Map identifier and both physical root page numbers.
+Index comparisons verify the cursor's actual root and decode candidate keys so mixed metadata
+accesses can still be counted in either layout.
 The guest still resolves the Map through its persisted global.
 
 Each page row reports successful pager get calls, successful cache-only pager lookups, overflow page
@@ -35,6 +38,21 @@ The overflow hook counts the page requested by SQLite's B-tree overflow logic.
 With individual events enabled, the output also gives the category, acquisition method, pager
 handle, page number, and charged bytes between the fixture's phase markers.
 Pager handles distinguish databases and connections within one subprocess.
+A diagnostic-only `dbstat` pass after seeding inventories all pages owned by the dedicated
+collection table, including overflow pages.
+The cold subprocess opens that sidecar and checks its size without reading its contents
+up front.
+Only pager events read the single census byte for a touched page number, with a fixed
+256-slot cache and unbuffered reads.
+A separate `sqlite-ownership` line reports sidecar length, page lookups, and probe-only
+bytes read.
+The fixture checks that those lookups and reads are bounded by pager events.
+An independent pager counter uses the database filename and page number to find collection
+pages regardless of statement or cursor classification.
+The ordinary wakes and traversal reads leave the collection B-tree intact.
+The range control verifies that the sum of collection-owned pages and database header
+acquisitions matches the pager acquisitions during the range.
+The repeated-point control verifies its point acquisitions against the ownership census.
 
 The work rows count comparisons, cursor advances, B-tree payload accesses, VDBE column
 and header processing, VFS read and write requests, successful file mappings, and selected
@@ -56,12 +74,12 @@ a namespace difference before comparing the key column.
 This method covers the observed index comparison paths in the pinned SQLite build.
 The remaining `record-other` work still requires attribution.
 
-The fixture checks the two wake ceilings against the Map point and metadata acquisitions
-and checks a conservative sum of the bytes from scoped inspection hooks, including mixed
-candidate comparisons. The `sqlite-observed-collection` line separately reports the
-acquisitions identified by both direct and mixed-purpose access.
-The diagnostic test succeeds when its scoped assertions and negative controls pass.
-Use the reported total to assess the full acquisition criterion.
+The historical fixture reports direct and mixed-purpose acquisitions and conservative
+scoped bytes while preserving its original scoped assertions and negative controls.
+The split-layout fixture asserts both native ceilings against direct acquisitions,
+mixed metadata acquisitions, and independently attributed collection acquisitions.
+Its scoped byte total includes those full-page charges and the annotated inspection work.
+The counters still leave unclassified work, including WAL and uninstrumented SQLite paths.
 The format 7 keys probes pair pager observations with the fixed successor read limits,
 key identity, and dense/sparse fuel comparisons.
 Their sparse fixtures represent a deleted interval by advancing the Map's next ordinal
@@ -144,3 +162,48 @@ the format 7 hit and miss to 273 and 170 visits.
 
 None of the measured keys steps read a point entry or a retained key or value body.
 All measured deliveries reported zero SQLite full-scan steps.
+
+## Split-layout comparison
+
+The same numeric wake fixtures produced these acquisition counts with the independently
+checked physical roots and page ownership. Each total includes candidate-attributed
+acquisitions of mixed heap metadata.
+
+| Operation | Shared at 1,024, limit 48 | Split at 1,024, limit 48 | Shared at 1,000,000, limit 84 | Split at 1,000,000, limit 84 |
+|---|---:|---:|---:|---:|
+| Four hits | 81–83 | 10–11 | 118–124 | 20–21 |
+| Two misses | 52 | 10 | 69 | 20 |
+| Pin | 89 | 10 | 125 | 20 |
+| Follow pin | 57 | 0 | 89 | 0 |
+
+The highest split-layout scoped byte charges for the numeric wakes were 46,716 and
+88,933 bytes at the respective sizes, including full-page acquisition charges.
+The million-entry numeric hit subprocesses looked up 404–409 page numbers in the
+35,139-byte diagnostic sidecar and read 16–21 bytes from it.
+The indexed-range and repeated-point controls still visit all entries.
+The retained-row and WAL recovery controls still exceed their byte budgets.
+
+
+The million-entry object fixtures show the same effect.
+
+| Logical format | Shared hit/miss | Split hit/miss |
+|---|---:|---:|
+| 1 | 68 / 38 | 20 / 20 |
+| 6 | 202 / 131 | 32 / 32 |
+| 7 | 273 / 170 | 59 / 53 |
+
+The format 7 split counts include 27 and 21 mixed heap metadata acquisitions,
+respectively.
+The scoped byte totals including those pages were 247,368 and 222,656.
+The format 7 split keys steps observed 72, 88, 68 and 68 attributed acquisitions
+in the same order as the earlier traversal table.
+These are successor and exhaustion workloads measured against their fixed
+mask/order read and fuel checks.
+
+### WAL control charges
+
+The split-layout recovery control processed 154 frames and 634,480 bytes at 1,024
+entries, and 158 frames and 650,960 bytes at one million.
+Its deferred checkpoints processed 160 frames and 1,310,720 bytes at 1,024
+entries, and 166 frames and 1,359,872 bytes at one million.
+These are whole-control observations, with collection content still unattributed.

@@ -280,12 +280,22 @@ fn promise_format_is_published_with_script_grants_and_cannot_be_downgraded() {
 #[test]
 fn process_loss_on_each_side_of_publication() {
     const DATABASE: &str = "PIGIRON_CRASH_TEST_DATABASE";
+    let collection = PointKey {
+        space: Space::Heap,
+        key: vec![3, 1],
+    };
     if let Some(path) = std::env::var_os(DATABASE) {
         let store = SqliteStore::open(path).unwrap();
         let mut group = store.begin(None).unwrap();
         group.begin_delivery().unwrap();
         group
-            .stage(&[Change::Put(key(1), vec![99])], &[output(17)])
+            .stage(
+                &[
+                    Change::Put(key(1), vec![99]),
+                    Change::Put(collection, vec![98]),
+                ],
+                &[output(17)],
+            )
             .unwrap();
         group.finish_delivery().unwrap();
         if std::env::var_os("PIGIRON_CRASH_AFTER_COMMIT").is_some() {
@@ -311,7 +321,10 @@ fn process_loss_on_each_side_of_publication() {
         if commit {
             let head = store.snapshot().unwrap().unwrap();
             assert_eq!(head.frontier, "1");
-            assert_eq!(store.read(&head, &[key(1)]).unwrap(), [Some(vec![99])]);
+            assert_eq!(
+                store.read(&head, &[key(1), collection.clone()]).unwrap(),
+                [Some(vec![99]), Some(vec![98])]
+            );
             assert_eq!(
                 store.batch(&head, "attempt").unwrap().unwrap()[0].payload,
                 [17]
@@ -321,6 +334,11 @@ fn process_loss_on_each_side_of_publication() {
             assert_eq!(
                 store.reconcile(None, "attempt", true),
                 Reconciliation::Unpublished
+            );
+            let mut group = store.begin(None).unwrap();
+            assert_eq!(
+                group.read(&[key(1), collection.clone()]).unwrap(),
+                [None, None]
             );
         }
     }
@@ -550,4 +568,181 @@ fn iterator_profile_keeps_v2_intrinsic_reference_after_sqlite_reopen() {
         evaluate(&mut group, 1, VERIFY, 10_000).unwrap().1,
         Some(Evaluation::Completed(Value::Bool(true))),
     ));
+}
+
+// The SQLite physical marker is independent of the logical checkpoint format.
+#[test]
+fn incompatible_sqlite_layouts_fail_before_point_access() {
+    use pigiron::sqlite::StoreErrorKind;
+
+    for (historical, mutation, expected) in [
+        (
+            false,
+            "PRAGMA user_version = 27",
+            StoreErrorKind::UnsupportedFormat,
+        ),
+        (false, "PRAGMA user_version = 0", StoreErrorKind::Corrupt),
+        (true, "PRAGMA user_version = 1", StoreErrorKind::Corrupt),
+        (
+            false,
+            "DROP TABLE pigiron_collection",
+            StoreErrorKind::Corrupt,
+        ),
+        (
+            true,
+            "CREATE TABLE PIGIRON_COLLECTION (unexpected TEXT)",
+            StoreErrorKind::Corrupt,
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("fixture.sqlite");
+        if historical {
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute_batch(include_str!("support/sqlite-shared.sql"))
+                .unwrap();
+        } else {
+            drop(fixture.open());
+        }
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(mutation)
+            .unwrap();
+        assert_eq!(
+            SqliteStore::open(&path).err().unwrap().kind,
+            expected,
+            "{mutation}"
+        );
+    }
+}
+
+#[test]
+fn physical_layouts_preserve_checkpoint_point_semantics_and_backup() {
+    for historical in [false, true] {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("fixture.sqlite");
+        if historical {
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute_batch(include_str!("support/sqlite-shared.sql"))
+                .unwrap();
+        }
+        let keys = [
+            PointKey {
+                space: Space::Heap,
+                key: vec![],
+            },
+            PointKey {
+                space: Space::Code,
+                key: vec![3],
+            },
+            PointKey {
+                space: Space::Heap,
+                key: vec![3],
+            },
+            PointKey {
+                space: Space::Heap,
+                key: vec![4],
+            },
+            PointKey {
+                space: Space::Heap,
+                key: vec![0x12],
+            },
+            PointKey {
+                space: Space::Heap,
+                key: vec![0x13],
+            },
+        ];
+        let expected = keys
+            .iter()
+            .map(|key| Some(vec![key.space as u8, key.key.len() as u8]))
+            .collect::<Vec<_>>();
+        let store = fixture.open();
+        let mut group = store.begin(None).unwrap();
+        group
+            .stage_group(
+                &keys
+                    .iter()
+                    .zip(&expected)
+                    .map(|(key, value)| Change::Put(key.clone(), value.clone().unwrap()))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+        group.begin_delivery().unwrap();
+        group
+            .stage(
+                &[
+                    Change::Delete(keys[0].clone()),
+                    Change::Delete(keys[2].clone()),
+                ],
+                &[output(5)],
+            )
+            .unwrap();
+        assert_eq!(group.read(&keys).unwrap()[0], None);
+        assert_eq!(group.read_bounded(&keys[2], 2).unwrap(), None);
+        group.discard_delivery().unwrap();
+        assert_eq!(group.read(&keys).unwrap(), expected);
+        assert_eq!(group.read_bounded(&keys[2], 2).unwrap(), expected[2]);
+        assert!(matches!(
+            group.commit(next("seed"), &[]),
+            Publication::Committed(_)
+        ));
+
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        let marker: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(marker, i64::from(!historical));
+        if !historical {
+            assert!(connection
+                .execute("INSERT INTO pigiron_record VALUES (1, X'0300', X'')", [],)
+                .is_err());
+            assert!(connection
+                .execute(
+                    "INSERT INTO pigiron_collection VALUES (2, X'0300', X'')",
+                    [],
+                )
+                .is_err());
+            let collection_records: i64 = connection
+                .query_row("SELECT count(*) FROM pigiron_collection", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(collection_records, 3);
+        }
+        drop(connection);
+        let backup = fixture.0.join("backup.sqlite");
+        store.backup(&backup).unwrap();
+        let reopened = SqliteStore::open(backup).unwrap();
+        let head = reopened.snapshot().unwrap().unwrap();
+        assert_eq!(head.format_version, "1");
+        assert_eq!(reopened.read(&head, &keys).unwrap(), expected);
+        assert_eq!(reopened.batch(&head, "seed").unwrap(), None);
+    }
+}
+
+#[test]
+fn sqlite_tooling_objects_do_not_invalidate_a_checkpoint() {
+    for historical in [false, true] {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("fixture.sqlite");
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        if historical {
+            connection
+                .execute_batch(include_str!("support/sqlite-shared.sql"))
+                .unwrap();
+        } else {
+            drop(fixture.open());
+        }
+        connection.execute_batch("ANALYZE").unwrap();
+        drop(connection);
+        drop(fixture.open());
+
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        connection.execute_batch(
+            "CREATE TABLE user_notes (note TEXT); CREATE INDEX user_notes_idx ON user_notes(note)",
+        ).unwrap();
+        drop(connection);
+        drop(fixture.open());
+    }
 }

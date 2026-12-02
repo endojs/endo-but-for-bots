@@ -35,6 +35,10 @@ export type SqliteStoreOpenError =
   Specify each key's scope and encoding, preserving the full range of supported identities.
   Use indexed point lookups and write sets proportional to the changes staged for a checkpoint.
   Detect a malformed or unsupported PigIron database distinctly from a new database.
+  Validate the physical layout independently from the logical checkpoint format.
+  Open a historical layout in place without scanning or migrating records.
+  Isolate new collection point records in their own covering B-tree so that unrelated point
+  lookups do not navigate pages populated by collection entries.
 - **SQLITE-TRANSACTIONS-1** — Check the snapshot head and retrieve each requested record within one
   SQLite read transaction.
   Report a stale revision explicitly when the read transaction observes a newer checkpoint.
@@ -84,6 +88,8 @@ export type SqliteStoreOpenError =
   Only requested or changed identities and required bookkeeping are accessed for a small read and
   write set within a large database.
   An empty database initializes, while intentionally damaged metadata produces a corruption error.
+  Exercise reads, writes, rollback and backup across both physical layouts.
+  Reject unknown markers and schema objects from incompatible layouts.
 - **SQLITE-TRANSACTIONS-1** — Use two connections and interleave snapshot reads with a publication by the exclusive writer.
   An in-progress read can return the old revision, and a read begun after publication
   returns stale for that revision.
@@ -117,6 +123,7 @@ export type SqliteStoreOpenError =
 ## Decisions
 
 - [Commit boundary](../decisions/commit-boundary.md)
+- [SQLite collection B-tree isolation](../decisions/sqlite-collection-layout.md)
 
 ## Open questions
 

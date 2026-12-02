@@ -105,6 +105,15 @@ impl Fixture {
             );
             let map = fs::read_to_string(self.0.join(filename)).unwrap();
             command.env("PIGIRON_SQLITE_PROBE_MAP", map);
+            // Read physical root identities out of band, before starting the cold child.
+            // Leave WAL recovery untouched: discover roots before the leave-wal child.
+            let roots = fs::read_to_string(self.0.join("probe-table-roots")).unwrap();
+            command.env("PIGIRON_SQLITE_PROBE_ROOTS", roots);
+            command.env(
+                "PIGIRON_SQLITE_PROBE_DB",
+                fs::canonicalize(self.0.join("vat.sqlite")).unwrap(),
+            );
+            command.env("PIGIRON_SQLITE_PROBE_OWNER", self.0.join("probe-owners"));
         }
         if seed || matches!(mode, "indexed-range" | "repeated-points" | "retained-row") {
             // Per-page events are intended for bounded wakes only.
@@ -176,6 +185,12 @@ fn object(value: Value) -> ObjectId {
 }
 
 fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
+    if env::var_os("PIGIRON_SQLITE_HISTORICAL_LAYOUT").is_some() {
+        let connection = rusqlite::Connection::open(path.join("vat.sqlite")).unwrap();
+        connection
+            .execute_batch(include_str!("support/sqlite-shared.sql"))
+            .unwrap();
+    }
     let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
     let mut group = store.begin(None).unwrap();
     let endowments = [Endowment {
@@ -253,6 +268,39 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
         group.commit(next("seed", format), &[]),
         Publication::Committed(_)
     ));
+    if env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some() {
+        let connection = rusqlite::Connection::open(path.join("vat.sqlite")).unwrap();
+        let roots: String = connection
+            .query_row(
+                "SELECT (SELECT rootpage FROM sqlite_schema WHERE name = 'pigiron_record')
+                || ':' || coalesce((SELECT rootpage FROM sqlite_schema
+                                    WHERE name = 'pigiron_collection'), 0)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        fs::write(path.join("probe-table-roots"), roots).unwrap();
+        // Take a diagnostic-only ownership census from the seed. Measurements
+        // launch in separate processes and never walk dbstat. None of the
+        // ordinary wakes modifies the dedicated collection B-tree.
+        let mut pages = Vec::new();
+        let mut statement = connection
+            .prepare(
+                "SELECT pageno FROM dbstat WHERE schema = 'main' AND name = 'pigiron_collection'",
+            )
+            .unwrap();
+        for page in statement
+            .query_map([], |row| row.get::<_, usize>(0))
+            .unwrap()
+        {
+            let page = page.unwrap();
+            if page >= pages.len() {
+                pages.resize(page + 1, 0);
+            }
+            pages[page] = 1;
+        }
+        fs::write(path.join("probe-owners"), pages).unwrap();
+    }
 }
 
 fn seed_key_histories(heap: &mut Heap<'_, impl StoreGroup>, global: ObjectId, path: &Path) {
@@ -355,14 +403,47 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
     assert_eq!(metadata_bytes, metadata * PAGE_BYTES);
     assert_eq!(range_bytes, range * PAGE_BYTES);
     let limit = if size == 1024 { 48 } else { 84 };
+    let split = env::var_os("PIGIRON_SQLITE_HISTORICAL_LAYOUT").is_none();
+    if split {
+        let census: Vec<u64> = child
+            .lines()
+            .find_map(|line| line.strip_prefix("sqlite-ownership "))
+            .unwrap()
+            .split_whitespace()
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let (record, _) = page_bucket(child, "record-other");
+        let [file_bytes, page_lookups, bytes_read] = census.as_slice() else {
+            panic!("malformed ownership report: {child}");
+        };
+        assert!(*file_bytes > 0 && bytes_read <= page_lookups, "{child}");
+        assert!(
+            *page_lookups <= points + metadata + range + other + record,
+            "{child}"
+        );
+    }
+    let (owned_points, _) = work_bucket(child, "map-point", "collection-page");
+    let (owned_range, _) = work_bucket(child, "range", "collection-page");
+    let owned_outside_points = ["other", "map-metadata", "range", "record-other"]
+        .iter()
+        .map(|bucket| work_bucket(child, bucket, "collection-page").0)
+        .sum::<u64>();
 
     match mode {
         "repeated-points" => {
+            if split {
+                assert_eq!(owned_points, points, "{child}");
+            }
             assert!(points >= u64::from(size), "{child}");
             assert!(point_bytes > limit * PAGE_BYTES, "{child}");
             assert!(work_bucket(child, "map-point", "index-compare").0 >= u64::from(size));
         }
         "indexed-range" => {
+            if split {
+                let header_pages = work_bucket(child, "range", "database-header").0;
+                assert_eq!(owned_range + header_pages, range, "{child}");
+                assert!(owned_range > 0, "{child}");
+            }
             assert!(range > 0, "{child}");
             assert!(work_bucket(child, "range", "cursor-advance").0 >= u64::from(size));
         }
@@ -398,6 +479,9 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
         _ if mode.starts_with("step-") => {
             assert!(points > 0 && metadata > 0, "{child}");
             assert_eq!(range, 0, "{child}");
+            if split {
+                assert_eq!(owned_points, points, "{child}");
+            }
         }
         _ => {
             assert_eq!(points > 0, mode != "follow-pin", "{child}");
@@ -422,9 +506,17 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
             assert!(charged <= limit * PAGE_BYTES, "{child}");
             let (mixed, mixed_bytes) = work_bucket(child, "record-other", "mixed-acquisition");
             assert_eq!(mixed_bytes, mixed * PAGE_BYTES);
-            let visits = points + metadata + mixed;
+            let visits = points + metadata + mixed + owned_outside_points;
+            let all_charged = charged + mixed_bytes + owned_outside_points * PAGE_BYTES;
+            if split {
+                assert_eq!(owned_points, points, "{child}");
+                assert!(
+                    visits <= limit && all_charged <= limit * PAGE_BYTES,
+                    "{child}"
+                );
+            }
             println!(
-                "sqlite-observed-collection {mode} {size} {visits}/{limit} acquisitions (including {mixed} mixed); scoped byte charge {charged}"
+                "sqlite-observed-collection {mode} {size} {visits}/{limit} acquisitions (including {mixed} mixed, {owned_outside_points} independently attributed); scoped byte charge {all_charged}"
             );
         }
     }
@@ -1069,11 +1161,17 @@ fn cold_guest_child() {
         start.extend(map.to_bytes());
         let mut end = start.clone();
         end.push(255);
-        let mut statement = connection
-            .prepare(
-                "SELECT key, value FROM pigiron_record WHERE space = ?1 AND key >= ?2 AND key < ?3",
-            )
+        let layout: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
+        let table = match layout {
+            0 => "pigiron_record",
+            1 => "pigiron_collection",
+            _ => unreachable!(),
+        };
+        let sql =
+            format!("SELECT key, value FROM {table} WHERE space = ?1 AND key >= ?2 AND key < ?3");
+        let mut statement = connection.prepare(&sql).unwrap();
         let indexed = statement
             .query_map(rusqlite::params![Space::Heap as u8, start, end], |row| {
                 Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
