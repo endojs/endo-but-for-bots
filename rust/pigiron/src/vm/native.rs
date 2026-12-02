@@ -86,7 +86,10 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
         | ObjectKind::Promise => 2,
-        ObjectKind::Uint8Array | ObjectKind::Error(_) | ObjectKind::ArrayIterator => 3,
+        ObjectKind::Uint8Array
+        | ObjectKind::Error(_)
+        | ObjectKind::ArrayIterator
+        | ObjectKind::MapIterator => 3,
     }
 }
 
@@ -254,7 +257,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn check_native(&self, native: Native) -> VmResult<()> {
-        if let Native::Intrinsic(id) = native {
+        if let Some(id) = native.manifest_id() {
             if !self.profile.has_bindings()
                 || self.profile.manifest().intrinsic(id.name()).is_none()
             {
@@ -549,7 +552,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.check_native(*native)?;
         self.charge(1)?;
         match native {
-            Native::Intrinsic(id) => self.call_manifest(*id, receiver, args),
+            Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => self.call_manifest(
+                native.manifest_id().expect("manifest intrinsic"),
+                receiver,
+                args,
+            ),
             Native::ObjectToString => self.object_to_string(receiver),
             Native::ObjectValueOf => match receiver {
                 Value::Object(_) | Value::Native(_) => Ok(receiver.clone()),
@@ -671,7 +678,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Native(_) if self.profile.has_bindings() => "[object Object]",
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
             Value::Object(id) => match self.heap.kind(*id)? {
-                ObjectKind::Ordinary | ObjectKind::ArrayIterator => "[object Object]",
+                ObjectKind::Ordinary | ObjectKind::ArrayIterator | ObjectKind::MapIterator => {
+                    "[object Object]"
+                }
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",
@@ -706,10 +715,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     return self.construct_function(*id, args);
                 }
-                Value::Native(Native::Intrinsic(id)) => {
+                Value::Native(native) if native.manifest_id().is_some() => {
+                    let id = native.manifest_id().expect("manifest intrinsic");
                     return self.with_call_depth(|vm| {
                         vm.charge(1)?;
-                        vm.construct_manifest(*id, args)
+                        vm.construct_manifest(id, args)
                     });
                 }
                 _ => {}

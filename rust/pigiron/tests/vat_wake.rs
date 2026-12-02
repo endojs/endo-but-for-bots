@@ -19,18 +19,27 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pigiron::heap::{decode_value, Heap, ObjectId, ObjectKind, Value};
-use pigiron::program_wire::{compile_artifact, install};
+use pigiron::heap::{decode_value, Heap, Native, ObjectId, ObjectKind, Value};
+use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
-use pigiron::store::{StoreError, StoreGroup};
+use pigiron::store::{Head, StoreError, StoreGroup, ITERATORS_FORMAT, MAP_ITERATION_FORMAT};
 use pigiron::vm::{
-    compartment_global, create_compartment, run_delivery, DeliveryProgress, Endowment,
+    compartment_global, create_compartment, create_iterator_compartment,
+    create_map_iteration_compartment, run_delivery, DeliveryProgress, Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
 const OUTPUT_TAG: u32 = 37;
 const PAGE_BYTES: u64 = 4096;
 const CHILD_TEST: &str = "cold_guest_child";
+const PREPARE_KEYS: &str = "globalThis.step = globalThis.active.keys(); globalThis.step.next();";
+const STEP_KEYS: &str = "{ const result = globalThis.step.next(); emitMarker(new Uint8Array([result.done ? 0 : result.value === globalThis.survivor ? 1 : 2])); }";
+const KEY_HISTORIES: [(&str, u64, bool); 4] = [
+    ("dense", 1, true),
+    ("sparse", 1_000_001, true),
+    ("ordinary-end", 1, false),
+    ("sparse-end", 1_000_001, false),
+];
 
 macro_rules! lookup {
     ($key:literal, $pin:literal) => {
@@ -72,16 +81,30 @@ impl Fixture {
     }
 
     fn child(&self, mode: &str, count: u32, input: u32, revision: &str) -> String {
+        self.profile_child(mode, count, input, revision, "1")
+    }
+
+    fn profile_child(
+        &self,
+        mode: &str,
+        count: u32,
+        input: u32,
+        revision: &str,
+        format: &str,
+    ) -> String {
         let mut command = Command::new(env::current_exe().unwrap());
         let probe = env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some();
-        if probe && !matches!(mode, "seed" | "seed-objects") {
-            let map = fs::read_to_string(self.0.join("probe-map-id")).unwrap();
+        let seed = matches!(mode, "seed" | "seed-objects");
+        let measured = !seed && !mode.starts_with("prepare-");
+        if probe && measured {
+            let filename = mode.strip_prefix("step-").map_or_else(
+                || "probe-map-id".to_string(),
+                |name| format!("probe-map-id-{name}"),
+            );
+            let map = fs::read_to_string(self.0.join(filename)).unwrap();
             command.env("PIGIRON_SQLITE_PROBE_MAP", map);
         }
-        if matches!(
-            mode,
-            "seed" | "seed-objects" | "indexed-range" | "repeated-points"
-        ) {
+        if seed || matches!(mode, "indexed-range" | "repeated-points") {
             // Per-page events are intended for bounded wakes only.
             command.env_remove("PIGIRON_SQLITE_PAGE_EVENTS");
         }
@@ -90,6 +113,7 @@ impl Fixture {
             .env("PIGIRON_VAT_DIR", &self.0)
             .env("PIGIRON_VAT_MODE", mode)
             .env("PIGIRON_VAT_COUNT", count.to_string())
+            .env("PIGIRON_VAT_FORMAT", format)
             .env("PIGIRON_VAT_INPUT", input.to_string())
             .env("PIGIRON_VAT_REVISION", revision)
             .output()
@@ -101,7 +125,7 @@ impl Fixture {
             String::from_utf8_lossy(&output.stderr)
         );
         let report = String::from_utf8(output.stdout).unwrap();
-        if probe && !matches!(mode, "seed" | "seed-objects") {
+        if probe && measured {
             check_page_probe(&report, mode, count);
         }
         report
@@ -130,10 +154,10 @@ fn expected_at(path: &Path, ordinal: u32) -> (ObjectId, u32) {
     (ObjectId::from_bytes(identity), u32::from_le_bytes(marker))
 }
 
-fn next(revision: &str) -> NextHead {
+fn next(revision: &str, format: &str) -> NextHead {
     NextHead {
         revision: revision.into(),
-        format_version: "1".into(),
+        format_version: format.into(),
         consumer: vec![1],
     }
 }
@@ -149,20 +173,36 @@ fn object(value: Value) -> ObjectId {
     }
 }
 
-fn seed(path: &Path, count: u32, object_keys: bool) {
+fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
     let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
     let mut group = store.begin(None).unwrap();
-    create_compartment(
-        &mut group,
-        COMPARTMENT,
-        &[Endowment {
-            name: "emitMarker".into(),
-            tag: OUTPUT_TAG,
-        }],
-    )
-    .unwrap();
-    for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN] {
-        install(&mut group, COMPARTMENT, &compile_artifact(source).unwrap()).unwrap();
+    let endowments = [Endowment {
+        name: "emitMarker".into(),
+        tag: OUTPUT_TAG,
+    }];
+    let profile = match format {
+        "1" => {
+            create_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::Core
+        }
+        ITERATORS_FORMAT => {
+            create_iterator_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::Iterators
+        }
+        MAP_ITERATION_FORMAT => {
+            create_map_iteration_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::MapIteration
+        }
+        _ => panic!("unrecognized fixture format {format}"),
+    };
+    for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
+        (format == MAP_ITERATION_FORMAT)
+            .then_some([PREPARE_KEYS, STEP_KEYS])
+            .into_iter()
+            .flatten(),
+    ) {
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
     let global = compartment_global(&mut group, COMPARTMENT)
         .unwrap()
@@ -204,10 +244,55 @@ fn seed(path: &Path, count: u32, object_keys: bool) {
         records.write_all(&random.to_le_bytes()).unwrap();
     }
     records.flush().unwrap();
+    if format == MAP_ITERATION_FORMAT {
+        seed_key_histories(&mut heap, global, path);
+    }
     assert!(matches!(
-        group.commit(next("seed"), &[]),
+        group.commit(next("seed", format), &[]),
         Publication::Committed(_)
     ));
+}
+
+fn seed_key_histories(heap: &mut Heap<'_, impl StoreGroup>, global: ObjectId, path: &Path) {
+    let survivor = Value::Object(heap.allocate(ObjectKind::Ordinary).unwrap());
+    let first = Value::Object(heap.allocate(ObjectKind::Ordinary).unwrap());
+    heap.set_property(global, &units("survivor"), &survivor)
+        .unwrap();
+    for (name, next, has_successor) in KEY_HISTORIES {
+        let map = heap.allocate(ObjectKind::Map).unwrap();
+        if env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some() {
+            fs::write(
+                path.join(format!("probe-map-id-{name}")),
+                hex(&map.to_bytes()),
+            )
+            .unwrap();
+        }
+        heap.map_set(map, &first, &Value::Null).unwrap();
+        if next > 1 {
+            // A deleted interval has no entries, order points, or set mask bits.
+            // Advance the allocation frontier to construct that view independently of deletion.
+            let mut key = vec![1];
+            key.extend(map.to_bytes());
+            let mut wrapper = vec![2];
+            wrapper.extend(1u64.to_be_bytes());
+            wrapper.extend(next.to_be_bytes());
+            wrapper.extend(0u64.to_be_bytes());
+            heap.group()
+                .stage_group(&[Change::Put(
+                    PointKey {
+                        space: Space::Heap,
+                        key,
+                    },
+                    wrapper,
+                )])
+                .unwrap();
+        }
+        if has_successor {
+            heap.map_set(map, &survivor, &Value::Null).unwrap();
+        }
+        heap.set_property(global, &units(name), &Value::Object(map))
+            .unwrap();
+    }
 }
 
 fn property_key(id: ObjectId, name: &str) -> PointKey {
@@ -267,6 +352,10 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
         }
         "indexed-range" => assert!(range > 0, "{child}"),
         "giant-record" | "publish-traversal" | "size" => {}
+        _ if mode.starts_with("step-") => {
+            assert!(points > 0 && metadata > 0, "{child}");
+            assert_eq!(range, 0, "{child}");
+        }
         _ => {
             assert_eq!(points > 0, mode != "follow-pin", "{child}");
             assert_eq!(range, 0, "{child}");
@@ -344,6 +433,151 @@ fn cold_guest_map_object_identity_at_large_scale() {
     );
 }
 
+#[test]
+fn cold_guest_map_profile6_object_identity_at_large_scale() {
+    cold_profile_object_identity(ITERATORS_FORMAT, 1_000_000);
+}
+
+#[test]
+fn cold_guest_map_profile7_object_identity_at_large_scale() {
+    let size = 1_000_000;
+    let fixture = cold_profile_object_identity(MAP_ITERATION_FORMAT, size);
+    let mut measurements = Vec::new();
+    for (name, _, has_successor) in KEY_HISTORIES {
+        fixture.profile_child(
+            &format!("prepare-{name}"),
+            size,
+            0,
+            &format!("prepared-{name}"),
+            MAP_ITERATION_FORMAT,
+        );
+        let result = fixture.profile_child(
+            &format!("step-{name}"),
+            size,
+            0,
+            &format!("stepped-{name}"),
+            MAP_ITERATION_FORMAT,
+        );
+        check_output(&result, &[u8::from(has_successor)]);
+        let fuel = result
+            .lines()
+            .find_map(|line| line.strip_prefix("fuel "))
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        measurements.push(fuel);
+    }
+    assert_eq!(
+        measurements[0], measurements[1],
+        "dense versus sparse successor"
+    );
+    assert_eq!(
+        measurements[2], measurements[3],
+        "ordinary versus sparse exhaustion"
+    );
+}
+
+fn cold_profile_object_identity(format: &str, size: u32) -> Fixture {
+    let fixture = Fixture::new();
+    fixture.profile_child("seed-objects", size, 0, "seed", format);
+    fixture.profile_child("size", size, 0, "size", format);
+    let (_, marker) = fixture.expected(size / 2);
+    check_output(
+        &fixture.profile_child("object-hit", size, 0, "same", format),
+        &marker.to_le_bytes(),
+    );
+    check_output(
+        &fixture.profile_child("fresh-object-miss", size, 0, "different", format),
+        &[0],
+    );
+    fixture
+}
+
+fn key_history_child(store: &SqliteStore, before: Head, mode: &str, revision: &str) {
+    let mut group = store.begin(Some(&before.revision)).unwrap();
+    let global = compartment_global(&mut group, COMPARTMENT)
+        .unwrap()
+        .unwrap();
+    if let Some(name) = mode.strip_prefix("prepare-") {
+        let mut heap = Heap::for_initialization(&mut group);
+        let map = heap.get_property(global, &units(name)).unwrap();
+        heap.set_property(global, &units("active"), &map).unwrap();
+        assert!(matches!(
+            run_delivery(&mut group, COMPARTMENT, PREPARE_KEYS, 20_000).unwrap(),
+            DeliveryProgress::Quiescent { .. }
+        ));
+        assert!(matches!(
+            group.commit(next(revision, MAP_ITERATION_FORMAT), &[]),
+            Publication::Committed(_)
+        ));
+        return;
+    }
+
+    let name = mode.strip_prefix("step-").unwrap();
+    let expected = KEY_HISTORIES
+        .iter()
+        .find(|(label, _, _)| *label == name)
+        .unwrap()
+        .2;
+    let mut heap = Heap::for_initialization(&mut group);
+    let map = object(heap.get_property(global, &units("active")).unwrap());
+    let iterator = object(heap.get_property(global, &units("step")).unwrap());
+    let mut trace = Trace {
+        phase: "keys-step",
+        format: MAP_ITERATION_FORMAT,
+        map: Some(map),
+        global: Some(global),
+        iterator: Some(iterator),
+        ..Trace::default()
+    };
+    let mut group = Observed {
+        group,
+        trace: &mut trace,
+    };
+    let DeliveryProgress::Quiescent { fuel } =
+        run_delivery(&mut group, COMPARTMENT, STEP_KEYS, 20_000).unwrap()
+    else {
+        panic!("keys step did not finish");
+    };
+    assert_eq!(fuel.schedule, "pigiron-script-work-7");
+    assert!(matches!(
+        group.commit(next(revision, MAP_ITERATION_FORMAT), &[]),
+        Publication::Committed(_)
+    ));
+    let after = store.snapshot().unwrap().unwrap();
+    assert_eq!(
+        after.frontier.parse::<u64>().unwrap(),
+        before.frontier.parse::<u64>().unwrap() + 1
+    );
+    let batch = store.batch(&after, revision).unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].tag, OUTPUT_TAG);
+    assert_eq!(batch[0].payload, [u8::from(expected)]);
+    assert!(
+        (1..=31).contains(&trace.count("mask").attempts),
+        "{:?}",
+        trace.classes
+    );
+    assert_eq!(trace.count("order").attempts, u64::from(expected));
+    assert_eq!(trace.count("entry").attempts, 0);
+    assert_eq!(trace.count("retained").attempts, 0, "{:?}", trace.events);
+    assert_eq!(trace.count("map").attempts, 1);
+    for (class, count) in &trace.classes {
+        assert!(
+            !matches!(*class, "map" | "order" | "entry" | "mask") || count.writes == 0,
+            "{class}: {count:?}"
+        );
+    }
+    let work = store.work();
+    assert_eq!(work.fullscan_steps, 0, "{work:?}");
+    println!(
+        "keys {name}, engine classes {:?}; adapter counters {work:?}",
+        trace.classes
+    );
+    println!("fuel {}", fuel.consumed);
+    println!("payload {}", hex(&batch[0].payload));
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Counts {
     attempts: u64,
@@ -369,8 +603,11 @@ impl Counts {
 #[derive(Default)]
 struct Trace {
     phase: &'static str,
+    format: &'static str,
     map: Option<ObjectId>,
     global: Option<ObjectId>,
+    iterator: Option<ObjectId>,
+    endowment: Option<ObjectId>,
     objects: std::collections::BTreeSet<ObjectId>,
     classes: std::collections::BTreeMap<&'static str, Counts>,
     events: Vec<String>,
@@ -390,12 +627,18 @@ impl Trace {
             (Space::Heap, Some(3)) => "entry",
             (Space::Heap, Some(4)) => "order",
             (Space::Heap, Some(5)) => "output-page",
-            (Space::Heap, Some(1 | 2)) => {
+            (Space::Heap, Some(0x12)) => "mask",
+            (Space::Heap, Some(0x13)) => "cursor",
+            (Space::Heap, Some(1 | 2 | 7..=13)) => {
                 let id = identity_in(key);
                 if Some(id) == self.global {
                     "global"
                 } else if Some(id) == self.map {
                     "map"
+                } else if Some(id) == self.iterator {
+                    "iterator"
+                } else if Some(id) == self.endowment {
+                    "endowment"
                 } else if self.objects.contains(&id) {
                     "created"
                 } else {
@@ -434,9 +677,33 @@ struct Observed<'a, G> {
 impl<G: StoreGroup> Observed<'_, G> {
     fn record_read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
         let class = self.trace.class(key);
+        if class == "global"
+            && key.key[0] == 2
+            && key.key[9..]
+                .iter()
+                .copied()
+                .eq("emitMarker".encode_utf16().flat_map(u16::to_be_bytes))
+        {
+            if let Some(Value::Native(Native::ByteOut {
+                identity,
+                tag: OUTPUT_TAG,
+            })) = result.map(|record| decode_value(record).unwrap())
+            {
+                self.trace.endowment = Some(identity);
+            }
+        }
         if class == "entry" && self.trace.phase != "control" {
             assert_eq!(Some(identity_in(key)), self.trace.map);
-            assert_eq!(key.key.len(), 18, "map prefix, identity and fixed key");
+            let prefix_bytes = if self.trace.format == MAP_ITERATION_FORMAT {
+                17
+            } else {
+                9
+            };
+            assert_eq!(
+                key.key.len(),
+                prefix_bytes + 9,
+                "map prefix, identity, optional generation, and fixed key"
+            );
             if let Some(entry) = result {
                 assert_eq!(entry.len(), 17, "ordinal and object reference");
                 self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
@@ -501,6 +768,10 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
         self.group.stage_group(changes)
     }
 
+    fn checkpoint_format(&self) -> &str {
+        self.group.checkpoint_format()
+    }
+
     fn begin_delivery(&mut self) -> Result<(), StoreError> {
         self.group.begin_delivery()
     }
@@ -561,8 +832,10 @@ fn collection_within_budget(trace: &Trace, size: u32, searches: u64) -> bool {
         && entry.writes == 0
         && trace.count("order").attempts == 0
         && trace.count("order").writes == 0
+        && trace.count("mask").attempts == 0
+        && trace.count("mask").writes == 0
         && map.writes == 0
-        && map.attempts <= 4
+        && map.attempts <= if trace.format == "1" { 4 } else { 8 }
         && entry.bytes + map.bytes + trace.count("giant-record").bytes <= collection_limit
         && trace.unrelated_body_reads == 0
 }
@@ -570,8 +843,9 @@ fn collection_within_budget(trace: &Trace, size: u32, searches: u64) -> bool {
 fn check_accounting(trace: &Trace, size: u32, search: bool, hit: bool) {
     assert!(
         collection_within_budget(trace, size, u64::from(search)),
-        "{:?}",
-        trace.classes
+        "{:?}, {:?}",
+        trace.classes,
+        trace.events
     );
     let entry = trace.count("entry");
     assert_eq!(entry.found, u64::from(search && hit));
@@ -593,8 +867,15 @@ fn check_accounting(trace: &Trace, size: u32, search: bool, hit: bool) {
         ("execution", 32, 4096, 8, 4096),
         ("allocation", 12, 4096, 12, 4096),
         ("global", 40, 4096, 2, 1024),
+        ("endowment", 4, 256, 0, 0),
         ("retained", 4, 256, 0, 0),
-        ("created", 48, 8192, 24, 4096),
+        (
+            "created",
+            if trace.format == "1" { 48 } else { 64 },
+            8192,
+            24,
+            4096,
+        ),
         ("output-page", 24, 98_688, 12, 49_344),
     ] {
         let count = trace.count(class);
@@ -626,17 +907,29 @@ fn cold_guest_child() {
         .parse::<u32>()
         .unwrap();
     let revision = env::var("PIGIRON_VAT_REVISION").unwrap();
+    let format = env::var("PIGIRON_VAT_FORMAT").unwrap();
     if matches!(mode.as_str(), "seed" | "seed-objects") {
-        seed(&path, size, mode == "seed-objects");
+        seed(&path, size, mode == "seed-objects", &format);
         return;
     }
     let start = std::time::Instant::now();
     println!("adapter open start");
     let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
     let before = store.snapshot().unwrap().unwrap();
+    assert_eq!(before.format_version, format);
     println!("adapter open {:?}", store.work());
+    if mode.starts_with("prepare-") || mode.starts_with("step-") {
+        key_history_child(&store, before, &mode, &revision);
+        return;
+    }
     let mut trace = Trace {
         phase: "discover",
+        format: match format.as_str() {
+            "1" => "1",
+            ITERATORS_FORMAT => ITERATORS_FORMAT,
+            MAP_ITERATION_FORMAT => MAP_ITERATION_FORMAT,
+            _ => unreachable!(),
+        },
         ..Trace::default()
     };
     let mut group = Observed {
@@ -825,7 +1118,7 @@ fn cold_guest_child() {
     assert!(store.batch(&before, &revision).unwrap().is_none());
     group.trace.phase = "publish";
     assert!(matches!(
-        group.commit(next(&revision), &[]),
+        group.commit(next(&revision, &format), &[]),
         Publication::Committed(_)
     ));
     let after = store.snapshot().unwrap().unwrap();

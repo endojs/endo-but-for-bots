@@ -8,6 +8,9 @@ use super::{Heap, Object, ObjectId, Value};
 
 impl<G: StoreGroup> Heap<'_, G> {
     pub fn map_get(&mut self, id: ObjectId, key: &Value) -> Result<Value, StoreError> {
+        if self.is_indexed_map_format() {
+            return self.indexed_map_get(id, key);
+        }
         let (size, next_ordinal) = self.map_metadata(id)?;
         let record = self.read_map_entry(map_entry(id, key))?;
         if let Some(record) = record {
@@ -19,6 +22,9 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn map_has(&mut self, id: ObjectId, key: &Value) -> Result<bool, StoreError> {
+        if self.is_indexed_map_format() {
+            return self.indexed_map_has(id, key);
+        }
         let (size, next_ordinal) = self.map_metadata(id)?;
         if let Some(record) = self.read_map_entry(map_entry(id, key))? {
             entry_parts(&record, size, next_ordinal)?;
@@ -29,10 +35,16 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn map_size(&mut self, id: ObjectId) -> Result<u64, StoreError> {
+        if self.is_indexed_map_format() {
+            return self.indexed_map_size(id);
+        }
         self.map_metadata(id).map(|(size, _)| size)
     }
 
     pub fn map_set(&mut self, id: ObjectId, key: &Value, value: &Value) -> Result<(), StoreError> {
+        if self.is_indexed_map_format() {
+            return self.indexed_map_set(id, key, value);
+        }
         let (size, next_ordinal) = self.map_metadata(id)?;
         let entry = map_entry(id, key);
         if let Some(old) = self.read_map_entry(entry.clone())? {
@@ -58,6 +70,9 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn map_delete(&mut self, id: ObjectId, key: &Value) -> Result<bool, StoreError> {
+        if self.is_indexed_map_format() {
+            return self.indexed_map_delete(id, key);
+        }
         let (size, next_ordinal) = self.map_metadata(id)?;
         let entry = map_entry(id, key);
         let Some(record) = self.read_map_entry(entry.clone())? else {
@@ -106,7 +121,7 @@ fn map_position(id: ObjectId, ordinal: u64) -> PointKey {
     point
 }
 
-fn entry_record(ordinal: u64, value: &Value) -> Vec<u8> {
+pub(super) fn entry_record(ordinal: u64, value: &Value) -> Vec<u8> {
     let mut record = ordinal.to_be_bytes().to_vec();
     record.extend(encode_value(value));
     record

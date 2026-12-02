@@ -13,7 +13,8 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT, PROMISE_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, PROMISE_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -28,6 +29,7 @@ const ASYNC_HEADER: [u8; 12] = [1, 0, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0];
 const EXCEPTION_HEADER: [u8; 12] = [1, 0, 4, 0, 1, 0, 0, 0, 15, 0, 0, 0];
 const BINDINGS_HEADER: [u8; 12] = [1, 0, 5, 0, 1, 0, 0, 0, 31, 0, 0, 0];
 const ITERATORS_HEADER: [u8; 12] = [1, 0, 6, 0, 1, 0, 0, 0, 63, 0, 0, 0];
+const MAP_ITERATION_HEADER: [u8; 12] = [1, 0, 7, 0, 1, 0, 0, 0, 127, 0, 0, 0];
 const ASYNC_FLAG: u16 = 1;
 const SELF_FLAG: u16 = 2;
 const ARROW_FLAG: u16 = 4;
@@ -49,6 +51,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         EXCEPTION_FORMAT => ScriptProfile::Exception,
         BINDINGS_FORMAT => ScriptProfile::Bindings,
         ITERATORS_FORMAT => ScriptProfile::Iterators,
+        MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
         _ => return None,
     })
 }
@@ -67,6 +70,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Exception) => group.enable_exception_format(),
         (ScriptProfile::Core, ScriptProfile::Bindings) => group.enable_bindings_format(),
         (ScriptProfile::Core, ScriptProfile::Iterators) => group.enable_iterators_format(),
+        (ScriptProfile::Core, ScriptProfile::MapIteration) => group.enable_map_iteration_format(),
         _ => Err(incompatible_format()),
     }
 }
@@ -79,6 +83,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Exception => &EXCEPTION_HEADER,
         ScriptProfile::Bindings => &BINDINGS_HEADER,
         ScriptProfile::Iterators => &ITERATORS_HEADER,
+        ScriptProfile::MapIteration => &MAP_ITERATION_HEADER,
     }
 }
 
@@ -421,6 +426,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == EXCEPTION_HEADER => ScriptProfile::Exception,
         header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
         header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
+        header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
         _ => return Err(WireError::Incompatible),
     };
     let body = r.u32()? as usize;

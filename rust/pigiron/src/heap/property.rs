@@ -7,7 +7,10 @@ use crate::compiler::ScriptProfile;
 
 use super::{
     array_index, corrupt, decode_value, decode_value_for_profile, encode_value, is_length,
-    object_key, promise::MAX_VALUE_BYTES, property_key, string_index, value::MAX_REFERENCE_BYTES,
+    object_key,
+    promise::MAX_VALUE_BYTES,
+    property_key, string_index,
+    value::{encode_intrinsic_reference, is_manifest_native_reference, MAX_REFERENCE_BYTES},
     Heap, Native, Object, ObjectId, ObjectKind, Value,
 };
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
@@ -511,7 +514,15 @@ impl<G: StoreGroup> Heap<'_, G> {
             .read_bounded(&object_key(id, PROTOTYPE_PREFIX), MAX_REFERENCE_BYTES)?;
         let value = record
             .as_deref()
-            .map(|record| decode_value_for_profile(record, self.script_profile()))
+            .map(|record| {
+                let value = decode_value_for_profile(record, self.script_profile())?;
+                if matches!(value, Value::Native(native) if !matches!(native, Native::ByteOut { .. }))
+                    && !is_manifest_native_reference(record)
+                {
+                    return Err(corrupt("invalid intrinsic prototype encoding"));
+                }
+                Ok(value)
+            })
             .transpose()?;
         if let Some(prototype) = &value {
             self.check_prototype(id, prototype)?;
@@ -526,10 +537,13 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<(), StoreError> {
         self.kind(id)?;
         self.check_prototype(id, prototype)?;
-        self.stage(&[Change::Put(
-            object_key(id, PROTOTYPE_PREFIX),
-            encode_value(prototype),
-        )])
+        let record = match prototype {
+            Value::Native(native) => native
+                .intrinsic_identity()
+                .map_or_else(|| encode_value(prototype), encode_intrinsic_reference),
+            _ => encode_value(prototype),
+        };
+        self.stage(&[Change::Put(object_key(id, PROTOTYPE_PREFIX), record)])
     }
 
     pub(crate) fn clear_prototype_override(&mut self, id: ObjectId) -> Result<(), StoreError> {
@@ -548,13 +562,14 @@ impl<G: StoreGroup> Heap<'_, G> {
             {
                 Ok(())
             }
-            Value::Native(Native::Intrinsic(intrinsic))
+            Value::Native(native)
                 if self.is_bindings_format()
-                    && self
-                        .script_profile()
-                        .manifest()
-                        .intrinsic(intrinsic.name())
-                        .is_some() =>
+                    && native.intrinsic_identity().is_some_and(|id| {
+                        self.script_profile()
+                            .manifest()
+                            .intrinsic(id.name())
+                            .is_some()
+                    }) =>
             {
                 Ok(())
             }
@@ -1057,13 +1072,14 @@ mod tests {
     }
 
     #[test]
-    fn prototype_reads_reject_oversized_and_missing_references() {
+    fn prototype_reads_reject_invalid_references() {
         use crate::store::StoreErrorKind;
 
         for bad in [
             &[0; MAX_REFERENCE_BYTES + 1][..],
             &[6, 0, 0, 0, 0, 0, 0, 0, 7],
             &[1, 0],
+            &[7, 1],
             b"\x07\x11IteratorPrototype",
         ] {
             let store = MemoryStore::new();

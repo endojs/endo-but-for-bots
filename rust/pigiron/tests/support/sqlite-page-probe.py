@@ -90,7 +90,7 @@ static int sqlite3Step(Vdbe *p){
     && memcmp(p->aVar[1].z+1, probeMapId, sizeof(probeMapId))==0
   ){
     int prefix = p->aVar[1].z[0];
-    if( prefix==3 || prefix==4 ) probeBucket = PROBE_MAP_POINT;
+    if( prefix==3 || prefix==4 || prefix==0x12 ) probeBucket = PROBE_MAP_POINT;
     if( prefix==1 || prefix==2 ) probeBucket = PROBE_MAP_METADATA;
   }else if( sql &&
     strstr(sql, "FROM pigiron_record WHERE space = ?1 AND key >= ?2 AND key < ?3")

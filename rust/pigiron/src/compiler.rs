@@ -22,37 +22,48 @@ pub enum ScriptProfile {
     Exception,
     Bindings,
     Iterators,
+    MapIteration,
 }
 
 impl ScriptProfile {
     pub const fn has_promises(self) -> bool {
         matches!(
             self,
-            Self::Promise | Self::Async | Self::Exception | Self::Bindings | Self::Iterators
+            Self::Promise
+                | Self::Async
+                | Self::Exception
+                | Self::Bindings
+                | Self::Iterators
+                | Self::MapIteration
         )
     }
 
     pub const fn has_async(self) -> bool {
         matches!(
             self,
-            Self::Async | Self::Exception | Self::Bindings | Self::Iterators
+            Self::Async | Self::Exception | Self::Bindings | Self::Iterators | Self::MapIteration
         )
     }
 
     pub const fn has_protected(self) -> bool {
-        matches!(self, Self::Exception | Self::Bindings | Self::Iterators)
+        matches!(
+            self,
+            Self::Exception | Self::Bindings | Self::Iterators | Self::MapIteration
+        )
     }
 
     pub const fn has_bindings(self) -> bool {
-        matches!(self, Self::Bindings | Self::Iterators)
+        matches!(self, Self::Bindings | Self::Iterators | Self::MapIteration)
     }
 
     pub const fn has_iterators(self) -> bool {
-        matches!(self, Self::Iterators)
+        matches!(self, Self::Iterators | Self::MapIteration)
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_iterators() {
+        if matches!(self, Self::MapIteration) {
+            crate::realm_manifest::RealmManifest::V3
+        } else if self.has_iterators() {
             crate::realm_manifest::RealmManifest::V2
         } else {
             crate::realm_manifest::RealmManifest::V1
@@ -67,6 +78,7 @@ impl ScriptProfile {
             Self::Exception => "pigiron-script-work-4",
             Self::Bindings => "pigiron-script-work-5",
             Self::Iterators => "pigiron-script-work-6",
+            Self::MapIteration => "pigiron-script-work-7",
         }
     }
 }

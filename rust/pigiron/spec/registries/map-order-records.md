@@ -58,6 +58,11 @@ Entry and order reads use the profile's bounded canonical Value limits.
 An accessed entry ordinal must be within the current interval.
 A selected ordinal must be within the same interval.
 It requires its order record and a canonical key Value.
+A key uses exactly the Value bytes derived for point lookup, with both signs of zero
+encoded as positive zero. An intrinsic with a compact Native selector uses that
+selector as a key. Other intrinsics, including `Iterator`, use their manifest names.
+Reject an alternate encoding in a selected order key even if it is admitted as an
+ordinary Value.
 Value and entry iteration also require the corresponding point entry, which must name
 the same ordinal.
 Keys iteration reads neither the point entry nor the value body.
@@ -67,6 +72,9 @@ A point operation derives one key in the current namespace from wrapper metadata
 Get, has and size read no order points or masks, including after clear.
 Replacement preserves the ordinal and updates only its entry.
 Insertion and deletion stage the wrapper, key entry, ordinal record and changed masks together.
+On deletion, the selected order record must name the key being deleted.
+The resulting root must be empty exactly when the decremented live size is zero.
+Check both facts using the records and edits on the deletion path before staging changes.
 Missing or malformed records on a required path fail through the engine or storage channel.
 The validation is local to records used, with no index-wide integrity scan.
 

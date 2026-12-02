@@ -1,6 +1,6 @@
 //! Persistent compartment provisioning and trusted admission.
 
-use pigiron_intrinsic_manifest::GlobalValue;
+use pigiron_intrinsic_manifest_v3::GlobalValue;
 
 use crate::{
     compiler::ScriptProfile,

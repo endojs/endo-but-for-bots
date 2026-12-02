@@ -1,8 +1,6 @@
 //! Native Array Iterator execution and the shared Iterator prototype setters.
 
-use super::{
-    is_object, key_units, Native, ObjectKind, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult,
-};
+use super::{is_object, Native, ObjectKind, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult};
 use crate::{
     heap::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH},
     vm::{invalid_code, iterators::is_guest_throw},
@@ -49,7 +47,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::TYPE_ERROR);
         }
         let Some(mut cursor) = self.heap.array_iterator_cursor(*id)? else {
-            return self.array_iterator_result(Value::Undefined, true);
+            return self.iterator_result(Value::Undefined, true);
         };
 
         self.active_array_iterators.push(*id);
@@ -60,11 +58,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             Ok(Some(value)) => {
                 cursor.index += 1;
                 self.heap.write_array_iterator_cursor(*id, Some(&cursor))?;
-                self.array_iterator_result(value, false)
+                self.iterator_result(value, false)
             }
             Ok(None) => {
                 self.heap.write_array_iterator_cursor(*id, None)?;
-                self.array_iterator_result(Value::Undefined, true)
+                self.iterator_result(Value::Undefined, true)
             }
             Err(stop) => {
                 if is_guest_throw(&stop) {
@@ -117,25 +115,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if matches!(kind, ArrayIterationKind::Value) {
             return Ok(Some(value));
         }
-        self.charge(1)?;
-        let pair = self.heap.allocate_array(2)?;
-        self.charge(1)?;
-        self.heap.set_property(pair, &key_units("0"), &key)?;
-        self.charge(1)?;
-        self.heap.set_property(pair, &key_units("1"), &value)?;
-        Ok(Some(Value::Object(pair)))
-    }
-
-    fn array_iterator_result(&mut self, value: Value, done: bool) -> VmResult<Value> {
-        self.charge(1)?;
-        let object = self.heap.allocate(ObjectKind::Ordinary)?;
-        self.charge(1)?;
-        self.heap
-            .set_property(object, &key_units("value"), &value)?;
-        self.charge(1)?;
-        self.heap
-            .set_property(object, &key_units("done"), &Value::Bool(done))?;
-        Ok(Value::Object(object))
+        Ok(Some(self.iterator_pair(&key, &value)?))
     }
 
     pub(super) fn set_iterator_prototype_property(

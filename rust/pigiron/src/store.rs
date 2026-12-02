@@ -117,9 +117,12 @@ pub const EXCEPTION_FORMAT: &str = "4";
 pub const BINDINGS_FORMAT: &str = "5";
 /// Checkpoint format for the iterator development profile.
 pub const ITERATORS_FORMAT: &str = "6";
+/// Checkpoint format for the indexed Map iteration profile.
+pub const MAP_ITERATION_FORMAT: &str = "7";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(MAP_ITERATION_FORMAT) => MAP_ITERATION_FORMAT,
         Some(ITERATORS_FORMAT) => ITERATORS_FORMAT,
         Some(BINDINGS_FORMAT) => BINDINGS_FORMAT,
         Some(EXCEPTION_FORMAT) => EXCEPTION_FORMAT,
@@ -246,6 +249,11 @@ pub trait StoreGroup {
 
     /// Select the iterator format at a fresh administrative safe point.
     fn enable_iterators_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select indexed Map records at a fresh administrative safe point.
+    fn enable_map_iteration_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

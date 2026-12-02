@@ -70,8 +70,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.check_native(*native)?;
                 Ok(match native {
                     Native::Map | Native::Uint8Array | Native::ErrorConstructor(_) => true,
-                    Native::Intrinsic(id) => {
-                        self.manifest_descriptor(*id)?.construct != manifest::Dispatch::Absent
+                    Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
+                        self.manifest_descriptor(native.manifest_id().expect("manifest intrinsic"))?
+                            .construct
+                            != manifest::Dispatch::Absent
                     }
                     _ => false,
                 })

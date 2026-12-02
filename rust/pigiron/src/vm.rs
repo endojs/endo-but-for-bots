@@ -129,6 +129,15 @@ pub fn create_iterator_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::Iterators)
 }
 
+/// Provision a compartment with indexed Map traversal.
+pub fn create_map_iteration_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::MapIteration)
+}
+
 fn provision_compartment(
     group: &mut impl StoreGroup,
     compartment: u64,

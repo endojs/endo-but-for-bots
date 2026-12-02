@@ -1,7 +1,8 @@
 //! Shared synchronous iterator protocol operations.
 
 use super::{
-    realm::PropertyKey, values::truthy, GuestError, Stop, StoreGroup, Value, Vm, VmResult,
+    key_units, realm::PropertyKey, values::truthy, GuestError, ObjectKind, Stop, StoreGroup, Value,
+    Vm, VmResult,
 };
 
 pub(super) struct IteratorRecord {
@@ -31,6 +32,28 @@ fn require_object(value: &Value) -> VmResult<()> {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn iterator_pair(&mut self, key: &Value, value: &Value) -> VmResult<Value> {
+        self.charge(1)?;
+        let pair = self.heap.allocate_array(2)?;
+        self.charge(1)?;
+        self.heap.set_property(pair, &key_units("0"), key)?;
+        self.charge(1)?;
+        self.heap.set_property(pair, &key_units("1"), value)?;
+        Ok(Value::Object(pair))
+    }
+
+    pub(super) fn iterator_result(&mut self, value: Value, done: bool) -> VmResult<Value> {
+        self.charge(1)?;
+        let object = self.heap.allocate(ObjectKind::Ordinary)?;
+        self.charge(1)?;
+        self.heap
+            .set_property(object, &key_units("value"), &value)?;
+        self.charge(1)?;
+        self.heap
+            .set_property(object, &key_units("done"), &Value::Bool(done))?;
+        Ok(Value::Object(object))
+    }
+
     fn iterator_get_method(
         &mut self,
         receiver: &Value,

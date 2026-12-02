@@ -4,7 +4,9 @@ mod array_iterator;
 mod bytes;
 mod compartment;
 pub(crate) mod continuation;
+mod indexed_map;
 mod map;
+mod map_iterator;
 pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
 mod property;
@@ -15,6 +17,7 @@ mod value;
 pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
 pub use bytes::Uint8View;
 pub(crate) use compartment::GuestCompartment;
+pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::OwnProperty;
 pub(crate) use property_index::OwnKey;
 pub(crate) use string_object::{
@@ -37,12 +40,14 @@ pub enum ObjectKind {
     Error(ErrorKind),
     String,
     ArrayIterator,
+    MapIterator,
 }
 
 #[derive(Clone, Copy)]
 enum Object {
     Ordinary,
     Map { size: u64, next_ordinal: u64 },
+    IndexedMap(indexed_map::MapMetadata),
     Array(u32),
     Function,
     Uint8Array(Uint8View),
@@ -51,13 +56,14 @@ enum Object {
     Error(ErrorKind),
     String(u32),
     ArrayIterator(ArrayIterationKind),
+    MapIterator(MapIterationKind),
 }
 
 impl Object {
     fn kind(self) -> ObjectKind {
         match self {
             Self::Ordinary => ObjectKind::Ordinary,
-            Self::Map { .. } => ObjectKind::Map,
+            Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
             Self::Array(_) => ObjectKind::Array,
             Self::Function => ObjectKind::Function,
             Self::Uint8Array(_) => ObjectKind::Uint8Array,
@@ -66,6 +72,7 @@ impl Object {
             Self::Error(kind) => ObjectKind::Error(kind),
             Self::String(_) => ObjectKind::String,
             Self::ArrayIterator(_) => ObjectKind::ArrayIterator,
+            Self::MapIterator(_) => ObjectKind::MapIterator,
         }
     }
 
@@ -78,6 +85,7 @@ impl Object {
                 record.extend(next_ordinal.to_be_bytes());
                 record
             }
+            Self::IndexedMap(metadata) => metadata.encode(),
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
             Self::Uint8Array(view) => {
@@ -91,12 +99,16 @@ impl Object {
             Self::Error(kind) => vec![8, kind.selector()],
             Self::String(length) => tagged(9, length.to_be_bytes()),
             Self::ArrayIterator(kind) => vec![10, kind as u8],
+            Self::MapIterator(kind) => vec![11, kind as u8],
         }
     }
 
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    fn decode(record: &[u8], indexed_maps: bool) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [2, rest @ ..] if indexed_maps => {
+                indexed_map::MapMetadata::decode(rest).map(Self::IndexedMap)
+            }
             [2, rest @ ..] if rest.len() == 16 => {
                 let size = u64_record(&rest[..8])?;
                 let next_ordinal = u64_record(&rest[8..])?;
@@ -131,6 +143,7 @@ impl Object {
                 Ok(Self::String(length))
             }
             [10, kind] => Ok(Self::ArrayIterator(ArrayIterationKind::decode(*kind)?)),
+            [11, kind] if indexed_maps => Ok(Self::MapIterator(MapIterationKind::decode(*kind)?)),
             _ => Err(corrupt("invalid object metadata")),
         }
     }
@@ -171,6 +184,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     pub fn allocate(&mut self, kind: ObjectKind) -> Result<ObjectId, StoreError> {
         let object = match kind {
             ObjectKind::Ordinary => Object::Ordinary,
+            ObjectKind::Map if self.is_indexed_map_format() => {
+                Object::IndexedMap(indexed_map::MapMetadata::default())
+            }
             ObjectKind::Map => Object::Map {
                 size: 0,
                 next_ordinal: 0,
@@ -183,6 +199,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::Error(kind) => Object::Error(kind),
             ObjectKind::String => return self.allocate_string_object(&[]),
             ObjectKind::ArrayIterator => return Err(corrupt("missing Array Iterator slots")),
+            ObjectKind::MapIterator => return Err(corrupt("missing Map Iterator slots")),
         };
         self.allocate_object(object)
     }
@@ -350,11 +367,13 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     fn object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
+        let indexed_maps = self.is_indexed_map_format();
+        let max_bytes = if indexed_maps { 25 } else { 17 };
         let record = self
             .group
-            .read_bounded(&object_key(id, 1), 17)?
+            .read_bounded(&object_key(id, 1), max_bytes)?
             .ok_or_else(|| corrupt("missing object record"))?;
-        let object = Object::decode(&record)?;
+        let object = Object::decode(&record, indexed_maps)?;
         if matches!(object, Object::String(_)) && !self.is_bindings_format() {
             return Err(corrupt("String object requires checkpoint format 5"));
         }

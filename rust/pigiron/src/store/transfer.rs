@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
-    BINDINGS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
+    BINDINGS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
 };
 use crate::program_wire::{load_artifact, ScriptProfile};
 
@@ -148,6 +148,7 @@ impl LogicalCheckpoint {
             EXCEPTION_FORMAT => ScriptProfile::Exception,
             BINDINGS_FORMAT => ScriptProfile::Bindings,
             ITERATORS_FORMAT => ScriptProfile::Iterators,
+            MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
             _ => {
                 return Err(problem(
                     StoreErrorKind::UnsupportedFormat,

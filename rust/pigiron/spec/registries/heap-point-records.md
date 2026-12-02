@@ -88,6 +88,11 @@ carries an intrinsic name. Each name is the manifest's exact UTF-8 spelling, bet
 one and 128 bytes. Reject unknown names, malformed encodings and unsupported profile tags.
 The references can occur in ordinary data, accessor, scope, continuation and Map records
 as permitted by their field types. The canonical target requires no per-vat heap record.
+A manifest name for an intrinsic with a compact Native selector resolves to the
+same guest identity as that selector, including when read from a property descriptor
+or a saved closure. Ordinary Value writers continue to use the compact selector for
+these intrinsics. An explicit intrinsic prototype uses the name-encoded form, even
+when the same intrinsic has a compact selector.
 
 All prefixes in the table are hexadecimal. Object IDs, ordinals and positions use u64
 big-endian. A property suffix consists of its descriptor's key prefix and name bytes with

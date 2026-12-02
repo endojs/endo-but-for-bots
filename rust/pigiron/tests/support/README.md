@@ -7,16 +7,17 @@ same SQLite amalgamation that the Rust test links:
 rust/pigiron/tests/support/sqlite-page-probe.py
 ```
 
-Pass `cold_guest_map` to include the million-entry object-key fixture, or set
-`PIGIRON_SQLITE_PAGE_EVENTS=1` for individual acquisition events on bounded runs.
+Pass `cold_guest_map` to include all million-entry object-key fixtures.
+Pass `cold_guest_map_profile` to target formats 6 and 7.
+Set `PIGIRON_SQLITE_PAGE_EVENTS=1` for individual acquisition events on bounded runs.
 The driver requires Python 3 and the regular native Rust and C build tools.
 It verifies the SHA-256 digest of the C amalgamation shipped by `libsqlite3-sys` 0.28.0, then
 uses a temporary Cargo target and a temporary source file for the instrumented build.
 The Cargo registry and the shipping build stay untouched.
 
 Each measured subprocess emits four `sqlite-pages` rows.
-They classify the Map's entry and order point reads, its heap kind and property point reads, the
-indexed-range control, and remaining SQLite work.
+They classify the Map's entry, order and radix-mask point reads, its heap kind and property
+point reads, the indexed-range control, and remaining SQLite work.
 The probe classifies point reads using the SQLite VM's actual SQL and parameter values.
 The seeder supplies the Map identifier to the diagnostic so it can distinguish the Map's metadata
 from unrelated heap records in the same table.
@@ -31,7 +32,11 @@ With individual events enabled, the output also gives the category, acquisition 
 handle, page number, and charged bytes between the fixture's phase markers.
 Pager handles distinguish databases and connections within one subprocess.
 
-The fixture checks the two ceilings against the combined Map point and metadata page charges.
+The fixture checks the two wake ceilings against the combined Map point and metadata page charges.
+The format 7 keys probes pair pager observations with the fixed successor read limits,
+key identity, and dense/sparse fuel comparisons.
+Their sparse fixtures represent a deleted interval by advancing the Map's next ordinal
+before committing the measured checkpoint.
 The repeated-point control must exceed the same budget even when SQLite reports zero full-scan
 steps.
 The indexed-range control pairs the acquired pages with its separate measurement of returned
@@ -58,3 +63,19 @@ The instrumented native fixture on macOS recorded these full-page charges.
 The million-object identity hit and fresh-object miss also charged 20 acquisitions and 81,920
 bytes each for the Map point and metadata reads.
 The two traversal controls reported zero SQLite full-scan steps.
+
+The million-entry object-key fixtures for formats 6 and 7 each charged 32 Map page
+acquisitions and 131,072 bytes for both the hit and the miss.
+These charges included four acquisitions for the entry point and 28 for Map metadata.
+The hit read only the selected value's body, and the miss read no retained object body.
+Neither point lookup read an order point or mask.
+
+| Format 7 cold keys step | Mask reads | Order reads | Total Map page acquisitions | Guest fuel for the measured delivery |
+|---|---:|---:|---:|---:|
+| Adjacent successor | 16 | 1 | 72 | 68 |
+| Successor beyond a million deleted positions | 20 | 1 | 89 | 68 |
+| Ordinary exhaustion | 16 | 0 | 68 | 53 |
+| Exhaustion with a million-position deleted suffix | 16 | 0 | 68 | 53 |
+
+None of the measured keys steps read a point entry or a retained key or value body.
+All measured deliveries reported zero SQLite full-scan steps.

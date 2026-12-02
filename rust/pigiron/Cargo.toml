@@ -16,6 +16,8 @@ browser-cli = ["dep:serde_json"]
 [dependencies]
 pigiron-fuel-balance = { path = "gen/fuel-balance" }
 pigiron-intrinsic-manifest = { path = "gen/intrinsic-manifest" }
+pigiron-intrinsic-manifest-v3 = { path = "gen/intrinsic-manifest-v3" }
+pigiron-map-order-index = { path = "gen/map-order-index" }
 pigiron-object-descriptors = { path = "gen/object-descriptors" }
 pigiron-promise-codec = { path = "gen/promise-codec" }
 pigiron-promise-jobs = { path = "gen/promise-jobs" }

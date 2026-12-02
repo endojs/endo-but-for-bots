@@ -1,7 +1,7 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
 use super::*;
-use crate::heap::ArrayIterationKind;
+use crate::heap::{ArrayIterationKind, MapIterationKind};
 use crate::vm::native::argument;
 
 const MAX_ARRAY_WORK: u32 = 65_536;
@@ -237,6 +237,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Array.prototype.map" => self.array_map(receiver, args),
             "Array.prototype.join" => self.array_join(receiver, input),
+            "Map.prototype.keys" => self.create_map_iterator(receiver, MapIterationKind::Key),
+            "Map.prototype.values" => self.create_map_iterator(receiver, MapIterationKind::Value),
+            "Map.prototype.entries" => self.create_map_iterator(receiver, MapIterationKind::Entry),
+            "MapIteratorPrototype.next" => self.map_iterator_next(receiver),
+            "Map.prototype.clear" => self.clear_map(receiver),
+            "Map.prototype.forEach" => self.map_for_each(receiver, input, argument(args, 1)),
             "Map.prototype.get size" => {
                 let Value::Object(id) = receiver else {
                     return Err(Stop::TYPE_ERROR);

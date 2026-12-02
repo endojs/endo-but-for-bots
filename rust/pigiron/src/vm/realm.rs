@@ -6,21 +6,22 @@ pub(super) use compartments::valid_compartment_binding_name;
 mod indexed;
 mod integrity;
 mod library;
+mod map_iterators;
 mod string_objects;
 
 use std::borrow::Cow;
 
-use pigiron_intrinsic_manifest::{self as manifest, Id, SymbolId};
+use pigiron_intrinsic_manifest_v3::{self as manifest, Id, SymbolId};
 
 use crate::{
     compiler::ScriptProfile,
-    heap::{ErrorKind, Native, ObjectId, ObjectKind, OwnProperty, Value},
+    heap::{Native, ObjectId, ObjectKind, OwnProperty, Value},
     store::StoreGroup,
 };
 
 use super::{
     invalid_code, key_units,
-    native::{error_name, index_key, is_key},
+    native::{index_key, is_key},
     values::truthy,
     Stop, Vm, VmResult,
 };
@@ -46,56 +47,11 @@ pub(super) fn intrinsic_for_profile(profile: ScriptProfile, name: &str) -> Value
 }
 
 fn manifest_object(id: Id) -> Value {
-    use ErrorKind::*;
-    Value::Native(match id.name() {
-        "Map" => Native::Map,
-        "Map.prototype.get" => Native::MapGet,
-        "Map.prototype.has" => Native::MapHas,
-        "Map.prototype.set" => Native::MapSet,
-        "Map.prototype.delete" => Native::MapDelete,
-        "Uint8Array" => Native::Uint8Array,
-        "TypedArray.prototype.subarray" => Native::Uint8ArraySubarray,
-        "Object.prototype.toString" => Native::ObjectToString,
-        "Object.prototype.valueOf" => Native::ObjectValueOf,
-        "Promise" => Native::Promise,
-        "Promise.prototype.then" => Native::PromiseThen,
-        "Promise.get [@@species]" => Native::PromiseSpecies,
-        "Promise.prototype" => Native::PromisePrototype,
-        "TypeError" => Native::ErrorConstructor(TypeError),
-        "RangeError" => Native::ErrorConstructor(RangeError),
-        "ReferenceError" => Native::ErrorConstructor(ReferenceError),
-        "SyntaxError" => Native::ErrorConstructor(SyntaxError),
-        "TypeError.prototype" => Native::ErrorPrototype(TypeError),
-        "RangeError.prototype" => Native::ErrorPrototype(RangeError),
-        "ReferenceError.prototype" => Native::ErrorPrototype(ReferenceError),
-        "SyntaxError.prototype" => Native::ErrorPrototype(SyntaxError),
-        _ => Native::Intrinsic(id),
-    })
+    Value::Native(Native::from_manifest_id(id))
 }
 
 fn manifest_identity(native: Native) -> Option<Id> {
-    let name = match native {
-        Native::Intrinsic(id) => return Some(id),
-        Native::ByteOut { .. } => return None,
-        Native::Map => "Map",
-        Native::MapGet => "Map.prototype.get",
-        Native::MapHas => "Map.prototype.has",
-        Native::MapSet => "Map.prototype.set",
-        Native::MapDelete => "Map.prototype.delete",
-        Native::Uint8Array => "Uint8Array",
-        Native::Uint8ArraySubarray => "TypedArray.prototype.subarray",
-        Native::ObjectToString => "Object.prototype.toString",
-        Native::ObjectValueOf => "Object.prototype.valueOf",
-        Native::Promise => "Promise",
-        Native::PromiseThen => "Promise.prototype.then",
-        Native::PromiseSpecies => "Promise.get [@@species]",
-        Native::PromisePrototype => "Promise.prototype",
-        Native::ErrorConstructor(kind) => error_name(kind),
-        Native::ErrorPrototype(kind) => {
-            return manifest::intrinsic(&format!("{}.prototype", error_name(kind)))
-        }
-    };
-    manifest::intrinsic(name)
+    native.intrinsic_identity()
 }
 
 pub(super) fn manifest_value(value: manifest::Value) -> Value {
@@ -126,7 +82,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         intrinsic_for_profile(self.profile, name)
     }
 
-    pub(super) fn manifest_descriptor(&self, id: Id) -> VmResult<&'static manifest::Object> {
+    pub(super) fn manifest_descriptor(
+        &self,
+        id: Id,
+    ) -> VmResult<crate::realm_manifest::ObjectShape> {
         self.profile
             .manifest()
             .object(id)
@@ -158,9 +117,6 @@ impl<G: StoreGroup> Vm<'_, G> {
                             self.endowment_home(identity, tag)?;
                             Value::Native(Native::ByteOut { identity, tag })
                         }
-                        Value::Native(native) => {
-                            manifest_identity(native).map_or(Value::Native(native), manifest_object)
-                        }
                         value => value,
                     });
                 }
@@ -190,6 +146,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Ordinary => self.realm_intrinsic("Object.prototype"),
             ObjectKind::Array => self.realm_intrinsic("Array.prototype"),
             ObjectKind::ArrayIterator => self.realm_intrinsic("ArrayIteratorPrototype"),
+            ObjectKind::MapIterator => self.realm_intrinsic("MapIteratorPrototype"),
             ObjectKind::String => self.realm_intrinsic("String.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
@@ -231,18 +188,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             return Ok(());
         }
-        let stored = match prototype {
-            Value::Native(Native::ByteOut { identity, tag }) => {
-                self.endowment_home(*identity, *tag)?;
-                prototype.clone()
-            }
-            Value::Native(native) => manifest_identity(*native).map_or_else(
-                || prototype.clone(),
-                |id| Value::Native(Native::Intrinsic(id)),
-            ),
-            object => object.clone(),
-        };
-        self.heap.set_prototype_override(id, &stored)?;
+        if let Value::Native(Native::ByteOut { identity, tag }) = prototype {
+            self.endowment_home(*identity, *tag)?;
+        }
+        self.heap.set_prototype_override(id, prototype)?;
         Ok(())
     }
 

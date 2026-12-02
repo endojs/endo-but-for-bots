@@ -3,7 +3,9 @@
 use pigiron_promise_jobs::{CompartmentId, ValueId};
 
 use super::{corrupt, u64_record, Heap, ObjectId, ObjectKind};
-use crate::store::{Change, PointKey, Space, StoreError, StoreGroup, ITERATORS_FORMAT};
+use crate::store::{
+    Change, PointKey, Space, StoreError, StoreGroup, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+};
 
 pub(crate) const MAX_AGGREGATE_ELEMENTS: u32 = 65_536;
 
@@ -110,7 +112,10 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         id: ObjectId,
     ) -> Result<Option<PromiseCallback>, StoreError> {
-        if self.group.checkpoint_format() != ITERATORS_FORMAT {
+        if !matches!(
+            self.group.checkpoint_format(),
+            ITERATORS_FORMAT | MAP_ITERATION_FORMAT
+        ) {
             return Ok(None);
         }
         let executor = self.group.read_bounded(&executor_key(id), 24)?;

@@ -252,12 +252,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Native(native) => {
                 if let Some(id) = manifest_identity(*native) {
-                    for property in self.manifest_descriptor(id)?.own {
+                    for (key, enumerable) in self.manifest_descriptor(id)?.own_keys() {
                         self.charge(1)?;
-                        if enumerable_only && !property.enumerable {
+                        if enumerable_only && !enumerable {
                             continue;
                         }
-                        match property.key {
+                        match key {
                             manifest::Key::String(key) => names.push(key_units(key)),
                             manifest::Key::Symbol(key) if !enumerable_only => symbols.push(key),
                             manifest::Key::Symbol(_) => {}

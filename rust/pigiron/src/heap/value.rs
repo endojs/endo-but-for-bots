@@ -59,6 +59,9 @@ impl ErrorKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdditionalIntrinsic(pub(crate) pigiron_intrinsic_manifest_v3::Id);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Native {
     Map,
     MapGet,
@@ -77,17 +80,93 @@ pub enum Native {
     ErrorConstructor(ErrorKind),
     ErrorPrototype(ErrorKind),
     Intrinsic(Id),
+    AdditionalIntrinsic(AdditionalIntrinsic),
 }
 
 impl Native {
+    // Resolve an admitted manifest identity to the same Native used by guest globals
+    // and property descriptors, including intrinsics with legacy compact selectors.
+    pub(crate) fn from_manifest_id(id: pigiron_intrinsic_manifest_v3::Id) -> Self {
+        use ErrorKind::*;
+        match id.name() {
+            "Map" => Self::Map,
+            "Map.prototype.get" => Self::MapGet,
+            "Map.prototype.has" => Self::MapHas,
+            "Map.prototype.set" => Self::MapSet,
+            "Map.prototype.delete" => Self::MapDelete,
+            "Uint8Array" => Self::Uint8Array,
+            "TypedArray.prototype.subarray" => Self::Uint8ArraySubarray,
+            "Object.prototype.toString" => Self::ObjectToString,
+            "Object.prototype.valueOf" => Self::ObjectValueOf,
+            "Promise" => Self::Promise,
+            "Promise.prototype.then" => Self::PromiseThen,
+            "Promise.get [@@species]" => Self::PromiseSpecies,
+            "Promise.prototype" => Self::PromisePrototype,
+            "TypeError" => Self::ErrorConstructor(TypeError),
+            "RangeError" => Self::ErrorConstructor(RangeError),
+            "ReferenceError" => Self::ErrorConstructor(ReferenceError),
+            "SyntaxError" => Self::ErrorConstructor(SyntaxError),
+            "TypeError.prototype" => Self::ErrorPrototype(TypeError),
+            "RangeError.prototype" => Self::ErrorPrototype(RangeError),
+            "ReferenceError.prototype" => Self::ErrorPrototype(ReferenceError),
+            "SyntaxError.prototype" => Self::ErrorPrototype(SyntaxError),
+            _ => Self::manifest_reference(id),
+        }
+    }
+
+    fn manifest_reference(id: pigiron_intrinsic_manifest_v3::Id) -> Self {
+        match id.as_v2() {
+            Some(shared) => Self::Intrinsic(shared),
+            None => Self::AdditionalIntrinsic(AdditionalIntrinsic(id)),
+        }
+    }
+
+    // Identity of a name-backed Native variant for manifest dispatch.
+    pub(crate) fn manifest_id(self) -> Option<pigiron_intrinsic_manifest_v3::Id> {
+        match self {
+            Self::Intrinsic(shared) => Some(pigiron_intrinsic_manifest_v3::Id::from_v2(shared)),
+            Self::AdditionalIntrinsic(additional) => Some(additional.0),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn intrinsic_identity(self) -> Option<pigiron_intrinsic_manifest_v3::Id> {
+        let name = match self {
+            Self::Intrinsic(_) | Self::AdditionalIntrinsic(_) => return self.manifest_id(),
+            Self::ByteOut { .. } => return None,
+            Self::Map => "Map",
+            Self::MapGet => "Map.prototype.get",
+            Self::MapHas => "Map.prototype.has",
+            Self::MapSet => "Map.prototype.set",
+            Self::MapDelete => "Map.prototype.delete",
+            Self::Uint8Array => "Uint8Array",
+            Self::Uint8ArraySubarray => "TypedArray.prototype.subarray",
+            Self::ObjectToString => "Object.prototype.toString",
+            Self::ObjectValueOf => "Object.prototype.valueOf",
+            Self::Promise => "Promise",
+            Self::PromiseThen => "Promise.prototype.then",
+            Self::PromiseSpecies => "Promise.get [@@species]",
+            Self::PromisePrototype => "Promise.prototype",
+            Self::ErrorConstructor(ErrorKind::TypeError) => "TypeError",
+            Self::ErrorConstructor(ErrorKind::ReferenceError) => "ReferenceError",
+            Self::ErrorConstructor(ErrorKind::RangeError) => "RangeError",
+            Self::ErrorConstructor(ErrorKind::SyntaxError) => "SyntaxError",
+            Self::ErrorPrototype(ErrorKind::TypeError) => "TypeError.prototype",
+            Self::ErrorPrototype(ErrorKind::ReferenceError) => "ReferenceError.prototype",
+            Self::ErrorPrototype(ErrorKind::RangeError) => "RangeError.prototype",
+            Self::ErrorPrototype(ErrorKind::SyntaxError) => "SyntaxError.prototype",
+        };
+        pigiron_intrinsic_manifest_v3::intrinsic(name)
+    }
+
     pub(crate) fn is_callable(self, profile: ScriptProfile) -> bool {
         match self {
             Self::PromisePrototype | Self::ErrorPrototype(_) => false,
-            Self::Intrinsic(id) => {
+            Self::Intrinsic(_) | Self::AdditionalIntrinsic(_) => {
                 profile.has_bindings()
                     && profile
                         .manifest()
-                        .object(id)
+                        .object(self.manifest_id().expect("manifest intrinsic"))
                         .is_some_and(|object| object.call != manifest::Dispatch::Absent)
             }
             _ => true,
@@ -118,6 +197,16 @@ impl From<&str> for Value {
 pub(super) const MAX_MANIFEST_NAME_BYTES: usize = 128;
 pub(super) const MAX_REFERENCE_BYTES: usize = 2 + MAX_MANIFEST_NAME_BYTES;
 const INTRINSIC_SELECTOR: u8 = 17;
+
+pub(super) fn encode_intrinsic_reference(id: pigiron_intrinsic_manifest_v3::Id) -> Vec<u8> {
+    let mut record = vec![7, INTRINSIC_SELECTOR];
+    record.extend(id.name().as_bytes());
+    record
+}
+
+pub(super) fn is_manifest_native_reference(record: &[u8]) -> bool {
+    matches!(record, [7, INTRINSIC_SELECTOR, ..])
+}
 const SYMBOL_TAG: u8 = 11;
 
 fn manifest_name(bytes: &[u8]) -> Result<&str, StoreError> {
@@ -176,9 +265,9 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
                 Native::PromisePrototype => record.push(14),
                 Native::ErrorConstructor(kind) => record.extend([15, kind.selector()]),
                 Native::ErrorPrototype(kind) => record.extend([16, kind.selector()]),
-                Native::Intrinsic(id) => {
-                    record.push(INTRINSIC_SELECTOR);
-                    record.extend(id.name().as_bytes());
+                Native::Intrinsic(_) | Native::AdditionalIntrinsic(_) => {
+                    let id = native.manifest_id().expect("manifest intrinsic");
+                    return encode_intrinsic_reference(id);
                 }
             }
         }
@@ -191,10 +280,14 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
 }
 
 pub(super) fn encode_map_key(value: &Value) -> Vec<u8> {
-    if matches!(value, Value::Number(number) if *number == 0.0) {
-        encode_value(&Value::Number(0.0))
-    } else {
-        encode_value(value)
+    match value {
+        Value::Number(number) if *number == 0.0 => encode_value(&Value::Number(0.0)),
+        Value::Native(native) => encode_value(&Value::Native(
+            native
+                .manifest_id()
+                .map_or(*native, Native::from_manifest_id),
+        )),
+        _ => encode_value(value),
     }
 }
 
@@ -249,7 +342,7 @@ pub(crate) fn decode_value_for_profile(
             [14] => Native::PromisePrototype,
             [15, kind] => Native::ErrorConstructor(ErrorKind::read(*kind)?),
             [16, kind] => Native::ErrorPrototype(ErrorKind::read(*kind)?),
-            [INTRINSIC_SELECTOR, name @ ..] => Native::Intrinsic(
+            [INTRINSIC_SELECTOR, name @ ..] => Native::from_manifest_id(
                 manifest
                     .intrinsic(manifest_name(name)?)
                     .ok_or_else(|| corrupt("unknown intrinsic identity"))?,
@@ -271,12 +364,58 @@ mod tests {
     use crate::store::{MemoryStore, Store, StoreGroup};
 
     #[test]
+    fn compact_intrinsics_share_name_identity_in_bindings_profiles() {
+        for profile in [
+            ScriptProfile::Bindings,
+            ScriptProfile::Iterators,
+            ScriptProfile::MapIteration,
+        ] {
+            for (name, native) in [
+                ("Map", Native::Map),
+                ("Map.prototype.get", Native::MapGet),
+                ("Map.prototype.has", Native::MapHas),
+                ("Map.prototype.set", Native::MapSet),
+                ("Map.prototype.delete", Native::MapDelete),
+                ("Uint8Array", Native::Uint8Array),
+                ("TypedArray.prototype.subarray", Native::Uint8ArraySubarray),
+                ("Object.prototype.toString", Native::ObjectToString),
+                ("Object.prototype.valueOf", Native::ObjectValueOf),
+                ("Promise", Native::Promise),
+                ("Promise.prototype.then", Native::PromiseThen),
+                ("Promise.get [@@species]", Native::PromiseSpecies),
+                ("Promise.prototype", Native::PromisePrototype),
+            ] {
+                let id = profile.manifest().intrinsic(name).unwrap();
+                let alias = Value::Native(Native::manifest_reference(id));
+                let canonical = Value::Native(native);
+                let named = encode_value(&alias);
+                let compact = encode_value(&canonical);
+                assert_ne!(named, compact);
+                assert_eq!(
+                    decode_value_for_profile(&named, profile).unwrap(),
+                    canonical
+                );
+                assert_eq!(
+                    decode_value_for_profile(&compact, profile).unwrap(),
+                    canonical
+                );
+                assert_eq!(encode_map_key(&alias), compact);
+            }
+        }
+    }
+
+    #[test]
     fn canonical_manifest_keys_are_bounded_and_distinct() {
         for id in manifest::objects() {
             let value = Value::Native(Native::Intrinsic(*id));
             let encoded = encode_value(&value);
             assert!(encoded.len() <= MAX_REFERENCE_BYTES);
-            assert_eq!(decode_value(&encoded).unwrap(), value);
+            let decoded = decode_value(&encoded).unwrap();
+            let Value::Native(native) = decoded else {
+                panic!("manifest name did not decode to a Native");
+            };
+            assert_eq!(native.intrinsic_identity().unwrap().name(), id.name());
+            assert_eq!(encode_map_key(&decoded), encode_map_key(&value));
         }
         for id in manifest::symbols() {
             let value = Value::Symbol(*id);

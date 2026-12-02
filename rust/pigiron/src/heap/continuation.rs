@@ -11,7 +11,7 @@ use super::{
 };
 use crate::store::{
     Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, EXCEPTION_FORMAT,
-    ITERATORS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
 };
 
 const HEADER_BYTES: usize = 101;
@@ -270,7 +270,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         let size = match self.group.checkpoint_format() {
-            ITERATORS_FORMAT => ITERATOR_HEADER_BYTES,
+            ITERATORS_FORMAT | MAP_ITERATION_FORMAT => ITERATOR_HEADER_BYTES,
             EXCEPTION_FORMAT | BINDINGS_FORMAT => PROTECTED_HEADER_BYTES,
             _ => HEADER_BYTES,
         };
@@ -435,7 +435,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Change, StoreError> {
         let mut header = if matches!(
             self.group.checkpoint_format(),
-            EXCEPTION_FORMAT | BINDINGS_FORMAT | ITERATORS_FORMAT
+            EXCEPTION_FORMAT | BINDINGS_FORMAT | ITERATORS_FORMAT | MAP_ITERATION_FORMAT
         ) {
             require_continuation_id(id)?;
             self.read_continuation_header(id)?
