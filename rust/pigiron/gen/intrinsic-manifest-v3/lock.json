@@ -1,0 +1,40 @@
+{
+  "id": "intrinsic-manifest-v3",
+  "nodeHash": "6b8141a9428b4619d145e819f9dde173fd090f5a5ff46d49e27cc0c16ee9e99e",
+  "requirements": {
+    "INTRINSIC-V3-CLOSED-1": "5a44e2894a27d4e0cdcea9f66381306b0691567ad2938d93cf0bf65c91a6e227",
+    "INTRINSIC-V3-GLOBALS-1": "471657d93f5317d8afd9228b55ce41d644d4e62570930583ae9e44564ecef062",
+    "INTRINSIC-V3-ID-1": "6ea30c8ed8f1bbd27467765c48cc1a9fd3f69f2e27df7e4934e32aaed9f934a2",
+    "INTRINSIC-V3-SHAPE-1": "835047daec81681274c45a458ef90cac22fba76807f2abab789145cb1fa02c13"
+  },
+  "sections": {
+    "contract": "eb1860db4b1badd10adc9df2e59f8f10c535cdcf93136fa6fe4a44416e94f9fd",
+    "vectors": "25006a9bca325e14b1ef32d84db7bb78c2df927f9deef87a1515975f73c3b517",
+    "other": "fd5757935128c38dac161b243a09adb03f663d5f947a916c8c5d7cc8c13c7cea"
+  },
+  "deps": {
+    "intrinsic-manifest": {
+      "contract": "8dcb7a9c7f5e8ca87f06a2a4296b5bbddb68181bf1bde6aeaf58caac8c7b3587",
+      "node": "9903737c40a40de8edff790ac807a6a567fcbda465ca60229661e4f219dc7974"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "43f5181c282f4fc38427dfd50f248eb10c251322eaaebd2b361b53f13f30c06d",
+    "Cargo.toml": "758621be4c021e29a84e9c9a43cbc931a5ddc7988ed79e84dc5a3efc21f98040",
+    "check/adv-exact-lookup.rs": "15c1ff884912776ea59d10884074c50c9d9599d34de2fc95123731d99c04196d",
+    "check/checks.rs": "19680d286e88ec3e94a7a11257c6895a7bfae80c514630c081f71dff2f1c4557",
+    "check/inputs.sha256": "7dcc0199a8f5bac2d2ae60185a0441911c115622c1e22df523b74a160f363970",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "c2551f32823dd6dcaa72f38a1f5ad22dc98fb76b6787c8e372fbccc6a0f1e920"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

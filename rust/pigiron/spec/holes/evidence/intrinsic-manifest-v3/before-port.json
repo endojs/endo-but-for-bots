@@ -1,0 +1,681 @@
+{
+  "implHash": "7c00d995b3806d08ae7a39515dd45f10c20e7676550ccc37eec05708040b78fc",
+  "checkHash": "6281553820c1beaf1ba22815ce700dd008483dfdaca04a39aca38b1c8bd173a8",
+  "baselineMs": 1299,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V3S02",
+      "file": "src/lib.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "Identity::Shared(id) => Some(id),",
+      "replacement": "Identity::Shared(_) => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges"
+      ],
+      "class": null,
+      "note": "Bridge cannot recover shared IDs"
+    },
+    {
+      "id": "V3S03",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "Identity::Added(_) => None,",
+      "replacement": "Identity::Added(_) => base::v2::intrinsic(\"Map\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges"
+      ],
+      "class": null,
+      "note": "New IDs downcast to Map"
+    },
+    {
+      "id": "V3S09",
+      "file": "src/lib.rs",
+      "line": 91,
+      "op": "extra",
+      "original": "    \"Map.prototype.clear\",",
+      "replacement": "    \"Map.prototype.deleteAll\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges",
+        "ordered_map_and_map_iterator_rows",
+        "added_function_names_arities_and_dispatch",
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "New clear identity has alternate wire spelling"
+    },
+    {
+      "id": "V3S29",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "base::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "base::Value::NumberBits(_) => Value::NumberBits(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "unchanged_v2_rows_translate_field_for_field",
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Shared numeric constants collapse to zero"
+    },
+    {
+      "id": "V3S30",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "base::Value::Symbol(id) => Value::Symbol(id),",
+      "replacement": "base::Value::Symbol(_) => Value::Symbol(base::v2::symbol(\"iterator\").unwrap()),",
+      "outcome": "killed",
+      "killedBy": [
+        "unchanged_v2_rows_translate_field_for_field"
+      ],
+      "class": null,
+      "note": "Shared symbol references collapse to iterator"
+    },
+    {
+      "id": "V3S28",
+      "file": "src/lib.rs",
+      "line": 120,
+      "op": "extra",
+      "original": "            set: set.map(Id::from_v2),",
+      "replacement": "            set: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "iterator_alias_and_inherited_members_preserve_identity",
+        "unchanged_v2_rows_translate_field_for_field"
+      ],
+      "class": null,
+      "note": "Shared accessor setters are dropped"
+    },
+    {
+      "id": "V3S44",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "        enumerable: false,\n        configurable: false,",
+      "replacement": "        enumerable: true,\n        configurable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "added_function_names_arities_and_dispatch",
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "Added descriptors are enumerable"
+    },
+    {
+      "id": "V3S45",
+      "file": "src/lib.rs",
+      "line": 139,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "added_function_names_arities_and_dispatch",
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "Added data descriptors are writable"
+    },
+    {
+      "id": "V3S14",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": "        inherited_row(\"constructor\"),",
+      "replacement": "        data(Key::String(\"constructor\"), Value::Object(intrinsic(\"Iterator\").unwrap())),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "unchanged_v2_rows_translate_field_for_field",
+        "canonical_graph_is_closed_and_frozen",
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Map prototype points to Iterator constructor"
+    },
+    {
+      "id": "V3S12",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "        inherited_row(\"delete\"),\n        added_method(\"entries\", \"Map.prototype.entries\"),",
+      "replacement": "        added_method(\"entries\", \"Map.prototype.entries\"),\n        inherited_row(\"delete\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows"
+      ],
+      "class": null,
+      "note": "Map descriptor order follows insertion order"
+    },
+    {
+      "id": "V3S13",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "        inherited_row(\"size\"),",
+      "replacement": "        data(Key::String(\"size\"), Value::NumberBits(0)),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "unchanged_v2_rows_translate_field_for_field"
+      ],
+      "class": null,
+      "note": "Map size accessor replaced by a value"
+    },
+    {
+      "id": "V3S10",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "extra",
+      "original": "            Value::Object(Id(Identity::Added(\"Map.prototype.entries\"))),",
+      "replacement": "            Value::Object(Id(Identity::Added(\"Map.prototype.keys\"))),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "iterator_alias_and_inherited_members_preserve_identity"
+      ],
+      "class": null,
+      "note": "Iterator symbol aliases keys"
+    },
+    {
+      "id": "V3S11",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "extra",
+      "original": "            Value::Object(Id(Identity::Added(\"Map.prototype.entries\"))),",
+      "replacement": "            Value::Object(Id(Identity::Added(\"Map.prototype[@@iterator]\"))),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "iterator_alias_and_inherited_members_preserve_identity",
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "Iterator symbol gets a separate identity"
+    },
+    {
+      "id": "V3S16",
+      "file": "src/lib.rs",
+      "line": 187,
+      "op": "extra",
+      "original": "added_method(\"next\", \"MapIteratorPrototype.next\"),",
+      "replacement": "data(Key::String(\"next\"), Value::Object(intrinsic(\"ArrayIteratorPrototype.next\").unwrap())),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "iterator_alias_and_inherited_members_preserve_identity"
+      ],
+      "class": null,
+      "note": "Map next reuses the Array native"
+    },
+    {
+      "id": "V3S17",
+      "file": "src/lib.rs",
+      "line": 187,
+      "op": "extra",
+      "original": "added_method(\"next\", \"MapIteratorPrototype.next\"),",
+      "replacement": "added_method(\"next\", \"MapIteratorPrototype.next\"),\n            data(Key::Symbol(base::v2::symbol(\"iterator\").unwrap()), Value::Object(intrinsic(\"Iterator.prototype\").unwrap())),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "iterator_alias_and_inherited_members_preserve_identity"
+      ],
+      "class": null,
+      "note": "Map iterator copies an inherited key into its own row"
+    },
+    {
+      "id": "V3S15",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "Value::String(\"Map Iterator\")",
+      "replacement": "Value::String(\"Iterator\")",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows"
+      ],
+      "class": null,
+      "note": "Map iterator loses its brand tag"
+    },
+    {
+      "id": "V3S24",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "let length = if method == \"forEach\" { 1.0_f64 } else { 0.0 };",
+      "replacement": "let length = 0.0_f64;",
+      "outcome": "killed",
+      "killedBy": [
+        "added_function_names_arities_and_dispatch"
+      ],
+      "class": null,
+      "note": "forEach has the generic zero arity"
+    },
+    {
+      "id": "V3S25",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "data(Key::String(\"name\"), Value::String(method)),",
+      "replacement": "data(Key::String(\"name\"), Value::String(name)),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_function_names_arities_and_dispatch"
+      ],
+      "class": null,
+      "note": "Native name uses full wire name"
+    },
+    {
+      "id": "V3S07",
+      "file": "src/lib.rs",
+      "line": 205,
+      "op": "extra",
+      "original": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Vec<Id>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = base::v2::objects()\n            .iter()\n            .copied()\n            .map(Id::from_v2)\n            .chain(ADDED.map(|name| Id(Identity::Added(name))))\n            .collect();\n        ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn object_index(name: &str) -> Result<usize, usize> {\n    objects().binary_search_by(|id| id.name().cmp(name))\n}\n",
+      "replacement": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Vec<Id>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = base::v2::objects()\n            .iter()\n            .copied()\n            .map(Id::from_v2)\n            .chain(ADDED.map(|name| Id(Identity::Added(name))))\n            .collect();\n        ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.name()));\n        ids\n    })\n}\n\nfn object_index(name: &str) -> Result<usize, usize> {\n    objects().iter().position(|id| id.name() == name).ok_or(0)\n}\n",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges"
+      ],
+      "class": null,
+      "note": "Returns reverse enumeration"
+    },
+    {
+      "id": "V3S08",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": ".map(Id::from_v2)\n            .chain",
+      "replacement": ".filter(|id| id.name() != \"ArrayBuffer.prototype\")\n            .map(Id::from_v2)\n            .chain",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges",
+        "unchanged_v2_rows_translate_field_for_field",
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "Drops an unchanged identity"
+    },
+    {
+      "id": "V3S04",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches(' ');",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-ID-1: Intrinsic lookup trims trailing space"
+    },
+    {
+      "id": "V3S05",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches('\\u{feff}');",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-ID-1: Intrinsic lookup strips leading BOM"
+    },
+    {
+      "id": "V3S06",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Map.prototype[@@iterator]\" { return intrinsic(\"Map.prototype.entries\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges"
+      ],
+      "class": null,
+      "note": "Iterator alias becomes an admitted wire name"
+    },
+    {
+      "id": "V3S01",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "object_index(name).ok().map(|index| { let id = objects()[index]; if id.name() == \"Map\" { Id(Identity::Added(\"Map\")) } else { id } })",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_union_round_trips_and_bridges",
+        "ordered_map_and_map_iterator_rows",
+        "canonical_graph_is_closed_and_frozen",
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Lookup synthesizes a second Map identity instead of reusing the shared bridge"
+    },
+    {
+      "id": "V3S46",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "object_index(name).ok().map(|index| objects()[index]).or_else(|| objects().iter().copied().find(|id| id.name().starts_with(name) && !name.is_empty()))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-ID-1: Intrinsic lookup accepts nonempty prefixes"
+    },
+    {
+      "id": "V3S26",
+      "file": "src/lib.rs",
+      "line": 234,
+      "op": "extra",
+      "original": "base.prototype.map(Id::from_v2),",
+      "replacement": "base.prototype.map(|_| intrinsic(\"Object.prototype\").unwrap()),",
+      "outcome": "killed",
+      "killedBy": [
+        "iterator_alias_and_inherited_members_preserve_identity",
+        "unchanged_v2_rows_translate_field_for_field"
+      ],
+      "class": null,
+      "note": "Existing prototypes are flattened"
+    },
+    {
+      "id": "V3S27",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "                base.construct,",
+      "replacement": "                base.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "unchanged_v2_rows_translate_field_for_field"
+      ],
+      "class": null,
+      "note": "Existing call policy is reused for construction"
+    },
+    {
+      "id": "V3S18",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "extra",
+      "original": "intrinsic(\"Iterator.prototype\"),",
+      "replacement": "intrinsic(\"Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "iterator_alias_and_inherited_members_preserve_identity"
+      ],
+      "class": null,
+      "note": "Map iterators bypass base Iterator"
+    },
+    {
+      "id": "V3S19",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "extra",
+      "original": "intrinsic(\"Iterator.prototype\"),",
+      "replacement": "intrinsic(\"MapIteratorPrototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_map_and_map_iterator_rows",
+        "iterator_alias_and_inherited_members_preserve_identity",
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "Map iterator inherits from itself"
+    },
+    {
+      "id": "V3S20",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": "intrinsic(\"Function.prototype\"),",
+      "replacement": "intrinsic(\"Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_function_names_arities_and_dispatch"
+      ],
+      "class": null,
+      "note": "Added native functions skip Function.prototype"
+    },
+    {
+      "id": "V3S21",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "Dispatch::Native,\n            Dispatch::Absent,",
+      "replacement": "Dispatch::Native,\n            Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_function_names_arities_and_dispatch"
+      ],
+      "class": null,
+      "note": "Added native methods allow construction"
+    },
+    {
+      "id": "V3S22",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "Dispatch::Native,\n            Dispatch::Absent,",
+      "replacement": "Dispatch::Absent,\n            Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_function_names_arities_and_dispatch",
+        "iterator_alias_and_inherited_members_preserve_identity"
+      ],
+      "class": null,
+      "note": "Added native methods cannot be called"
+    },
+    {
+      "id": "V3S23",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "Dispatch::Native,\n            Dispatch::Absent,\n            false,",
+      "replacement": "Dispatch::Native,\n            Dispatch::Absent,\n            true,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_graph_is_closed_and_frozen"
+      ],
+      "class": null,
+      "note": "Added native functions remain extensible"
+    },
+    {
+      "id": "V3S39",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_suffix(&[0xfeff]).unwrap_or(key).iter().copied())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-SHAPE-1: Own string lookup discards trailing BOM"
+    },
+    {
+      "id": "V3S40",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|u| !(0xd800..=0xdfff).contains(u)))",
+      "outcome": "killed",
+      "killedBy": [
+        "own_lookups_match_exact_utf16_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "Own string lookup discards surrogate units"
+    },
+    {
+      "id": "V3S47",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "            Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "            Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || (key.len() + 1 == name.len() && name.encode_utf16().zip(key.iter().copied()).all(|(a,b)| a == b)),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-SHAPE-1: Own string lookup admits preceding prefixes"
+    },
+    {
+      "id": "V3S38",
+      "file": "src/lib.rs",
+      "line": 286,
+      "op": "extra",
+      "original": "            Key::Symbol(_) => false,",
+      "replacement": "            Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-SHAPE-1: Own string lookup leaks symbol descriptions"
+    },
+    {
+      "id": "V3S37",
+      "file": "src/lib.rs",
+      "line": 295,
+      "op": "extra",
+      "original": "descriptor.key == Key::Symbol(key))",
+      "replacement": "descriptor.key == Key::Symbol(key) || descriptor.key == Key::String(key.name()))",
+      "outcome": "killed",
+      "killedBy": [
+        "own_lookups_match_exact_utf16_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "Symbol lookup matches a string with the same description"
+    },
+    {
+      "id": "V3S34",
+      "file": "src/lib.rs",
+      "line": 300,
+      "op": "extra",
+      "original": "base::v2::symbols()\n",
+      "replacement": "&base::v2::symbols()[1..]\n",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Drops first well-known symbol"
+    },
+    {
+      "id": "V3S35",
+      "file": "src/lib.rs",
+      "line": 305,
+      "op": "extra",
+      "original": "base::v2::symbol(name)\n",
+      "replacement": "base::v2::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-GLOBALS-1: Symbol lookup accepts dotted guest description"
+    },
+    {
+      "id": "V3S36",
+      "file": "src/lib.rs",
+      "line": 305,
+      "op": "extra",
+      "original": "base::v2::symbol(name)\n",
+      "replacement": "base::v2::symbols().iter().copied().find(|s| s.name().starts_with(name))\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-GLOBALS-1: Symbol lookup accepts prefixes"
+    },
+    {
+      "id": "V3S31",
+      "file": "src/lib.rs",
+      "line": 314,
+      "op": "extra",
+      "original": "            .map(|global| Global {",
+      "replacement": "            .rev()\n            .map(|global| Global {",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Reverses global installation order"
+    },
+    {
+      "id": "V3S33",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "GlobalValue::CompartmentConstructor\n",
+      "replacement": "GlobalValue::CompartmentGlobal\n",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Compartment recipe installs the global"
+    },
+    {
+      "id": "V3S32",
+      "file": "src/lib.rs",
+      "line": 323,
+      "op": "extra",
+      "original": "                writable: global.writable,",
+      "replacement": "                writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_well_known_symbols_follow_v2"
+      ],
+      "class": null,
+      "note": "Global writability ignored"
+    },
+    {
+      "id": "V3S41",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "extra",
+      "original": "base::v2::is_protected(name)",
+      "replacement": "base::v2::is_protected(name.strip_prefix(&[0xfeff]).unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-GLOBALS-1: Protection strips leading BOM"
+    },
+    {
+      "id": "V3S42",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "extra",
+      "original": "base::v2::is_protected(name)",
+      "replacement": "base::v2::is_protected(name) || \"constructor\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V3-GLOBALS-1: Protection inherits a legacy name restriction"
+    },
+    {
+      "id": "V3S43",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "extra",
+      "original": "base::v2::is_protected(name)",
+      "replacement": "base::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_names_match_exact_utf16"
+      ],
+      "class": null,
+      "note": "Protection reads the v1 recipe"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

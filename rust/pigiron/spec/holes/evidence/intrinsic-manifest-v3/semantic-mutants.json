@@ -1,0 +1,331 @@
+[
+  {
+    "id": "V3S01",
+    "file": "src/lib.rs",
+    "find": "object_index(name).ok().map(|index| objects()[index])",
+    "replace": "object_index(name).ok().map(|index| { let id = objects()[index]; if id.name() == \"Map\" { Id(Identity::Added(\"Map\")) } else { id } })",
+    "note": "Lookup synthesizes a second Map identity instead of reusing the shared bridge"
+  },
+  {
+    "id": "V3S02",
+    "file": "src/lib.rs",
+    "find": "Identity::Shared(id) => Some(id),",
+    "replace": "Identity::Shared(_) => None,",
+    "note": "Bridge cannot recover shared IDs"
+  },
+  {
+    "id": "V3S03",
+    "file": "src/lib.rs",
+    "find": "Identity::Added(_) => None,",
+    "replace": "Identity::Added(_) => base::v2::intrinsic(\"Map\"),",
+    "note": "New IDs downcast to Map"
+  },
+  {
+    "id": "V3S04",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches(' ');",
+    "note": "Intrinsic lookup trims trailing space"
+  },
+  {
+    "id": "V3S05",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches('\\u{feff}');",
+    "note": "Intrinsic lookup strips leading BOM"
+  },
+  {
+    "id": "V3S06",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Map.prototype[@@iterator]\" { return intrinsic(\"Map.prototype.entries\"); }",
+    "note": "Iterator alias becomes an admitted wire name"
+  },
+  {
+    "id": "V3S07",
+    "file": "src/lib.rs",
+    "find": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Vec<Id>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = base::v2::objects()\n            .iter()\n            .copied()\n            .map(Id::from_v2)\n            .chain(ADDED.map(|name| Id(Identity::Added(name))))\n            .collect();\n        ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn object_index(name: &str) -> Result<usize, usize> {\n    objects().binary_search_by(|id| id.name().cmp(name))\n}\n",
+    "replace": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Vec<Id>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = base::v2::objects()\n            .iter()\n            .copied()\n            .map(Id::from_v2)\n            .chain(ADDED.map(|name| Id(Identity::Added(name))))\n            .collect();\n        ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.name()));\n        ids\n    })\n}\n\nfn object_index(name: &str) -> Result<usize, usize> {\n    objects().iter().position(|id| id.name() == name).ok_or(0)\n}\n",
+    "note": "Returns reverse enumeration"
+  },
+  {
+    "id": "V3S08",
+    "file": "src/lib.rs",
+    "find": ".map(Id::from_v2)\n            .chain",
+    "replace": ".filter(|id| id.name() != \"ArrayBuffer.prototype\")\n            .map(Id::from_v2)\n            .chain",
+    "note": "Drops an unchanged identity"
+  },
+  {
+    "id": "V3S09",
+    "file": "src/lib.rs",
+    "find": "    \"Map.prototype.clear\",",
+    "replace": "    \"Map.prototype.deleteAll\",",
+    "note": "New clear identity has alternate wire spelling"
+  },
+  {
+    "id": "V3S10",
+    "file": "src/lib.rs",
+    "find": "            Value::Object(Id(Identity::Added(\"Map.prototype.entries\"))),",
+    "replace": "            Value::Object(Id(Identity::Added(\"Map.prototype.keys\"))),",
+    "note": "Iterator symbol aliases keys"
+  },
+  {
+    "id": "V3S11",
+    "file": "src/lib.rs",
+    "find": "            Value::Object(Id(Identity::Added(\"Map.prototype.entries\"))),",
+    "replace": "            Value::Object(Id(Identity::Added(\"Map.prototype[@@iterator]\"))),",
+    "note": "Iterator symbol gets a separate identity"
+  },
+  {
+    "id": "V3S12",
+    "file": "src/lib.rs",
+    "find": "        inherited_row(\"delete\"),\n        added_method(\"entries\", \"Map.prototype.entries\"),",
+    "replace": "        added_method(\"entries\", \"Map.prototype.entries\"),\n        inherited_row(\"delete\"),",
+    "note": "Map descriptor order follows insertion order"
+  },
+  {
+    "id": "V3S13",
+    "file": "src/lib.rs",
+    "find": "        inherited_row(\"size\"),",
+    "replace": "        data(Key::String(\"size\"), Value::NumberBits(0)),",
+    "note": "Map size accessor replaced by a value"
+  },
+  {
+    "id": "V3S14",
+    "file": "src/lib.rs",
+    "find": "        inherited_row(\"constructor\"),",
+    "replace": "        data(Key::String(\"constructor\"), Value::Object(intrinsic(\"Iterator\").unwrap())),",
+    "note": "Map prototype points to Iterator constructor"
+  },
+  {
+    "id": "V3S15",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"Map Iterator\")",
+    "replace": "Value::String(\"Iterator\")",
+    "note": "Map iterator loses its brand tag"
+  },
+  {
+    "id": "V3S16",
+    "file": "src/lib.rs",
+    "find": "added_method(\"next\", \"MapIteratorPrototype.next\"),",
+    "replace": "data(Key::String(\"next\"), Value::Object(intrinsic(\"ArrayIteratorPrototype.next\").unwrap())),",
+    "note": "Map next reuses the Array native"
+  },
+  {
+    "id": "V3S17",
+    "file": "src/lib.rs",
+    "find": "added_method(\"next\", \"MapIteratorPrototype.next\"),",
+    "replace": "added_method(\"next\", \"MapIteratorPrototype.next\"),\n            data(Key::Symbol(base::v2::symbol(\"iterator\").unwrap()), Value::Object(intrinsic(\"Iterator.prototype\").unwrap())),",
+    "note": "Map iterator copies an inherited key into its own row"
+  },
+  {
+    "id": "V3S18",
+    "file": "src/lib.rs",
+    "find": "intrinsic(\"Iterator.prototype\"),",
+    "replace": "intrinsic(\"Object.prototype\"),",
+    "note": "Map iterators bypass base Iterator"
+  },
+  {
+    "id": "V3S19",
+    "file": "src/lib.rs",
+    "find": "intrinsic(\"Iterator.prototype\"),",
+    "replace": "intrinsic(\"MapIteratorPrototype\"),",
+    "note": "Map iterator inherits from itself"
+  },
+  {
+    "id": "V3S20",
+    "file": "src/lib.rs",
+    "find": "intrinsic(\"Function.prototype\"),",
+    "replace": "intrinsic(\"Object.prototype\"),",
+    "note": "Added native functions skip Function.prototype"
+  },
+  {
+    "id": "V3S21",
+    "file": "src/lib.rs",
+    "find": "Dispatch::Native,\n            Dispatch::Absent,",
+    "replace": "Dispatch::Native,\n            Dispatch::Native,",
+    "note": "Added native methods allow construction"
+  },
+  {
+    "id": "V3S22",
+    "file": "src/lib.rs",
+    "find": "Dispatch::Native,\n            Dispatch::Absent,",
+    "replace": "Dispatch::Absent,\n            Dispatch::Absent,",
+    "note": "Added native methods cannot be called"
+  },
+  {
+    "id": "V3S23",
+    "file": "src/lib.rs",
+    "find": "Dispatch::Native,\n            Dispatch::Absent,\n            false,",
+    "replace": "Dispatch::Native,\n            Dispatch::Absent,\n            true,",
+    "note": "Added native functions remain extensible"
+  },
+  {
+    "id": "V3S24",
+    "file": "src/lib.rs",
+    "find": "let length = if method == \"forEach\" { 1.0_f64 } else { 0.0 };",
+    "replace": "let length = 0.0_f64;",
+    "note": "forEach has the generic zero arity"
+  },
+  {
+    "id": "V3S25",
+    "file": "src/lib.rs",
+    "find": "data(Key::String(\"name\"), Value::String(method)),",
+    "replace": "data(Key::String(\"name\"), Value::String(name)),",
+    "note": "Native name uses full wire name"
+  },
+  {
+    "id": "V3S26",
+    "file": "src/lib.rs",
+    "find": "base.prototype.map(Id::from_v2),",
+    "replace": "base.prototype.map(|_| intrinsic(\"Object.prototype\").unwrap()),",
+    "note": "Existing prototypes are flattened"
+  },
+  {
+    "id": "V3S27",
+    "file": "src/lib.rs",
+    "find": "                base.construct,",
+    "replace": "                base.call,",
+    "note": "Existing call policy is reused for construction"
+  },
+  {
+    "id": "V3S28",
+    "file": "src/lib.rs",
+    "find": "            set: set.map(Id::from_v2),",
+    "replace": "            set: None,",
+    "note": "Shared accessor setters are dropped"
+  },
+  {
+    "id": "V3S29",
+    "file": "src/lib.rs",
+    "find": "base::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "base::Value::NumberBits(_) => Value::NumberBits(0),",
+    "note": "Shared numeric constants collapse to zero"
+  },
+  {
+    "id": "V3S30",
+    "file": "src/lib.rs",
+    "find": "base::Value::Symbol(id) => Value::Symbol(id),",
+    "replace": "base::Value::Symbol(_) => Value::Symbol(base::v2::symbol(\"iterator\").unwrap()),",
+    "note": "Shared symbol references collapse to iterator"
+  },
+  {
+    "id": "V3S31",
+    "file": "src/lib.rs",
+    "find": "            .map(|global| Global {",
+    "replace": "            .rev()\n            .map(|global| Global {",
+    "note": "Reverses global installation order"
+  },
+  {
+    "id": "V3S32",
+    "file": "src/lib.rs",
+    "find": "                writable: global.writable,",
+    "replace": "                writable: true,",
+    "note": "Global writability ignored"
+  },
+  {
+    "id": "V3S33",
+    "file": "src/lib.rs",
+    "find": "GlobalValue::CompartmentConstructor\n",
+    "replace": "GlobalValue::CompartmentGlobal\n",
+    "note": "Compartment recipe installs the global"
+  },
+  {
+    "id": "V3S34",
+    "file": "src/lib.rs",
+    "find": "base::v2::symbols()\n",
+    "replace": "&base::v2::symbols()[1..]\n",
+    "note": "Drops first well-known symbol"
+  },
+  {
+    "id": "V3S35",
+    "file": "src/lib.rs",
+    "find": "base::v2::symbol(name)\n",
+    "replace": "base::v2::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n",
+    "note": "Symbol lookup accepts dotted guest description"
+  },
+  {
+    "id": "V3S36",
+    "file": "src/lib.rs",
+    "find": "base::v2::symbol(name)\n",
+    "replace": "base::v2::symbols().iter().copied().find(|s| s.name().starts_with(name))\n",
+    "note": "Symbol lookup accepts prefixes"
+  },
+  {
+    "id": "V3S37",
+    "file": "src/lib.rs",
+    "find": "descriptor.key == Key::Symbol(key))",
+    "replace": "descriptor.key == Key::Symbol(key) || descriptor.key == Key::String(key.name()))",
+    "note": "Symbol lookup matches a string with the same description"
+  },
+  {
+    "id": "V3S38",
+    "file": "src/lib.rs",
+    "find": "            Key::Symbol(_) => false,",
+    "replace": "            Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+    "note": "Own string lookup leaks symbol descriptions"
+  },
+  {
+    "id": "V3S39",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.strip_suffix(&[0xfeff]).unwrap_or(key).iter().copied())",
+    "note": "Own string lookup discards trailing BOM"
+  },
+  {
+    "id": "V3S40",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|u| !(0xd800..=0xdfff).contains(u)))",
+    "note": "Own string lookup discards surrogate units"
+  },
+  {
+    "id": "V3S41",
+    "file": "src/lib.rs",
+    "find": "base::v2::is_protected(name)",
+    "replace": "base::v2::is_protected(name.strip_prefix(&[0xfeff]).unwrap_or(name))",
+    "note": "Protection strips leading BOM"
+  },
+  {
+    "id": "V3S42",
+    "file": "src/lib.rs",
+    "find": "base::v2::is_protected(name)",
+    "replace": "base::v2::is_protected(name) || \"constructor\".encode_utf16().eq(name.iter().copied())",
+    "note": "Protection inherits a legacy name restriction"
+  },
+  {
+    "id": "V3S43",
+    "file": "src/lib.rs",
+    "find": "base::v2::is_protected(name)",
+    "replace": "base::is_protected(name)",
+    "note": "Protection reads the v1 recipe"
+  },
+  {
+    "id": "V3S44",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,\n        configurable: false,",
+    "replace": "        enumerable: true,\n        configurable: false,",
+    "note": "Added descriptors are enumerable"
+  },
+  {
+    "id": "V3S45",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Added data descriptors are writable"
+  },
+  {
+    "id": "V3S46",
+    "file": "src/lib.rs",
+    "find": "object_index(name).ok().map(|index| objects()[index])",
+    "replace": "object_index(name).ok().map(|index| objects()[index]).or_else(|| objects().iter().copied().find(|id| id.name().starts_with(name) && !name.is_empty()))",
+    "note": "Intrinsic lookup accepts nonempty prefixes"
+  },
+  {
+    "id": "V3S47",
+    "file": "src/lib.rs",
+    "find": "            Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "            Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || (key.len() + 1 == name.len() && name.encode_utf16().zip(key.iter().copied()).all(|(a,b)| a == b)),",
+    "note": "Own string lookup admits preceding prefixes"
+  }
+]

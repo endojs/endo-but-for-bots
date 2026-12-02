@@ -1,0 +1,14 @@
+check gen/intrinsic-manifest-v3/  FAILED
+  pass   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+  pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+  manual RUST-SAFE-1safe-rust      not mechanised
+  manual RUST-BOUNDARY-1safe-rust      not mechanised
+  manual SPEC-AUTHOR-1spec-first     not mechanised
+  manual SPEC-TRACE-1spec-first     not mechanised
+  pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+  pass   TRACE-2   traceability   literal Rust implementation citations
+  pass   TRACE-3   traceability   citation IDs exist in the graph
+  FAIL   tests     cargo          13/14 passed
+           assertion gen/intrinsic-manifest-v3/check/adv-exact-lookup.rs: adv-exact-lookup::own_lookup_keeps_string_and_symbol_namespaces_distinct: 
+           | {"results":[{"name":"adv-exact-lookup::intrinsic_lookup_rejects_padding_and_unlisted_prefixes","outcome":"pass","error":""},{"name":"adv-exact-lookup::own_lookup_keeps_string_and_symbol_namespaces_distinct","outcome":"assertion","error":""},{"name":"adv-exact-lookup::well_known_symbol_lookup_rejects_unlisted_spellings","outcome":"pass","error":""},{"name":"adv-exact-lookup::protection_rejects_padding_and_legacy_aliases","outcome":"pass","error":""},{"name":"exact_union_round_trips_and_bridges","outcome":"pass","error":""},{"name":"exact_canonical_name_admission","outcome":"pass","error":""},{"name":"ordered_map_and_map_iterator_rows","outcome":"pass","error":""},{"name":"added_function_names_arities_and_dispatch","outcome":"pass","error":""},{"name":"iterator_alias_and_inherited_members_preserve_identity","outcome":"pass","error":""},{"name":"unchanged_v2_rows_translate_field_for_field","outcome":"pass","error":""},{"name":"canonical_graph_is_closed_and_frozen","outcome":"pass","error":""},{"name":"own_lookups_match_exact_utf16_and_symbol_identity","outcome":"pass","error":""},{"name":"global_recipes_and_well_known_symbols_follow_v2","outcome":"pass","error":""},{"name":"protected_names_match_exact_utf16","outcome":"pass","error":""}]}
+check: 1 unit(s), 1 failed (intrinsic-manifest-v3)
