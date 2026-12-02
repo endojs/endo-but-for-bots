@@ -120,9 +120,12 @@ Predecessor operations retain their previous charge rules.
 At fixed width and after native entry, a yielding values next takes five credits,
 a yielding entries next takes eight, and an exhausted next takes four.
 Physical reads, cache warmth, deleted positions and retired ranges do not affect
-these debits. Resource or store failure or fuel exhaustion rolls back membership,
-cursor movement, staged allocations, globals, jobs, input frontier and output,
-including when a previous delivery in the group is already sealed.
+these debits. Fuel exhaustion or a deterministic quota failure rolls back this delivery's
+membership, cursor movement, allocations, globals, jobs, frontier and output.
+Previously sealed deliveries survive in the current group. A staging, read or rollback
+failure invalidates the entire unpublished group under the [store contract](../nodes/store.md).
+Recovery resumes from the durable checkpoint, including publication reconciliation when
+the consumer lost an acknowledgement.
 
 ## Native qualification
 
