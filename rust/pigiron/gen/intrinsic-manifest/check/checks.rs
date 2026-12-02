@@ -1,60 +1,13 @@
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, HashSet};
-
 use pigiron_intrinsic_manifest::{
-    initial_globals, intrinsic, is_protected, object, objects, own_string, own_symbol, symbol,
-    symbols, Dispatch, Global, GlobalValue, Id, Key, OwnProperty, Property, Value, PROFILE,
+    self as manifest, Dispatch, GlobalValue, Id, Key, Object, OwnProperty, Property, SymbolId,
+    Value, v2,
 };
+use std::collections::{BTreeMap, HashSet};
+use std::panic::catch_unwind;
 
-const FAIL: &str = "specgraph assertion";
-type Verdict = Result<(), &'static str>;
-
-fn check(condition: bool) -> Verdict {
-    if condition {
-        Ok(())
-    } else {
-        Err(FAIL)
-    }
-}
-
-// Extracted from the contract's Shape table. The model expands the table's
-// constructor, error-family, method and getter notation below.
-const SHAPE: &[(&str, &str, &str)] = &[
-    ("Object.prototype", "—", "constructor=Object, hasOwnProperty/1, isPrototypeOf/1, propertyIsEnumerable/1, toLocaleString/0, toString/0, valueOf/0"),
-    ("Function.prototype fn(0, \"\")", "Object.prototype", "arguments and caller accessors (each getter and setter = ThrowTypeError), constructor=InertFunction, apply/2, bind/1, call/1, toString/0, @hasInstance/1"),
-    ("ThrowTypeError", "Function.prototype", "ThrowTypeError call, Absent construct, length=0, name=\"\""),
-    ("InertFunction inert(1, \"Function\")", "Function.prototype", "prototype=Function.prototype"),
-    ("InertAsyncFunction inert(1, \"AsyncFunction\")", "InertFunction", "prototype=AsyncFunction.prototype"),
-    ("AsyncFunction.prototype", "Function.prototype", "constructor=InertAsyncFunction, @toStringTag=\"AsyncFunction\""),
-    ("Object ctor(1)", "Function.prototype", "prototype=Object.prototype, create/2, defineProperty/3, freeze/1, getOwnPropertyDescriptor/2, getPrototypeOf/1, isExtensible/1, isFrozen/1, keys/1, preventExtensions/1, setPrototypeOf/2"),
-    ("Reflect", "Object.prototype", "ownKeys/1, @toStringTag=\"Reflect\""),
-    ("Array ctor(1)", "Function.prototype", "prototype=Array.prototype"),
-    ("Array.prototype", "Object.prototype", "length=0, constructor=Array, join/1, map/1"),
-    ("Map new(0)", "Function.prototype", "prototype=Map.prototype"),
-    ("Map.prototype", "Object.prototype", "constructor=Map, delete/1, get/1, has/1, set/2, get size, @toStringTag=\"Map\""),
-    ("ArrayBuffer new(1)", "Function.prototype", "prototype=ArrayBuffer.prototype"),
-    ("ArrayBuffer.prototype", "Object.prototype", "constructor=ArrayBuffer, get byteLength, @toStringTag=\"ArrayBuffer\""),
-    ("TypedArray inert(0, \"TypedArray\")", "Function.prototype", "prototype=TypedArray.prototype"),
-    ("TypedArray.prototype", "Object.prototype", "constructor=TypedArray, get buffer, get byteLength, get byteOffset, get length, subarray/2, get @toStringTag"),
-    ("Uint8Array new(3)", "TypedArray", "prototype=Uint8Array.prototype, BYTES_PER_ELEMENT=1"),
-    ("Uint8Array.prototype", "TypedArray.prototype", "constructor=Uint8Array, BYTES_PER_ELEMENT=1"),
-    ("Symbol ctor(0), with ThrowTypeError construct", "Function.prototype", "prototype=Symbol.prototype, for/1, keyFor/1, then all well-known symbol string properties in symbol enumeration order"),
-    ("Symbol.prototype", "Object.prototype", "constructor=Symbol, get description, toString/0, valueOf/0, @toPrimitive/1, @toStringTag=\"Symbol\""),
-    ("Promise new(1)", "Function.prototype", "prototype=Promise.prototype, get @species"),
-    ("Promise.prototype", "Object.prototype", "constructor=Promise, then/2, @toStringTag=\"Promise\""),
-    ("String ctor(1)", "Function.prototype", "prototype=String.prototype"),
-    ("String.prototype", "Object.prototype", "length=0, constructor=String, toString/0, valueOf/0"),
-    ("Error ctor(1)", "Function.prototype", "prototype=Error.prototype"),
-    ("Error.prototype", "Object.prototype", "constructor=Error, message=\"\", name=\"Error\", toString/0"),
-    ("each native Error X ctor(1)", "Error", "prototype=X.prototype"),
-    ("each native Error X.prototype", "Error.prototype", "constructor=X, message=\"\", name=\"X\" (substitute X)"),
-    ("AggregateError ctor(2)", "Error", "prototype=AggregateError.prototype"),
-    ("AggregateError.prototype", "Error.prototype", "constructor=AggregateError, message=\"\", name=\"AggregateError\""),
-    ("Compartment.prototype", "Object.prototype", "evaluate/1, get globalThis"),
-    ("harden fn(1, \"harden\")", "Function.prototype", "—"),
-    ("lockdown fn(0, \"lockdown\")", "Function.prototype", "—"),
-];
+const ASSERTION: &str = "specgraph assertion";
 
 const SYMBOLS: &[&str] = &[
     "asyncIterator",
@@ -71,7 +24,6 @@ const SYMBOLS: &[&str] = &[
     "toStringTag",
     "unscopables",
 ];
-
 const GLOBALS: &[&str] = &[
     "globalThis",
     "Infinity",
@@ -83,6 +35,7 @@ const GLOBALS: &[&str] = &[
     "Compartment",
     "Error",
     "EvalError",
+    "Iterator",
     "Map",
     "Object",
     "Promise",
@@ -98,17 +51,120 @@ const GLOBALS: &[&str] = &[
     "harden",
     "lockdown",
 ];
-
-const NATIVE_ERRORS: &[&str] = &[
-    "EvalError",
-    "RangeError",
-    "ReferenceError",
-    "SyntaxError",
-    "TypeError",
-    "URIError",
+const V2_ONLY: &[&str] = &[
+    "Array.prototype.entries",
+    "Array.prototype.keys",
+    "Array.prototype.values",
+    "ArrayIteratorPrototype",
+    "ArrayIteratorPrototype.next",
+    "Iterator",
+    "Iterator.prototype",
+    "Iterator.prototype.get [@@toStringTag]",
+    "Iterator.prototype.get constructor",
+    "Iterator.prototype.set [@@toStringTag]",
+    "Iterator.prototype.set constructor",
+    "Iterator.prototype[@@iterator]",
+    "Promise.all",
+    "Promise.reject",
+    "Promise.resolve",
 ];
 
-#[derive(Debug, Eq, PartialEq)]
+// Rows extracted from the contract table. The reference model expands method,
+// accessor, error-family, and version notation into ordered descriptors.
+const ROWS: &str = r#"
+Object.prototype | — | constructor=Object, hasOwnProperty/1, isPrototypeOf/1, propertyIsEnumerable/1, toLocaleString/0, toString/0, valueOf/0
+Function.prototype fn(0, "") | Object.prototype | arguments and caller accessors (each getter and setter = ThrowTypeError), constructor=InertFunction, apply/2, bind/1, call/1, toString/0, @hasInstance/1
+ThrowTypeError | Function.prototype | ThrowTypeError call, Absent construct, length=0, name=""
+InertFunction inert(1, "Function") | Function.prototype | prototype=Function.prototype
+InertAsyncFunction inert(1, "AsyncFunction") | InertFunction | prototype=AsyncFunction.prototype
+AsyncFunction.prototype | Function.prototype | constructor=InertAsyncFunction, @toStringTag="AsyncFunction"
+Object ctor(1) | Function.prototype | prototype=Object.prototype, create/2, defineProperty/3, freeze/1, getOwnPropertyDescriptor/2, getPrototypeOf/1, isExtensible/1, isFrozen/1, keys/1, preventExtensions/1, setPrototypeOf/2
+Reflect | Object.prototype | ownKeys/1, @toStringTag="Reflect"
+Array ctor(1) | Function.prototype | prototype=Array.prototype
+Array.prototype | Object.prototype | length=0, constructor=Array, entries/0, join/1, keys/0, map/1, values/0, @iterator=Array.prototype.values
+ArrayIteratorPrototype | Iterator.prototype | next/0, @toStringTag="Array Iterator"
+Iterator new(0) | Function.prototype | prototype=Iterator.prototype
+Iterator.prototype | Object.prototype | get/set constructor, @iterator/0, get/set @toStringTag
+Map new(0) | Function.prototype | prototype=Map.prototype
+Map.prototype | Object.prototype | constructor=Map, delete/1, get/1, has/1, set/2, get size, @toStringTag="Map"
+ArrayBuffer new(1) | Function.prototype | prototype=ArrayBuffer.prototype
+ArrayBuffer.prototype | Object.prototype | constructor=ArrayBuffer, get byteLength, @toStringTag="ArrayBuffer"
+TypedArray inert(0, "TypedArray") | Function.prototype | prototype=TypedArray.prototype
+TypedArray.prototype | Object.prototype | constructor=TypedArray, get buffer, get byteLength, get byteOffset, get length, subarray/2, get @toStringTag
+Uint8Array new(3) | TypedArray | prototype=Uint8Array.prototype, BYTES_PER_ELEMENT=1
+Uint8Array.prototype | TypedArray.prototype | constructor=Uint8Array, BYTES_PER_ELEMENT=1
+Symbol ctor(0), with ThrowTypeError construct | Function.prototype | prototype=Symbol.prototype, for/1, keyFor/1, then all well-known symbol string properties in symbol enumeration order
+Symbol.prototype | Object.prototype | constructor=Symbol, get description, toString/0, valueOf/0, @toPrimitive/1, @toStringTag="Symbol"
+Promise new(1) | Function.prototype | prototype=Promise.prototype, all/1, reject/1, resolve/1, get @species
+Promise.prototype | Object.prototype | constructor=Promise, then/2, @toStringTag="Promise"
+String ctor(1) | Function.prototype | prototype=String.prototype
+String.prototype | Object.prototype | length=0, constructor=String, toString/0, valueOf/0
+Error ctor(1) | Function.prototype | prototype=Error.prototype
+Error.prototype | Object.prototype | constructor=Error, message="", name="Error", toString/0
+each native Error X ctor(1) | Error | prototype=X.prototype
+each native Error X.prototype | Error.prototype | constructor=X, message="", name="X" (substitute X)
+AggregateError ctor(2) | Error | prototype=AggregateError.prototype
+AggregateError.prototype | Error.prototype | constructor=AggregateError, message="", name="AggregateError"
+Compartment.prototype | Object.prototype | evaluate/1, get globalThis
+harden fn(1, "harden") | Function.prototype | —
+lockdown fn(0, "lockdown") | Function.prototype | —
+"#;
+
+#[derive(Clone, Copy)]
+enum View {
+    V1,
+    V2,
+}
+
+impl View {
+    fn ids(self) -> &'static [Id] {
+        match self {
+            Self::V1 => manifest::objects(),
+            Self::V2 => v2::objects(),
+        }
+    }
+
+    fn find(self, name: &str) -> Option<Id> {
+        match self {
+            Self::V1 => manifest::intrinsic(name),
+            Self::V2 => v2::intrinsic(name),
+        }
+    }
+
+    fn id(self, name: &str) -> Result<Id, &'static str> {
+        self.find(name).ok_or(ASSERTION)
+    }
+
+    fn object(self, id: Id) -> &'static Object {
+        match self {
+            Self::V1 => manifest::object(id),
+            Self::V2 => v2::object(id),
+        }
+    }
+
+    fn string(self, id: Id, key: &[u16]) -> Option<&'static OwnProperty> {
+        match self {
+            Self::V1 => manifest::own_string(id, key),
+            Self::V2 => v2::own_string(id, key),
+        }
+    }
+
+    fn symbol(self, name: &str) -> Option<SymbolId> {
+        match self {
+            Self::V1 => manifest::symbol(name),
+            Self::V2 => v2::symbol(name),
+        }
+    }
+
+    fn own_symbol(self, id: Id, key: SymbolId) -> Option<&'static OwnProperty> {
+        match self {
+            Self::V1 => manifest::own_symbol(id, key),
+            Self::V2 => v2::own_symbol(id, key),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
 enum ExpectedValue {
     Number(u64),
     String(String),
@@ -116,459 +172,676 @@ enum ExpectedValue {
     Symbol(String),
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, PartialEq)]
 enum ExpectedProperty {
     Data(ExpectedValue),
     Accessor(String, Option<String>),
 }
 
-#[derive(Debug, Eq, PartialEq)]
-struct ExpectedObject {
+#[derive(Debug, PartialEq)]
+struct Shape {
     prototype: Option<String>,
     call: Dispatch,
     construct: Dispatch,
     own: Vec<(String, ExpectedProperty)>,
 }
 
-fn number(value: f64) -> ExpectedValue {
-    ExpectedValue::Number(value.to_bits())
-}
+impl Shape {
+    fn with_metadata(mut self, length: &str, name: &str) -> Self {
+        let length = length
+            .parse::<f64>()
+            .expect("numeric length in contract rows");
+        self.own.push((
+            "length".into(),
+            ExpectedProperty::Data(ExpectedValue::Number(length.to_bits())),
+        ));
+        self.own.push((
+            "name".into(),
+            ExpectedProperty::Data(ExpectedValue::String(name.into())),
+        ));
+        self
+    }
 
-fn data(key: &str, value: ExpectedValue) -> (String, ExpectedProperty) {
-    (key.to_owned(), ExpectedProperty::Data(value))
-}
-
-fn reference(name: &str) -> ExpectedValue {
-    ExpectedValue::Object(name.to_owned())
-}
-
-fn string(value: &str) -> ExpectedValue {
-    ExpectedValue::String(value.to_owned())
-}
-
-fn function(
-    prototype: &str,
-    length: f64,
-    name: &str,
-    call: Dispatch,
-    construct: Dispatch,
-) -> ExpectedObject {
-    ExpectedObject {
-        prototype: Some(prototype.to_owned()),
-        call,
-        construct,
-        own: vec![data("length", number(length)), data("name", string(name))],
+    fn native(length: &str, name: &str) -> Self {
+        Self {
+            prototype: Some("Function.prototype".into()),
+            call: Dispatch::Native,
+            construct: Dispatch::Absent,
+            own: Vec::new(),
+        }
+        .with_metadata(length, name)
     }
 }
 
-fn model() -> Result<BTreeMap<String, ExpectedObject>, &'static str> {
+fn accessor_name(key: &str) -> (String, String) {
+    if let Some(symbol) = key.strip_prefix('@') {
+        (format!("[@@{symbol}]"), format!("[Symbol.{symbol}]"))
+    } else {
+        (key.into(), key.into())
+    }
+}
+
+fn model(view: View) -> BTreeMap<String, Shape> {
     use Dispatch::{Absent, Native, ThrowTypeError};
 
-    let mut graph = BTreeMap::new();
-    let mut rows = Vec::new();
-    for &(identity, prototype, own) in SHAPE {
-        if identity.starts_with("each native Error X") {
-            for name in NATIVE_ERRORS {
-                rows.push((
-                    identity
-                        .trim_start_matches("each native Error ")
-                        .replace('X', name),
-                    prototype.to_owned(),
-                    own.replace(" (substitute X)", "").replace('X', name),
-                ));
-            }
+    let mut result = BTreeMap::new();
+    for row in ROWS.lines().filter(|row| !row.is_empty()) {
+        let columns: Vec<_> = row.split(" | ").collect();
+        let names: &[&str] = if row.starts_with("each native Error") {
+            &[
+                "EvalError",
+                "RangeError",
+                "ReferenceError",
+                "SyntaxError",
+                "TypeError",
+                "URIError",
+            ]
         } else {
-            rows.push((identity.to_owned(), prototype.to_owned(), own.to_owned()));
-        }
-    }
-    for (policy, prototype, own) in rows {
-        let (id, qualifier) = policy.split_once(' ').unwrap_or((&policy, ""));
-        let mut item = ExpectedObject {
-            prototype: (prototype != "—").then_some(prototype.clone()),
-            call: Absent,
-            construct: Absent,
-            own: Vec::new(),
+            &["X"]
         };
-        if id == "ThrowTypeError" {
-            item.call = ThrowTypeError;
-        } else if !qualifier.is_empty() {
-            let (kind, args) = qualifier.split_once('(').ok_or("malformed model policy")?;
-            let (args, suffix) = args.split_once(')').ok_or("malformed model arguments")?;
-            let (length, name) = args.split_once(", ").unwrap_or((args, id));
-            let length = length.parse().map_err(|_| "malformed model arity")?;
-            let (call, construct) = match (kind, suffix) {
-                ("ctor", ", with ThrowTypeError construct") => (Native, ThrowTypeError),
-                ("ctor", "") => (Native, Native),
-                ("new", "") => (ThrowTypeError, Native),
-                ("fn", "") => (Native, Absent),
-                ("inert", "") => (ThrowTypeError, ThrowTypeError),
-                _ => return Err("unknown model policy"),
-            };
-            item = function(&prototype, length, name.trim_matches('"'), call, construct);
-        }
-
-        for term in own.split(", ") {
-            if term == "—" || term == "ThrowTypeError call" || term == "Absent construct" {
+        for native_error in names {
+            let policy = columns[0]
+                .trim_start_matches("each native Error ")
+                .replace('X', native_error);
+            let (owner, policy) = policy.split_once(' ').unwrap_or((&policy, ""));
+            if matches!(view, View::V1) && V2_ONLY.contains(&owner) {
                 continue;
             }
-            if term == "arguments and caller accessors (each getter and setter = ThrowTypeError)" {
-                item.own.extend(["arguments", "caller"].map(|key| {
-                    (
-                        key.to_owned(),
-                        ExpectedProperty::Accessor(
-                            "ThrowTypeError".to_owned(),
-                            Some("ThrowTypeError".to_owned()),
+            let mut shape = Shape {
+                prototype: (columns[1] != "—").then(|| columns[1].to_owned()),
+                call: Absent,
+                construct: Absent,
+                own: Vec::new(),
+            };
+            if let Some((kind, arguments)) = policy.split_once('(') {
+                let (arguments, suffix) = arguments
+                    .split_once(')')
+                    .expect("policy arguments in contract rows");
+                let (length, name) = arguments
+                    .split_once(", ")
+                    .map_or((arguments, owner), |(length, name)| {
+                        (length, name.trim_matches('"'))
+                    });
+                (shape.call, shape.construct) = match (kind, suffix) {
+                    ("ctor", ", with ThrowTypeError construct") => (Native, ThrowTypeError),
+                    ("ctor", "") => (Native, Native),
+                    ("new", "") => (ThrowTypeError, Native),
+                    ("fn", "") => (Native, Absent),
+                    ("inert", "") => (ThrowTypeError, ThrowTypeError),
+                    _ => panic!("unknown dispatch in contract rows"),
+                };
+                shape = shape.with_metadata(length, name);
+            }
+            for descriptor in columns[2].split(", ") {
+                let descriptor = descriptor
+                    .trim_end_matches(" (substitute X)")
+                    .replace('X', native_error);
+                let descriptor = descriptor.as_str();
+                if matches!(view, View::V1)
+                    && match owner {
+                        "Array.prototype" => matches!(
+                            descriptor,
+                            "entries/0"
+                                | "keys/0"
+                                | "values/0"
+                                | "@iterator=Array.prototype.values"
                         ),
-                    )
-                }));
-            } else if term
-                == "then all well-known symbol string properties in symbol enumeration order"
-            {
-                item.own.extend(
-                    SYMBOLS
-                        .iter()
-                        .map(|name| data(name, ExpectedValue::Symbol((*name).to_owned()))),
-                );
-            } else if let Some(key) = term.strip_prefix("get ") {
-                let (key_id, getter_name) = function_key(key);
-                let getter_id = format!("{id}.get {key_id}");
-                graph.insert(
-                    getter_id.clone(),
-                    function(
-                        "Function.prototype",
-                        0.0,
-                        &format!("get {getter_name}"),
-                        Native,
-                        Absent,
-                    ),
-                );
-                item.own
-                    .push((key.to_owned(), ExpectedProperty::Accessor(getter_id, None)));
-            } else if let Some((key, value)) = term.split_once('=') {
-                let value = if value.starts_with('"') {
-                    string(value.trim_matches('"'))
-                } else if let Ok(value) = value.parse() {
-                    number(value)
-                } else {
-                    reference(value)
-                };
-                item.own.push(data(key, value));
-            } else if let Some((key, length)) = term.split_once('/') {
-                let (key_id, name) = function_key(key);
-                let method_id = if key.starts_with('@') {
-                    format!("{id}{key_id}")
-                } else {
-                    format!("{id}.{key_id}")
-                };
-                graph.insert(
-                    method_id.clone(),
-                    function(
-                        "Function.prototype",
-                        length.parse().map_err(|_| "malformed model method arity")?,
-                        &name,
-                        Native,
-                        Absent,
-                    ),
-                );
-                item.own.push(data(key, reference(&method_id)));
-            } else {
-                return Err("unknown own descriptor notation");
+                        "Promise" => matches!(descriptor, "all/1" | "reject/1" | "resolve/1"),
+                        _ => false,
+                    }
+                {
+                    continue;
+                }
+                if descriptor == "—" {
+                    continue;
+                }
+                if descriptor == "ThrowTypeError call" {
+                    shape.call = ThrowTypeError;
+                    continue;
+                }
+                if descriptor == "Absent construct" {
+                    shape.construct = Absent;
+                    continue;
+                }
+                if descriptor
+                    == "arguments and caller accessors (each getter and setter = ThrowTypeError)"
+                {
+                    for key in ["arguments", "caller"] {
+                        shape.own.push((
+                            key.into(),
+                            ExpectedProperty::Accessor(
+                                "ThrowTypeError".into(),
+                                Some("ThrowTypeError".into()),
+                            ),
+                        ));
+                    }
+                    continue;
+                }
+                if let Some((key, value)) = descriptor.split_once('=') {
+                    let value = if value.starts_with('"') {
+                        ExpectedValue::String(value.trim_matches('"').into())
+                    } else if let Ok(number) = value.parse::<f64>() {
+                        ExpectedValue::Number(number.to_bits())
+                    } else {
+                        ExpectedValue::Object(value.into())
+                    };
+                    shape.own.push((key.into(), ExpectedProperty::Data(value)));
+                    continue;
+                }
+                if let Some(key) = descriptor
+                    .strip_prefix("get/set ")
+                    .or_else(|| descriptor.strip_prefix("get "))
+                {
+                    let (key_id, key_name) = accessor_name(key);
+                    let getter = format!("{owner}.get {key_id}");
+                    assert!(
+                        result
+                            .insert(
+                                getter.clone(),
+                                Shape::native("0", &format!("get {key_name}"))
+                            )
+                            .is_none()
+                    );
+                    let setter = descriptor.starts_with("get/set ").then(|| {
+                        let setter = format!("{owner}.set {key_id}");
+                        assert!(
+                            result
+                                .insert(
+                                    setter.clone(),
+                                    Shape::native("1", &format!("set {key_name}"))
+                                )
+                                .is_none()
+                        );
+                        setter
+                    });
+                    shape
+                        .own
+                        .push((key.into(), ExpectedProperty::Accessor(getter, setter)));
+                    continue;
+                }
+                if let Some((key, length)) = descriptor.split_once('/') {
+                    let (key_id, name) = accessor_name(key);
+                    let id = if key.starts_with('@') {
+                        format!("{owner}{key_id}")
+                    } else {
+                        format!("{owner}.{key_id}")
+                    };
+                    assert!(
+                        result
+                            .insert(id.clone(), Shape::native(length, &name))
+                            .is_none()
+                    );
+                    shape.own.push((
+                        key.into(),
+                        ExpectedProperty::Data(ExpectedValue::Object(id)),
+                    ));
+                    continue;
+                }
+                match descriptor {
+                    "then all well-known symbol string properties in symbol enumeration order" => {
+                        shape.own.extend(SYMBOLS.iter().map(|symbol| {
+                            (
+                                (*symbol).into(),
+                                ExpectedProperty::Data(ExpectedValue::Symbol((*symbol).into())),
+                            )
+                        }));
+                    }
+                    _ => panic!("unknown descriptor in contract rows: {descriptor}"),
+                }
+            }
+            assert!(result.insert(owner.into(), shape).is_none());
+        }
+    }
+    result
+}
+
+fn require(condition: bool) -> Result<(), &'static str> {
+    condition.then_some(()).ok_or(ASSERTION)
+}
+
+fn check_ids(view: View) -> Result<(), &'static str> {
+    let expected = model(view);
+    let actual: Vec<_> = view.ids().iter().map(|id| id.name()).collect();
+    require(actual == expected.keys().map(String::as_str).collect::<Vec<_>>())?;
+    for id in view.ids() {
+        require(view.find(id.name()) == Some(*id))?;
+        for invalid in [
+            format!(" {}", id.name()),
+            format!("{}\0", id.name()),
+            id.name().to_ascii_uppercase(),
+        ] {
+            if !expected.contains_key(&invalid) {
+                require(view.find(&invalid).is_none())?;
             }
         }
-        graph.insert(id.to_owned(), item);
     }
-    Ok(graph)
-}
-
-fn function_key(key: &str) -> (String, String) {
-    match key.strip_prefix('@') {
-        Some(symbol) => (format!("[@@{symbol}]"), format!("[Symbol.{symbol}]")),
-        None => (key.to_owned(), key.to_owned()),
-    }
-}
-
-fn key_label(key: Key) -> String {
-    match key {
-        Key::String(name) => name.to_owned(),
-        Key::Symbol(value) => format!("@{}", value.name()),
-    }
-}
-
-fn expected_value(value: Value) -> Result<ExpectedValue, &'static str> {
-    match value {
-        Value::NumberBits(bits) => Ok(ExpectedValue::Number(bits)),
-        Value::String(name) => Ok(string(name)),
-        Value::Object(id) => Ok(reference(id.name())),
-        Value::Symbol(id) => Ok(ExpectedValue::Symbol(id.name().to_owned())),
-        Value::Undefined => Err(FAIL),
-    }
-}
-
-fn expected_property(descriptor: &OwnProperty) -> Result<ExpectedProperty, &'static str> {
-    match descriptor.property {
-        Property::Data { value, .. } => Ok(ExpectedProperty::Data(expected_value(value)?)),
-        Property::Accessor { get, set } => Ok(ExpectedProperty::Accessor(
-            get.ok_or(FAIL)?.name().to_owned(),
-            set.map(|id| id.name().to_owned()),
-        )),
-    }
-}
-
-fn own(id: Id, key: &str) -> Option<&'static OwnProperty> {
-    own_string(id, &key.encode_utf16().collect::<Vec<_>>())
-}
-
-fn lookup(name: &str) -> Result<Id, &'static str> {
-    intrinsic(name).ok_or(FAIL)
-}
-
-// check: INTRINSIC-ID-1
-#[test]
-fn complete_canonical_inventory() -> Result<(), &'static str> {
-    let expected = model()?;
-    if expected.len() != 92 {
-        return Err("incorrect independent model inventory size");
-    }
-    check(PROFILE == "locked-realm-bootstrap-v1")?;
-    check(
-        objects()
-            .iter()
-            .map(|id| id.name())
-            .eq(expected.keys().map(String::as_str)),
-    )?;
-    check(objects().iter().all(|id| intrinsic(id.name()) == Some(*id)))?;
-    for name in [
+    for absent in [
         "Reflect.OwnKeys",
         "Map.Prototype",
         "Compartment",
-        "",
-        "Map ",
-        "Map\0",
+        "Array.prototype[@@iterator]",
+        "Iterator.from",
+        "Iterator.prototype.map",
+        "Promise.race",
+        "String.prototype[@@iterator]",
+        "TypedArray.prototype[@@iterator]",
+        "Map.prototype.entries",
     ] {
-        check(intrinsic(name).is_none())?;
+        require(view.find(absent).is_none())?;
     }
-    let map = lookup("Map")?;
-    let constructor = own(lookup("Map.prototype")?, "constructor").ok_or(FAIL)?;
-    check(
-        matches!(constructor.property, Property::Data { value: Value::Object(id), .. } if id == map),
-    )?;
-    check(initial_globals().iter().any(|recipe| {
-        recipe.name == "Map" && recipe.value == GlobalValue::Static(Value::Object(map))
-    }))
+    Ok(())
 }
 
-// check: INTRINSIC-SHAPE-1, INTRINSIC-AUTHORITY-1, INTRINSIC-LIBRARY-1
-#[test]
-fn complete_ordered_object_shapes() -> Result<(), &'static str> {
-    for (name, expected) in model()? {
-        let id = lookup(&name)?;
-        let actual = object(id);
-        check(actual.prototype.map(Id::name) == expected.prototype.as_deref())?;
-        check(actual.call == expected.call && actual.construct == expected.construct)?;
-        check(actual.own.len() == expected.own.len())?;
-        for (descriptor, (key, property)) in actual.own.iter().zip(expected.own) {
-            check(key_label(descriptor.key) == key)?;
-            check(expected_property(descriptor)? == property)?;
+fn expected_descriptor(
+    view: View,
+    expectation: &ExpectedProperty,
+) -> Result<Property, &'static str> {
+    Ok(match expectation {
+        ExpectedProperty::Data(value) => Property::Data {
+            writable: false,
+            value: match value {
+                ExpectedValue::Number(number) => Value::NumberBits(*number),
+                ExpectedValue::String(_) => {
+                    return Err("unexpected string value in descriptor oracle");
+                }
+                ExpectedValue::Object(name) => Value::Object(view.id(name)?),
+                ExpectedValue::Symbol(name) => Value::Symbol(view.symbol(name).ok_or(ASSERTION)?),
+            },
+        },
+        ExpectedProperty::Accessor(get, set) => Property::Accessor {
+            get: Some(view.id(get)?),
+            set: set.as_deref().map(|name| view.id(name)).transpose()?,
+        },
+    })
+}
+
+fn check_shape(view: View) -> Result<(), &'static str> {
+    for (name, shape) in model(view) {
+        let id = view.id(&name)?;
+        let actual = view.object(id);
+        require(
+            actual.prototype
+                == shape
+                    .prototype
+                    .as_deref()
+                    .map(|name| view.id(name))
+                    .transpose()?,
+        )?;
+        require((actual.call, actual.construct) == (shape.call, shape.construct))?;
+        require(actual.own.len() == shape.own.len())?;
+        for (own, (key, property)) in actual.own.iter().zip(&shape.own) {
+            require(!own.enumerable && !own.configurable)?;
             if let Some(symbol_name) = key.strip_prefix('@') {
-                check(own_symbol(id, symbol(symbol_name).ok_or(FAIL)?) == Some(descriptor))?;
-                check(own(id, &format!("Symbol.{symbol_name}")).is_none())?;
-                check(own(id, &key).is_none())?;
+                let symbol = view.symbol(symbol_name).ok_or(ASSERTION)?;
+                require(own.key == Key::Symbol(symbol))?;
+                require(view.own_symbol(id, symbol) == Some(own))?;
+                require(
+                    view.string(
+                        id,
+                        &format!("Symbol.{symbol_name}")
+                            .encode_utf16()
+                            .collect::<Vec<_>>(),
+                    )
+                    .is_none(),
+                )?;
             } else {
-                check(own(id, &key) == Some(descriptor))?;
+                require(matches!(own.key, Key::String(actual) if actual == key))?;
+                require(view.string(id, &key.encode_utf16().collect::<Vec<_>>()) == Some(own))?;
+            }
+            match property {
+                ExpectedProperty::Data(ExpectedValue::String(text)) => require(
+                    matches!(own.property, Property::Data { value: Value::String(actual), writable: false } if actual == text),
+                )?,
+                _ => require(own.property == expected_descriptor(view, property)?)?,
             }
         }
     }
-    check(own(lookup("Uint8Array.prototype")?, "subarray").is_none())?;
-    check(own(lookup("Promise")?, "Symbol.species").is_none())?;
-    check(own_string(lookup("Promise")?, &[0xd800]).is_none())?;
-    check(lookup("InertFunction")? != lookup("InertAsyncFunction")?)
+    Ok(())
 }
 
-fn edges(id: Id) -> Vec<Id> {
-    let shape = object(id);
-    let mut targets: Vec<Id> = shape.prototype.into_iter().collect();
-    for descriptor in shape.own {
-        match descriptor.property {
-            Property::Data {
-                value: Value::Object(target),
-                ..
-            } => targets.push(target),
-            Property::Accessor { get, set } => {
-                targets.extend(get);
-                targets.extend(set);
+fn object_edges(object: &Object) -> impl Iterator<Item = Id> + '_ {
+    object
+        .prototype
+        .into_iter()
+        .chain(object.own.iter().flat_map(|descriptor| {
+            match descriptor.property {
+                Property::Data {
+                    value: Value::Object(id),
+                    ..
+                } => [Some(id), None],
+                Property::Accessor { get, set } => [get, set],
+                _ => [None, None],
             }
-            Property::Data { .. } => {}
-        }
-    }
-    targets
+            .into_iter()
+            .flatten()
+        }))
 }
 
-fn reachable(root: Id) -> HashSet<Id> {
+fn reachable(view: View, from: Id) -> HashSet<Id> {
     let mut visited = HashSet::new();
-    let mut pending = vec![root];
+    let mut pending = vec![from];
     while let Some(id) = pending.pop() {
         if visited.insert(id) {
-            pending.extend(edges(id));
+            pending.extend(object_edges(view.object(id)));
         }
     }
     visited
 }
 
-// check: INTRINSIC-CLOSED-1, INTRINSIC-LIBRARY-1
-#[test]
-fn frozen_graph_and_edge_closure() -> Result<(), &'static str> {
-    let known: HashSet<Id> = objects().iter().copied().collect();
-    for &id in objects() {
-        let shape = object(id);
-        check(!shape.extensible)?;
-        for descriptor in shape.own {
-            check(!descriptor.enumerable && !descriptor.configurable)?;
-            check(!matches!(
-                descriptor.property,
-                Property::Data { writable: true, .. }
-            ))?;
-        }
-        check(edges(id).iter().all(|target| known.contains(target)))?;
-        let mut path = HashSet::new();
-        let mut prototype = Some(id);
-        while let Some(current) = prototype {
-            check(path.insert(current))?;
-            prototype = object(current).prototype;
+fn check_closed(view: View) -> Result<(), &'static str> {
+    let ids: HashSet<_> = view.ids().iter().copied().collect();
+    for &id in view.ids() {
+        let actual = view.object(id);
+        require(!actual.extensible)?;
+        require(actual.own.iter().all(|own| {
+            !own.configurable && !matches!(own.property, Property::Data { writable: true, .. })
+        }))?;
+        require(object_edges(actual).all(|edge| ids.contains(&edge)))?;
+
+        let mut cursor = Some(id);
+        let mut seen = HashSet::new();
+        while let Some(ancestor) = cursor {
+            require(ids.contains(&ancestor) && seen.insert(ancestor))?;
+            cursor = view.object(ancestor).prototype;
         }
     }
-    let promise = lookup("Promise")?;
-    let prototype = lookup("Promise.prototype")?;
-    check(reachable(promise).contains(&prototype) && edges(prototype).contains(&promise))?;
-    check(
-        reachable(lookup("Symbol.prototype")?)
-            .contains(&lookup("Symbol.prototype.get description")?),
-    )
+
+    let promise = view.id("Promise")?;
+    let promise_prototype = view.id("Promise.prototype")?;
+    require(reachable(view, promise).contains(&promise_prototype))?;
+    require(reachable(view, promise_prototype).contains(&promise))?;
+    require(
+        reachable(view, view.id("Symbol.prototype")?)
+            .contains(&view.id("Symbol.prototype.get description")?),
+    )?;
+    Ok(())
 }
 
-// check: INTRINSIC-SYMBOL-1
+// check: INTRINSIC-ID-1
 #[test]
-fn exact_symbol_inventory_and_static_properties() -> Result<(), &'static str> {
-    check(
-        symbols()
-            .iter()
-            .map(|id| id.name())
-            .eq(SYMBOLS.iter().copied()),
-    )?;
-    check(symbols().iter().copied().collect::<HashSet<_>>().len() == SYMBOLS.len())?;
-    for (name, &id) in SYMBOLS.iter().zip(symbols()) {
-        check(symbol(name) == Some(id))?;
-        let descriptor = own(lookup("Symbol")?, name).ok_or(FAIL)?;
-        check(
-            *descriptor
-                == OwnProperty {
-                    key: Key::String(name),
-                    enumerable: false,
-                    configurable: false,
-                    property: Property::Data {
-                        value: Value::Symbol(id),
-                        writable: false,
-                    },
-                },
-        )?;
+fn v1_identity_inventory_and_spellings_are_exact() -> Result<(), &'static str> {
+    require(manifest::PROFILE == "locked-realm-bootstrap-v1")?;
+    check_ids(View::V1)
+}
+
+// check: INTRINSIC-ID-1
+#[test]
+fn v2_identity_inventory_and_spellings_are_exact() -> Result<(), &'static str> {
+    require(v2::PROFILE == "locked-realm-bootstrap-v2")?;
+    check_ids(View::V2)
+}
+
+// check: INTRINSIC-ID-1
+#[test]
+fn shared_ids_match_and_only_v2_admits_new_ids() -> Result<(), &'static str> {
+    let old_ids: HashSet<_> = manifest::objects().iter().copied().collect();
+    let new_ids: HashSet<_> = v2::objects().iter().copied().collect();
+    require(old_ids.is_subset(&new_ids))?;
+    for id in old_ids.iter().copied() {
+        require(v2::intrinsic(id.name()) == Some(id))?;
     }
-    for name in ["Iterator", "Symbol.iterator", "dispose", "", "iterator\0"] {
-        check(symbol(name).is_none())?;
+    let mut added: Vec<_> = new_ids.difference(&old_ids).map(|id| id.name()).collect();
+    added.sort_unstable();
+    require(added == V2_ONLY)?;
+    for &name in V2_ONLY {
+        require(manifest::intrinsic(name).is_none() && v2::intrinsic(name).is_some())?;
     }
     Ok(())
 }
 
-// check: INTRINSIC-GLOBALS-1, INTRINSIC-AUTHORITY-1, INTRINSIC-LIBRARY-1
+// check: INTRINSIC-SHAPE-1
 #[test]
-fn exact_ordered_global_recipes_and_protection() -> Result<(), &'static str> {
-    check(initial_globals().len() == GLOBALS.len())?;
-    for (&name, recipe) in GLOBALS.iter().zip(initial_globals()) {
-        let value = match name {
+fn v1_panics_when_new_id_is_used_for_metadata_or_own_lookup() -> Result<(), &'static str> {
+    let iterator_symbol = v2::symbol("iterator").ok_or(ASSERTION)?;
+    for &name in V2_ONLY {
+        let id = View::V2.id(name)?;
+        require(catch_unwind(|| manifest::object(id)).is_err())?;
+        require(catch_unwind(|| manifest::own_string(id, &[])).is_err())?;
+        require(catch_unwind(|| manifest::own_symbol(id, iterator_symbol)).is_err())?;
+    }
+    Ok(())
+}
+
+// check: INTRINSIC-SHAPE-1, INTRINSIC-LIBRARY-1, INTRINSIC-AUTHORITY-1
+#[test]
+fn v1_has_exact_ordered_shapes_dispatch_and_authority_metadata() -> Result<(), &'static str> {
+    check_shape(View::V1)
+}
+
+// check: INTRINSIC-SHAPE-1, INTRINSIC-LIBRARY-1, INTRINSIC-AUTHORITY-1
+#[test]
+fn v2_has_exact_ordered_shapes_dispatch_and_authority_metadata() -> Result<(), &'static str> {
+    check_shape(View::V2)
+}
+
+// check: INTRINSIC-CLOSED-1
+#[test]
+fn v1_is_frozen_and_all_edges_stay_inside_its_graph() -> Result<(), &'static str> {
+    check_closed(View::V1)
+}
+
+// check: INTRINSIC-CLOSED-1
+#[test]
+fn v2_is_frozen_and_all_edges_stay_inside_its_graph() -> Result<(), &'static str> {
+    check_closed(View::V2)
+}
+
+fn check_globals(view: View) -> Result<(), &'static str> {
+    let (globals, protected): (_, fn(&[u16]) -> bool) = match view {
+        View::V1 => (manifest::initial_globals(), manifest::is_protected),
+        View::V2 => (v2::initial_globals(), v2::is_protected),
+    };
+    let names: Vec<_> = GLOBALS
+        .iter()
+        .copied()
+        .filter(|name| matches!(view, View::V2) || *name != "Iterator")
+        .collect();
+    require(
+        globals
+            .iter()
+            .map(|global| global.name)
+            .eq(names.iter().copied()),
+    )?;
+
+    for global in globals {
+        let value = match global.name {
             "globalThis" => GlobalValue::CompartmentGlobal,
             "Compartment" => GlobalValue::CompartmentConstructor,
             "Infinity" => GlobalValue::Static(Value::NumberBits(0x7ff0000000000000)),
             "NaN" => GlobalValue::Static(Value::NumberBits(0x7ff8000000000000)),
             "undefined" => GlobalValue::Static(Value::Undefined),
-            other => GlobalValue::Static(Value::Object(lookup(other)?)),
+            name => GlobalValue::Static(Value::Object(view.id(name)?)),
         };
-        check(
-            *recipe
-                == Global {
-                    name,
-                    value,
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                },
-        )?;
+        require(global.value == value)?;
+        require(!global.writable && !global.enumerable && !global.configurable)?;
     }
-    for name in GLOBALS.iter().copied().chain(["eval", "Function"]) {
-        check(is_protected(&name.encode_utf16().collect::<Vec<_>>()))?;
+
+    for name in names.iter().copied().chain(["eval", "Function"]) {
+        let key: Vec<_> = name.encode_utf16().collect();
+        require(protected(&key))?;
+        for suffix in [0, 0x20, 0xd800, 0xdfff] {
+            let mut malformed = key.clone();
+            malformed.push(suffix);
+            require(!protected(&malformed))?;
+        }
     }
-    for name in [
+    for absent in [
         "Eval",
         "__proto__",
         "map",
         "Map ",
+        "iterator",
         "InertFunction",
         "InertAsyncFunction",
     ] {
-        check(!is_protected(&name.encode_utf16().collect::<Vec<_>>()))?;
+        require(!protected(&absent.encode_utf16().collect::<Vec<_>>()))?;
     }
-    check(!is_protected(&[0xd800]))
+    require(!protected(&[0xD800]))?;
+    require(protected(&"Iterator".encode_utf16().collect::<Vec<_>>()) == matches!(view, View::V2))
 }
 
-fn advance(state: &mut u32) -> u32 {
-    *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-    *state
-}
-
-// check: INTRINSIC-SHAPE-1, INTRINSIC-GLOBALS-1
+// check: INTRINSIC-GLOBALS-1, INTRINSIC-AUTHORITY-1
 #[test]
-fn utf16_queries_match_exact_own_keys_and_protected_names() -> Result<(), &'static str> {
-    let expected = model()?;
-    let mut state = 0xc0ffee;
-    for (name, shape) in expected {
-        let id = lookup(&name)?;
-        let string_keys: Vec<Vec<u16>> = shape
+fn initial_global_recipes_and_protection_are_versioned() -> Result<(), &'static str> {
+    check_globals(View::V1)?;
+    check_globals(View::V2)
+}
+
+// check: INTRINSIC-SYMBOL-1
+#[test]
+fn well_known_symbols_are_ordered_exact_and_shared() -> Result<(), &'static str> {
+    for (view, ids) in [(View::V1, manifest::symbols()), (View::V2, v2::symbols())] {
+        require(ids.iter().map(|id| id.name()).eq(SYMBOLS.iter().copied()))?;
+        let symbol_constructor = view.id("Symbol")?;
+        for &id in ids {
+            require(view.symbol(id.name()) == Some(id))?;
+            let key: Vec<_> = id.name().encode_utf16().collect();
+            require(
+                view.string(symbol_constructor, &key)
+                    == Some(&OwnProperty {
+                        key: Key::String(id.name()),
+                        enumerable: false,
+                        configurable: false,
+                        property: Property::Data {
+                            value: Value::Symbol(id),
+                            writable: false,
+                        },
+                    }),
+            )?;
+        }
+        for absent in [
+            "Iterator",
+            "Symbol.iterator",
+            "dispose",
+            "iterator\0",
+            "toStringTag ",
+        ] {
+            require(view.symbol(absent).is_none())?;
+        }
+    }
+    require(manifest::symbols() == v2::symbols())?;
+    let symbols: HashSet<_> = manifest::symbols().iter().copied().collect();
+    require(symbols.len() == SYMBOLS.len() && v2::symbols().iter().all(|id| symbols.contains(id)))
+}
+
+fn check_lookup(view: View) -> Result<(), &'static str> {
+    let mut state = 0x8c511811u32;
+    for &id in view.ids() {
+        let strings: Vec<_> = view
+            .object(id)
             .own
             .iter()
-            .filter(|(key, _)| !key.starts_with('@'))
-            .map(|(key, _)| key.encode_utf16().collect())
+            .filter_map(|own| match own.key {
+                Key::String(key) => Some((key.encode_utf16().collect::<Vec<_>>(), own)),
+                Key::Symbol(_) => None,
+            })
             .collect();
-        let protected: Vec<Vec<u16>> = GLOBALS
-            .iter()
-            .copied()
-            .chain(["eval", "Function"])
-            .map(|name| name.encode_utf16().collect())
-            .collect();
-        let mut queries = vec![vec![], vec![0xd800], vec![0xdc00], vec![0xd800, 0xdc00]];
-        for key in string_keys.iter().chain(&protected) {
-            queries.push(key.clone());
-            let mut suffix = key.clone();
-            suffix.push(0);
-            queries.push(suffix);
-            let mut perturbed = key.clone();
-            let offset = advance(&mut state) as usize % key.len();
-            perturbed[offset] = (advance(&mut state) >> 16) as u16;
-            queries.push(perturbed);
+        for (key, _) in &strings {
+            for unit in [0, 0x20, 0x0100, 0xd800, 0xdc00, 0xfffd] {
+                for position in 0..=key.len() {
+                    let mut query = key.clone();
+                    query.insert(position, unit);
+                    let expected = strings
+                        .iter()
+                        .find(|(key, _)| *key == query)
+                        .map(|(_, own)| *own);
+                    require(view.string(id, &query) == expected)?;
+                }
+            }
         }
-        for _ in 0..32 {
-            let len = (advance(&mut state) >> 27) as usize;
-            queries.push(
-                (0..len)
-                    .map(|_| (advance(&mut state) >> 16) as u16)
-                    .collect(),
-            );
+        for sample in 0..32 {
+            let mut query = strings
+                .get(sample % strings.len().max(1))
+                .map_or_else(Vec::new, |(key, _)| key.clone());
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            query.insert(state as usize % (query.len() + 1), (state >> 16) as u16);
+            let expected = strings
+                .iter()
+                .find(|(key, _)| *key == query)
+                .map(|(_, own)| *own);
+            require(view.string(id, &query) == expected)?;
         }
-        for query in queries {
-            check(own_string(id, &query).is_some() == string_keys.contains(&query))?;
-            check(is_protected(&query) == protected.contains(&query))?;
+        for query in [&[][..], &[0xd800], &[0xdc00], &[0xd800, 0xdc00]] {
+            require(view.string(id, query).is_none())?;
         }
-        for &name in SYMBOLS {
-            let label = format!("@{name}");
-            let expected = shape.own.iter().any(|(key, _)| key == &label);
-            check(own_symbol(id, symbol(name).ok_or(FAIL)?).is_some() == expected)?;
+        for name in SYMBOLS {
+            let symbol = view.symbol(name).ok_or(ASSERTION)?;
+            let expected = view
+                .object(id)
+                .own
+                .iter()
+                .find(|own| own.key == Key::Symbol(symbol));
+            require(view.own_symbol(id, symbol) == expected)?;
         }
     }
+    for (child, own_only) in [
+        ("Uint8Array.prototype", "subarray"),
+        ("Compartment.prototype", "constructor"),
+        ("Promise", "Symbol.species"),
+        ("Function.prototype", "Symbol.hasInstance"),
+    ] {
+        require(
+            view.string(
+                view.id(child)?,
+                &own_only.encode_utf16().collect::<Vec<_>>(),
+            )
+            .is_none(),
+        )?;
+    }
+    Ok(())
+}
+
+// check: INTRINSIC-SHAPE-1
+#[test]
+fn own_lookups_compare_exact_utf16_and_separate_symbol_keys() -> Result<(), &'static str> {
+    check_lookup(View::V1)?;
+    check_lookup(View::V2)
+}
+
+// check: INTRINSIC-SHAPE-1, INTRINSIC-LIBRARY-1
+#[test]
+fn array_and_promise_own_lookup_follow_the_selected_view() -> Result<(), &'static str> {
+    let view = View::V2;
+    let array = view.id("Array.prototype")?;
+    let iterator = view.symbol("iterator").ok_or(ASSERTION)?;
+    require(manifest::own_symbol(array, iterator).is_none())?;
+    let values = view.id("Array.prototype.values")?;
+    let alias = Property::Data {
+        value: Value::Object(values),
+        writable: false,
+    };
+    require(v2::own_symbol(array, iterator).map(|own| own.property) == Some(alias))?;
+    require(
+        v2::own_string(array, &"values".encode_utf16().collect::<Vec<_>>()).map(|own| own.property)
+            == Some(alias),
+    )?;
+
+    let shared = view.id("Iterator.prototype")?;
+    let identity = view.id("Iterator.prototype[@@iterator]")?;
+    require(identity != values)?;
+    require(
+        v2::own_symbol(shared, iterator).map(|own| own.property)
+            == Some(Property::Data {
+                value: Value::Object(identity),
+                writable: false,
+            }),
+    )?;
+    let array_iterator = view.id("ArrayIteratorPrototype")?;
+    require(v2::object(array_iterator).prototype == Some(shared))?;
+    require(v2::own_symbol(array_iterator, iterator).is_none())?;
+
+    let promise = view.id("Promise")?;
+    for (id, names) in [
+        (array, &["entries", "keys", "values"][..]),
+        (promise, &["all", "reject", "resolve"][..]),
+    ] {
+        for name in names {
+            let key: Vec<_> = name.encode_utf16().collect();
+            require(manifest::own_string(id, &key).is_none())?;
+            require(v2::own_string(id, &key).is_some())?;
+        }
+    }
+    let species = view.symbol("species").ok_or(ASSERTION)?;
+    require(manifest::own_symbol(promise, species) == v2::own_symbol(promise, species))?;
     Ok(())
 }

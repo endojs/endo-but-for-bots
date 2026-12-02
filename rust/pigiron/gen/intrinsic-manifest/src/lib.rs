@@ -1,24 +1,20 @@
 #![forbid(unsafe_code)]
 
-// req: INTRINSIC-ID-1
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Id(ObjectIndex);
+pub struct Id(&'static str);
 
-// req: INTRINSIC-ID-1
 impl Id {
     pub fn name(self) -> &'static str {
-        OBJECT_NAMES[self.0 as usize]
+        self.0
     }
 }
 
-// req: INTRINSIC-SYMBOL-1
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct SymbolId(SymbolIndex);
+pub struct SymbolId(&'static str);
 
-// req: INTRINSIC-SYMBOL-1
 impl SymbolId {
     pub fn name(self) -> &'static str {
-        SYMBOL_NAMES[self.0 as usize]
+        self.0
     }
 }
 
@@ -83,117 +79,23 @@ pub struct Global {
     pub configurable: bool,
 }
 
-// req: INTRINSIC-ID-1
-pub const PROFILE: &str = "locked-realm-bootstrap-v1";
+use Dispatch::{Absent, Native, ThrowTypeError};
+use Key::{String as StrKey, Symbol as SymKey};
+use Value::{NumberBits, String as StrValue};
 
-// req: INTRINSIC-ID-1
-pub fn objects() -> &'static [Id] {
-    OBJECT_IDS
+const fn reference(name: &'static str) -> Value {
+    Value::Object(Id(name))
 }
 
-// req: INTRINSIC-ID-1
-pub fn intrinsic(name: &str) -> Option<Id> {
-    let index = OBJECT_NAMES.binary_search(&name).ok()?;
-    Some(OBJECT_IDS[index])
+const fn sym(name: &'static str) -> Key {
+    SymKey(SymbolId(name))
 }
 
-// req: INTRINSIC-SHAPE-1
-pub fn object(id: Id) -> &'static Object {
-    &OBJECTS[id.0 as usize]
+const fn number(value: f64) -> Value {
+    NumberBits(value.to_bits())
 }
 
-// req: INTRINSIC-SHAPE-1
-pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {
-    object(id).own.iter().find(|entry| match entry.key {
-        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),
-        Key::Symbol(_) => false,
-    })
-}
-
-// req: INTRINSIC-SHAPE-1
-pub fn own_symbol(id: Id, key: SymbolId) -> Option<&'static OwnProperty> {
-    object(id)
-        .own
-        .iter()
-        .find(|entry| entry.key == Key::Symbol(key))
-}
-
-// req: INTRINSIC-SYMBOL-1
-pub fn symbols() -> &'static [SymbolId] {
-    SYMBOL_IDS
-}
-
-// req: INTRINSIC-SYMBOL-1
-pub fn symbol(name: &str) -> Option<SymbolId> {
-    let index = SYMBOL_NAMES
-        .iter()
-        .position(|&candidate| candidate == name)?;
-    Some(SYMBOL_IDS[index])
-}
-
-// req: INTRINSIC-GLOBALS-1
-pub fn initial_globals() -> &'static [Global] {
-    INITIAL_GLOBALS
-}
-
-// req: INTRINSIC-GLOBALS-1
-pub fn is_protected(name: &[u16]) -> bool {
-    INITIAL_GLOBALS
-        .iter()
-        .map(|global| global.name)
-        .chain(["eval", "Function"])
-        .any(|candidate| candidate.encode_utf16().eq(name.iter().copied()))
-}
-
-// req: INTRINSIC-ID-1
-macro_rules! object_table {
-    ($($id:ident, $name:literal => $object:expr;)*) => {
-        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-        enum ObjectIndex { $($id),* }
-
-        const OBJECT_NAMES: &[&str] = &[$($name),*];
-        const OBJECT_IDS: &[Id] = &[$(Id(ObjectIndex::$id)),*];
-        static OBJECTS: &[Object] = &[$($object),*];
-    };
-}
-
-// req: INTRINSIC-SYMBOL-1
-macro_rules! symbol_table {
-    ($($id:ident => $name:literal),* $(,)?) => {
-        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-        enum SymbolIndex { $($id),* }
-
-        const SYMBOL_NAMES: &[&str] = &[$($name),*];
-        const SYMBOL_IDS: &[SymbolId] = &[$(SymbolId(SymbolIndex::$id)),*];
-        const SYMBOL_OWN: &[OwnProperty] = &[
-            number("length", 0.0),
-            string("name", "Symbol"),
-            reference("prototype", SymbolPrototype),
-            reference("for", SymbolFor),
-            reference("keyFor", SymbolKeyFor),
-            $(data(Key::String($name), Value::Symbol(SymbolId(SymbolIndex::$id)))),*
-        ];
-    };
-}
-
-// req: INTRINSIC-SYMBOL-1
-symbol_table! {
-    AsyncIterator => "asyncIterator",
-    HasInstance => "hasInstance",
-    IsConcatSpreadable => "isConcatSpreadable",
-    Iterator => "iterator",
-    Match => "match",
-    MatchAll => "matchAll",
-    Replace => "replace",
-    Search => "search",
-    Species => "species",
-    Split => "split",
-    ToPrimitive => "toPrimitive",
-    ToStringTag => "toStringTag",
-    Unscopables => "unscopables",
-}
-
-// req: INTRINSIC-CLOSED-1
+// req: INTRINSIC-SHAPE-1, INTRINSIC-CLOSED-1
 const fn data(key: Key, value: Value) -> OwnProperty {
     OwnProperty {
         key,
@@ -206,8 +108,11 @@ const fn data(key: Key, value: Value) -> OwnProperty {
     }
 }
 
-// req: INTRINSIC-CLOSED-1
-const fn accessor(key: Key, get: ObjectIndex, set: Option<Id>) -> OwnProperty {
+const fn field(name: &'static str, value: Value) -> OwnProperty {
+    data(StrKey(name), value)
+}
+
+const fn accessor(key: Key, get: &'static str, set: Option<Id>) -> OwnProperty {
     OwnProperty {
         key,
         enumerable: false,
@@ -219,23 +124,6 @@ const fn accessor(key: Key, get: ObjectIndex, set: Option<Id>) -> OwnProperty {
     }
 }
 
-const fn number(key: &'static str, value: f64) -> OwnProperty {
-    data(Key::String(key), Value::NumberBits(value.to_bits()))
-}
-
-const fn string(key: &'static str, value: &'static str) -> OwnProperty {
-    data(Key::String(key), Value::String(value))
-}
-
-const fn reference(key: &'static str, id: ObjectIndex) -> OwnProperty {
-    data(Key::String(key), Value::Object(Id(id)))
-}
-
-const fn tag(value: &'static str) -> OwnProperty {
-    data(Key::Symbol(SymbolId(ToStringTag)), Value::String(value))
-}
-
-// req: INTRINSIC-CLOSED-1, INTRINSIC-SHAPE-1
 const fn shape(
     prototype: Option<Id>,
     call: Dispatch,
@@ -251,271 +139,443 @@ const fn shape(
     }
 }
 
-const fn ordinary(prototype: ObjectIndex, own: &'static [OwnProperty]) -> Object {
-    shape(Some(Id(prototype)), Absent, Absent, own)
-}
-
-// req: INTRINSIC-SHAPE-1
-macro_rules! function {
-    ($prototype:ident, $call:ident, $construct:ident, $length:literal, $name:literal $(, $own:expr)* $(,)?) => {
-        shape(
-            Some(Id($prototype)),
-            $call,
-            $construct,
-            &[number("length", $length), string("name", $name), $($own),*],
-        )
+macro_rules! object_shape {
+    ($proto:expr, $call:ident, $construct:ident; $($own:expr),* $(,)?) => {
+        shape($proto, $call, $construct, &[$($own),*])
+    };
+    ($proto:expr, $call:ident, $construct:ident; $length:literal, $name:literal; $($own:expr),* $(,)?) => {
+        shape($proto, $call, $construct, &[
+            field("length", number($length as f64)),
+            field("name", StrValue($name)),
+            $($own),*
+        ])
     };
 }
 
-macro_rules! method {
+macro_rules! native {
     ($length:literal, $name:literal) => {
-        function!(FunctionPrototype, Native, Absent, $length, $name)
+        object_shape!(FUNCTION, Native, Absent; $length, $name;)
     };
 }
 
-macro_rules! constructor {
-    ($parent:ident, $call:ident, $length:literal, $name:literal, $prototype:ident $(, $own:expr)* $(,)?) => {
-        function!(
-            $parent, $call, Native, $length, $name,
-            reference("prototype", $prototype) $(, $own)*
+struct Entry {
+    v1: Option<Object>,
+    v2: Object,
+}
+
+macro_rules! versions {
+    (both $shape:expr) => {
+        Entry {
+            v1: Some($shape),
+            v2: $shape,
+        }
+    };
+    (split $v1:expr, $v2:expr) => {
+        Entry {
+            v1: Some($v1),
+            v2: $v2,
+        }
+    };
+    (later $shape:expr) => {
+        Entry {
+            v1: None,
+            v2: $shape,
+        }
+    };
+}
+
+macro_rules! graph {
+    ($($name:literal => $mode:ident($($shape:expr),+)),* $(,)?) => {
+        static IDS: &[Id] = &[$(Id($name)),*];
+        static ENTRIES: &[Entry] = &[$(versions!($mode $($shape),+)),*];
+    };
+}
+
+const FUNCTION: Option<Id> = Some(Id("Function.prototype"));
+const OBJECT: Option<Id> = Some(Id("Object.prototype"));
+const ERROR: Option<Id> = Some(Id("Error"));
+const ERROR_PROTOTYPE: Option<Id> = Some(Id("Error.prototype"));
+
+// req: INTRINSIC-ID-1, INTRINSIC-SHAPE-1, INTRINSIC-CLOSED-1, INTRINSIC-LIBRARY-1
+graph! {
+    "AggregateError" => both(object_shape!(ERROR, Native, Native; 2, "AggregateError";
+        field("prototype", reference("AggregateError.prototype")),
+    )),
+    "AggregateError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("AggregateError")),
+        field("message", StrValue("")),
+        field("name", StrValue("AggregateError")),
+    )),
+    "Array" => both(object_shape!(FUNCTION, Native, Native; 1, "Array";
+        field("prototype", reference("Array.prototype")),
+    )),
+    "Array.prototype" => split(
+        object_shape!(OBJECT, Absent, Absent;
+            field("length", number(0.0)),
+            field("constructor", reference("Array")),
+            field("join", reference("Array.prototype.join")),
+            field("map", reference("Array.prototype.map")),
+        ),
+        object_shape!(OBJECT, Absent, Absent;
+            field("length", number(0.0)),
+            field("constructor", reference("Array")),
+            field("entries", reference("Array.prototype.entries")),
+            field("join", reference("Array.prototype.join")),
+            field("keys", reference("Array.prototype.keys")),
+            field("map", reference("Array.prototype.map")),
+            field("values", reference("Array.prototype.values")),
+            data(sym("iterator"), reference("Array.prototype.values")),
         )
-    };
-}
-
-use Dispatch::{Absent, Native, ThrowTypeError as Throws};
-use ObjectIndex::*;
-use SymbolIndex::{HasInstance, Species, ToPrimitive, ToStringTag};
-
-macro_rules! error_prototype {
-    ($constructor:ident, $name:literal) => {
-        ordinary(
-            ErrorPrototype,
-            &[
-                reference("constructor", $constructor),
-                string("message", ""),
-                string("name", $name),
-            ],
+    ),
+    "Array.prototype.entries" => later(native!(0, "entries")),
+    "Array.prototype.join" => both(native!(1, "join")),
+    "Array.prototype.keys" => later(native!(0, "keys")),
+    "Array.prototype.map" => both(native!(1, "map")),
+    "Array.prototype.values" => later(native!(0, "values")),
+    "ArrayBuffer" => both(object_shape!(FUNCTION, ThrowTypeError, Native; 1, "ArrayBuffer";
+        field("prototype", reference("ArrayBuffer.prototype")),
+    )),
+    "ArrayBuffer.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("constructor", reference("ArrayBuffer")),
+        accessor(StrKey("byteLength"), "ArrayBuffer.prototype.get byteLength", None),
+        data(sym("toStringTag"), StrValue("ArrayBuffer")),
+    )),
+    "ArrayBuffer.prototype.get byteLength" => both(native!(0, "get byteLength")),
+    "ArrayIteratorPrototype" => later(object_shape!(Some(Id("Iterator.prototype")), Absent, Absent;
+        field("next", reference("ArrayIteratorPrototype.next")),
+        data(sym("toStringTag"), StrValue("Array Iterator")),
+    )),
+    "ArrayIteratorPrototype.next" => later(native!(0, "next")),
+    "AsyncFunction.prototype" => both(object_shape!(FUNCTION, Absent, Absent;
+        field("constructor", reference("InertAsyncFunction")),
+        data(sym("toStringTag"), StrValue("AsyncFunction")),
+    )),
+    // req: INTRINSIC-AUTHORITY-1
+    "Compartment.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("evaluate", reference("Compartment.prototype.evaluate")),
+        accessor(StrKey("globalThis"), "Compartment.prototype.get globalThis", None),
+    )),
+    "Compartment.prototype.evaluate" => both(native!(1, "evaluate")),
+    "Compartment.prototype.get globalThis" => both(native!(0, "get globalThis")),
+    "Error" => both(object_shape!(FUNCTION, Native, Native; 1, "Error";
+        field("prototype", reference("Error.prototype")),
+    )),
+    "Error.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("constructor", reference("Error")),
+        field("message", StrValue("")),
+        field("name", StrValue("Error")),
+        field("toString", reference("Error.prototype.toString")),
+    )),
+    "Error.prototype.toString" => both(native!(0, "toString")),
+    "EvalError" => both(object_shape!(ERROR, Native, Native; 1, "EvalError";
+        field("prototype", reference("EvalError.prototype")),
+    )),
+    "EvalError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("EvalError")),
+        field("message", StrValue("")),
+        field("name", StrValue("EvalError")),
+    )),
+    "Function.prototype" => both(object_shape!(OBJECT, Native, Absent; 0, "";
+        accessor(StrKey("arguments"), "ThrowTypeError", Some(Id("ThrowTypeError"))),
+        accessor(StrKey("caller"), "ThrowTypeError", Some(Id("ThrowTypeError"))),
+        field("constructor", reference("InertFunction")),
+        field("apply", reference("Function.prototype.apply")),
+        field("bind", reference("Function.prototype.bind")),
+        field("call", reference("Function.prototype.call")),
+        field("toString", reference("Function.prototype.toString")),
+        data(sym("hasInstance"), reference("Function.prototype[@@hasInstance]")),
+    )),
+    "Function.prototype.apply" => both(native!(2, "apply")),
+    "Function.prototype.bind" => both(native!(1, "bind")),
+    "Function.prototype.call" => both(native!(1, "call")),
+    "Function.prototype.toString" => both(native!(0, "toString")),
+    "Function.prototype[@@hasInstance]" => both(native!(1, "[Symbol.hasInstance]")),
+    // req: INTRINSIC-AUTHORITY-1
+    "InertAsyncFunction" => both(object_shape!(Some(Id("InertFunction")), ThrowTypeError, ThrowTypeError; 1, "AsyncFunction";
+        field("prototype", reference("AsyncFunction.prototype")),
+    )),
+    // req: INTRINSIC-AUTHORITY-1
+    "InertFunction" => both(object_shape!(FUNCTION, ThrowTypeError, ThrowTypeError; 1, "Function";
+        field("prototype", reference("Function.prototype")),
+    )),
+    "Iterator" => later(object_shape!(FUNCTION, ThrowTypeError, Native; 0, "Iterator";
+        field("prototype", reference("Iterator.prototype")),
+    )),
+    "Iterator.prototype" => later(object_shape!(OBJECT, Absent, Absent;
+        accessor(StrKey("constructor"), "Iterator.prototype.get constructor", Some(Id("Iterator.prototype.set constructor"))),
+        data(sym("iterator"), reference("Iterator.prototype[@@iterator]")),
+        accessor(sym("toStringTag"), "Iterator.prototype.get [@@toStringTag]", Some(Id("Iterator.prototype.set [@@toStringTag]"))),
+    )),
+    "Iterator.prototype.get [@@toStringTag]" => later(native!(0, "get [Symbol.toStringTag]")),
+    "Iterator.prototype.get constructor" => later(native!(0, "get constructor")),
+    "Iterator.prototype.set [@@toStringTag]" => later(native!(1, "set [Symbol.toStringTag]")),
+    "Iterator.prototype.set constructor" => later(native!(1, "set constructor")),
+    "Iterator.prototype[@@iterator]" => later(native!(0, "[Symbol.iterator]")),
+    "Map" => both(object_shape!(FUNCTION, ThrowTypeError, Native; 0, "Map";
+        field("prototype", reference("Map.prototype")),
+    )),
+    "Map.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("constructor", reference("Map")),
+        field("delete", reference("Map.prototype.delete")),
+        field("get", reference("Map.prototype.get")),
+        field("has", reference("Map.prototype.has")),
+        field("set", reference("Map.prototype.set")),
+        accessor(StrKey("size"), "Map.prototype.get size", None),
+        data(sym("toStringTag"), StrValue("Map")),
+    )),
+    "Map.prototype.delete" => both(native!(1, "delete")),
+    "Map.prototype.get" => both(native!(1, "get")),
+    "Map.prototype.get size" => both(native!(0, "get size")),
+    "Map.prototype.has" => both(native!(1, "has")),
+    "Map.prototype.set" => both(native!(2, "set")),
+    "Object" => both(object_shape!(FUNCTION, Native, Native; 1, "Object";
+        field("prototype", reference("Object.prototype")),
+        field("create", reference("Object.create")),
+        field("defineProperty", reference("Object.defineProperty")),
+        field("freeze", reference("Object.freeze")),
+        field("getOwnPropertyDescriptor", reference("Object.getOwnPropertyDescriptor")),
+        field("getPrototypeOf", reference("Object.getPrototypeOf")),
+        field("isExtensible", reference("Object.isExtensible")),
+        field("isFrozen", reference("Object.isFrozen")),
+        field("keys", reference("Object.keys")),
+        field("preventExtensions", reference("Object.preventExtensions")),
+        field("setPrototypeOf", reference("Object.setPrototypeOf")),
+    )),
+    "Object.create" => both(native!(2, "create")),
+    "Object.defineProperty" => both(native!(3, "defineProperty")),
+    "Object.freeze" => both(native!(1, "freeze")),
+    "Object.getOwnPropertyDescriptor" => both(native!(2, "getOwnPropertyDescriptor")),
+    "Object.getPrototypeOf" => both(native!(1, "getPrototypeOf")),
+    "Object.isExtensible" => both(native!(1, "isExtensible")),
+    "Object.isFrozen" => both(native!(1, "isFrozen")),
+    "Object.keys" => both(native!(1, "keys")),
+    "Object.preventExtensions" => both(native!(1, "preventExtensions")),
+    "Object.prototype" => both(object_shape!(None, Absent, Absent;
+        field("constructor", reference("Object")),
+        field("hasOwnProperty", reference("Object.prototype.hasOwnProperty")),
+        field("isPrototypeOf", reference("Object.prototype.isPrototypeOf")),
+        field("propertyIsEnumerable", reference("Object.prototype.propertyIsEnumerable")),
+        field("toLocaleString", reference("Object.prototype.toLocaleString")),
+        field("toString", reference("Object.prototype.toString")),
+        field("valueOf", reference("Object.prototype.valueOf")),
+    )),
+    "Object.prototype.hasOwnProperty" => both(native!(1, "hasOwnProperty")),
+    "Object.prototype.isPrototypeOf" => both(native!(1, "isPrototypeOf")),
+    "Object.prototype.propertyIsEnumerable" => both(native!(1, "propertyIsEnumerable")),
+    "Object.prototype.toLocaleString" => both(native!(0, "toLocaleString")),
+    "Object.prototype.toString" => both(native!(0, "toString")),
+    "Object.prototype.valueOf" => both(native!(0, "valueOf")),
+    "Object.setPrototypeOf" => both(native!(2, "setPrototypeOf")),
+    "Promise" => split(
+        object_shape!(FUNCTION, ThrowTypeError, Native; 1, "Promise";
+            field("prototype", reference("Promise.prototype")),
+            accessor(sym("species"), "Promise.get [@@species]", None),
+        ),
+        object_shape!(FUNCTION, ThrowTypeError, Native; 1, "Promise";
+            field("prototype", reference("Promise.prototype")),
+            field("all", reference("Promise.all")),
+            field("reject", reference("Promise.reject")),
+            field("resolve", reference("Promise.resolve")),
+            accessor(sym("species"), "Promise.get [@@species]", None),
         )
-    };
+    ),
+    "Promise.all" => later(native!(1, "all")),
+    "Promise.get [@@species]" => both(native!(0, "get [Symbol.species]")),
+    "Promise.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("constructor", reference("Promise")),
+        field("then", reference("Promise.prototype.then")),
+        data(sym("toStringTag"), StrValue("Promise")),
+    )),
+    "Promise.prototype.then" => both(native!(2, "then")),
+    "Promise.reject" => later(native!(1, "reject")),
+    "Promise.resolve" => later(native!(1, "resolve")),
+    "RangeError" => both(object_shape!(ERROR, Native, Native; 1, "RangeError";
+        field("prototype", reference("RangeError.prototype")),
+    )),
+    "RangeError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("RangeError")),
+        field("message", StrValue("")),
+        field("name", StrValue("RangeError")),
+    )),
+    "ReferenceError" => both(object_shape!(ERROR, Native, Native; 1, "ReferenceError";
+        field("prototype", reference("ReferenceError.prototype")),
+    )),
+    "ReferenceError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("ReferenceError")),
+        field("message", StrValue("")),
+        field("name", StrValue("ReferenceError")),
+    )),
+    "Reflect" => both(object_shape!(OBJECT, Absent, Absent;
+        field("ownKeys", reference("Reflect.ownKeys")),
+        data(sym("toStringTag"), StrValue("Reflect")),
+    )),
+    "Reflect.ownKeys" => both(native!(1, "ownKeys")),
+    "String" => both(object_shape!(FUNCTION, Native, Native; 1, "String";
+        field("prototype", reference("String.prototype")),
+    )),
+    "String.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("length", number(0.0)),
+        field("constructor", reference("String")),
+        field("toString", reference("String.prototype.toString")),
+        field("valueOf", reference("String.prototype.valueOf")),
+    )),
+    "String.prototype.toString" => both(native!(0, "toString")),
+    "String.prototype.valueOf" => both(native!(0, "valueOf")),
+    "Symbol" => both(object_shape!(FUNCTION, Native, ThrowTypeError; 0, "Symbol";
+        field("prototype", reference("Symbol.prototype")),
+        field("for", reference("Symbol.for")),
+        field("keyFor", reference("Symbol.keyFor")),
+        field("asyncIterator", Value::Symbol(SymbolId("asyncIterator"))),
+        field("hasInstance", Value::Symbol(SymbolId("hasInstance"))),
+        field("isConcatSpreadable", Value::Symbol(SymbolId("isConcatSpreadable"))),
+        field("iterator", Value::Symbol(SymbolId("iterator"))),
+        field("match", Value::Symbol(SymbolId("match"))),
+        field("matchAll", Value::Symbol(SymbolId("matchAll"))),
+        field("replace", Value::Symbol(SymbolId("replace"))),
+        field("search", Value::Symbol(SymbolId("search"))),
+        field("species", Value::Symbol(SymbolId("species"))),
+        field("split", Value::Symbol(SymbolId("split"))),
+        field("toPrimitive", Value::Symbol(SymbolId("toPrimitive"))),
+        field("toStringTag", Value::Symbol(SymbolId("toStringTag"))),
+        field("unscopables", Value::Symbol(SymbolId("unscopables"))),
+    )),
+    "Symbol.for" => both(native!(1, "for")),
+    "Symbol.keyFor" => both(native!(1, "keyFor")),
+    "Symbol.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("constructor", reference("Symbol")),
+        accessor(StrKey("description"), "Symbol.prototype.get description", None),
+        field("toString", reference("Symbol.prototype.toString")),
+        field("valueOf", reference("Symbol.prototype.valueOf")),
+        data(sym("toPrimitive"), reference("Symbol.prototype[@@toPrimitive]")),
+        data(sym("toStringTag"), StrValue("Symbol")),
+    )),
+    "Symbol.prototype.get description" => both(native!(0, "get description")),
+    "Symbol.prototype.toString" => both(native!(0, "toString")),
+    "Symbol.prototype.valueOf" => both(native!(0, "valueOf")),
+    "Symbol.prototype[@@toPrimitive]" => both(native!(1, "[Symbol.toPrimitive]")),
+    "SyntaxError" => both(object_shape!(ERROR, Native, Native; 1, "SyntaxError";
+        field("prototype", reference("SyntaxError.prototype")),
+    )),
+    "SyntaxError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("SyntaxError")),
+        field("message", StrValue("")),
+        field("name", StrValue("SyntaxError")),
+    )),
+    "ThrowTypeError" => both(object_shape!(FUNCTION, ThrowTypeError, Absent;
+        field("length", number(0.0)),
+        field("name", StrValue("")),
+    )),
+    "TypeError" => both(object_shape!(ERROR, Native, Native; 1, "TypeError";
+        field("prototype", reference("TypeError.prototype")),
+    )),
+    "TypeError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("TypeError")),
+        field("message", StrValue("")),
+        field("name", StrValue("TypeError")),
+    )),
+    "TypedArray" => both(object_shape!(FUNCTION, ThrowTypeError, ThrowTypeError; 0, "TypedArray";
+        field("prototype", reference("TypedArray.prototype")),
+    )),
+    "TypedArray.prototype" => both(object_shape!(OBJECT, Absent, Absent;
+        field("constructor", reference("TypedArray")),
+        accessor(StrKey("buffer"), "TypedArray.prototype.get buffer", None),
+        accessor(StrKey("byteLength"), "TypedArray.prototype.get byteLength", None),
+        accessor(StrKey("byteOffset"), "TypedArray.prototype.get byteOffset", None),
+        accessor(StrKey("length"), "TypedArray.prototype.get length", None),
+        field("subarray", reference("TypedArray.prototype.subarray")),
+        accessor(sym("toStringTag"), "TypedArray.prototype.get [@@toStringTag]", None),
+    )),
+    "TypedArray.prototype.get [@@toStringTag]" => both(native!(0, "get [Symbol.toStringTag]")),
+    "TypedArray.prototype.get buffer" => both(native!(0, "get buffer")),
+    "TypedArray.prototype.get byteLength" => both(native!(0, "get byteLength")),
+    "TypedArray.prototype.get byteOffset" => both(native!(0, "get byteOffset")),
+    "TypedArray.prototype.get length" => both(native!(0, "get length")),
+    "TypedArray.prototype.subarray" => both(native!(2, "subarray")),
+    "URIError" => both(object_shape!(ERROR, Native, Native; 1, "URIError";
+        field("prototype", reference("URIError.prototype")),
+    )),
+    "URIError.prototype" => both(object_shape!(ERROR_PROTOTYPE, Absent, Absent;
+        field("constructor", reference("URIError")),
+        field("message", StrValue("")),
+        field("name", StrValue("URIError")),
+    )),
+    "Uint8Array" => both(object_shape!(Some(Id("TypedArray")), ThrowTypeError, Native; 3, "Uint8Array";
+        field("prototype", reference("Uint8Array.prototype")),
+        field("BYTES_PER_ELEMENT", number(1.0)),
+    )),
+    "Uint8Array.prototype" => both(object_shape!(Some(Id("TypedArray.prototype")), Absent, Absent;
+        field("constructor", reference("Uint8Array")),
+        field("BYTES_PER_ELEMENT", number(1.0)),
+    )),
+    "harden" => both(object_shape!(FUNCTION, Native, Absent; 1, "harden";)),
+    "lockdown" => both(object_shape!(FUNCTION, Native, Absent; 0, "lockdown";)),
 }
 
-// Rows are in canonical ASCII order. The own-property lists follow ECMAScript key order.
-// req: INTRINSIC-ID-1, INTRINSIC-SHAPE-1
-object_table! {
-    AggregateError, "AggregateError" =>
-        constructor!(Error, Native, 2.0, "AggregateError", AggregateErrorPrototype);
-    AggregateErrorPrototype, "AggregateError.prototype" =>
-        error_prototype!(AggregateError, "AggregateError");
-    Array, "Array" => constructor!(FunctionPrototype, Native, 1.0, "Array", ArrayPrototype);
-    // req: INTRINSIC-LIBRARY-1
-    ArrayPrototype, "Array.prototype" => ordinary(ObjectPrototype, &[
-        number("length", 0.0),
-        reference("constructor", Array),
-        reference("join", ArrayJoin),
-        reference("map", ArrayMap),
-    ]);
-    // req: INTRINSIC-LIBRARY-1
-    ArrayJoin, "Array.prototype.join" => method!(1.0, "join");
-    // req: INTRINSIC-LIBRARY-1
-    ArrayMap, "Array.prototype.map" => method!(1.0, "map");
-    ArrayBuffer, "ArrayBuffer" =>
-        constructor!(FunctionPrototype, Throws, 1.0, "ArrayBuffer", ArrayBufferPrototype);
-    ArrayBufferPrototype, "ArrayBuffer.prototype" => ordinary(ObjectPrototype, &[
-        reference("constructor", ArrayBuffer),
-        accessor(Key::String("byteLength"), ArrayBufferByteLength, None),
-        tag("ArrayBuffer"),
-    ]);
-    ArrayBufferByteLength, "ArrayBuffer.prototype.get byteLength" => method!(0.0, "get byteLength");
-    // req: INTRINSIC-AUTHORITY-1
-    AsyncFunctionPrototype, "AsyncFunction.prototype" => ordinary(FunctionPrototype, &[
-        reference("constructor", InertAsyncFunction),
-        tag("AsyncFunction"),
-    ]);
-    // req: INTRINSIC-AUTHORITY-1
-    CompartmentPrototype, "Compartment.prototype" => ordinary(ObjectPrototype, &[
-        reference("evaluate", CompartmentEvaluate),
-        accessor(Key::String("globalThis"), CompartmentGlobalThis, None),
-    ]);
-    CompartmentEvaluate, "Compartment.prototype.evaluate" => method!(1.0, "evaluate");
-    CompartmentGlobalThis, "Compartment.prototype.get globalThis" => method!(0.0, "get globalThis");
-    Error, "Error" => constructor!(FunctionPrototype, Native, 1.0, "Error", ErrorPrototype);
-    ErrorPrototype, "Error.prototype" => ordinary(ObjectPrototype, &[
-        reference("constructor", Error),
-        string("message", ""),
-        string("name", "Error"),
-        reference("toString", ErrorToString),
-    ]);
-    ErrorToString, "Error.prototype.toString" => method!(0.0, "toString");
-    EvalError, "EvalError" => constructor!(Error, Native, 1.0, "EvalError", EvalErrorPrototype);
-    EvalErrorPrototype, "EvalError.prototype" =>
-        error_prototype!(EvalError, "EvalError");
-    // req: INTRINSIC-AUTHORITY-1, INTRINSIC-LIBRARY-1
-    FunctionPrototype, "Function.prototype" => function!(ObjectPrototype, Native, Absent, 0.0, "",
-        accessor(Key::String("arguments"), ThrowTypeError, Some(Id(ThrowTypeError))),
-        accessor(Key::String("caller"), ThrowTypeError, Some(Id(ThrowTypeError))),
-        reference("constructor", InertFunction),
-        reference("apply", FunctionApply),
-        reference("bind", FunctionBind),
-        reference("call", FunctionCall),
-        reference("toString", FunctionToString),
-        data(Key::Symbol(SymbolId(HasInstance)), Value::Object(Id(FunctionHasInstance))),
-    );
-    FunctionApply, "Function.prototype.apply" => method!(2.0, "apply");
-    FunctionBind, "Function.prototype.bind" => method!(1.0, "bind");
-    // req: INTRINSIC-LIBRARY-1
-    FunctionCall, "Function.prototype.call" => method!(1.0, "call");
-    FunctionToString, "Function.prototype.toString" => method!(0.0, "toString");
-    // req: INTRINSIC-LIBRARY-1
-    FunctionHasInstance, "Function.prototype[@@hasInstance]" => method!(1.0, "[Symbol.hasInstance]");
-    // req: INTRINSIC-AUTHORITY-1
-    InertAsyncFunction, "InertAsyncFunction" => function!(InertFunction, Throws, Throws, 1.0, "AsyncFunction",
-        reference("prototype", AsyncFunctionPrototype),
-    );
-    // req: INTRINSIC-AUTHORITY-1
-    InertFunction, "InertFunction" => function!(FunctionPrototype, Throws, Throws, 1.0, "Function",
-        reference("prototype", FunctionPrototype),
-    );
-    Map, "Map" => constructor!(FunctionPrototype, Throws, 0.0, "Map", MapPrototype);
-    MapPrototype, "Map.prototype" => ordinary(ObjectPrototype, &[
-        reference("constructor", Map),
-        reference("delete", MapDelete),
-        reference("get", MapGet),
-        reference("has", MapHas),
-        reference("set", MapSet),
-        accessor(Key::String("size"), MapSize, None),
-        tag("Map"),
-    ]);
-    MapDelete, "Map.prototype.delete" => method!(1.0, "delete");
-    MapGet, "Map.prototype.get" => method!(1.0, "get");
-    MapSize, "Map.prototype.get size" => method!(0.0, "get size");
-    MapHas, "Map.prototype.has" => method!(1.0, "has");
-    MapSet, "Map.prototype.set" => method!(2.0, "set");
-    ObjectConstructor, "Object" => constructor!(FunctionPrototype, Native, 1.0, "Object", ObjectPrototype,
-        reference("create", ObjectCreate),
-        reference("defineProperty", ObjectDefineProperty),
-        reference("freeze", ObjectFreeze),
-        reference("getOwnPropertyDescriptor", ObjectGetOwnPropertyDescriptor),
-        reference("getPrototypeOf", ObjectGetPrototypeOf),
-        reference("isExtensible", ObjectIsExtensible),
-        reference("isFrozen", ObjectIsFrozen),
-        reference("keys", ObjectKeys),
-        reference("preventExtensions", ObjectPreventExtensions),
-        reference("setPrototypeOf", ObjectSetPrototypeOf),
-    );
-    ObjectCreate, "Object.create" => method!(2.0, "create");
-    ObjectDefineProperty, "Object.defineProperty" => method!(3.0, "defineProperty");
-    ObjectFreeze, "Object.freeze" => method!(1.0, "freeze");
-    ObjectGetOwnPropertyDescriptor, "Object.getOwnPropertyDescriptor" => method!(2.0, "getOwnPropertyDescriptor");
-    ObjectGetPrototypeOf, "Object.getPrototypeOf" => method!(1.0, "getPrototypeOf");
-    ObjectIsExtensible, "Object.isExtensible" => method!(1.0, "isExtensible");
-    ObjectIsFrozen, "Object.isFrozen" => method!(1.0, "isFrozen");
-    ObjectKeys, "Object.keys" => method!(1.0, "keys");
-    ObjectPreventExtensions, "Object.preventExtensions" => method!(1.0, "preventExtensions");
-    ObjectPrototype, "Object.prototype" => shape(None, Absent, Absent, &[
-        reference("constructor", ObjectConstructor),
-        reference("hasOwnProperty", ObjectHasOwnProperty),
-        reference("isPrototypeOf", ObjectIsPrototypeOf),
-        reference("propertyIsEnumerable", ObjectPropertyIsEnumerable),
-        reference("toLocaleString", ObjectToLocaleString),
-        reference("toString", ObjectToString),
-        reference("valueOf", ObjectValueOf),
-    ]);
-    ObjectHasOwnProperty, "Object.prototype.hasOwnProperty" => method!(1.0, "hasOwnProperty");
-    ObjectIsPrototypeOf, "Object.prototype.isPrototypeOf" => method!(1.0, "isPrototypeOf");
-    ObjectPropertyIsEnumerable, "Object.prototype.propertyIsEnumerable" => method!(1.0, "propertyIsEnumerable");
-    ObjectToLocaleString, "Object.prototype.toLocaleString" => method!(0.0, "toLocaleString");
-    ObjectToString, "Object.prototype.toString" => method!(0.0, "toString");
-    ObjectValueOf, "Object.prototype.valueOf" => method!(0.0, "valueOf");
-    ObjectSetPrototypeOf, "Object.setPrototypeOf" => method!(2.0, "setPrototypeOf");
-    Promise, "Promise" => constructor!(FunctionPrototype, Throws, 1.0, "Promise", PromisePrototype,
-        accessor(Key::Symbol(SymbolId(Species)), PromiseSpecies, None),
-    );
-    PromiseSpecies, "Promise.get [@@species]" => method!(0.0, "get [Symbol.species]");
-    PromisePrototype, "Promise.prototype" => ordinary(ObjectPrototype, &[
-        reference("constructor", Promise),
-        reference("then", PromiseThen),
-        tag("Promise"),
-    ]);
-    PromiseThen, "Promise.prototype.then" => method!(2.0, "then");
-    RangeError, "RangeError" => constructor!(Error, Native, 1.0, "RangeError", RangeErrorPrototype);
-    RangeErrorPrototype, "RangeError.prototype" =>
-        error_prototype!(RangeError, "RangeError");
-    ReferenceError, "ReferenceError" => constructor!(Error, Native, 1.0, "ReferenceError", ReferenceErrorPrototype);
-    ReferenceErrorPrototype, "ReferenceError.prototype" =>
-        error_prototype!(ReferenceError, "ReferenceError");
-    Reflect, "Reflect" => ordinary(ObjectPrototype, &[reference("ownKeys", ReflectOwnKeys), tag("Reflect")]);
-    ReflectOwnKeys, "Reflect.ownKeys" => method!(1.0, "ownKeys");
-    // req: INTRINSIC-LIBRARY-1
-    StringConstructor, "String" => constructor!(FunctionPrototype, Native, 1.0, "String", StringPrototype);
-    // req: INTRINSIC-LIBRARY-1
-    StringPrototype, "String.prototype" => ordinary(ObjectPrototype, &[
-        number("length", 0.0),
-        reference("constructor", StringConstructor),
-        reference("toString", StringToString),
-        reference("valueOf", StringValueOf),
-    ]);
-    // req: INTRINSIC-LIBRARY-1
-    StringToString, "String.prototype.toString" => method!(0.0, "toString");
-    // req: INTRINSIC-LIBRARY-1
-    StringValueOf, "String.prototype.valueOf" => method!(0.0, "valueOf");
-    // req: INTRINSIC-SYMBOL-1
-    Symbol, "Symbol" => shape(Some(Id(FunctionPrototype)), Native, Throws, SYMBOL_OWN);
-    SymbolFor, "Symbol.for" => method!(1.0, "for");
-    SymbolKeyFor, "Symbol.keyFor" => method!(1.0, "keyFor");
-    SymbolPrototype, "Symbol.prototype" => ordinary(ObjectPrototype, &[
-        reference("constructor", Symbol),
-        accessor(Key::String("description"), SymbolDescription, None),
-        reference("toString", SymbolToString),
-        reference("valueOf", SymbolValueOf),
-        data(Key::Symbol(SymbolId(ToPrimitive)), Value::Object(Id(SymbolToPrimitive))),
-        tag("Symbol"),
-    ]);
-    SymbolDescription, "Symbol.prototype.get description" => method!(0.0, "get description");
-    SymbolToString, "Symbol.prototype.toString" => method!(0.0, "toString");
-    SymbolValueOf, "Symbol.prototype.valueOf" => method!(0.0, "valueOf");
-    SymbolToPrimitive, "Symbol.prototype[@@toPrimitive]" => method!(1.0, "[Symbol.toPrimitive]");
-    SyntaxError, "SyntaxError" => constructor!(Error, Native, 1.0, "SyntaxError", SyntaxErrorPrototype);
-    SyntaxErrorPrototype, "SyntaxError.prototype" =>
-        error_prototype!(SyntaxError, "SyntaxError");
-    ThrowTypeError, "ThrowTypeError" => function!(FunctionPrototype, Throws, Absent, 0.0, "");
-    TypeError, "TypeError" => constructor!(Error, Native, 1.0, "TypeError", TypeErrorPrototype);
-    TypeErrorPrototype, "TypeError.prototype" =>
-        error_prototype!(TypeError, "TypeError");
-    TypedArray, "TypedArray" => function!(FunctionPrototype, Throws, Throws, 0.0, "TypedArray",
-        reference("prototype", TypedArrayPrototype),
-    );
-    TypedArrayPrototype, "TypedArray.prototype" => ordinary(ObjectPrototype, &[
-        reference("constructor", TypedArray),
-        accessor(Key::String("buffer"), TypedArrayBuffer, None),
-        accessor(Key::String("byteLength"), TypedArrayByteLength, None),
-        accessor(Key::String("byteOffset"), TypedArrayByteOffset, None),
-        accessor(Key::String("length"), TypedArrayLength, None),
-        reference("subarray", TypedArraySubarray),
-        accessor(Key::Symbol(SymbolId(ToStringTag)), TypedArrayToStringTag, None),
-    ]);
-    TypedArrayToStringTag, "TypedArray.prototype.get [@@toStringTag]" => method!(0.0, "get [Symbol.toStringTag]");
-    TypedArrayBuffer, "TypedArray.prototype.get buffer" => method!(0.0, "get buffer");
-    TypedArrayByteLength, "TypedArray.prototype.get byteLength" => method!(0.0, "get byteLength");
-    TypedArrayByteOffset, "TypedArray.prototype.get byteOffset" => method!(0.0, "get byteOffset");
-    TypedArrayLength, "TypedArray.prototype.get length" => method!(0.0, "get length");
-    TypedArraySubarray, "TypedArray.prototype.subarray" => method!(2.0, "subarray");
-    UriError, "URIError" => constructor!(Error, Native, 1.0, "URIError", UriErrorPrototype);
-    UriErrorPrototype, "URIError.prototype" =>
-        error_prototype!(UriError, "URIError");
-    Uint8Array, "Uint8Array" => constructor!(TypedArray, Throws, 3.0, "Uint8Array", Uint8ArrayPrototype,
-        number("BYTES_PER_ELEMENT", 1.0),
-    );
-    Uint8ArrayPrototype, "Uint8Array.prototype" => ordinary(TypedArrayPrototype, &[
-        reference("constructor", Uint8Array),
-        number("BYTES_PER_ELEMENT", 1.0),
-    ]);
-    // req: INTRINSIC-AUTHORITY-1
-    Harden, "harden" => method!(1.0, "harden");
-    // req: INTRINSIC-AUTHORITY-1
-    Lockdown, "lockdown" => method!(0.0, "lockdown");
+const fn v1_count() -> usize {
+    let mut index = 0;
+    let mut count = 0;
+    while index < ENTRIES.len() {
+        if ENTRIES[index].v1.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
-// req: INTRINSIC-GLOBALS-1
+const fn v1_ids() -> [Id; v1_count()] {
+    let mut ids = [IDS[0]; v1_count()];
+    let mut index = 0;
+    let mut output = 0;
+    while index < IDS.len() {
+        if ENTRIES[index].v1.is_some() {
+            ids[output] = IDS[index];
+            output += 1;
+        }
+        index += 1;
+    }
+    ids
+}
+
+static V1_IDS: &[Id] = &v1_ids();
+
+fn index_of(name: &str) -> Option<usize> {
+    IDS.binary_search_by(|candidate| candidate.name().cmp(name))
+        .ok()
+}
+
+fn utf16_matches(name: &str, units: &[u16]) -> bool {
+    name.encode_utf16().eq(units.iter().copied())
+}
+
+fn lookup_string(object: &Object, name: &[u16]) -> Option<&'static OwnProperty> {
+    object
+        .own
+        .iter()
+        .find(|p| matches!(p.key, StrKey(key) if utf16_matches(key, name)))
+}
+
+fn lookup_symbol(object: &Object, symbol: SymbolId) -> Option<&'static OwnProperty> {
+    object.own.iter().find(|p| p.key == SymKey(symbol))
+}
+
+// req: INTRINSIC-SYMBOL-1
+static SYMBOLS: &[SymbolId] = &[
+    SymbolId("asyncIterator"),
+    SymbolId("hasInstance"),
+    SymbolId("isConcatSpreadable"),
+    SymbolId("iterator"),
+    SymbolId("match"),
+    SymbolId("matchAll"),
+    SymbolId("replace"),
+    SymbolId("search"),
+    SymbolId("species"),
+    SymbolId("split"),
+    SymbolId("toPrimitive"),
+    SymbolId("toStringTag"),
+    SymbolId("unscopables"),
+];
+
 const fn global(name: &'static str, value: GlobalValue) -> Global {
     Global {
         name,
@@ -526,40 +586,135 @@ const fn global(name: &'static str, value: GlobalValue) -> Global {
     }
 }
 
-const fn static_object(name: &'static str, id: ObjectIndex) -> Global {
-    global(name, GlobalValue::Static(Value::Object(Id(id))))
+const fn intrinsic_global(name: &'static str) -> Global {
+    global(name, GlobalValue::Static(reference(name)))
 }
 
 // req: INTRINSIC-GLOBALS-1, INTRINSIC-AUTHORITY-1
-static INITIAL_GLOBALS: &[Global] = &[
-    global("globalThis", GlobalValue::CompartmentGlobal),
-    global(
-        "Infinity",
-        GlobalValue::Static(Value::NumberBits(0x7ff0_0000_0000_0000)),
-    ),
-    global(
-        "NaN",
-        GlobalValue::Static(Value::NumberBits(0x7ff8_0000_0000_0000)),
-    ),
-    global("undefined", GlobalValue::Static(Value::Undefined)),
-    static_object("AggregateError", AggregateError),
-    static_object("Array", Array),
-    static_object("ArrayBuffer", ArrayBuffer),
-    global("Compartment", GlobalValue::CompartmentConstructor),
-    static_object("Error", Error),
-    static_object("EvalError", EvalError),
-    static_object("Map", Map),
-    static_object("Object", ObjectConstructor),
-    static_object("Promise", Promise),
-    static_object("RangeError", RangeError),
-    static_object("ReferenceError", ReferenceError),
-    static_object("Reflect", Reflect),
-    static_object("String", StringConstructor),
-    static_object("Symbol", Symbol),
-    static_object("SyntaxError", SyntaxError),
-    static_object("TypeError", TypeError),
-    static_object("Uint8Array", Uint8Array),
-    static_object("URIError", UriError),
-    static_object("harden", Harden),
-    static_object("lockdown", Lockdown),
-];
+macro_rules! globals {
+    ($($iterator:literal)?) => {
+        &[
+            global("globalThis", GlobalValue::CompartmentGlobal),
+            global("Infinity", GlobalValue::Static(NumberBits(0x7ff0_0000_0000_0000))),
+            global("NaN", GlobalValue::Static(NumberBits(0x7ff8_0000_0000_0000))),
+            global("undefined", GlobalValue::Static(Value::Undefined)),
+            intrinsic_global("AggregateError"),
+            intrinsic_global("Array"),
+            intrinsic_global("ArrayBuffer"),
+            global("Compartment", GlobalValue::CompartmentConstructor),
+            intrinsic_global("Error"),
+            intrinsic_global("EvalError"),
+            $(intrinsic_global($iterator),)?
+            intrinsic_global("Map"),
+            intrinsic_global("Object"),
+            intrinsic_global("Promise"),
+            intrinsic_global("RangeError"),
+            intrinsic_global("ReferenceError"),
+            intrinsic_global("Reflect"),
+            intrinsic_global("String"),
+            intrinsic_global("Symbol"),
+            intrinsic_global("SyntaxError"),
+            intrinsic_global("TypeError"),
+            intrinsic_global("Uint8Array"),
+            intrinsic_global("URIError"),
+            intrinsic_global("harden"),
+            intrinsic_global("lockdown"),
+        ]
+    };
+}
+
+static GLOBALS: &[Global] = globals!();
+static GLOBALS_V2: &[Global] = globals!("Iterator");
+
+fn protected(globals: &[Global], units: &[u16]) -> bool {
+    utf16_matches("eval", units)
+        || utf16_matches("Function", units)
+        || globals.iter().any(|g| utf16_matches(g.name, units))
+}
+
+// req: INTRINSIC-ID-1
+pub const PROFILE: &str = "locked-realm-bootstrap-v1";
+
+pub fn objects() -> &'static [Id] {
+    V1_IDS
+}
+
+pub fn intrinsic(name: &str) -> Option<Id> {
+    let index = index_of(name)?;
+    ENTRIES[index].v1.as_ref().map(|_| IDS[index])
+}
+
+// req: INTRINSIC-ID-1, INTRINSIC-SHAPE-1
+pub fn object(id: Id) -> &'static Object {
+    index_of(id.name())
+        .and_then(|index| ENTRIES[index].v1.as_ref())
+        .expect("identity is outside locked-realm-bootstrap-v1")
+}
+
+pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {
+    lookup_string(object(id), key)
+}
+
+pub fn own_symbol(id: Id, key: SymbolId) -> Option<&'static OwnProperty> {
+    lookup_symbol(object(id), key)
+}
+
+pub fn symbols() -> &'static [SymbolId] {
+    SYMBOLS
+}
+
+pub fn symbol(name: &str) -> Option<SymbolId> {
+    SYMBOLS.iter().copied().find(|symbol| symbol.name() == name)
+}
+
+pub fn initial_globals() -> &'static [Global] {
+    GLOBALS
+}
+
+pub fn is_protected(name: &[u16]) -> bool {
+    protected(initial_globals(), name)
+}
+
+// req: INTRINSIC-ID-1, INTRINSIC-SHAPE-1, INTRINSIC-GLOBALS-1
+pub mod v2 {
+    use super::{ENTRIES, GLOBALS_V2, Global, IDS, Id, Object, OwnProperty, SymbolId};
+    use super::{index_of, lookup_string, lookup_symbol, protected};
+
+    pub const PROFILE: &str = "locked-realm-bootstrap-v2";
+
+    pub fn objects() -> &'static [Id] {
+        IDS
+    }
+
+    pub fn intrinsic(name: &str) -> Option<Id> {
+        index_of(name).map(|index| IDS[index])
+    }
+
+    pub fn object(id: Id) -> &'static Object {
+        &ENTRIES[index_of(id.name()).expect("identity is outside locked-realm-bootstrap-v2")].v2
+    }
+
+    pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {
+        lookup_string(object(id), key)
+    }
+
+    pub fn own_symbol(id: Id, key: SymbolId) -> Option<&'static OwnProperty> {
+        lookup_symbol(object(id), key)
+    }
+
+    pub fn symbols() -> &'static [SymbolId] {
+        super::symbols()
+    }
+
+    pub fn symbol(name: &str) -> Option<SymbolId> {
+        super::symbol(name)
+    }
+
+    pub fn initial_globals() -> &'static [Global] {
+        GLOBALS_V2
+    }
+
+    pub fn is_protected(name: &[u16]) -> bool {
+        protected(initial_globals(), name)
+    }
+}
