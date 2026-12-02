@@ -10,9 +10,9 @@ affects: [LANG-PROFILE-1, LANG-FUNCTIONS-1, LANG-OBJECTS-1, AOT-LOWERING-1, AOT-
 
 Class declarations, class expressions, inheritance, public fields and static blocks,
 and private elements are ECMAScript 2025 release work.
-This registry proposes an implementation order and specifies the first class slice.
-Profile assignments, bytecode and record layouts, verifier bounds, and meter rows
-remain to be decided before admission is enabled.
+This registry specifies the first class slice and the order of the remaining work.
+The [public base class ABI](script-base-class-abi.md) assigns profile 32 and defines
+the bytecode, persistent records, verifier bounds and work charges for this slice.
 The inherited Script goal, deterministic Realm, and resource and authority boundaries apply.
 Track applicable cases outside the first slice as release work in the Test262 inventory.
 No class syntax in this registry is an exclusion from the strict Script release goal.
