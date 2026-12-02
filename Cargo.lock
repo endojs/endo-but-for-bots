@@ -3777,6 +3777,7 @@ dependencies = [
  "pigiron-fuel-balance",
  "pigiron-intrinsic-manifest",
  "pigiron-intrinsic-manifest-v3",
+ "pigiron-intrinsic-manifest-v4",
  "pigiron-map-order-index",
  "pigiron-object-descriptors",
  "pigiron-promise-codec",
@@ -3799,6 +3800,13 @@ name = "pigiron-intrinsic-manifest-v3"
 version = "0.0.0"
 dependencies = [
  "pigiron-intrinsic-manifest",
+]
+
+[[package]]
+name = "pigiron-intrinsic-manifest-v4"
+version = "0.0.0"
+dependencies = [
+ "pigiron-intrinsic-manifest-v3",
 ]
 
 [[package]]

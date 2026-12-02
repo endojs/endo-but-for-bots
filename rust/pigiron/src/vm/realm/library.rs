@@ -90,6 +90,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 input,
             ),
             "String" => self.string_call(args),
+            "String.prototype[@@iterator]" => self.create_string_iterator(receiver),
+            "StringIteratorPrototype.next" => self.string_iterator_next(receiver),
             "String.prototype.toString" | "String.prototype.valueOf" => {
                 self.this_string_value(receiver)
             }

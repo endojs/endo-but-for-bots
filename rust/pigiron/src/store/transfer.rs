@@ -9,9 +9,12 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT,
+    MAP_ITERATION_FORMAT, STRING_ITERATORS_FORMAT,
 };
-use crate::program_wire::{load_artifact, ScriptProfile};
+use crate::{
+    heap::validate_string_iterator_transfer_point,
+    program_wire::{load_artifact, ScriptProfile},
+};
 
 #[derive(Clone)]
 pub(super) struct HistoryEntry {
@@ -150,6 +153,7 @@ impl LogicalCheckpoint {
             BINDINGS_FORMAT => ScriptProfile::Bindings,
             ITERATORS_FORMAT => ScriptProfile::Iterators,
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
+            STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
             BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
             _ => {
                 return Err(problem(
@@ -194,7 +198,9 @@ impl LogicalCheckpoint {
                 space,
                 key: bytes(point)?,
             };
-            if points.insert(key, bytes(data)?).is_some() {
+            let record = bytes(data)?;
+            validate_string_iterator_transfer_point(&key, &record, profile)?;
+            if points.insert(key, record).is_some() {
                 return Err(corrupt("duplicate transfer point"));
             }
         }
@@ -261,5 +267,68 @@ impl LogicalCheckpoint {
             "lineage": self.lineage, "head": head_json(&self.head),
             "history": history, "points": points, "batches": batches,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(format: &str, points: Value) -> Value {
+        let head = json!({
+            "revision": "first", "formatVersion": format,
+            "frontier": "0", "consumer": [],
+        });
+        json!({
+            "lineage": "test", "head": head,
+            "history": [{ "head": head, "parent": null }],
+            "points": points, "batches": [],
+        })
+    }
+
+    #[test]
+    fn string_iterator_points_require_format_nine() {
+        for point in [
+            json!([[1, [1, 0, 0, 0, 0, 0, 0, 0, 1]], [12]]),
+            json!([
+                [1, [20, 0, 0, 0, 0, 0, 0, 0, 1]],
+                [1, 0, 0, 0, 1, 0, 0, 0, 0]
+            ]),
+            json!([[1, [21, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]], [0xd8, 0]]),
+        ] {
+            let points = json!([point]);
+            let old = image(BINDING_PATTERNS_FORMAT, points.clone());
+            assert!(
+                matches!(LogicalCheckpoint::from_json(&old, "test"), Err(error) if error.kind == StoreErrorKind::Corrupt)
+            );
+            let new = image(STRING_ITERATORS_FORMAT, points);
+            assert_eq!(
+                LogicalCheckpoint::from_json(&new, "test")
+                    .unwrap()
+                    .to_json(),
+                new
+            );
+        }
+    }
+
+    #[test]
+    fn string_iterator_transfer_rejects_invalid_records() {
+        for point in [
+            json!([[1, [1, 0, 0, 0, 0, 0, 0, 0, 1]], [12, 0]]),
+            json!([
+                [1, [20, 0, 0, 0, 0, 0, 0, 0, 1]],
+                [1, 0, 0, 0, 1, 0, 0, 0, 2]
+            ]),
+            json!([[1, [21, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]], [0xd8]]),
+            json!([[1, [21, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0]], [0xd8, 0]]),
+        ] {
+            let invalid = image(STRING_ITERATORS_FORMAT, json!([point]));
+            assert!(
+                matches!(LogicalCheckpoint::from_json(&invalid, "test"), Err(error) if error.kind == StoreErrorKind::Corrupt)
+            );
+        }
+
+        let extension = image(BINDING_PATTERNS_FORMAT, json!([[[1, [22]], [12]]]));
+        assert!(LogicalCheckpoint::from_json(&extension, "test").is_ok());
     }
 }

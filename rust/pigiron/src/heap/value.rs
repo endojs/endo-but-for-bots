@@ -59,7 +59,7 @@ impl ErrorKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AdditionalIntrinsic(pub(crate) pigiron_intrinsic_manifest_v3::Id);
+pub struct AdditionalIntrinsic(pub(crate) pigiron_intrinsic_manifest_v4::Id);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Native {
@@ -86,7 +86,7 @@ pub enum Native {
 impl Native {
     // Resolve an admitted manifest identity to the same Native used by guest globals
     // and property descriptors, including intrinsics with legacy compact selectors.
-    pub(crate) fn from_manifest_id(id: pigiron_intrinsic_manifest_v3::Id) -> Self {
+    pub(crate) fn from_manifest_id(id: pigiron_intrinsic_manifest_v4::Id) -> Self {
         use ErrorKind::*;
         match id.name() {
             "Map" => Self::Map,
@@ -114,23 +114,28 @@ impl Native {
         }
     }
 
-    fn manifest_reference(id: pigiron_intrinsic_manifest_v3::Id) -> Self {
-        match id.as_v2() {
+    fn manifest_reference(id: pigiron_intrinsic_manifest_v4::Id) -> Self {
+        match id
+            .as_v3()
+            .and_then(pigiron_intrinsic_manifest_v3::Id::as_v2)
+        {
             Some(shared) => Self::Intrinsic(shared),
             None => Self::AdditionalIntrinsic(AdditionalIntrinsic(id)),
         }
     }
 
     // Identity of a name-backed Native variant for manifest dispatch.
-    pub(crate) fn manifest_id(self) -> Option<pigiron_intrinsic_manifest_v3::Id> {
+    pub(crate) fn manifest_id(self) -> Option<pigiron_intrinsic_manifest_v4::Id> {
         match self {
-            Self::Intrinsic(shared) => Some(pigiron_intrinsic_manifest_v3::Id::from_v2(shared)),
+            Self::Intrinsic(shared) => Some(pigiron_intrinsic_manifest_v4::Id::from_v3(
+                pigiron_intrinsic_manifest_v3::Id::from_v2(shared),
+            )),
             Self::AdditionalIntrinsic(additional) => Some(additional.0),
             _ => None,
         }
     }
 
-    pub(crate) fn intrinsic_identity(self) -> Option<pigiron_intrinsic_manifest_v3::Id> {
+    pub(crate) fn intrinsic_identity(self) -> Option<pigiron_intrinsic_manifest_v4::Id> {
         let name = match self {
             Self::Intrinsic(_) | Self::AdditionalIntrinsic(_) => return self.manifest_id(),
             Self::ByteOut { .. } => return None,
@@ -156,7 +161,7 @@ impl Native {
             Self::ErrorPrototype(ErrorKind::RangeError) => "RangeError.prototype",
             Self::ErrorPrototype(ErrorKind::SyntaxError) => "SyntaxError.prototype",
         };
-        pigiron_intrinsic_manifest_v3::intrinsic(name)
+        pigiron_intrinsic_manifest_v4::intrinsic(name)
     }
 
     pub(crate) fn is_callable(self, profile: ScriptProfile) -> bool {
@@ -198,7 +203,7 @@ pub(super) const MAX_MANIFEST_NAME_BYTES: usize = 128;
 pub(super) const MAX_REFERENCE_BYTES: usize = 2 + MAX_MANIFEST_NAME_BYTES;
 const INTRINSIC_SELECTOR: u8 = 17;
 
-pub(super) fn encode_intrinsic_reference(id: pigiron_intrinsic_manifest_v3::Id) -> Vec<u8> {
+pub(super) fn encode_intrinsic_reference(id: pigiron_intrinsic_manifest_v4::Id) -> Vec<u8> {
     let mut record = vec![7, INTRINSIC_SELECTOR];
     record.extend(id.name().as_bytes());
     record
@@ -369,6 +374,8 @@ mod tests {
             ScriptProfile::Bindings,
             ScriptProfile::Iterators,
             ScriptProfile::MapIteration,
+            ScriptProfile::BindingPatterns,
+            ScriptProfile::StringIterators,
         ] {
             for (name, native) in [
                 ("Map", Native::Map),
@@ -400,6 +407,35 @@ mod tests {
                     canonical
                 );
                 assert_eq!(encode_map_key(&alias), compact);
+            }
+        }
+    }
+
+    #[test]
+    fn string_iterator_references_require_their_declared_profile() {
+        for name in [
+            "String.prototype[@@iterator]",
+            "StringIteratorPrototype",
+            "StringIteratorPrototype.next",
+        ] {
+            let current = ScriptProfile::StringIterators;
+            let id = current.manifest().intrinsic(name).unwrap();
+            let encoded = encode_intrinsic_reference(id);
+            let reference = decode_value_for_profile(&encoded, current).unwrap();
+            assert_eq!(encode_value(&reference), encoded);
+            for old in [
+                ScriptProfile::Core,
+                ScriptProfile::Promise,
+                ScriptProfile::Async,
+                ScriptProfile::Exception,
+                ScriptProfile::Bindings,
+                ScriptProfile::Iterators,
+                ScriptProfile::MapIteration,
+                ScriptProfile::BindingPatterns,
+            ] {
+                assert!(old.manifest().intrinsic(name).is_none());
+                assert!(old.manifest().object(id).is_none());
+                assert!(decode_value_for_profile(&encoded, old).is_err());
             }
         }
     }

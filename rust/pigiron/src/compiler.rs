@@ -15,78 +15,61 @@ pub const MAX_SOURCE_BYTES: usize = 65_536;
 
 /// The Script artifact profile determines the instruction set and work schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum ScriptProfile {
-    Core,
-    Promise,
-    Async,
-    Exception,
-    Bindings,
-    Iterators,
-    MapIteration,
-    BindingPatterns,
+    Core = 1,
+    Promise = 2,
+    Async = 3,
+    Exception = 4,
+    Bindings = 5,
+    Iterators = 6,
+    MapIteration = 7,
+    BindingPatterns = 8,
+    StringIterators = 9,
 }
 
 impl ScriptProfile {
+    // Each Script artifact ABI inherits every feature of the previous ABI.
+    const fn includes(self, first: Self) -> bool {
+        self as u8 >= first as u8
+    }
+
     pub const fn has_promises(self) -> bool {
-        matches!(
-            self,
-            Self::Promise
-                | Self::Async
-                | Self::Exception
-                | Self::Bindings
-                | Self::Iterators
-                | Self::MapIteration
-                | Self::BindingPatterns
-        )
+        self.includes(Self::Promise)
     }
 
     pub const fn has_async(self) -> bool {
-        matches!(
-            self,
-            Self::Async
-                | Self::Exception
-                | Self::Bindings
-                | Self::Iterators
-                | Self::MapIteration
-                | Self::BindingPatterns
-        )
+        self.includes(Self::Async)
     }
 
     pub const fn has_protected(self) -> bool {
-        matches!(
-            self,
-            Self::Exception
-                | Self::Bindings
-                | Self::Iterators
-                | Self::MapIteration
-                | Self::BindingPatterns
-        )
+        self.includes(Self::Exception)
     }
 
     pub const fn has_bindings(self) -> bool {
-        matches!(
-            self,
-            Self::Bindings | Self::Iterators | Self::MapIteration | Self::BindingPatterns
-        )
+        self.includes(Self::Bindings)
     }
 
     pub const fn has_iterators(self) -> bool {
-        matches!(
-            self,
-            Self::Iterators | Self::MapIteration | Self::BindingPatterns
-        )
-    }
-
-    pub const fn has_patterns(self) -> bool {
-        matches!(self, Self::BindingPatterns)
+        self.includes(Self::Iterators)
     }
 
     pub const fn has_indexed_maps(self) -> bool {
-        matches!(self, Self::MapIteration | Self::BindingPatterns)
+        self.includes(Self::MapIteration)
+    }
+
+    pub const fn has_patterns(self) -> bool {
+        self.includes(Self::BindingPatterns)
+    }
+
+    pub const fn has_string_iterators(self) -> bool {
+        self.includes(Self::StringIterators)
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_indexed_maps() {
+        if self.has_string_iterators() {
+            crate::realm_manifest::RealmManifest::V4
+        } else if self.has_indexed_maps() {
             crate::realm_manifest::RealmManifest::V3
         } else if self.has_iterators() {
             crate::realm_manifest::RealmManifest::V2
@@ -105,6 +88,7 @@ impl ScriptProfile {
             Self::Iterators => "pigiron-script-work-6",
             Self::MapIteration => "pigiron-script-work-7",
             Self::BindingPatterns => "pigiron-script-work-8",
+            Self::StringIterators => "pigiron-script-work-9",
         }
     }
 }

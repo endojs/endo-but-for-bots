@@ -27,8 +27,11 @@ const coldReadPrefix = {
   binary: new Uint8Array([5]),
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
+  'string-iterators': new Uint8Array([0x15]),
 }[profile];
-const coldReadSpace = ['binary', 'map'].includes(profile) ? 1 : 3;
+const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
+  ? 1
+  : 3;
 const captureName = encoder.encode('count');
 
 /** @param {unknown} value */
@@ -95,6 +98,187 @@ async function checkMalformedPatternCheckpoint(authorize) {
   }
 }
 
+/**
+ * @param {WireTransfer} image
+ * @param {boolean} pending
+ */
+function checkStringPoints(image, pending) {
+  const cursors = image.points.filter(
+    ([[space, key]]) => space === 1 && key[0] === 0x14,
+  );
+  const chunks = image.points.filter(
+    ([[space, key]]) => space === 1 && key[0] === 0x15,
+  );
+  const complete = cursors.filter(
+    ([, record]) => record.length === 1 && record[0] === 0,
+  );
+  if (cursors.length !== 2 || complete.length !== (pending ? 1 : 2)) {
+    throw Error(
+      'expected one active cursor and one completed alias before settlement',
+    );
+  }
+  if (!pending) {
+    if (chunks.length) throw Error('completed iterator retained source chunks');
+    return [];
+  }
+  const active = cursors.find(([, record]) => record[0] === 1);
+  const chunkZero = [
+    ...Array(255)
+      .fill(0x61)
+      .flatMap(unit => [0, unit]),
+    0xd8,
+    0x3d,
+  ];
+  if (
+    !active ||
+    canonical(active[1]) !== canonical([1, 0, 0, 1, 2, 0, 0, 0, 255])
+  ) {
+    throw Error('expected pending cursor at code-unit offset 255 of 258');
+  }
+  const id = active[0][1].slice(1);
+  const expectedChunks = [
+    [[1, [0x15, ...id, 0, 0, 0, 0]], chunkZero],
+    [
+      [1, [0x15, ...id, 0, 0, 0, 1]],
+      [0xde, 0x00, 0xd8, 0x00],
+    ],
+  ];
+  if (canonical(chunks) !== canonical(expectedChunks)) {
+    throw Error('unexpected persisted UTF-16 chunks around the split pair');
+  }
+  return id;
+}
+
+/** @param {(image: Transfer) => Promise<boolean>} authorize */
+async function checkMalformedStringCheckpoint(authorize) {
+  const image = /** @type {WireTransfer} */ (fixture.nativeExport);
+  const id = checkStringPoints(image, true);
+  const cursor = [0x14, ...id];
+  const lastChunk = [0x15, ...id, 0, 0, 0, 1];
+  const cases = [
+    {
+      name: 'brand',
+      key: [1, ...id],
+      record: [0x0c, 0],
+      diagnostic: 'invalid object metadata',
+      rejectTransfer: true,
+    },
+    {
+      name: 'cursor-framing',
+      key: cursor,
+      record: [1, 0],
+      diagnostic: 'invalid String Iterator cursor',
+      rejectTransfer: true,
+    },
+    {
+      name: 'cursor-size',
+      key: cursor,
+      record: [1, 0, 0, 1, 2, 0, 0, 0, 255, 0],
+      diagnostic: 'browser store outcome: corrupt',
+      rejectTransfer: true,
+      oversized: true,
+    },
+    {
+      name: 'split-pair',
+      key: cursor,
+      record: [1, 0, 0, 1, 2, 0, 0, 1, 0],
+      diagnostic: 'cursor splits a surrogate pair',
+    },
+    {
+      name: 'chunk-missing',
+      key: lastChunk,
+      record: null,
+      diagnostic: 'missing or malformed String Iterator source chunk',
+    },
+    {
+      name: 'chunk-short',
+      key: lastChunk,
+      record: [0xde, 0],
+      diagnostic: 'missing or malformed String Iterator source chunk',
+    },
+    {
+      name: 'chunk-size',
+      key: lastChunk,
+      record: [0xde, 0, 0xd8, 0, 0, 0],
+      diagnostic: 'browser store outcome: corrupt',
+      oversized: true,
+    },
+  ];
+  for (const {
+    name,
+    key,
+    record,
+    diagnostic,
+    rejectTransfer,
+    oversized,
+  } of cases) {
+    /** @type {TraceEvent[]} */
+    const trace = [];
+    const corrupt = await openIndexedStore({
+      name: `${database}-corrupt-${name}`,
+      vat: image.lineage,
+      trace: event => trace.push(event),
+    });
+    try {
+      const imported = await corrupt.importCheckpoint(
+        decodeTransfer(image),
+        authorize,
+      );
+      if (imported.status !== 'committed') {
+        throw Error(`could not install the valid ${name} fixture`);
+      }
+      const damaged = await runVm(module, corrupt, {
+        command: 'damageStringPoint',
+        profile,
+        key,
+        record,
+      });
+      const before = transferWire(await corrupt.exportCheckpoint('damaged'));
+      if (rejectTransfer && (await authorize(decodeTransfer(before)))) {
+        throw Error(`transfer accepted malformed String Iterator ${name}`);
+      }
+      trace.length = 0;
+      const result = await runVm(module, corrupt, {
+        command: 'probeCorrupt',
+        profile,
+        revision: 'damaged',
+      });
+      if (oversized) {
+        const idbKey = canonical([
+          image.lineage,
+          1,
+          key.map(byte => byte.toString(16).padStart(2, '0')).join(''),
+        ]);
+        const reads = trace.filter(
+          event =>
+            event.op === 'read' &&
+            event.access === 'get' &&
+            canonical(event.key) === idbKey,
+        );
+        if (
+          !reads.some(event => event.store === 'pointSizes') ||
+          reads.some(event => event.store === 'points')
+        ) {
+          throw Error(`oversized ${name} was read before size validation`);
+        }
+      }
+      const after = transferWire(await corrupt.exportCheckpoint('damaged'));
+      if (
+        !result.error.includes(diagnostic) ||
+        canonical(result.state) !== canonical(damaged) ||
+        canonical(before) !== canonical(after)
+      ) {
+        throw Error(
+          `malformed String Iterator ${name} was not rejected safely`,
+        );
+      }
+    } finally {
+      corrupt.close();
+    }
+  }
+  return cases.length;
+}
+
 /** @type {Record<string, unknown>} */
 const evidence = {};
 
@@ -124,7 +308,8 @@ try {
             profile,
             shortBudget,
             shortSetupBudget:
-              vat === 'retry' && profile === 'patterns'
+              vat === 'retry' &&
+              ['patterns', 'string-iterators'].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
           },
@@ -185,6 +370,20 @@ try {
         if (phase === 'resume' && vat !== 'immediate' && !delayed) {
           throw Error('fixture missed the cold point read');
         }
+        if (
+          profile === 'string-iterators' &&
+          phase === 'verify' &&
+          trace.some(
+            ({ op, key }) =>
+              op === 'read' &&
+              Array.isArray(key) &&
+              key[1] === 1 &&
+              typeof key[2] === 'string' &&
+              key[2].startsWith('15'),
+          )
+        ) {
+          throw Error('completed String Iterator accessed persisted source');
+        }
         const expected = (vat === 'retry' ? fixture.retry : fixture.control)[
           phase
         ];
@@ -219,6 +418,16 @@ try {
       evidence.browserExport = transferWire(
         await source.exportCheckpoint('pending'),
       );
+      if (profile === 'string-iterators') {
+        const image = /** @type {WireTransfer} */ (evidence.browserExport);
+        checkStringPoints(image, true);
+        if (
+          canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
+          canonical(fixture.nativeExport)
+        ) {
+          throw Error('native and browser String Iterator seed records differ');
+        }
+      }
     } finally {
       source.close();
     }
@@ -230,7 +439,9 @@ try {
     try {
       if (
         phase ===
-        (['protected', 'patterns'].includes(profile) ? 'abort' : 'resume')
+        (['protected', 'patterns', 'string-iterators'].includes(profile)
+          ? 'abort'
+          : 'resume')
       ) {
         /** @param {Transfer} image */
         const authorize = async image => {
@@ -278,6 +489,7 @@ try {
             'binary',
             'map',
             'patterns',
+            'string-iterators',
           ].includes(profile)
         ) {
           const wrongHistory = structuredClone(
@@ -289,7 +501,9 @@ try {
               entry.head.revision !== wrongHistory.head.revision,
           );
           if (!ancestor) throw Error('expected a non-leaf checkpoint revision');
-          const otherFormat = { map: '6', patterns: '7' }[profile] ?? '3';
+          const otherFormat =
+            { map: '6', patterns: '7', 'string-iterators': '8' }[profile] ??
+            '3';
           ancestor.head.formatVersion = otherFormat;
           const profileMismatch = structuredClone(fixture.nativeExport);
           // Keep the identity and bytes of every artifact valid while changing
@@ -298,10 +512,36 @@ try {
           for (const entry of profileMismatch.history) {
             entry.head.formatVersion = otherFormat;
           }
+          let artifactMismatch = profileMismatch;
+          if (profile === 'string-iterators') {
+            const recordMismatch = await runVm(module, target, {
+              command: 'validateTransfer',
+              profile,
+              transfer: profileMismatch,
+            });
+            if (
+              recordMismatch.valid ||
+              !recordMismatch.error.includes('String Iterator metadata')
+            ) {
+              throw Error(
+                'checkpoint format 8 accepted a String Iterator record',
+              );
+            }
+            artifactMismatch = {
+              ...profileMismatch,
+              points: profileMismatch.points.filter(
+                ([[space, key], record]) =>
+                  space !== 1 ||
+                  (key[0] !== 0x14 &&
+                    key[0] !== 0x15 &&
+                    !(key[0] === 1 && record[0] === 0x0c)),
+              ),
+            };
+          }
           const mismatchCheck = await runVm(module, target, {
             command: 'validateTransfer',
             profile,
-            transfer: profileMismatch,
+            transfer: artifactMismatch,
           });
           if (
             mismatchCheck.valid ||
@@ -328,6 +568,10 @@ try {
           await checkMalformedPatternCheckpoint(authorize);
           evidence.corruptPatternSlotsRejected = true;
         }
+        if (profile === 'string-iterators') {
+          evidence.corruptStringPointsRejected =
+            await checkMalformedStringCheckpoint(authorize);
+        }
         const imported = await target.importCheckpoint(
           decodeTransfer(fixture.nativeExport),
           authorize,
@@ -350,7 +594,10 @@ try {
               (byte, index) => point[1][index] === byte,
             ),
         );
-        if (pending.length !== (profile === 'patterns' ? 8 : 2)) {
+        if (
+          profile !== 'string-iterators' &&
+          pending.length !== (profile === 'patterns' ? 8 : 2)
+        ) {
           throw Error('unexpected number of suspended execution records');
         }
         const exhausted = fixture.retry.resume.exhausted;
@@ -377,6 +624,13 @@ try {
           throw Error(
             'native-to-browser transfer did not preserve resume parity',
           );
+        }
+        if (profile === 'string-iterators' && phase === 'resume') {
+          checkStringPoints(
+            transferWire(await target.exportCheckpoint('settled')),
+            false,
+          );
+          evidence.stringSourceChunksRetired = true;
         }
         evidence.nativeToBrowser = observation;
       }

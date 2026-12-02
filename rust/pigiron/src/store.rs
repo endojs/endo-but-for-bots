@@ -121,9 +121,12 @@ pub const ITERATORS_FORMAT: &str = "6";
 pub const MAP_ITERATION_FORMAT: &str = "7";
 /// Checkpoint format for strict binding patterns.
 pub const BINDING_PATTERNS_FORMAT: &str = "8";
+/// Checkpoint format for persistent String iterators.
+pub const STRING_ITERATORS_FORMAT: &str = "9";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(STRING_ITERATORS_FORMAT) => STRING_ITERATORS_FORMAT,
         Some(BINDING_PATTERNS_FORMAT) => BINDING_PATTERNS_FORMAT,
         Some(MAP_ITERATION_FORMAT) => MAP_ITERATION_FORMAT,
         Some(ITERATORS_FORMAT) => ITERATORS_FORMAT,
@@ -262,6 +265,11 @@ pub trait StoreGroup {
 
     /// Select the binding-pattern format at a fresh administrative safe point.
     fn enable_binding_patterns_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select the String iterator format at a fresh administrative safe point.
+    fn enable_string_iterators_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

@@ -1,12 +1,42 @@
-//! String conversion, boxing and virtual primitive String descriptors.
+//! String conversion, boxing, iteration and virtual primitive String descriptors.
 
-use super::{is_key, is_object, OwnProperty, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult};
+use super::{
+    is_key, is_object, ObjectKind, OwnProperty, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult,
+};
 use crate::{
     heap::{string_index, string_index_descriptor, string_length_descriptor},
     vm::MAX_STRING_UNITS,
 };
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn create_string_iterator(&mut self, receiver: &Value) -> VmResult<Value> {
+        self.charge(1)?;
+        if matches!(receiver, Value::Null | Value::Undefined) {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let units = self.string_argument(std::slice::from_ref(receiver))?;
+        if units.len() > MAX_STRING_UNITS {
+            return Err(Stop::Resource("string-code-units"));
+        }
+        self.charge_units(units.len())?;
+        self.charge(1)?;
+        Ok(Value::Object(self.heap.allocate_string_iterator(&units)?))
+    }
+
+    pub(super) fn string_iterator_next(&mut self, receiver: &Value) -> VmResult<Value> {
+        self.charge(1)?;
+        let Value::Object(id) = receiver else {
+            return Err(Stop::TYPE_ERROR);
+        };
+        if self.checked_kind(*id)? != ObjectKind::StringIterator {
+            return Err(Stop::TYPE_ERROR);
+        }
+        match self.heap.string_iterator_next(*id)? {
+            Some(units) => self.iterator_result(Value::String(units), false),
+            None => self.iterator_result(Value::Undefined, true),
+        }
+    }
+
     pub(in crate::vm) fn box_string(&mut self, units: &[u16]) -> VmResult<Value> {
         if units.len() > MAX_STRING_UNITS {
             return Err(Stop::Resource("string-code-units"));

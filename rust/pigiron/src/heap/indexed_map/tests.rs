@@ -1,27 +1,9 @@
+use super::super::test_trace::Traced;
 use super::*;
 use crate::store::MAP_ITERATION_FORMAT;
-use crate::store::{MemoryStore, NextHead, Output, Publication, Space, Store};
-
-struct Traced<G> {
-    group: G,
-    reads: Vec<(PointKey, usize)>,
-    writes: Vec<Vec<Change>>,
-}
+use crate::store::{MemoryStore, NextHead, Publication, Space, Store};
 
 impl<G: StoreGroup> Traced<G> {
-    fn new(group: G) -> Self {
-        Self {
-            group,
-            reads: Vec::new(),
-            writes: Vec::new(),
-        }
-    }
-
-    fn reset(&mut self) {
-        self.reads.clear();
-        self.writes.clear();
-    }
-
     fn reads_in(&self, kind: u8) -> usize {
         self.reads
             .iter()
@@ -53,57 +35,6 @@ impl<G: StoreGroup> Traced<G> {
             };
             assert_eq!(*limit, expected);
         }
-    }
-}
-
-impl<G: StoreGroup> StoreGroup for Traced<G> {
-    fn checkpoint_format(&self) -> &str {
-        self.group.checkpoint_format()
-    }
-
-    fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
-        self.writes.push(changes.to_vec());
-        self.group.stage_group(changes)
-    }
-
-    fn begin_delivery(&mut self) -> Result<(), StoreError> {
-        self.group.begin_delivery()
-    }
-
-    fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
-        self.writes.push(changes.to_vec());
-        self.group.stage(changes, outputs)
-    }
-
-    fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
-        self.reads
-            .extend(keys.iter().cloned().map(|key| (key, usize::MAX)));
-        self.group.read(keys)
-    }
-
-    fn read_bounded(
-        &mut self,
-        key: &PointKey,
-        max_bytes: usize,
-    ) -> Result<Option<Vec<u8>>, StoreError> {
-        self.reads.push((key.clone(), max_bytes));
-        self.group.read_bounded(key, max_bytes)
-    }
-
-    fn finish_delivery(&mut self) -> Result<(), StoreError> {
-        self.group.finish_delivery()
-    }
-
-    fn discard_delivery(&mut self) -> Result<(), StoreError> {
-        self.group.discard_delivery()
-    }
-
-    fn discard(self) -> Result<(), StoreError> {
-        self.group.discard()
-    }
-
-    fn commit(self, next: NextHead, retire: &[String]) -> Publication {
-        self.group.commit(next, retire)
     }
 }
 

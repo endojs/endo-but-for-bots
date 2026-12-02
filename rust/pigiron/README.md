@@ -192,6 +192,13 @@ the fixture and 2,424 to settle it. Each one-credit-short attempt rolled back.
 Both transfer directions resumed from the original bytecode without recompiling.
 The [native checkpoint tests](tests/binding_pattern_restart.rs) also reject malformed
 private iterator, key and reference records.
+The [format 9 fixture](browser/string-iterator-fixture.rs) suspends a guest loop at a
+surrogate pair spanning two persisted UTF-16 chunks. Both native-to-Chrome and
+Chrome-to-native transfers preserved the cached method, exhausted iterator aliases,
+the exact UTF-16 output, and the original bytecode. Settlement used 348 credits on
+each target, and 347 rolled back. A [heap test](src/heap/string_iterator.rs) traces
+each yield through a maximum-length 65,536-unit string, checking the exact key and byte
+bound for every read, including repeated exhaustion.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

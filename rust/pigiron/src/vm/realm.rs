@@ -11,7 +11,7 @@ mod string_objects;
 
 use std::borrow::Cow;
 
-use pigiron_intrinsic_manifest_v3::{self as manifest, Id, SymbolId};
+use pigiron_intrinsic_manifest_v4::{self as manifest, Id, SymbolId};
 
 use crate::{
     compiler::ScriptProfile,
@@ -148,6 +148,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Array => self.realm_intrinsic("Array.prototype"),
             ObjectKind::ArrayIterator => self.realm_intrinsic("ArrayIteratorPrototype"),
             ObjectKind::MapIterator => self.realm_intrinsic("MapIteratorPrototype"),
+            ObjectKind::StringIterator => self.realm_intrinsic("StringIteratorPrototype"),
             ObjectKind::String => self.realm_intrinsic("String.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),

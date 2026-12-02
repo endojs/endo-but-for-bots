@@ -11,7 +11,10 @@ pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
 mod property;
 mod property_index;
+mod string_iterator;
 mod string_object;
+#[cfg(test)]
+mod test_trace;
 mod value;
 
 pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
@@ -20,6 +23,8 @@ pub(crate) use compartment::GuestCompartment;
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::OwnProperty;
 pub(crate) use property_index::OwnKey;
+#[cfg(feature = "browser-cli")]
+pub(crate) use string_iterator::validate_transfer_point as validate_string_iterator_transfer_point;
 pub(crate) use string_object::{
     string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
 };
@@ -41,6 +46,7 @@ pub enum ObjectKind {
     String,
     ArrayIterator,
     MapIterator,
+    StringIterator,
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +63,7 @@ enum Object {
     String(u32),
     ArrayIterator(ArrayIterationKind),
     MapIterator(MapIterationKind),
+    StringIterator,
 }
 
 impl Object {
@@ -73,6 +80,7 @@ impl Object {
             Self::String(_) => ObjectKind::String,
             Self::ArrayIterator(_) => ObjectKind::ArrayIterator,
             Self::MapIterator(_) => ObjectKind::MapIterator,
+            Self::StringIterator => ObjectKind::StringIterator,
         }
     }
 
@@ -100,6 +108,7 @@ impl Object {
             Self::String(length) => tagged(9, length.to_be_bytes()),
             Self::ArrayIterator(kind) => vec![10, kind as u8],
             Self::MapIterator(kind) => vec![11, kind as u8],
+            Self::StringIterator => vec![string_iterator::OBJECT_TAG],
         }
     }
 
@@ -144,6 +153,7 @@ impl Object {
             }
             [10, kind] => Ok(Self::ArrayIterator(ArrayIterationKind::decode(*kind)?)),
             [11, kind] if indexed_maps => Ok(Self::MapIterator(MapIterationKind::decode(*kind)?)),
+            [string_iterator::OBJECT_TAG] => Ok(Self::StringIterator),
             _ => Err(corrupt("invalid object metadata")),
         }
     }
@@ -200,6 +210,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::String => return self.allocate_string_object(&[]),
             ObjectKind::ArrayIterator => return Err(corrupt("missing Array Iterator slots")),
             ObjectKind::MapIterator => return Err(corrupt("missing Map Iterator slots")),
+            ObjectKind::StringIterator => return Err(corrupt("missing String Iterator slots")),
         };
         self.allocate_object(object)
     }
@@ -379,6 +390,10 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         }
         if matches!(object, Object::ArrayIterator(_)) && !self.is_iterators_format() {
             return Err(corrupt("Array Iterator requires checkpoint format 6"));
+        }
+        if matches!(object, Object::StringIterator) && !self.script_profile().has_string_iterators()
+        {
+            return Err(corrupt("String Iterator requires checkpoint format 9"));
         }
         Ok(object)
     }

@@ -153,6 +153,20 @@ pub fn create_binding_pattern_compartment(
     )
 }
 
+/// Provision a compartment with persistent String iterators.
+pub fn create_string_iterator_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::StringIterators,
+    )
+}
+
 fn provision_compartment(
     group: &mut impl StoreGroup,
     compartment: u64,

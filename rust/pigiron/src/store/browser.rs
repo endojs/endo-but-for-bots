@@ -12,6 +12,7 @@ use super::{
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 const FRAME_LIMIT: u64 = 64 * 1024 * 1024;
@@ -95,6 +96,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | BINDINGS_FORMAT
             | ITERATORS_FORMAT
             | MAP_ITERATION_FORMAT
+            | STRING_ITERATORS_FORMAT
             | BINDING_PATTERNS_FORMAT
     ) {
         return Err(problem(StoreErrorKind::UnsupportedFormat, format_version));
@@ -395,6 +397,10 @@ impl StoreGroup for BrowserGroup<'_> {
 
     fn enable_binding_patterns_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BINDING_PATTERNS_FORMAT)
+    }
+
+    fn enable_string_iterators_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(STRING_ITERATORS_FORMAT)
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {

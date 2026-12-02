@@ -5,15 +5,15 @@ use pigiron::{
     store::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
-        MemoryStore, NextHead, Publication, Store, StoreErrorKind, StoreGroup, ASYNC_FORMAT,
-        BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
-        MAP_ITERATION_FORMAT,
+        Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
+        StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT,
+        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
         create_bindings_compartment, create_exception_compartment, create_iterator_compartment,
-        create_map_iteration_compartment, run_delivery, DeliveryProgress, Endowment,
-        FuelAccounting,
+        create_map_iteration_compartment, create_string_iterator_compartment, run_delivery,
+        DeliveryProgress, Endowment, FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -44,6 +44,10 @@ mod map {
 
 mod patterns {
     include!("pattern-fixture.rs");
+}
+
+mod string_iterators {
+    include!("string-iterator-fixture.rs");
 }
 
 struct Fixture {
@@ -104,6 +108,14 @@ const PATTERNS: Fixture = Fixture {
     setup: patterns::SETUP,
     settle: patterns::SETTLE,
     verify: patterns::VERIFY,
+};
+
+const STRING_ITERATORS: Fixture = Fixture {
+    profile: ScriptProfile::StringIterators,
+    format: STRING_ITERATORS_FORMAT,
+    setup: string_iterators::SETUP,
+    settle: string_iterators::SETTLE,
+    verify: string_iterators::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -192,6 +204,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::BindingPatterns => {
             create_binding_pattern_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::StringIterators => {
+            create_string_iterator_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -207,6 +222,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::Iterators
             | ScriptProfile::MapIteration
             | ScriptProfile::BindingPatterns
+            | ScriptProfile::StringIterators
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -222,7 +238,17 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             );
             (fuel, exhausted)
         }
-        None => (execute(&mut group, fixture.setup), Value::Null),
+        None => {
+            let budget = if fixture.profile == ScriptProfile::StringIterators {
+                40_000
+            } else {
+                BUDGET
+            };
+            (
+                execute_with_budget(&mut group, fixture.setup, budget),
+                Value::Null,
+            )
+        }
     };
     let mut compile_count = 5;
     if fixture.profile == ScriptProfile::Bindings {
@@ -294,6 +320,7 @@ fn main() {
         Some("binary") => &BINARY,
         Some("map") => &INDEXED_MAP,
         Some("patterns") => &PATTERNS,
+        Some("string-iterators") => &STRING_ITERATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -327,12 +354,34 @@ fn main() {
                 LogicalCheckpoint::from_json(&command["transfer"], "native-to-browser");
             json!({"valid": validation.is_ok(), "error": validation.err().map(|error| error.to_string())})
         }
-        Some("probeCorrupt") => {
+        Some("damageStringPoint") => {
+            assert_eq!(fixture.profile, ScriptProfile::StringIterators);
+            let key = PointKey {
+                space: Space::Heap,
+                key: serde_json::from_value(command["key"].clone()).unwrap(),
+            };
+            let change = if command["record"].is_null() {
+                Change::Delete(key)
+            } else {
+                Change::Put(
+                    key,
+                    serde_json::from_value(command["record"].clone()).unwrap(),
+                )
+            };
             let store = BrowserStore::default();
             let mut group = store.begin(Some("pending")).unwrap();
+            group.stage_group(&[change]).unwrap();
+            publish(group, "damaged", fixture.format, &[4]);
+            inspect(&store, &["pending"])
+        }
+        Some("probeCorrupt") => {
+            let store = BrowserStore::default();
+            let revision = command["revision"].as_str().unwrap_or("pending");
+            let mut group = store.begin(Some(revision)).unwrap();
             let error = run_delivery(&mut group, COMPARTMENT, fixture.settle, BUDGET).unwrap_err();
             assert_eq!(error.kind, StoreErrorKind::Corrupt);
-            group.discard().unwrap();
+            // A failed bounded read can already have invalidated this group.
+            drop(group);
             json!({"error": error.diagnostic, "state": inspect(&store, &["pending"])})
         }
         Some("abort") => abort(&BrowserStore::default(), fixture, short_budget.unwrap()),

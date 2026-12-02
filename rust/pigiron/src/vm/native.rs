@@ -89,7 +89,8 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         ObjectKind::Uint8Array
         | ObjectKind::Error(_)
         | ObjectKind::ArrayIterator
-        | ObjectKind::MapIterator => 3,
+        | ObjectKind::MapIterator
+        | ObjectKind::StringIterator => 3,
     }
 }
 
@@ -678,9 +679,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Native(_) if self.profile.has_bindings() => "[object Object]",
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
             Value::Object(id) => match self.heap.kind(*id)? {
-                ObjectKind::Ordinary | ObjectKind::ArrayIterator | ObjectKind::MapIterator => {
-                    "[object Object]"
-                }
+                ObjectKind::Ordinary
+                | ObjectKind::ArrayIterator
+                | ObjectKind::MapIterator
+                | ObjectKind::StringIterator => "[object Object]",
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",

@@ -13,6 +13,7 @@ use super::{
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -314,6 +315,10 @@ impl StoreGroup for MemoryGroup<'_> {
 
     fn enable_binding_patterns_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BINDING_PATTERNS_FORMAT)
+    }
+
+    fn enable_string_iterators_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(STRING_ITERATORS_FORMAT)
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {

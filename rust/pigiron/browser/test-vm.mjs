@@ -38,6 +38,11 @@ const expectedOutputs = {
   iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
   binary: [[41], [8, 42], [43]],
   map: [[51], [8, 52, 53], [54]],
+  'string-iterators': [
+    [61, 62],
+    [8, 90, 63, 64, 65],
+    [66, 67, 68],
+  ],
   patterns: [
     [
       21, 22, 16, 17, 11, 12, 31, 32, 26, 27, 21, 22, 51, 52, 46, 47, 41, 42,
@@ -56,14 +61,16 @@ const fixtures = new Map(
     'binary',
     'map',
     'patterns',
+    'string-iterators',
   ].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
       profile,
       shortBudget: control.resume.settle.consumed - 1,
-      shortSetupBudget:
-        profile === 'patterns' ? control.seed.setup.consumed - 1 : undefined,
+      shortSetupBudget: ['patterns', 'string-iterators'].includes(profile)
+        ? control.seed.setup.consumed - 1
+        : undefined,
     });
     const exported = native({ command: 'nativeExport', profile });
     if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
@@ -164,7 +171,9 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
-    for (const phase of ['protected', 'patterns'].includes(executionProfile)
+    for (const phase of ['protected', 'patterns', 'string-iterators'].includes(
+      executionProfile,
+    )
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {
       const report = new Promise(resolve => {
