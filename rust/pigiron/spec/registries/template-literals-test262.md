@@ -46,6 +46,8 @@ Record the exact out-of-slice strict IDs and scope reasons as follows.
 | `tagged-template/cache-realm.js` | Uses the already excluded `$262.createRealm` host capability. Compartments share a Realm and cannot substitute for this host API. |
 | `tagged-template/tco-call.js`, `tagged-template/tco-member.js` | Require proper tail calls. The existing inherited call-stack boundary is unchanged. |
 
+Both proper-tail-call cases remain selected in the full ES2025 release inventory.
+Only the template development shard omits them.
 Review any changed applicability using the exact strict case ID. Apart from the named
 scope cases, this registry makes no exclusion based on the presence of another feature,
 a harness result, a similarly spelled path, or observed failure. Keep adjacent

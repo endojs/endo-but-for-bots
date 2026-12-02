@@ -1026,6 +1026,11 @@
       "outcome": "unexecuted",
       "detail": "The parse-negative source names a strict function expression eval. There is no call to the intrinsic."
     },
+    "test/language/expressions/generators/named-strict-error-reassign-fn-name-in-body-in-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval reassigns the strict generator expression’s name binding inside its body."
+    },
     "test/language/expressions/object/properties-names-eval-arguments.js#strict": {
       "outcome": "unexecuted",
       "detail": "The method declared as eval on the object literal is called as o.eval() and returns 1."
@@ -1049,6 +1054,36 @@
       "outcome": "excluded",
       "reason": "runtime-string-compilation",
       "detail": "Direct eval inherits the object literal method’s home object so computed access to super[\"fromA\"] and super[\"fromB\"] reads a and b from its linked prototypes."
+    },
+    "test/language/expressions/tagged-template/cache-differing-expressions-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles different substitution source and checks its template identity."
+    },
+    "test/language/expressions/tagged-template/cache-differing-expressions-new-function.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The Function constructor compiles a tagged template with different substitution source."
+    },
+    "test/language/expressions/tagged-template/cache-eval-inner-function.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles a new function body and tests template identity across evaluations."
+    },
+    "test/language/expressions/tagged-template/cache-identical-source-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval recompiles identical source and checks the resulting template identities."
+    },
+    "test/language/expressions/tagged-template/cache-identical-source-new-function.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The Function constructor recompiles the same tagged template source and tests its identity."
+    },
+    "test/language/expressions/template-literal/mongolian-vowel-separator-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles a template containing U+180E from source."
     },
     "test/language/statements/async-function/early-errors-declaration-binding-identifier-eval.js#strict": {
       "outcome": "unexecuted",
@@ -1380,6 +1415,11 @@
       "outcome": "unexecuted",
       "detail": "The parse-negative source names a strict function declaration eval. There is no call to the intrinsic."
     },
+    "test/language/statements/generators/cptn-decl.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval observes the statement-list completion value with and without a preceding expression."
+    },
     "test/language/statements/throw/S12.13_A2_T6.js#strict": {
       "outcome": "unexecuted",
       "detail": "The thrown object’s own eval method returns obj_eval through the catch binding. Its i property survives a second throw and catch."
@@ -1405,6 +1445,97 @@
     }
   },
   "shards": {
+    "template-literals-development": [
+      "test/annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js#strict",
+      "test/language/expressions/assignmenttargettype/direct-callexpression-templateliteral.js#strict",
+      "test/language/expressions/assignmenttargettype/direct-memberexpression-templateliteral.js#strict",
+      "test/language/expressions/assignmenttargettype/direct-primaryexpression-templateliteral.js#strict",
+      "test/language/expressions/assignmenttargettype/parenthesized-callexpression-templateliteral.js#strict",
+      "test/language/expressions/assignmenttargettype/parenthesized-memberexpression-templateliteral.js#strict",
+      "test/language/expressions/assignmenttargettype/parenthesized-primaryexpression-templateliteral.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-null-op-template-string-esi.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-null-op-template-string.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-null-optchain-template-string-esi.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-null-optchain-template-string.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-op-template-string-esi.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-op-template-string.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-optchain-template-string-esi.js#strict",
+      "test/language/expressions/optional-chaining/early-errors-tail-position-optchain-template-string.js#strict",
+      "test/language/expressions/tagged-template/cache-different-functions-same-site.js#strict",
+      "test/language/expressions/tagged-template/cache-differing-expressions.js#strict",
+      "test/language/expressions/tagged-template/cache-differing-raw-strings.js#strict",
+      "test/language/expressions/tagged-template/cache-differing-string-count.js#strict",
+      "test/language/expressions/tagged-template/cache-identical-source.js#strict",
+      "test/language/expressions/tagged-template/cache-same-site-top-level.js#strict",
+      "test/language/expressions/tagged-template/cache-same-site.js#strict",
+      "test/language/expressions/tagged-template/call-expression-argument-list-evaluation.js#strict",
+      "test/language/expressions/tagged-template/call-expression-context-strict.js#strict",
+      "test/language/expressions/tagged-template/chained-application.js#strict",
+      "test/language/expressions/tagged-template/constructor-invocation.js#strict",
+      "test/language/expressions/tagged-template/invalid-escape-sequences.js#strict",
+      "test/language/expressions/tagged-template/member-expression-argument-list-evaluation.js#strict",
+      "test/language/expressions/tagged-template/member-expression-context.js#strict",
+      "test/language/expressions/tagged-template/template-object-frozen-strict.js#strict",
+      "test/language/expressions/tagged-template/template-object-template-map.js#strict",
+      "test/language/expressions/tagged-template/template-object.js#strict",
+      "test/language/expressions/template-literal/evaluation-order.js#strict",
+      "test/language/expressions/template-literal/invalid-hexidecimal-character-escape-sequence-truncated-1.js#strict",
+      "test/language/expressions/template-literal/invalid-hexidecimal-character-escape-sequence-truncated-2.js#strict",
+      "test/language/expressions/template-literal/invalid-hexidecimal-character-escape-sequence-truncated-3.js#strict",
+      "test/language/expressions/template-literal/invalid-legacy-octal-escape-sequence-8.js#strict",
+      "test/language/expressions/template-literal/invalid-legacy-octal-escape-sequence-9.js#strict",
+      "test/language/expressions/template-literal/invalid-legacy-octal-escape-sequence.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-1.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-2.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-3.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-4.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-5.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-6.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-7.js#strict",
+      "test/language/expressions/template-literal/invalid-unicode-escape-sequence-8.js#strict",
+      "test/language/expressions/template-literal/literal-expr-abrupt.js#strict",
+      "test/language/expressions/template-literal/literal-expr-function.js#strict",
+      "test/language/expressions/template-literal/literal-expr-member-expr.js#strict",
+      "test/language/expressions/template-literal/literal-expr-method.js#strict",
+      "test/language/expressions/template-literal/literal-expr-obj.js#strict",
+      "test/language/expressions/template-literal/literal-expr-primitive.js#strict",
+      "test/language/expressions/template-literal/literal-expr-template.js#strict",
+      "test/language/expressions/template-literal/literal-expr-tostr-error.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-abrupt.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-function.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-member-expr.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-method.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-obj.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-primitive.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-template.js#strict",
+      "test/language/expressions/template-literal/middle-list-many-expr-tostr-error.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-abrupt.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-function.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-member-expr.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-method.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-obj.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-primitive.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-template.js#strict",
+      "test/language/expressions/template-literal/middle-list-one-expr-tostr-error.js#strict",
+      "test/language/expressions/template-literal/mongolian-vowel-separator.js#strict",
+      "test/language/expressions/template-literal/no-sub.js#strict",
+      "test/language/expressions/template-literal/tv-character-escape-sequence.js#strict",
+      "test/language/expressions/template-literal/tv-hex-escape-sequence.js#strict",
+      "test/language/expressions/template-literal/tv-line-continuation.js#strict",
+      "test/language/expressions/template-literal/tv-line-terminator-sequence.js#strict",
+      "test/language/expressions/template-literal/tv-no-substitution.js#strict",
+      "test/language/expressions/template-literal/tv-null-character-escape-sequence.js#strict",
+      "test/language/expressions/template-literal/tv-template-character.js#strict",
+      "test/language/expressions/template-literal/tv-template-characters.js#strict",
+      "test/language/expressions/template-literal/tv-template-head.js#strict",
+      "test/language/expressions/template-literal/tv-template-middle.js#strict",
+      "test/language/expressions/template-literal/tv-template-tail.js#strict",
+      "test/language/expressions/template-literal/tv-utf16-escape-sequence.js#strict",
+      "test/language/expressions/template-literal/tv-zwnbsp.js#strict",
+      "test/language/expressions/template-literal/unicode-escape-nls-err.js#strict",
+      "test/language/expressions/template-literal/unicode-escape-no-hex-err.js#strict",
+      "test/language/expressions/yield/rhs-template-middle.js#strict"
+    ],
     "promise-combinators-development": [
       "test/built-ins/Promise/allSettled/call-resolve-element-after-return.js#strict",
       "test/built-ins/Promise/allSettled/call-resolve-element-items.js#strict",
