@@ -1,0 +1,318 @@
+{
+  "implHash": "085b4897c83b4f432a69577a236fed8a47b5ecaf670842d9ecb7fddc0a58cc3d",
+  "checkHash": "a90cb9d94e0748eedbfbeea593f07746ccf322fb05fbc00c0006c5615fbc925c",
+  "baselineMs": 3487,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "A18M06",
+      "file": "src/lib.rs",
+      "line": 126,
+      "op": "extra",
+      "original": "Self::Pop => 0x0000_0000_0000_0000,",
+      "replacement": "Self::Pop => 0x8000_0000_0000_0000,",
+      "outcome": "killed",
+      "killedBy": [
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Use negative zero for the declared zero arity"
+    },
+    {
+      "id": "A18M03",
+      "file": "src/lib.rs",
+      "line": 134,
+      "op": "extra",
+      "original": "Value::Object(Id(Identity::Method(self))),",
+      "replacement": "Value::Object(Id(Identity::Method(if self == Self::Pop { Self::Push } else { self }))),",
+      "outcome": "killed",
+      "killedBy": [
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Alias pop to push while keeping the property name"
+    },
+    {
+      "id": "A18M08",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,",
+      "replacement": "        enumerable: false,\n        configurable: true,\n        property: Property::Data {\n            value,\n            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Keep callable and owner properties configurable and writable"
+    },
+    {
+      "id": "A18M11",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::intrinsic_lookup_rejects_display_and_whitespace_aliases"
+      ],
+      "class": null,
+      "note": "Trim namespace input before lookup"
+    },
+    {
+      "id": "A18M10",
+      "file": "src/lib.rs",
+      "line": 172,
+      "op": "extra",
+      "original": "        .or_else(|| v7::intrinsic(name).map(Id::from_v7))",
+      "replacement": "        .or_else(|| v7::intrinsic(name).map(Id::from_v7))\n        .or_else(|| name.strip_prefix(\"%\").and_then(|name| name.strip_suffix(\"%\")).and_then(intrinsic))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::intrinsic_lookup_rejects_display_and_whitespace_aliases"
+      ],
+      "class": null,
+      "note": "Accept spec percent notation as a public identity alias"
+    },
+    {
+      "id": "A18M07",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "Value::String(method.key())",
+      "replacement": "Value::String(method.identity())",
+      "outcome": "killed",
+      "killedBy": [
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Use canonical identity as the function name"
+    },
+    {
+      "id": "A18M09",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "        construct: Dispatch::Absent,",
+      "replacement": "        construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Permit construction of the new functions"
+    },
+    {
+      "id": "A18M05",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "v7::Value::Object(id) => Value::Object(Id::from_v7(id)),",
+      "replacement": "v7::Value::Object(id) => Value::Object(Id::from_v7(if id.name() == \"Array.prototype.values\" { v7::intrinsic(\"Array.prototype.keys\").unwrap() } else { id })),",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owners_have_exact_order_and_the_original_iterator_alias",
+        "predecessors_preserve_all_fields_except_the_four_inserted_edges",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Lift values references to keys"
+    },
+    {
+      "id": "A18M04",
+      "file": "src/lib.rs",
+      "line": 219,
+      "op": "extra",
+      "original": "key: own.key,",
+      "replacement": "key: match own.key { Key::Symbol(key) if key.name() == \"iterator\" => Key::String(\"iterator\"), _ => own.key },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::own_lookup_keeps_full_exact_key_on_the_selected_object",
+        "array_owners_have_exact_order_and_the_original_iterator_alias",
+        "predecessors_preserve_all_fields_except_the_four_inserted_edges",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Lift iterator symbol as string"
+    },
+    {
+      "id": "A18M19",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "                get: get.map(Id::from_v7),\n                set: set.map(Id::from_v7),",
+      "replacement": "                get: set.map(Id::from_v7),\n                set: get.map(Id::from_v7),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessors_preserve_all_fields_except_the_four_inserted_edges",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Swap lifted getter and setter"
+    },
+    {
+      "id": "A18M02",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "extra",
+      "original": "Key::String(\"join\") => own.push(Method::ForEach.descriptor()),",
+      "replacement": "Key::String(\"keys\") => own.push(Method::ForEach.descriptor()),",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owners_have_exact_order_and_the_original_iterator_alias",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Insert forEach after join"
+    },
+    {
+      "id": "A18M01",
+      "file": "src/lib.rs",
+      "line": 243,
+      "op": "extra",
+      "original": "Method::Pop.descriptor(), Method::Push.descriptor()",
+      "replacement": "Method::Push.descriptor(), Method::Pop.descriptor()",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owners_have_exact_order_and_the_original_iterator_alias",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Reverse adjacent insertion order"
+    },
+    {
+      "id": "A18M20",
+      "file": "src/lib.rs",
+      "line": 250,
+      "op": "extra",
+      "original": "    if id.name() == \"Array\" {\n        own.push(Method::IsArray.descriptor());\n    }",
+      "replacement": "    if id.name() == \"Array.prototype\" {\n        own.push(Method::IsArray.descriptor());\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owners_have_exact_order_and_the_original_iterator_alias",
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "predecessors_preserve_all_fields_except_the_four_inserted_edges",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Attach the static method to the prototype"
+    },
+    {
+      "id": "A18M14",
+      "file": "src/lib.rs",
+      "line": 294,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0]).unwrap_or(key);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::own_lookup_keeps_full_exact_key_on_the_selected_object",
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Trim a UTF-16 terminator from own-key lookup"
+    },
+    {
+      "id": "A18M15",
+      "file": "src/lib.rs",
+      "line": 296,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => { let key = String::from_utf16_lossy(key); name.eq_ignore_ascii_case(&key) },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::own_lookup_keeps_full_exact_key_on_the_selected_object",
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Fold ASCII case during string property lookup"
+    },
+    {
+      "id": "A18M16",
+      "file": "src/lib.rs",
+      "line": 296,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => { let key = String::from_utf16_lossy(key); name == key.trim() },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::own_lookup_keeps_full_exact_key_on_the_selected_object"
+      ],
+      "class": null,
+      "note": "Trim whitespace during string property lookup"
+    },
+    {
+      "id": "A18M17",
+      "file": "src/lib.rs",
+      "line": 303,
+      "op": "extra",
+      "original": "    object(id)\n        .own\n        .iter()\n        .find(|property| property.key == Key::Symbol(key))",
+      "replacement": "    object(id)\n        .own\n        .iter()\n        .find(|property| property.key == Key::Symbol(key))\n        .or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::own_lookup_keeps_full_exact_key_on_the_selected_object",
+        "array_owners_have_exact_order_and_the_original_iterator_alias",
+        "each_added_method_has_one_frozen_owner_edge_and_frozen_metadata",
+        "metadata_vectors_run_without_guest_or_platform_services"
+      ],
+      "class": null,
+      "note": "Fall back to inherited symbol properties"
+    },
+    {
+      "id": "A18M12",
+      "file": "src/lib.rs",
+      "line": 315,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::exact_symbol_and_protected_name_lookup_preserve_whitespace"
+      ],
+      "class": null,
+      "note": "Trim well-known symbol names"
+    },
+    {
+      "id": "A18M13",
+      "file": "src/lib.rs",
+      "line": 315,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let normalized = name.to_ascii_lowercase();\n    if normalized == \"iterator\" { return v7::symbol(\"iterator\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::exact_symbol_and_protected_name_lookup_preserve_whitespace"
+      ],
+      "class": null,
+      "note": "Fold case on the iterator symbol"
+    },
+    {
+      "id": "A18M18",
+      "file": "src/lib.rs",
+      "line": 341,
+      "op": "extra",
+      "original": "pub fn is_protected(name: &[u16]) -> bool {",
+      "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let trimmed = String::from_utf16_lossy(name);\n    let name = &trimmed.trim().encode_utf16().collect::<Vec<_>>();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-array-queries::exact_symbol_and_protected_name_lookup_preserve_whitespace"
+      ],
+      "class": null,
+      "note": "Trim whitespace before deciding whether a name is protected"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

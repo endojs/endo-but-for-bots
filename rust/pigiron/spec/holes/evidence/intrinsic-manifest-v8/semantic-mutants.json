@@ -1,0 +1,142 @@
+[
+  {
+    "id": "A18M01",
+    "file": "src/lib.rs",
+    "find": "Method::Pop.descriptor(), Method::Push.descriptor()",
+    "replace": "Method::Push.descriptor(), Method::Pop.descriptor()",
+    "note": "Reverse adjacent insertion order"
+  },
+  {
+    "id": "A18M02",
+    "file": "src/lib.rs",
+    "find": "Key::String(\"join\") => own.push(Method::ForEach.descriptor()),",
+    "replace": "Key::String(\"keys\") => own.push(Method::ForEach.descriptor()),",
+    "note": "Insert forEach after join"
+  },
+  {
+    "id": "A18M03",
+    "file": "src/lib.rs",
+    "find": "Value::Object(Id(Identity::Method(self))),",
+    "replace": "Value::Object(Id(Identity::Method(if self == Self::Pop { Self::Push } else { self }))),",
+    "note": "Alias pop to push while keeping the property name"
+  },
+  {
+    "id": "A18M04",
+    "file": "src/lib.rs",
+    "find": "key: own.key,",
+    "replace": "key: match own.key { Key::Symbol(key) if key.name() == \"iterator\" => Key::String(\"iterator\"), _ => own.key },",
+    "note": "Lift iterator symbol as string"
+  },
+  {
+    "id": "A18M05",
+    "file": "src/lib.rs",
+    "find": "v7::Value::Object(id) => Value::Object(Id::from_v7(id)),",
+    "replace": "v7::Value::Object(id) => Value::Object(Id::from_v7(if id.name() == \"Array.prototype.values\" { v7::intrinsic(\"Array.prototype.keys\").unwrap() } else { id })),",
+    "note": "Lift values references to keys"
+  },
+  {
+    "id": "A18M06",
+    "file": "src/lib.rs",
+    "find": "Self::Pop => 0x0000_0000_0000_0000,",
+    "replace": "Self::Pop => 0x8000_0000_0000_0000,",
+    "note": "Use negative zero for the declared zero arity"
+  },
+  {
+    "id": "A18M07",
+    "file": "src/lib.rs",
+    "find": "Value::String(method.key())",
+    "replace": "Value::String(method.identity())",
+    "note": "Use canonical identity as the function name"
+  },
+  {
+    "id": "A18M08",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,",
+    "replace": "        enumerable: false,\n        configurable: true,\n        property: Property::Data {\n            value,\n            writable: true,",
+    "note": "Keep callable and owner properties configurable and writable"
+  },
+  {
+    "id": "A18M09",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,",
+    "replace": "        construct: Dispatch::Native,",
+    "note": "Permit construction of the new functions"
+  },
+  {
+    "id": "A18M10",
+    "file": "src/lib.rs",
+    "find": "        .or_else(|| v7::intrinsic(name).map(Id::from_v7))",
+    "replace": "        .or_else(|| v7::intrinsic(name).map(Id::from_v7))\n        .or_else(|| name.strip_prefix(\"%\").and_then(|name| name.strip_suffix(\"%\")).and_then(intrinsic))",
+    "note": "Accept spec percent notation as a public identity alias"
+  },
+  {
+    "id": "A18M11",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+    "note": "Trim namespace input before lookup"
+  },
+  {
+    "id": "A18M12",
+    "file": "src/lib.rs",
+    "find": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+    "replace": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim();",
+    "note": "Trim well-known symbol names"
+  },
+  {
+    "id": "A18M13",
+    "file": "src/lib.rs",
+    "find": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+    "replace": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let normalized = name.to_ascii_lowercase();\n    if normalized == \"iterator\" { return v7::symbol(\"iterator\"); }",
+    "note": "Fold case on the iterator symbol"
+  },
+  {
+    "id": "A18M14",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0]).unwrap_or(key);",
+    "note": "Trim a UTF-16 terminator from own-key lookup"
+  },
+  {
+    "id": "A18M15",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => { let key = String::from_utf16_lossy(key); name.eq_ignore_ascii_case(&key) },",
+    "note": "Fold ASCII case during string property lookup"
+  },
+  {
+    "id": "A18M16",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => { let key = String::from_utf16_lossy(key); name == key.trim() },",
+    "note": "Trim whitespace during string property lookup"
+  },
+  {
+    "id": "A18M17",
+    "file": "src/lib.rs",
+    "find": "    object(id)\n        .own\n        .iter()\n        .find(|property| property.key == Key::Symbol(key))",
+    "replace": "    object(id)\n        .own\n        .iter()\n        .find(|property| property.key == Key::Symbol(key))\n        .or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "Fall back to inherited symbol properties"
+  },
+  {
+    "id": "A18M18",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let trimmed = String::from_utf16_lossy(name);\n    let name = &trimmed.trim().encode_utf16().collect::<Vec<_>>();",
+    "note": "Trim whitespace before deciding whether a name is protected"
+  },
+  {
+    "id": "A18M19",
+    "file": "src/lib.rs",
+    "find": "                get: get.map(Id::from_v7),\n                set: set.map(Id::from_v7),",
+    "replace": "                get: set.map(Id::from_v7),\n                set: get.map(Id::from_v7),",
+    "note": "Swap lifted getter and setter"
+  },
+  {
+    "id": "A18M20",
+    "file": "src/lib.rs",
+    "find": "    if id.name() == \"Array\" {\n        own.push(Method::IsArray.descriptor());\n    }",
+    "replace": "    if id.name() == \"Array.prototype\" {\n        own.push(Method::IsArray.descriptor());\n    }",
+    "note": "Attach the static method to the prototype"
+  }
+]
