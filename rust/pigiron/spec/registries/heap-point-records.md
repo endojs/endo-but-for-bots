@@ -66,7 +66,7 @@ updated metadata are staged together. A replacement reuses the ordinal and updat
 the point entry. Deletion removes the two entries and decreases size. It leaves the next
 ordinal unchanged. Re-insertion takes a new ordinal. Lookup inspects the selected key and
 small receiver metadata. It never reads the order entry or a referenced value object.
-This slice reserves order records for future traversal operations.
+This slice reserves order records for the [native Map traversal contract](script-map-iteration.md).
 Both point count and encoded size for these operations are independent of collection size.
 
 Arrays in this slice support holes and stable length. Writing an index greater than or equal

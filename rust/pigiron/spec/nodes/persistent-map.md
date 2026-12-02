@@ -87,6 +87,11 @@ lookup result.
 | MAP-ITERATION-1 | Construct a Map from a custom iterable whose entry getter throws and whose iterator has an observable return method. Separately add an entry during `forEach` and clear the original entries. | Construction performs the specified iterator close. `forEach` observes the live insertion order, and callback work shares the delivery budget. |
 | MAP-STATE-1 | Harden a Map with an object value. Mutate that value and add an entry pointing to the Map. Retain only the Map across a restart. | The wrapper remains frozen. The updates survive, the self-reference compares equal to the Map, and a subsequent scalar lookup performs no reachability walk. |
 
+## Registry
+
+The [native Map iteration registry](../registries/script-map-iteration.md) specifies
+the iterator, forEach and clear behavior and its durability and fuel acceptance vectors.
+
 ## Decisions
 
 The [cold lookup requirement](../decisions/cold-map-lookup.md) governs the future persistence
