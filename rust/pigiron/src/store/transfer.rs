@@ -330,6 +330,7 @@ impl LogicalCheckpoint {
             check_artifacts(&self.points, profile)?.validate(&self.points, profile, &mut view)?;
         }
         crate::heap::generator_transfer::validate_transfer(&self.points, profile, &mut view)?;
+        crate::heap::class_transfer::validate_transfer(&self.points, profile, &mut view)?;
         crate::heap::template_literals::validate_transfer(&self.points, profile)?;
         if profile.supports_generators() {
             crate::heap::for_in::validate_transfer(&self.points, profile)?;
@@ -417,6 +418,7 @@ impl LogicalCheckpoint {
         crate::heap::promise_combinators::validate_transfer(&points, profile, &mut view)?;
         check_artifacts(&points, profile)?.validate(&points, profile, &mut view)?;
         crate::heap::generator_transfer::validate_transfer(&points, profile, &mut view)?;
+        crate::heap::class_transfer::validate_transfer(&points, profile, &mut view)?;
         crate::heap::template_literals::validate_transfer(&points, profile)?;
         crate::heap::for_in::validate_transfer(&points, profile)?;
         crate::heap::symbol::validate_transfer(&points, profile)?;

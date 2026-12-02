@@ -93,6 +93,7 @@ fn protected_pair_producer_sites_must_agree_at_joins() {
                 has_spread: true,
                 has_object_rest_spread: true,
                 has_object_methods: true,
+                has_base_classes: false,
                 has_home: false,
                 formals: None,
                 parameters: &[],

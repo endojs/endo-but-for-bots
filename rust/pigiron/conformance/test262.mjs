@@ -53,6 +53,29 @@ const runnerPath = fileURLToPath(import.meta.url);
 const sha256 = () => createHash('sha256');
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+/** @param {string} name */
+const developmentShard = name => {
+  if (name !== 'base-classes-development') return profile.shards[name];
+  const path = new URL(
+    '../spec/registries/base-classes-test262-cases.tsv',
+    import.meta.url,
+  );
+  const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+  const ids = lines.slice(1).map(line => line.split('\t', 1)[0]);
+  const digest = sha256()
+    .update(`${ids.join('\n')}\n`)
+    .digest('hex');
+  if (
+    digest !==
+    '20c8ad78916a2c3ee438a0dbc4d9f878f7e01268f2eaf07d7640724beae7be53'
+  ) {
+    throw Error(
+      'Class development shard differs from the reviewed case inventory',
+    );
+  }
+  return ids;
+};
+
 const knownFlags = new Set([
   'onlyStrict',
   'noStrict',
@@ -546,6 +569,7 @@ const main = async () => {
     '29',
     '30',
     '31',
+    '32',
   ];
   const { values } = parseArgs({
     options: {
@@ -600,7 +624,7 @@ const main = async () => {
     throw Error('Inventory mode does not execute tests');
   const cases = inventory(values.corpus);
   const ids = values.shard
-    ? profile.shards[values.shard]
+    ? developmentShard(values.shard)
     : values.case
       ? [values.case]
       : undefined;

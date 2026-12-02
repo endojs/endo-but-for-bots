@@ -35,15 +35,39 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub(crate) fn read_method_home(&mut self, id: ObjectId) -> Result<ObjectId, StoreError> {
+        self.read_homed_object(id, false)
+    }
+
+    pub(crate) fn read_homed_object(
+        &mut self,
+        id: ObjectId,
+        allow_constructor: bool,
+    ) -> Result<ObjectId, StoreError> {
+        let home = self.read_method_home_identity(id)?;
+        if home >= id
+            || !match self.object(home)? {
+                Object::Ordinary => true,
+                Object::ConstructibleClosure => {
+                    allow_constructor && self.script_profile().supports_base_classes()
+                }
+                _ => false,
+            }
+        {
+            return Err(corrupt("invalid method home identity"));
+        }
+        Ok(home)
+    }
+
+    // Class callers check the exact home against its separately validated companion.
+    pub(crate) fn read_method_home_identity(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<ObjectId, StoreError> {
         let record = self
             .group
             .read_bounded(&method_home_key(id), 8)?
             .ok_or_else(|| corrupt("missing method home"))?;
-        let home = decode_method_home(&record)?;
-        if home >= id || !self.is_bare_ordinary(home)? {
-            return Err(corrupt("invalid method home identity"));
-        }
-        Ok(home)
+        decode_method_home(&record)
     }
 }
 

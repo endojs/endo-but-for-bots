@@ -477,6 +477,7 @@ impl Parser {
         is_arrow: bool,
         concise: bool,
         method: Option<MethodKind>,
+        constructor: Option<u32>,
     ) -> Parsed<u32> {
         let mut names = BTreeSet::new();
         if formals
@@ -494,13 +495,14 @@ impl Parser {
                 Syntax
             });
         }
-        let kind = match (is_arrow, formals.simple, method) {
-            (_, true, Some(kind)) => FunctionKind::Method(kind),
-            (_, false, Some(kind)) => FunctionKind::NonSimpleMethod(kind),
-            (true, true, None) => FunctionKind::Arrow,
-            (true, false, None) => FunctionKind::NonSimpleArrow,
-            (false, true, None) => FunctionKind::Ordinary,
-            (false, false, None) => FunctionKind::NonSimpleOrdinary,
+        let kind = match (constructor, is_arrow, formals.simple, method) {
+            (Some(entry), _, simple, _) => FunctionKind::ClassConstructor { entry, simple },
+            (None, _, true, Some(kind)) => FunctionKind::Method(kind),
+            (None, _, false, Some(kind)) => FunctionKind::NonSimpleMethod(kind),
+            (None, true, true, None) => FunctionKind::Arrow,
+            (None, true, false, None) => FunctionKind::NonSimpleArrow,
+            (None, false, true, None) => FunctionKind::Ordinary,
+            (None, false, false, None) => FunctionKind::NonSimpleOrdinary,
         };
         let parameters = formals.bound_names.clone();
         let formals = (!formals.simple).then_some(formals);
@@ -551,9 +553,9 @@ impl Parser {
             self.ops.push(Op::PatternResolve(mode, name.clone()));
         }
         self.ops.extend(extract);
-        if let Some(initializer) = initializer {
+        if let Some(mut initializer) = initializer {
             if let Pattern::Name(name) = &pattern {
-                self.infer_function_name(&initializer, name.encode_utf16());
+                self.infer_definition_name(&mut initializer, name.encode_utf16());
             }
             self.ops
                 .extend([Op::Dup, Op::Undefined, Op::Binary(Binary::StrictEqual)]);

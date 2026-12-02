@@ -225,6 +225,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             reference_count: 0,
             spread_count: 0,
             literal_count: 0,
+            class_count: self.profile.supports_base_classes().then_some(0),
         };
         let id = SuspensionId::Generator(object);
         let (frame, ownership) = self.capture_activation(id, &site, header)?;

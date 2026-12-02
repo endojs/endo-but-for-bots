@@ -1,5 +1,6 @@
 //! Async activations retain guest state in point records and resume as Promise jobs.
 
+mod class_builders;
 mod patterns;
 
 use std::collections::BTreeSet;
@@ -41,6 +42,14 @@ use super::{
     spread::ActiveSpread,
     Frame, Stop, Vm, VmResult,
 };
+
+/// Authority and lexical environment of the verified activation containing a class builder.
+pub(super) struct ClassFrame<'a> {
+    pub(super) header: FrameLayout,
+    pub(super) program: &'a ScriptProgram,
+    pub(super) scope_prefix: usize,
+    pub(super) scopes: &'a [Option<ObjectId>],
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Activation {
@@ -222,6 +231,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             reference_count: 0,
             spread_count: 0,
             literal_count: 0,
+            class_count: self.profile.supports_base_classes().then_some(0),
         };
         let (frame, ownership) = self.capture_activation(id.into(), &site, header)?;
         let mut changes = frame.async_changes(id, activation.result, awaited, owner)?;
@@ -311,6 +321,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             reference_count: site.binding_references.len() as u32,
             spread_count: site.active_spreads.len() as u32,
             literal_count: site.active_object_literals.len() as u32,
+            class_count: self
+                .profile
+                .supports_base_classes()
+                .then_some(site.active_classes.len() as u32),
             ..header
         };
         self.charge_capture_slots(id.is_generator())?;
@@ -381,6 +395,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 builder: live.id,
             });
         }
+        self.capture_classes(id, &site.active_classes, &mut ownership)?;
         let object_literals = self.capture_object_literals(id.is_generator())?;
         let frame = Suspended {
             patterns,
@@ -678,12 +693,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             || closure.function != header.function
             || closure.compartment != header.home.0
             || closure.global != header.global
-            || compartment_global(self.heap.group(), header.home.0)? != Some(header.global)
-            || self.checked_kind(header.global)? != ObjectKind::Ordinary
+            || (function.class_role.is_none()
+                && (compartment_global(self.heap.group(), header.home.0)? != Some(header.global)
+                    || self.checked_kind(header.global)? != ObjectKind::Ordinary))
         {
             return Err(invalid_code("continuation callee realm mismatch"));
         }
-        let method_home = self.restore_method_home(header.callee, function, !generator)?;
+        let method_home =
+            self.invocation_method_home(header.callee, &closure, program, function, !generator)?;
         if generator {
             self.validate_closure_scopes(header.callee, &closure, function)?;
         }
@@ -709,6 +726,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             || header.reference_count as usize != site.binding_references.len()
             || header.spread_count as usize != site.active_spreads.len()
             || header.literal_count as usize != site.active_object_literals.len()
+            || header.class_count
+                != self
+                    .profile
+                    .supports_base_classes()
+                    .then_some(site.active_classes.len() as u32)
         {
             return Err(invalid_code(
                 "continuation dimensions do not match verified Await",
@@ -814,6 +836,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     (Some(Op::EnterScope(bindings) | Op::InstantiateBody(bindings, ..)), None)
                         if bindings.is_empty() => {}
+                    // Class companion validation authenticates this materialized scope and its name cell.
+                    (Some(Op::ClassBegin { .. }), Some(_)) => {}
                     (Some(Op::CatchEntry(region)), Some(scope)) => {
                         let name = program
                             .regions(header.function as usize)
@@ -996,6 +1020,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let spreads = self.restore_spreads(id, &site.active_spreads, &mut ownership)?;
         self.restore_object_literals(id, &site.active_object_literals, &operands, &mut ownership)?;
+        let class_frame = ClassFrame {
+            header,
+            program,
+            scope_prefix,
+            scopes: &scopes,
+        };
+        let classes =
+            self.restore_classes(id, &site.active_classes, &class_frame, &mut ownership)?;
         let protected = ProtectedFrame::restore(scope_prefix, site.active_regions, pending);
         let frame = Frame {
             compartment: header.home.0,
@@ -1011,6 +1043,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             loops,
             spreads,
             object_literals: site.active_object_literals,
+            classes,
             patterns,
             references,
             formal_arguments: None,

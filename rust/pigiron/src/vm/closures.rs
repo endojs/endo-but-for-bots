@@ -5,10 +5,12 @@ pub(crate) use pigiron_closure_record::MAX_RECORD_BYTES as MAX_CLOSURE_BYTES;
 use pigiron_closure_record::{self as closure_codec, ClosureRecord, MAX_CAPTURE_SCOPES};
 
 use crate::{
-    compiler::MethodKind,
+    compiler::{ClassName, ClassRole, MethodKind},
     heap::{
-        decode_value_for_profile, encode_value, method_home::method_home_key, ObjectId, ObjectKind,
-        Value, MAX_STRING_UNITS,
+        classes::{class_constructor_key, class_member_key, ClassConstructor, ClassMember},
+        decode_value_for_profile, encode_value,
+        method_home::method_home_key,
+        ObjectId, ObjectKind, Value, MAX_STRING_UNITS,
     },
     program_wire::{read_artifact_len, resolve_identity_for_profile, ProgramError},
     store::{Change, PointKey, Space, StoreError, StoreGroup},
@@ -82,6 +84,12 @@ pub(super) fn global_function_key(compartment: u64, name: &str) -> PointKey {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ClassFormation<'a> {
+    Constructor(ClassConstructor, &'a ClassName, Option<&'a str>),
+    Member(ClassMember, Option<&'a [u16]>),
+}
+
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn ensure_function_name(&mut self, name: &str) -> VmResult<()> {
         let lexical = lexical_key(self.frame.compartment, name);
@@ -115,6 +123,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         property_name: Option<&PropertyKey>,
         literal_home: Option<ObjectId>,
     ) -> VmResult<(Value, Option<MethodKind>)> {
+        self.make_guest_callable(function, property_name, literal_home, None)
+    }
+
+    pub(super) fn make_guest_callable(
+        &mut self,
+        function: u32,
+        property_name: Option<&PropertyKey>,
+        literal_home: Option<ObjectId>,
+        class: Option<ClassFormation<'_>>,
+    ) -> VmResult<(Value, Option<MethodKind>)> {
         let code = self
             .frame
             .code
@@ -135,9 +153,27 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .ok_or_else(|| invalid_code("missing function body"))
             })
             .transpose()?;
+        let role = entry.and_then(|entry| entry.class_role);
+        let class_constructor = match (class, role) {
+            (None, None) | (Some(ClassFormation::Member(..)), Some(ClassRole::Member)) => None,
+            (
+                Some(ClassFormation::Constructor(companion, ..)),
+                Some(ClassRole::DefaultConstructor | ClassRole::ExplicitConstructor),
+            ) => Some(companion),
+            _ => {
+                return Err(invalid_code(
+                    "callable creation disagrees with verified class role",
+                ))
+            }
+        };
         let method = entry.and_then(|entry| entry.method);
         let home = match (method, literal_home) {
-            (Some(_), Some(home)) if property_name.is_some() => Some(home),
+            (None, None) if role == Some(ClassRole::ExplicitConstructor) => {
+                class_constructor.map(|companion| companion.prototype)
+            }
+            (Some(_), Some(home)) if property_name.is_some() || role == Some(ClassRole::Member) => {
+                Some(home)
+            }
             (None, None) if entry.is_some_and(|entry| entry.inherits_home) => Some(
                 self.frame
                     .method_home
@@ -166,31 +202,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .map(capture_id)
                 .collect::<Result<_, _>>()?,
         };
-        let name = match property_name {
-            Some(PropertyKey::DynamicSymbol(id)) => {
-                let description = self.dynamic_symbol_description(*id)?;
-                let prefix = literal_function_name_prefix(method);
-                let width = prefix.len() + description.as_ref().map_or(0, |text| text.len() + 2);
-                if width > MAX_STRING_UNITS {
-                    return Err(Stop::Resource("string-code-units"));
-                }
-                self.charge_units(width)?;
-                let mut name = Vec::with_capacity(width);
-                name.extend(prefix.encode_utf16());
-                if let Some(text) = description {
-                    name.push(u16::from(b'['));
-                    name.extend(text);
-                    name.push(u16::from(b']'));
-                }
-                name
+        let name = match class {
+            Some(ClassFormation::Constructor(_, mode, binding)) => {
+                self.class_constructor_name(mode, binding)?
             }
-            key => {
-                let name = match key {
-                    Some(key) => literal_function_name(key, method)?,
-                    None => entry.map_or_else(Vec::new, |entry| entry.name.clone()),
-                };
-                self.charge_units(name.len())?;
-                name
+            Some(ClassFormation::Member(_, Some(name))) => {
+                self.string_callable_name(name, method, false)?
+            }
+            _ => {
+                let explicit = entry.map_or(&[][..], |entry| entry.name.as_slice());
+                self.callable_name(property_name, method, explicit, false)?
             }
         };
         if self.profile.has_bindings() {
@@ -247,10 +268,41 @@ impl<G: StoreGroup> Vm<'_, G> {
                         "fresh generator function prototype was rejected",
                     ));
                 }
+            } else if class_constructor.is_some() {
+                self.charge(2)?;
+                self.heap
+                    .define_function_metadata_length_first(id, name, arity)?;
             } else {
                 self.heap.define_function_metadata(id, name, arity)?;
             }
-            if self.profile.has_bindings() && constructible {
+            if let Some(companion) = class_constructor {
+                self.charge(1)?;
+                if !self.heap.define_data_property(
+                    id,
+                    &super::key_units("prototype"),
+                    &Value::Object(companion.prototype),
+                    false,
+                    false,
+                    false,
+                )? {
+                    return Err(invalid_code(
+                        "fresh class prototype descriptor was rejected",
+                    ));
+                }
+                self.charge(1)?;
+                if !self.heap.define_data_property(
+                    companion.prototype,
+                    &super::key_units("constructor"),
+                    &Value::Object(id),
+                    true,
+                    false,
+                    true,
+                )? {
+                    return Err(invalid_code(
+                        "fresh class constructor backlink was rejected",
+                    ));
+                }
+            } else if self.profile.has_bindings() && constructible {
                 self.charge(1)?;
                 let prototype = self.heap.allocate(ObjectKind::Ordinary)?;
                 self.charge(1)?;
@@ -296,9 +348,135 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
         let bytes = closure_codec::encode(&record).ok_or(Stop::Resource("capture-scopes"))?;
+        if let Some(formation) = class {
+            self.charge(1)?;
+            let change = match formation {
+                ClassFormation::Constructor(companion, ..) => {
+                    self.charge(1)?;
+                    Change::Put(class_constructor_key(id), companion.encode())
+                }
+                ClassFormation::Member(companion, _) => {
+                    Change::Put(class_member_key(id), companion.encode())
+                }
+            };
+            changes.push(change);
+        }
         changes.push(Change::Put(closure_key(id), bytes));
         self.heap.group().stage(&changes, &[])?;
         Ok((Value::Object(id), method))
+    }
+
+    fn class_constructor_name(
+        &mut self,
+        mode: &ClassName,
+        binding: Option<&str>,
+    ) -> VmResult<Vec<u16>> {
+        match mode {
+            ClassName::Binding => {
+                let name = binding.unwrap_or("");
+                self.charge_name_units(name.encode_utf16().count(), true)?;
+                Ok(name.encode_utf16().collect())
+            }
+            ClassName::Inferred(name) => {
+                self.charge_name_units(name.len(), true)?;
+                Ok(name.clone())
+            }
+            ClassName::Computed => {
+                let key = match self.object_literal_pending_key()? {
+                    Value::String(units) => {
+                        self.charge_name_units(units.len(), true)?;
+                        let Value::String(units) = self.object_literal_pending_key()? else {
+                            return Err(invalid_code("computed class name changed"));
+                        };
+                        return Ok(units.clone());
+                    }
+                    Value::Symbol(symbol) => PropertyKey::Symbol(*symbol),
+                    Value::DynamicSymbol(symbol) => PropertyKey::DynamicSymbol(*symbol),
+                    _ => return Err(invalid_code("invalid computed class name")),
+                };
+                self.callable_name(Some(&key), None, &[], true)
+            }
+        }
+    }
+
+    fn callable_name(
+        &mut self,
+        key: Option<&PropertyKey>,
+        method: Option<MethodKind>,
+        explicit: &[u16],
+        per_unit: bool,
+    ) -> VmResult<Vec<u16>> {
+        match key {
+            Some(PropertyKey::DynamicSymbol(id)) => {
+                let description = self.dynamic_symbol_description(*id)?;
+                let prefix = literal_function_name_prefix(method);
+                let width = prefix.len() + description.as_ref().map_or(0, |text| text.len() + 2);
+                self.charge_name_units(width, per_unit)?;
+                let mut name = Vec::with_capacity(width);
+                name.extend(prefix.encode_utf16());
+                if let Some(text) = description {
+                    name.push(u16::from(b'['));
+                    name.extend(text);
+                    name.push(u16::from(b']'));
+                }
+                Ok(name)
+            }
+            Some(key) => self.literal_function_name(key, method, per_unit),
+            None => {
+                self.charge_units(explicit.len())?;
+                Ok(explicit.to_vec())
+            }
+        }
+    }
+
+    fn literal_function_name(
+        &mut self,
+        key: &PropertyKey,
+        method: Option<MethodKind>,
+        per_unit: bool,
+    ) -> VmResult<Vec<u16>> {
+        match key {
+            PropertyKey::String(units) => self.string_callable_name(units, method, per_unit),
+            PropertyKey::Symbol(symbol) => {
+                let prefix = literal_function_name_prefix(method);
+                let symbol_prefix = "[Symbol.";
+                let width = prefix.len() + symbol_prefix.len() + symbol.name().len() + 1;
+                self.charge_name_units(width, per_unit)?;
+                let mut units = Vec::with_capacity(width);
+                units.extend(prefix.encode_utf16());
+                units.extend(symbol_prefix.encode_utf16());
+                units.extend(symbol.name().encode_utf16());
+                units.push(u16::from(b']'));
+                Ok(units)
+            }
+            PropertyKey::DynamicSymbol(_) => unreachable!("dynamic Symbol name has its own path"),
+        }
+    }
+
+    fn string_callable_name(
+        &mut self,
+        key: &[u16],
+        method: Option<MethodKind>,
+        per_unit: bool,
+    ) -> VmResult<Vec<u16>> {
+        let prefix = literal_function_name_prefix(method);
+        let width = prefix.len() + key.len();
+        self.charge_name_units(width, per_unit)?;
+        let mut units = Vec::with_capacity(width);
+        units.extend(prefix.encode_utf16());
+        units.extend_from_slice(key);
+        Ok(units)
+    }
+
+    fn charge_name_units(&mut self, width: usize, per_unit: bool) -> VmResult<()> {
+        if width > MAX_STRING_UNITS {
+            return Err(Stop::Resource("string-code-units"));
+        }
+        if per_unit {
+            self.charge(width as u64)
+        } else {
+            self.charge_units(width)
+        }
     }
 
     pub(super) fn restore_method_home(
@@ -324,7 +502,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             if charge_home {
                 self.charge(1)?;
             }
-            return Ok(Some(self.heap.read_method_home(id)?));
+            let home = if function.inherits_home && self.profile.supports_base_classes() {
+                self.heap.read_homed_object(id, true)?
+            } else {
+                self.heap.read_method_home(id)?
+            };
+            return Ok(Some(home));
         }
         Ok(None)
     }
@@ -336,7 +519,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         id: ObjectId,
         function: &crate::compiler::Function,
     ) -> VmResult<()> {
-        if self.profile.has_promise_methods()
+        if function.class_role.is_none()
+            && self.profile.has_promise_methods()
             && self.heap.is_constructible_guest_function(id)?
                 != (!function.is_async
                     && !function.is_generator
@@ -376,11 +560,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         self.charge(1)?;
         let closure = self.read_closure(id)?;
-        if self.profile.has_promises()
-            && (compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
-                || self.checked_kind(closure.global)? != ObjectKind::Ordinary)
-        {
-            return Err(invalid_code("persisted closure realm mismatch"));
+        if !self.profile.supports_base_classes() && self.profile.has_promises() {
+            self.validate_ordinary_closure_realm(&closure)?;
         }
         let program = self.load_closure_program(closure.code)?;
         let function = program
@@ -388,11 +569,43 @@ impl<G: StoreGroup> Vm<'_, G> {
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing function body"))?;
         self.check_guest_function_kind(id, function)?;
-        let method_home = self.restore_method_home(id, function, true)?;
-        if self.profile.has_bindings() {
+        if self.profile.supports_base_classes() && function.class_role.is_none() {
+            self.validate_ordinary_closure_realm(&closure)?;
+        }
+        let method_home = self.invocation_method_home(id, &closure, &program, function, true)?;
+        if matches!(
+            function.class_role,
+            Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
+        ) {
+            let error = self.guest_error_object(super::GuestError::TypeError)?;
+            return Err(Stop::Throw(error));
+        }
+        if self.profile.has_bindings() && function.class_role.is_none() {
             self.charge(closure.scopes.len() as u64)?;
             self.validate_closure_scopes(id, &closure, function)?;
         }
+        self.activate_function(closure, &program, method_home, id, receiver, args)
+    }
+
+    fn validate_ordinary_closure_realm(&mut self, closure: &Closure) -> VmResult<()> {
+        if compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
+            || self.checked_kind(closure.global)? != ObjectKind::Ordinary
+        {
+            return Err(invalid_code("persisted closure realm mismatch"));
+        }
+        Ok(())
+    }
+
+    fn activate_function(
+        &mut self,
+        closure: Closure,
+        program: &crate::compiler::ScriptProgram,
+        method_home: Option<ObjectId>,
+        id: ObjectId,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        let function = &program.functions()[(closure.function - 1) as usize];
         let captured_receiver = if function.is_arrow {
             Some(self.read_arrow_this(id)?)
         } else {
@@ -463,7 +676,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let caller = std::mem::replace(&mut self.frame, frame);
         self.call_depth += 1;
-        let completion = self.execute(&program, closure.function as usize);
+        let completion = self.execute(program, closure.function as usize);
         let result = match asynchronous {
             Some((_, pair)) => self.finish_async(completion, pair),
             None => completion,
@@ -525,11 +738,17 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.call_depth == MAX_CALL_DEPTH {
             return Err(Stop::Resource("call-depth"));
         }
-        if compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
-            || self.checked_kind(closure.global)? != ObjectKind::Ordinary
-        {
-            return Err(invalid_code("persisted constructor realm mismatch"));
-        }
+        let class_role = function.class_role;
+        let class_home = if class_role.is_some() {
+            self.invocation_method_home(id, &closure, &program, function, true)?
+        } else {
+            if compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
+                || self.checked_kind(closure.global)? != ObjectKind::Ordinary
+            {
+                return Err(invalid_code("persisted constructor realm mismatch"));
+            }
+            None
+        };
         self.charge(1)?;
         let prototype =
             self.get_property_with_edges(new_target, &super::key_units("prototype"), true)?;
@@ -541,7 +760,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.write_binding_prototype(receiver, &prototype)?;
         }
         let receiver = Value::Object(receiver);
-        let result = self.call_function(id, &receiver, args)?;
+        let result = match class_role {
+            Some(ClassRole::DefaultConstructor) => return Ok(receiver),
+            Some(ClassRole::ExplicitConstructor) => {
+                self.charge(1)?;
+                self.activate_function(closure, &program, class_home, id, &receiver, args)?
+            }
+            Some(ClassRole::Member) => return Err(invalid_code("constructible class member")),
+            None => self.call_function(id, &receiver, args)?,
+        };
         Ok(if matches!(result, Value::Object(_) | Value::Native(_)) {
             result
         } else {
@@ -640,30 +867,4 @@ fn literal_function_name_prefix(method: Option<MethodKind>) -> &'static str {
         Some(MethodKind::Setter) => "set ",
         _ => "",
     }
-}
-
-fn literal_function_name(key: &PropertyKey, method: Option<MethodKind>) -> VmResult<Vec<u16>> {
-    let prefix = literal_function_name_prefix(method);
-    let symbol_prefix = "[Symbol.";
-    let width = prefix.len()
-        + match key {
-            PropertyKey::String(units) => units.len(),
-            PropertyKey::Symbol(symbol) => symbol_prefix.len() + symbol.name().len() + 1,
-            PropertyKey::DynamicSymbol(_) => unreachable!("dynamic Symbol name has its own path"),
-        };
-    if width > MAX_STRING_UNITS {
-        return Err(Stop::Resource("string-code-units"));
-    }
-    let mut units = Vec::with_capacity(width);
-    units.extend(prefix.encode_utf16());
-    match key {
-        PropertyKey::String(key) => units.extend_from_slice(key),
-        PropertyKey::Symbol(symbol) => {
-            units.extend(symbol_prefix.encode_utf16());
-            units.extend(symbol.name().encode_utf16());
-            units.push(u16::from(b']'));
-        }
-        PropertyKey::DynamicSymbol(_) => unreachable!("dynamic Symbol name has its own path"),
-    }
-    Ok(units)
 }

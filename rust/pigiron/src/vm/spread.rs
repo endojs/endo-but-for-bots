@@ -31,13 +31,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         byte_offset: u32,
         end: usize,
     ) -> VmResult<()> {
-        if self.frame.spreads.len()
-            + self.frame.loops.len()
-            + self.frame.patterns.len()
-            + self.frame.protected.active.len()
-            + self.frame.object_literals.len()
-            >= 256
-        {
+        if self.private_region_count() >= 256 {
             return Err(Stop::Resource("private-regions"));
         }
         let callee = if kind != SpreadKind::Array {

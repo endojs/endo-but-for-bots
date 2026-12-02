@@ -7,8 +7,9 @@ use pigiron::{
     },
     store::{MemoryStore, NextHead, Publication, Store, StoreGroup},
     vm::{
-        create_generators_compartment, create_promise_combinators_compartment,
-        create_template_literals_compartment, create_uint8array_iteration_compartment,
+        create_base_classes_compartment, create_generators_compartment,
+        create_promise_combinators_compartment, create_template_literals_compartment,
+        create_uint8array_iteration_compartment,
     },
 };
 
@@ -27,6 +28,15 @@ fn typed_iteration_requires_its_exact_tuple_and_compartment_grant() {
         "new Uint8Array([4, 2]).values().next().value;",
         (ScriptProfile::TemplateLiterals, 30, 63),
         (ScriptProfile::Uint8ArrayIteration, 31, 127),
+    );
+}
+
+#[test]
+fn a_shared_manifest_does_not_confer_another_profiles_source_grants() {
+    check_profile_pair(
+        "function make() { return new Uint8Array([42]); } make()[0];",
+        (ScriptProfile::Uint8ArrayIteration, 31, 127),
+        (ScriptProfile::BaseClasses, 32, 255),
     );
 }
 
@@ -71,6 +81,9 @@ fn check_profile_pair(
                 }
                 ScriptProfile::Uint8ArrayIteration => {
                     create_uint8array_iteration_compartment(&mut group, compartment, &[])
+                }
+                ScriptProfile::BaseClasses => {
+                    create_base_classes_compartment(&mut group, compartment, &[])
                 }
                 other => panic!("no fixture for {other:?}"),
             }

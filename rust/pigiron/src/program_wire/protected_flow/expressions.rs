@@ -1,8 +1,8 @@
 //! Verify typed computed-name, member reference and yielded-head operands.
 
-use crate::compiler::{ExpressionOperandKind, LoopKind, Op};
+use crate::compiler::{ClassName, ExpressionOperandKind, LoopKind, Op};
 
-use super::{operand_effect, Flow, FunctionContext, Layout, Structure, WireError};
+use super::{operand_effect, Flow, FunctionContext, Layout, PrivateRole, Structure, WireError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Role {
@@ -183,14 +183,20 @@ impl Flow<'_> {
                 .is_some_and(|n| n >= width)
         };
         match op {
-            ObjectLiteralDefineComputed | ObjectLiteralMethod(_) | ObjectLiteralMakeNamed(_) => {
+            ObjectLiteralDefineComputed
+            | ObjectLiteralMethod(_)
+            | ObjectLiteralMakeNamed(_)
+            | ClassBegin {
+                name: ClassName::Computed,
+                ..
+            } => {
                 let owner = self
                     .private
                     .pop(layout.private)
                     .ok_or(WireError::ControlFlow)?
                     .1;
                 let (parent, key) = top.ok_or(WireError::ControlFlow)?;
-                if !owner.literal
+                if owner.role != PrivateRole::Literal
                     || !matches!(key.role, Role::LiteralKey { owner: begin, .. } if begin == owner.begin)
                     || key.position != owner.floor
                     || layout.operands
@@ -198,7 +204,7 @@ impl Flow<'_> {
                 {
                     return Err(WireError::ControlFlow);
                 }
-                if !matches!(op, ObjectLiteralMakeNamed(_)) {
+                if !matches!(op, ObjectLiteralMakeNamed(_) | ClassBegin { .. }) {
                     layout.expressions = parent;
                 }
                 Ok(None)
@@ -268,7 +274,7 @@ impl Flow<'_> {
                     .pop(layout.private)
                     .ok_or(WireError::ControlFlow)?
                     .1;
-                if !owner.literal
+                if owner.role != PrivateRole::Literal
                     || ordinary_floor != owner.floor
                     || layout.operands != owner.floor + 1
                 {

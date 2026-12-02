@@ -1,18 +1,23 @@
 //! Explicit logical checkpoint import validates method brands and immutable home edges.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 use crate::{
-    compiler::{ScriptProfile, ScriptProgram},
+    compiler::{ClassRole, ScriptProfile, ScriptProgram},
     store::{PointKey, Space, StoreError, StoreGroup},
-    vm::{arrow_this_key, closure_key, transfer_closure_entry, CLOSURE_PREFIX},
+    vm::{
+        arrow_this_key, class_transfer::validate_class_closure, closure_key,
+        transfer_closure_entry, CLOSURE_PREFIX,
+    },
 };
 
 use super::{
+    class_transfer::allocation_frontier,
+    classes::{class_constructor_key, class_member_key},
     compartment::CONSTRUCTOR,
     corrupt,
     method_home::{decode_method_home, method_home_key, METHOD_FUNCTION_TAG, METHOD_HOME_PREFIX},
-    object_key, Heap, ObjectId,
+    object_key, Heap, ObjectId, CONSTRUCTIBLE_CLOSURE_TAG,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,6 +31,7 @@ enum HomeKind {
 struct EntryKind {
     home: HomeKind,
     generator: bool,
+    class_role: Option<ClassRole>,
 }
 
 /// Retain only the flags needed to validate closures after the artifact pass.
@@ -51,6 +57,7 @@ impl MethodEntries {
                         HomeKind::None
                     },
                     generator: function.is_generator,
+                    class_role: function.class_role,
                 })
                 .collect(),
         );
@@ -63,6 +70,12 @@ impl MethodEntries {
         profile: ScriptProfile,
         view: &mut impl StoreGroup,
     ) -> Result<(), StoreError> {
+        let frontier = if profile.supports_base_classes() {
+            allocation_frontier(points, b"object")?
+        } else {
+            0
+        };
+        let mut class_code = BTreeMap::new();
         for (key, record) in points {
             if key.space == Space::Heap
                 && key.key.first() == Some(&1)
@@ -89,7 +102,14 @@ impl MethodEntries {
                 continue;
             }
             if let Some(suffix) = key.key.strip_prefix(CLOSURE_PREFIX) {
-                self.validate_closure(points, ObjectId::read(suffix)?, record, profile, view)?;
+                self.validate_closure(
+                    points,
+                    (ObjectId::read(suffix)?, record),
+                    profile,
+                    view,
+                    frontier,
+                    &mut class_code,
+                )?;
             }
         }
         Ok(())
@@ -98,10 +118,11 @@ impl MethodEntries {
     fn validate_closure(
         &self,
         points: &BTreeMap<PointKey, Vec<u8>>,
-        closure: ObjectId,
-        record: &[u8],
+        (closure, record): (ObjectId, &[u8]),
         profile: ScriptProfile,
         view: &mut impl StoreGroup,
+        frontier: u64,
+        class_code: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     ) -> Result<(), StoreError> {
         let (code, index) = transfer_closure_entry(record)?;
         let kind = *self
@@ -131,6 +152,28 @@ impl MethodEntries {
             }
             validate_explicit_generator_prototype(points, profile, view, closure)?;
         }
+        if profile.supports_base_classes() {
+            let constructor = matches!(
+                kind.class_role,
+                Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
+            );
+            let member = kind.class_role == Some(ClassRole::Member);
+            if points.contains_key(&class_constructor_key(closure)) != constructor
+                || points.contains_key(&class_member_key(closure)) != member
+            {
+                return Err(corrupt(
+                    "transferred class role disagrees with its companion",
+                ));
+            }
+            if let Some(role) = kind.class_role {
+                if points.contains_key(&arrow_this_key(closure))
+                    || points.contains_key(&object_key(closure, CONSTRUCTOR))
+                {
+                    return Err(corrupt("unexpected callable marker on class closure"));
+                }
+                return validate_class_closure(view, profile, closure, role, frontier, class_code);
+            }
+        }
         let record = points.get(&method_home_key(closure));
         if kind.home == HomeKind::None {
             return if record.is_none() {
@@ -141,8 +184,13 @@ impl MethodEntries {
         }
         let home =
             decode_method_home(record.ok_or_else(|| corrupt("missing transferred method home"))?)?;
+        let home_kind = points.get(&object_key(home, 1)).map(Vec::as_slice);
+        let class_arrow = profile.supports_base_classes()
+            && kind.home == HomeKind::Arrow
+            && home_kind == Some(&[CONSTRUCTIBLE_CLOSURE_TAG])
+            && points.contains_key(&class_constructor_key(home));
         if home >= closure
-            || points.get(&object_key(home, 1)).map(Vec::as_slice) != Some(&[1])
+            || home_kind != Some(&[1]) && !class_arrow
             || points.contains_key(&object_key(closure, CONSTRUCTOR))
         {
             return Err(corrupt("invalid transferred home or constructor marker"));

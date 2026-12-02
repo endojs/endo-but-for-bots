@@ -103,10 +103,28 @@ pub(crate) struct GeneratorHeader {
     pub home: CompartmentId,
     pub global: ObjectId,
     pub counts: [u32; 9],
+    pub class_count: Option<u32>,
+}
+
+/// The additional count follows the canonical predecessor header and is selected
+/// by the checkpoint lineage. Several valid async header lengths overlap.
+fn separate_class_count(bytes: &[u8], classes: bool) -> Result<(&[u8], Option<u32>), StoreError> {
+    if !classes {
+        return Ok((bytes, None));
+    }
+    let (prefix, count) = bytes
+        .split_last_chunk::<4>()
+        .ok_or_else(|| corrupt("missing frame class count"))?;
+    let count = u32_record(count)?;
+    if count > MAX_PENDING {
+        return Err(corrupt("excessive frame class count"));
+    }
+    Ok((prefix, Some(count)))
 }
 
 impl GeneratorHeader {
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn decode(bytes: &[u8], classes: bool) -> Result<Self, StoreError> {
+        let (bytes, class_count) = separate_class_count(bytes, classes)?;
         if bytes.len() != GENERATOR_HEADER_BYTES {
             return Err(corrupt("invalid generator frame header length"));
         }
@@ -124,7 +142,8 @@ impl GeneratorHeader {
             || [pending, loops, for_in, patterns, spreads, literals]
                 .iter()
                 .any(|&count| count > MAX_PENDING)
-            || pending + loops + for_in + patterns + spreads + literals > MAX_PENDING
+            || pending + loops + for_in + patterns + spreads + literals + class_count.unwrap_or(0)
+                > MAX_PENDING
         {
             return Err(corrupt("invalid generator frame counts"));
         }
@@ -136,6 +155,7 @@ impl GeneratorHeader {
             home: CompartmentId(u64_record(&bytes[48..56])?),
             global: ObjectId::read(&bytes[56..64])?,
             counts,
+            class_count,
         })
     }
 
@@ -170,6 +190,7 @@ impl GeneratorHeader {
             reference_count,
             spread_count,
             literal_count,
+            class_count: self.class_count,
         })
     }
 
@@ -181,7 +202,7 @@ impl GeneratorHeader {
         bytes.extend(header.callee.to_bytes());
         bytes.extend(header.home.0.to_be_bytes());
         bytes.extend(header.global.to_bytes());
-        for count in header.slot_counts() {
+        for count in header.slot_counts().into_iter().chain(header.class_count) {
             bytes.extend(count.to_be_bytes());
         }
         bytes
@@ -239,6 +260,8 @@ pub(crate) struct SuspendedHeader {
     pub reference_count: u32,
     pub spread_count: u32,
     pub literal_count: u32,
+    /// Present in every profile 32 frame, even with no active class.
+    pub class_count: Option<u32>,
 }
 
 /// Closure authority and indexed dimensions shared by the two suspension formats.
@@ -260,6 +283,8 @@ pub(crate) struct FrameLayout {
     pub reference_count: u32,
     pub spread_count: u32,
     pub literal_count: u32,
+    /// Present in every profile 32 frame, even with no active class.
+    pub class_count: Option<u32>,
 }
 
 impl From<SuspendedHeader> for FrameLayout {
@@ -281,6 +306,7 @@ impl From<SuspendedHeader> for FrameLayout {
             reference_count: header.reference_count,
             spread_count: header.spread_count,
             literal_count: header.literal_count,
+            class_count: header.class_count,
         }
     }
 }
@@ -513,6 +539,7 @@ impl SuspendedHeader {
             reference_count: frame.reference_count,
             spread_count: frame.spread_count,
             literal_count: frame.literal_count,
+            class_count: frame.class_count,
         }
     }
 
@@ -572,10 +599,14 @@ impl SuspendedHeader {
         if literals {
             record.extend(self.literal_count.to_be_bytes());
         }
+        if let Some(count) = self.class_count {
+            record.extend(count.to_be_bytes());
+        }
         record
     }
 
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn decode(bytes: &[u8], classes: bool) -> Result<Self, StoreError> {
+        let (bytes, class_count) = separate_class_count(bytes, classes)?;
         let protected = matches!(
             bytes.len(),
             PROTECTED_HEADER_BYTES
@@ -597,7 +628,7 @@ impl SuspendedHeader {
                 | OBJECT_LITERAL_HEADER_BYTES
         );
         let patterns = bytes.len() == PATTERN_HEADER_BYTES || has_for_in;
-        if !protected && bytes.len() != HEADER_BYTES {
+        if !protected && (classes || bytes.len() != HEADER_BYTES) {
             return Err(corrupt("invalid async frame header length"));
         }
         let pending_count = if protected {
@@ -671,6 +702,7 @@ impl SuspendedHeader {
             reference_count,
             spread_count,
             literal_count,
+            class_count,
         };
         if header.function == 0
             || header.scope_count > MAX_SCOPES
@@ -685,6 +717,7 @@ impl SuspendedHeader {
                         + for_in_count
                         + spread_count
                         + literal_count
+                        + class_count.unwrap_or(0)
                         > MAX_PENDING
             })
         {
@@ -717,7 +750,7 @@ impl SuspendedHeader {
 impl Suspended<SuspendedHeader> {
     fn changes(&self, id: ContinuationId) -> Result<Vec<Change>, StoreError> {
         let header = self.header.encode();
-        SuspendedHeader::decode(&header)?;
+        SuspendedHeader::decode(&header, self.header.class_count.is_some())?;
         self.frame_changes(id.into(), self.header.into(), header)
     }
 }
@@ -731,13 +764,13 @@ impl Suspended<FrameLayout> {
         owner: ResumeOwner,
     ) -> Result<Vec<Change>, StoreError> {
         let header = SuspendedHeader::from_frame(self.header, result, awaited, owner).encode();
-        SuspendedHeader::decode(&header)?;
+        SuspendedHeader::decode(&header, self.header.class_count.is_some())?;
         self.frame_changes(id.into(), self.header, header)
     }
 
     pub(crate) fn generator_changes(&self, id: ObjectId) -> Result<Vec<Change>, StoreError> {
         let header = GeneratorHeader::encode(self.header);
-        GeneratorHeader::decode(&header)?
+        GeneratorHeader::decode(&header, self.header.class_count.is_some())?
             .layout(self.operands.len(), self.saved_completions.len())?;
         self.frame_changes(SuspensionId::Generator(id), self.header, header)
     }
@@ -863,11 +896,13 @@ impl<G: StoreGroup> Heap<'_, G> {
         if !self.script_profile().supports_generators() {
             return Err(corrupt("generator frame requires profile 28"));
         }
+        let classes = self.script_profile().supports_base_classes();
         GeneratorHeader::decode(
             &self.required_frame_record(
                 generator_key(b"frame/", id, None),
-                GENERATOR_HEADER_BYTES,
+                GENERATOR_HEADER_BYTES + 4 * usize::from(classes),
             )?,
+            classes,
         )
     }
 
@@ -949,19 +984,21 @@ impl<G: StoreGroup> Heap<'_, G> {
         } else {
             HEADER_BYTES
         };
-        let record = self.required_frame_record(frame_key(id), size)?;
-        if record.len() != size
-            && !(size >= ITERATOR_HEADER_BYTES && record.len() == PROTECTED_HEADER_BYTES)
-            && !(size >= PATTERN_HEADER_BYTES && record.len() == ITERATOR_HEADER_BYTES)
-            && !(size >= FOR_IN_HEADER_BYTES && record.len() == PATTERN_HEADER_BYTES)
-            && !(size >= SPREAD_HEADER_BYTES && record.len() == FOR_IN_HEADER_BYTES)
-            && !(size == OBJECT_LITERAL_HEADER_BYTES && record.len() == SPREAD_HEADER_BYTES)
+        let classes = profile.supports_base_classes();
+        let record = self.required_frame_record(frame_key(id), size + 4 * usize::from(classes))?;
+        let (prefix, _) = separate_class_count(&record, classes)?;
+        if prefix.len() != size
+            && !(size >= ITERATOR_HEADER_BYTES && prefix.len() == PROTECTED_HEADER_BYTES)
+            && !(size >= PATTERN_HEADER_BYTES && prefix.len() == ITERATOR_HEADER_BYTES)
+            && !(size >= FOR_IN_HEADER_BYTES && prefix.len() == PATTERN_HEADER_BYTES)
+            && !(size >= SPREAD_HEADER_BYTES && prefix.len() == FOR_IN_HEADER_BYTES)
+            && !(size == OBJECT_LITERAL_HEADER_BYTES && prefix.len() == SPREAD_HEADER_BYTES)
         {
             return Err(corrupt(
                 "async frame header does not match checkpoint format",
             ));
         }
-        SuspendedHeader::decode(&record)
+        SuspendedHeader::decode(&record, classes)
     }
 
     pub(crate) fn continuation_scope(
@@ -1526,6 +1563,7 @@ mod tests {
                 reference_count: 0,
                 spread_count: 0,
                 literal_count: 0,
+                class_count: None,
             },
             receiver: Value::Object(global),
             scopes: vec![Some(global), None],
@@ -1539,6 +1577,45 @@ mod tests {
             object_literals: vec![],
             patterns: vec![],
             references: vec![],
+        }
+    }
+
+    #[test]
+    fn class_profile_appends_a_bounded_count_to_each_frame_header() {
+        let callee = ObjectId::from_bytes(3_u64.to_be_bytes());
+        let global = ObjectId::from_bytes(4_u64.to_be_bytes());
+        let mut header = frame(callee, global, PromiseId(7)).header;
+        header.pending_count = Some(0);
+        for literal_count in [0, 1] {
+            header.literal_count = literal_count;
+            header.class_count = None;
+            let prior_async = header.encode();
+            let prior_generator = GeneratorHeader::encode(header.into());
+            for count in [0, 1, 256 - literal_count] {
+                header.class_count = Some(count);
+                let new_async = header.encode();
+                let new_generator = GeneratorHeader::encode(header.into());
+                assert_eq!(new_async, [&prior_async[..], &count.to_be_bytes()].concat());
+                assert_eq!(
+                    new_generator,
+                    [&prior_generator[..], &count.to_be_bytes()].concat()
+                );
+                assert_eq!(new_generator.len(), 104);
+                assert_eq!(SuspendedHeader::decode(&new_async, true).unwrap(), header);
+                assert_eq!(
+                    GeneratorHeader::decode(&new_generator, true)
+                        .unwrap()
+                        .class_count,
+                    Some(count)
+                );
+                assert!(GeneratorHeader::decode(&new_generator, false).is_err());
+                assert!(GeneratorHeader::decode(&prior_generator, true).is_err());
+            }
+            header.class_count = Some(257 - literal_count);
+            assert!(SuspendedHeader::decode(&header.encode(), true).is_err());
+            assert!(
+                GeneratorHeader::decode(&GeneratorHeader::encode(header.into()), true).is_err()
+            );
         }
     }
 
@@ -1562,14 +1639,14 @@ mod tests {
             expected.extend(count.to_be_bytes());
         }
         assert_eq!(bytes, expected);
-        let decoded = GeneratorHeader::decode(&bytes).unwrap();
+        let decoded = GeneratorHeader::decode(&bytes, false).unwrap();
         assert!(decoded.layout(1, 2).is_ok());
         assert!(decoded.layout(1, 1).is_err());
         assert!(decoded.layout(0, MAX_COMPLETIONS as usize + 1).is_err());
-        assert!(GeneratorHeader::decode(&bytes[..99]).is_err());
+        assert!(GeneratorHeader::decode(&bytes[..99], false).is_err());
         let mut oversized = bytes;
         oversized[64..68].copy_from_slice(&(MAX_SCOPES + 1).to_be_bytes());
-        assert!(GeneratorHeader::decode(&oversized).is_err());
+        assert!(GeneratorHeader::decode(&oversized, false).is_err());
 
         let Change::Put(key, delegate) =
             generator_delegate_change(object, &Value::Object(global), &Value::Number(-0.0))
@@ -1625,10 +1702,13 @@ mod tests {
             &header[105..],
             &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
         );
-        assert_eq!(SuspendedHeader::decode(&header).unwrap(), frame.header);
+        assert_eq!(
+            SuspendedHeader::decode(&header, false).unwrap(),
+            frame.header
+        );
         let mut invalid = header;
         invalid[120] = 0;
-        assert!(SuspendedHeader::decode(&invalid).is_err());
+        assert!(SuspendedHeader::decode(&invalid, false).is_err());
 
         let slot = [0, 0, 0x12, 0x34, 1, 2, 3, 4, 5, 6, 7, 8];
         let changes = frame.changes(id).unwrap();
@@ -1665,7 +1745,10 @@ mod tests {
                 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, // counts
             ]
         );
-        assert_eq!(SuspendedHeader::decode(&header).unwrap(), frame.header);
+        assert_eq!(
+            SuspendedHeader::decode(&header, false).unwrap(),
+            frame.header
+        );
 
         let changes = frame.changes(id).unwrap();
         assert_eq!(
@@ -1703,15 +1786,15 @@ mod tests {
         for offset in [0, 1, 100] {
             let mut truncated = frame.header.encode();
             truncated.truncate(offset);
-            assert!(SuspendedHeader::decode(&truncated).is_err());
+            assert!(SuspendedHeader::decode(&truncated, false).is_err());
         }
         let mut trailing = frame.header.encode();
         trailing.push(0);
-        assert!(SuspendedHeader::decode(&trailing).is_err());
+        assert!(SuspendedHeader::decode(&trailing, false).is_err());
         for (offset, byte) in [(35, 0), (71, 0), (80, 2), (89, 1), (93, 1), (97, 1)] {
             let mut malformed = frame.header.encode();
             malformed[offset] = byte;
-            assert!(SuspendedHeader::decode(&malformed).is_err());
+            assert!(SuspendedHeader::decode(&malformed, false).is_err());
         }
 
         for bytes in [

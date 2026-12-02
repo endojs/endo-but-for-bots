@@ -52,6 +52,7 @@ pub enum ScriptProfile {
     PromiseCombinators = 29,
     TemplateLiterals = 30,
     Uint8ArrayIteration = 31,
+    BaseClasses = 32,
 }
 
 impl ScriptProfile {
@@ -175,6 +176,10 @@ impl ScriptProfile {
         self.includes(Self::Uint8ArrayIteration)
     }
 
+    pub const fn supports_base_classes(self) -> bool {
+        self.includes(Self::BaseClasses)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_uint8array_iteration() {
             crate::realm_manifest::RealmManifest::V15
@@ -242,6 +247,7 @@ impl ScriptProfile {
             Self::PromiseCombinators => "pigiron-script-work-29",
             Self::TemplateLiterals => "pigiron-script-work-30",
             Self::Uint8ArrayIteration => "pigiron-script-work-31",
+            Self::BaseClasses => "pigiron-script-work-32",
         }
     }
 }
@@ -276,6 +282,8 @@ pub enum CompileError {
     },
     /// An early error in a recognized method or Super production.
     ObjectMethodSyntax,
+    /// An early error proved by the public base class grammar.
+    ClassSyntax,
     GeneratorSyntax,
     Unsupported,
     SourceLimit,
@@ -385,6 +393,20 @@ pub enum MethodKind {
     Setter,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassRole {
+    ExplicitConstructor,
+    DefaultConstructor,
+    Member,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClassName {
+    Binding,
+    Inferred(Vec<u16>),
+    Computed,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     TemplateToString,
@@ -487,6 +509,19 @@ pub enum Op {
     SuperGet(u8),
     SuperFinish(u8),
     SuperHeadBegin,
+    ClassBegin {
+        end: u32,
+        constructor: u32,
+        binding: Option<String>,
+        name: ClassName,
+    },
+    ClassKey,
+    ClassMethod {
+        function: u32,
+        is_static: bool,
+        key: Option<Vec<u16>>,
+    },
+    ClassEnd,
     Nop,
 }
 
@@ -508,6 +543,7 @@ pub struct Function {
     pub has_self_binding: bool,
     pub method: Option<MethodKind>,
     pub inherits_home: bool,
+    pub class_role: Option<ClassRole>,
     pub ops: Vec<Op>,
 }
 
@@ -529,6 +565,7 @@ pub struct AwaitSite {
     pub active_patterns: Vec<ActivePattern>,
     pub active_spreads: Vec<ActiveSpread>,
     pub active_object_literals: Vec<ActiveObjectLiteral>,
+    pub active_classes: Vec<ActiveClass>,
     pub expression_operands: Vec<(usize, ExpressionOperandKind)>,
     /// Outstanding private resolves in oldest-first order.
     pub binding_references: Vec<BindingReference>,
@@ -558,6 +595,7 @@ pub(crate) struct SuspensionMap {
     pub(crate) loop_layouts: BTreeMap<usize, (Option<usize>, ActiveLoop)>,
     pub(crate) expression_layouts: BTreeMap<usize, Vec<(usize, ExpressionOperandKind)>>,
     pub(crate) object_literal_layouts: BTreeMap<usize, Vec<ActiveObjectLiteral>>,
+    pub(crate) class_layouts: BTreeMap<usize, Vec<ActiveClass>>,
     pub(crate) spread_layouts: BTreeMap<usize, Vec<ActiveSpread>>,
     pub(crate) binding_layouts: BTreeMap<usize, BindingSuspension>,
     pub(crate) string_layouts: BTreeMap<usize, Vec<usize>>,
@@ -608,6 +646,11 @@ impl SuspensionMap {
                 .unwrap_or_default(),
             active_object_literals: self
                 .object_literal_layouts
+                .get(&site.op_index)
+                .cloned()
+                .unwrap_or_default(),
+            active_classes: self
+                .class_layouts
                 .get(&site.op_index)
                 .cloned()
                 .unwrap_or_default(),
@@ -792,6 +835,29 @@ impl ScriptProgram {
             .get(function)?
             .object_literal_offsets
             .get(&begin)
+            .copied()
+    }
+
+    pub fn class_site_offset(&self, function: usize, index: usize) -> Option<u32> {
+        self.protected
+            .get(function)?
+            .class_offsets
+            .get(&index)
+            .copied()
+    }
+
+    pub fn class_site_at_offset(&self, function: u32, byte_offset: u32) -> Option<(usize, &Op)> {
+        let offsets = self.template_offsets.get(function as usize)?;
+        let index = offsets.binary_search(&byte_offset).ok()?;
+        self.class_site_offset(function as usize, index)?;
+        Some((index, self.function_ops(function)?.get(index)?))
+    }
+
+    pub fn class_method_owner(&self, function: usize, method: usize) -> Option<usize> {
+        self.protected
+            .get(function)?
+            .class_method_owners
+            .get(&method)
             .copied()
     }
 

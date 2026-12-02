@@ -65,7 +65,7 @@ pub(crate) fn validate_transfer(
         let record = points
             .get(&frame_key)
             .ok_or_else(|| corrupt("missing transferred generator frame"))?;
-        let header = GeneratorHeader::decode(record)?;
+        let header = GeneratorHeader::decode(record, profile.supports_base_classes())?;
         validate_admission(points, view, &header)?;
         let delegated = validate_generator_frame(view, profile, id, status, &mut code_cache)?;
 

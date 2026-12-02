@@ -7,18 +7,20 @@ use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 
 use super::{
     lexer::{DirectiveToken, Lexeme, TemplateToken, Token},
-    Binary, Binding, BindingMode,
+    Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
-        self, ArrowSyntax, BindingSyntax, BitwiseSyntax, CoalescingSyntax, ExponentiationSyntax,
-        GeneratorSyntax, ObjectMethodSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax,
-        Unsupported,
+        self, ArrowSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax, CoalescingSyntax,
+        ExponentiationSyntax, GeneratorSyntax, ObjectMethodSyntax, SourceLimit, SwitchSyntax,
+        Syntax, TemplateSyntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
     MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
 };
 
+mod class;
 mod pattern;
+use class::ClassDefinition;
 use pattern::{Formals, Pattern, PatternLoop};
 
 type Parsed<T> = Result<T, CompileError>;
@@ -60,8 +62,10 @@ enum Form {
     Coalesce(Box<Expr>, Box<Expr>),
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign(Option<Binary>, Box<Expr>, Box<Expr>),
+    LogicalAssign(LogicalAssignment, Box<Expr>, Box<Expr>),
     Sequence(Box<Expr>, Box<Expr>),
     Object(Vec<ObjectProperty>),
+    Class(ClassDefinition),
     Array(Vec<ListItem>),
 }
 
@@ -160,7 +164,14 @@ enum Infix {
     Logical(bool),
     Coalesce,
     Assign(Option<Binary>),
+    LogicalAssign(LogicalAssignment),
     Sequence,
+}
+
+enum LogicalAssignment {
+    And,
+    Or,
+    Nullish,
 }
 
 #[derive(Clone, Copy)]
@@ -180,6 +191,7 @@ enum FunctionKind {
     NonSimpleArrow,
     Method(MethodKind),
     NonSimpleMethod(MethodKind),
+    ClassConstructor { entry: u32, simple: bool },
 }
 
 impl FunctionKind {
@@ -206,6 +218,7 @@ enum FunctionFlavor {
 struct ListDeclarations {
     bindings: Vec<Binding>,
     lexicals: BTreeSet<String>,
+    classes: BTreeSet<String>,
     functions: BTreeSet<String>,
     hoisted: Vec<Op>,
     body_functions: BTreeMap<String, u32>,
@@ -403,6 +416,9 @@ impl Parser {
             return Err(Syntax);
         }
         if let Scope::Function(parameters, kind) = scope {
+            if !parameters.is_disjoint(&declarations.classes) {
+                return Err(ClassSyntax);
+            }
             if !parameters.is_disjoint(&declarations.lexicals) {
                 return Err(if kind.is_arrow() {
                     ArrowSyntax
@@ -417,6 +433,9 @@ impl Parser {
             }
         }
         if let Scope::Catch(parameter) = scope {
+            if declarations.classes.contains(parameter) {
+                return Err(ClassSyntax);
+            }
             if declarations.lexicals.contains(parameter)
                 || declarations.functions.contains(parameter)
             {
@@ -424,6 +443,9 @@ impl Parser {
             }
         }
         if let Scope::PatternCatch(names) = scope {
+            if !declarations.classes.is_disjoint(names) {
+                return Err(ClassSyntax);
+            }
             if !declarations.lexicals.is_disjoint(names)
                 || !declarations.functions.is_disjoint(names)
                 || self.vars[var_start..]
@@ -474,6 +496,7 @@ impl Parser {
                 FunctionKind::NonSimpleOrdinary
                     | FunctionKind::NonSimpleArrow
                     | FunctionKind::NonSimpleMethod(_)
+                    | FunctionKind::ClassConstructor { simple: false, .. }
             )
         );
         let duplicate_name_error = if in_clause { SwitchSyntax } else { Syntax };
@@ -488,9 +511,27 @@ impl Parser {
                 self.declarations(
                     &mut declarations.bindings,
                     &mut declarations.lexicals,
+                    Some(&declarations.classes),
                     duplicate_name_error.clone(),
                 )?;
                 self.semicolon()?;
+                true
+            } else if self.profile.supports_base_classes() && self.eat("class") {
+                let name = self.class_binding()?;
+                if !declarations.lexicals.insert(name.clone())
+                    || declarations.functions.contains(&name)
+                {
+                    return Err(ClassSyntax);
+                }
+                declarations.classes.insert(name.clone());
+                declarations.bindings.push(Binding {
+                    name: name.clone(),
+                    mutable: true,
+                });
+                let class = self.nested(|parser| parser.class_definition(Some(name.clone())))?;
+                self.lower(class);
+                self.ops.push(Op::Initialize(name));
+                self.ops.push(Op::Pop);
                 true
             } else if self.is("function") || self.profile.has_async() && self.async_function() {
                 let is_async = self.eat("async");
@@ -498,7 +539,11 @@ impl Parser {
                 let flavor = self.function_flavor(is_async)?;
                 let name = self.binding_name()?;
                 if declarations.lexicals.contains(&name) {
-                    return Err(duplicate_name_error);
+                    return Err(if declarations.classes.contains(&name) {
+                        ClassSyntax
+                    } else {
+                        duplicate_name_error
+                    });
                 }
                 let body_function = self.profile.has_bindings()
                     && matches!(scope, Scope::Script | Scope::Function(..));
@@ -575,6 +620,12 @@ impl Parser {
         start: usize,
         error: CompileError,
     ) -> Parsed<()> {
+        if self.vars[start..]
+            .iter()
+            .any(|name| declarations.classes.contains(name))
+        {
+            return Err(ClassSyntax);
+        }
         if self.vars[start..].iter().any(|name| {
             declarations.lexicals.contains(name)
                 || (declarations.functions.contains(name)
@@ -596,8 +647,8 @@ impl Parser {
                 let name = self.binding_name()?;
                 self.vars.push(name.clone());
                 if self.eat("=") {
-                    let expression = self.expression(2)?;
-                    self.infer_function_name(&expression, name.encode_utf16());
+                    let mut expression = self.expression(2)?;
+                    self.infer_definition_name(&mut expression, name.encode_utf16());
                     self.lower(expression);
                     self.ops.push(Op::Store(name));
                     self.ops.push(Op::Pop);
@@ -628,7 +679,8 @@ impl Parser {
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)
             | Op::SpreadBegin(_, target)
-            | Op::ObjectLiteralBegin(target) = op
+            | Op::ObjectLiteralBegin(target)
+            | Op::ClassBegin { end: target, .. } = op
             {
                 if *target != BREAK_TARGET && (*target as usize) >= offset {
                     *target += count;
@@ -790,6 +842,8 @@ impl Parser {
             let test_reachable = reachable || self.has_transfer(continue_to);
             if test_reachable {
                 self.transfer_destination(continue_to, TransferKind::Continue);
+            }
+            if test_reachable || self.profile.supports_base_classes() {
                 self.lower(condition);
                 self.ops.push(Op::JumpIfTrue(start));
             }
@@ -845,6 +899,9 @@ impl Parser {
         .any(|keyword| self.is(keyword))
         {
             return Err(Syntax);
+        }
+        if self.profile.supports_base_classes() && self.is("class") {
+            return Err(ClassSyntax);
         }
         if ["var", "class", "try", "throw", "debugger"]
             .iter()
@@ -1058,7 +1115,7 @@ impl Parser {
             }
             if lexical {
                 let enter_at = self.enter_scope(Vec::new());
-                self.declarations(&mut bindings, &mut lexical_names, Syntax)?;
+                self.declarations(&mut bindings, &mut lexical_names, None, Syntax)?;
                 self.set_scope_bindings(enter_at, bindings.clone());
             } else if !self.is(";") {
                 if self.is("var") {
@@ -1139,6 +1196,7 @@ impl Parser {
                             }
                             Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
+                            Form::Class(_) if !for_in => return Err(ClassSyntax),
                             Form::Template(..) => return Err(TemplateSyntax),
                             Form::Binary(Binary::Exponentiate, ..) if !for_in => {
                                 return Err(ExponentiationSyntax)
@@ -1234,6 +1292,11 @@ impl Parser {
                 self.ops.push(Op::Pop);
             }
             self.ops.push(Op::Jump(start));
+        } else if self.profile.supports_base_classes() {
+            if let Some(update) = update {
+                self.lower(update);
+                self.ops.push(Op::Pop);
+            }
         }
         self.patch(exit);
         self.patch_breaks(body);
@@ -1370,8 +1433,8 @@ impl Parser {
                 self.vars.extend(names);
             }
             match (pattern, initializer) {
-                (Pattern::Name(name), Some(initializer)) => {
-                    self.infer_function_name(&initializer, name.encode_utf16());
+                (Pattern::Name(name), Some(mut initializer)) => {
+                    self.infer_definition_name(&mut initializer, name.encode_utf16());
                     self.lower(initializer);
                     self.ops.push(if lexical {
                         Op::Initialize(name)
@@ -1630,7 +1693,7 @@ impl Parser {
             self.yield_allowed = enclosing_yield;
             self.formal_yield_forbidden = enclosing_formal_yield;
             self.expect("{")?;
-            return self.patterned_function(formals, flavor, false, false, None);
+            return self.patterned_function(formals, flavor, false, false, None, None);
         }
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
@@ -1663,6 +1726,24 @@ impl Parser {
         )
     }
 
+    fn reserve_function(&mut self, class_role: Option<ClassRole>) -> u32 {
+        self.tables.push(Protection::default());
+        self.functions.push(Function {
+            name: Vec::new(),
+            parameters: Vec::new(),
+            formals: None,
+            ops: Vec::new(),
+            is_async: false,
+            is_generator: false,
+            is_arrow: false,
+            has_self_binding: false,
+            method: None,
+            inherits_home: false,
+            class_role,
+        });
+        self.functions.len() as u32
+    }
+
     fn function_body(
         &mut self,
         parameters: Vec<String>,
@@ -1677,20 +1758,11 @@ impl Parser {
         let is_arrow = kind.is_arrow();
         let method = kind.method();
         let inherits_home = is_arrow && self.super_allowed;
-        let index = self.functions.len();
-        self.tables.push(Protection::default());
-        self.functions.push(Function {
-            name: Vec::new(),
-            parameters: Vec::new(),
-            formals: None,
-            ops: Vec::new(),
-            is_async,
-            is_generator,
-            is_arrow,
-            has_self_binding: false,
-            method,
-            inherits_home,
-        });
+        let (index, class_role) = if let FunctionKind::ClassConstructor { entry, .. } = kind {
+            (entry, Some(ClassRole::ExplicitConstructor))
+        } else {
+            (self.reserve_function(None), None)
+        };
         let enclosing_in = self.in_allowed;
         self.in_allowed = !concise || enclosing_in;
         let enclosing_vars = mem::take(&mut self.vars);
@@ -1700,8 +1772,10 @@ impl Parser {
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         let enclosing_new_target = self.new_target_allowed;
         self.new_target_allowed |= !is_arrow;
-        let enclosing_super =
-            mem::replace(&mut self.super_allowed, method.is_some() || inherits_home);
+        let enclosing_super = mem::replace(
+            &mut self.super_allowed,
+            method.is_some() || inherits_home || class_role.is_some(),
+        );
         let enclosing_ops = mem::take(&mut self.ops);
         let enclosing_protected = mem::take(&mut self.protected);
         let enclosing_loop_depth = mem::take(&mut self.loop_depth);
@@ -1731,9 +1805,9 @@ impl Parser {
             self.ops.push(Op::Undefined);
             self.ops.push(Op::ReturnFunction);
         }
-        self.finish_protected(index + 1);
+        self.finish_protected(index as usize);
         self.protected = enclosing_protected;
-        self.functions[index] = Function {
+        self.functions[(index - 1) as usize] = Function {
             name: Vec::new(),
             parameters,
             formals,
@@ -1744,8 +1818,9 @@ impl Parser {
             has_self_binding: false,
             method,
             inherits_home,
+            class_role,
         };
-        Ok(index as u32 + 1)
+        Ok(index)
     }
 
     fn concise_arrow_body(&mut self) -> Parsed<bool> {
@@ -1768,9 +1843,13 @@ impl Parser {
         }
     }
 
-    fn infer_function_name(&mut self, expression: &Expr, name: impl Iterator<Item = u16>) {
-        if let Form::Literal(Op::MakeFunction(index)) = &expression.form {
-            self.name_function(*index, name);
+    fn infer_definition_name(&mut self, expression: &mut Expr, name: impl Iterator<Item = u16>) {
+        match &mut expression.form {
+            Form::Literal(Op::MakeFunction(index)) => self.name_function(*index, name),
+            Form::Class(class) if class.binding.is_none() => {
+                class.infer_name(ClassName::Inferred(name.collect()));
+            }
+            _ => {}
         }
     }
 
@@ -1785,8 +1864,16 @@ impl Parser {
         &mut self,
         bindings: &mut Vec<Binding>,
         names: &mut BTreeSet<String>,
+        class_names: Option<&BTreeSet<String>>,
         duplicate_name_error: CompileError,
     ) -> Parsed<()> {
+        let conflict = |name: &str| {
+            if class_names.is_some_and(|classes| classes.contains(name)) {
+                ClassSyntax
+            } else {
+                duplicate_name_error.clone()
+            }
+        };
         let mutable = self.eat("let");
         if !mutable {
             self.expect("const")?;
@@ -1796,7 +1883,7 @@ impl Parser {
                 let pattern = self.binding_pattern()?;
                 for name in pattern.bound_names() {
                     if !names.insert(name.clone()) {
-                        return Err(duplicate_name_error);
+                        return Err(conflict(&name));
                     }
                     bindings.push(Binding { name, mutable });
                 }
@@ -1808,11 +1895,11 @@ impl Parser {
             }
             let name = self.binding_name()?;
             if !names.insert(name.clone()) {
-                return Err(duplicate_name_error);
+                return Err(conflict(&name));
             }
             if self.eat("=") {
-                let initializer = self.expression(2)?;
-                self.infer_function_name(&initializer, name.encode_utf16());
+                let mut initializer = self.expression(2)?;
+                self.infer_definition_name(&mut initializer, name.encode_utf16());
                 self.lower(initializer);
             } else if self.is("in") || self.is("of") {
                 return Err(Unsupported);
@@ -2131,6 +2218,7 @@ impl Parser {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
             Form::Member(_, _) | Form::SuperMember(_) => (),
+            Form::Class(_) => return Err(ClassSyntax),
             Form::Template(..) => return Err(TemplateSyntax),
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
@@ -2203,8 +2291,9 @@ impl Parser {
             self.formal_await_forbidden = enclosing_formal_await;
             self.formal_yield_forbidden = enclosing_formal_yield;
             let concise = !self.eat("{");
-            let index = self
-                .nested(|parser| parser.patterned_function(formals, flavor, true, concise, None))?;
+            let index = self.nested(|parser| {
+                parser.patterned_function(formals, flavor, true, concise, None, None)
+            })?;
             return Expr::new(Form::Literal(Op::MakeFunction(index)), 0);
         }
         let mut parameters = Vec::new();
@@ -2414,11 +2503,12 @@ impl Parser {
             if exponentiation && left.is_ungrouped_unary() {
                 return Err(ExponentiationSyntax);
             }
-            let assignment = matches!(operator, Infix::Assign(_));
+            let assignment = matches!(operator, Infix::Assign(_) | Infix::LogicalAssign(_));
             if assignment {
                 match &left.form {
                     Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
                     Form::Member(_, _) | Form::SuperMember(_) => (),
+                    Form::Class(_) => return Err(ClassSyntax),
                     Form::Template(..) => return Err(TemplateSyntax),
                     _ if matches!(operator, Infix::Assign(Some(Binary::Exponentiate))) => {
                         return Err(ExponentiationSyntax);
@@ -2433,6 +2523,9 @@ impl Parser {
                     _ => return Err(Syntax),
                 }
             }
+            if matches!(operator, Infix::LogicalAssign(_)) && !matches!(left.form, Form::Name(_)) {
+                return Err(Unsupported);
+            }
             let right_associative = exponentiation || assignment;
             // Coalescing binds at the short-circuit level, but its right
             // operand begins at the bitwise-OR level.
@@ -2446,9 +2539,15 @@ impl Parser {
             } else {
                 precedence + u8::from(!right_associative)
             };
-            let right = self.expression(right_minimum)?;
-            if let (Infix::Assign(None), Form::Name(name)) = (&operator, &left.form) {
-                self.infer_function_name(&right, name.encode_utf16());
+            let mut right = self.expression(right_minimum)?;
+            if let (Infix::Assign(None) | Infix::LogicalAssign(_), Form::Name(name)) =
+                (&operator, &left.form)
+            {
+                // A grouped assignment target is not an IdentifierRef. Preserve
+                // the inherited function encoding for historical profiles.
+                if !left.grouped || !self.profile.supports_base_classes() {
+                    self.infer_definition_name(&mut right, name.encode_utf16());
+                }
             }
             let depth = left.depth.max(right.depth);
             let left_box = Box::new(left);
@@ -2458,6 +2557,7 @@ impl Parser {
                 Infix::Logical(op) => Form::Logical(op, left_box, right_box),
                 Infix::Coalesce => Form::Coalesce(left_box, right_box),
                 Infix::Assign(op) => Form::Assign(op, left_box, right_box),
+                Infix::LogicalAssign(op) => Form::LogicalAssign(op, left_box, right_box),
                 Infix::Sequence => Form::Sequence(left_box, right_box),
             };
             left = Expr::new(form, depth)?;
@@ -2504,6 +2604,15 @@ impl Parser {
         Some(match *text {
             "," => (Infix::Sequence, 1),
             "=" => (Infix::Assign(None), 2),
+            "&&=" if self.profile.supports_base_classes() => {
+                (Infix::LogicalAssign(LogicalAssignment::And), 2)
+            }
+            "||=" if self.profile.supports_base_classes() => {
+                (Infix::LogicalAssign(LogicalAssignment::Or), 2)
+            }
+            "??=" if self.profile.supports_base_classes() => {
+                (Infix::LogicalAssign(LogicalAssignment::Nullish), 2)
+            }
             "+=" => (Infix::Assign(Some(Add)), 2),
             "-=" => (Infix::Assign(Some(Subtract)), 2),
             "*=" => (Infix::Assign(Some(Multiply)), 2),
@@ -2666,7 +2775,17 @@ impl Parser {
                         let depth = operand.depth;
                         return Expr::new(Form::Await(Box::new(operand)), depth);
                     }
-                    "class" if !escaped => return Err(Unsupported),
+                    "class" if !escaped => {
+                        if !self.profile.supports_base_classes() {
+                            return Err(Unsupported);
+                        }
+                        let binding = if self.is("{") || self.is("extends") {
+                            None
+                        } else {
+                            Some(self.class_binding()?)
+                        };
+                        return self.class_definition(binding);
+                    }
                     "import" if !escaped && self.is("(") => return Err(Unsupported),
                     "async"
                         if !escaped
@@ -3012,7 +3131,7 @@ impl Parser {
             let (method, flavor) =
                 prefix.unwrap_or((MethodKind::Ordinary, FunctionFlavor::Ordinary));
             self.expect("(")?;
-            let index = self.nested(|parser| parser.object_method(method, flavor))?;
+            let index = self.nested(|parser| parser.method_definition(method, flavor, None))?;
             return Ok(ObjectProperty::Method(key.key_expression()?, index));
         }
         if self.eat(":") {
@@ -3032,8 +3151,8 @@ impl Parser {
                     Ok(ObjectProperty::Prototype(self.expression_with_in(2)?))
                 }
                 LiteralName::Static(key) => {
-                    let value = self.expression_with_in(2)?;
-                    self.infer_function_name(&value, key.iter().copied());
+                    let mut value = self.expression_with_in(2)?;
+                    self.infer_definition_name(&mut value, key.iter().copied());
                     Ok(ObjectProperty::Data(key, value))
                 }
                 LiteralName::Computed(key) => Ok(ObjectProperty::ComputedData(
@@ -3063,7 +3182,12 @@ impl Parser {
         Err(Syntax)
     }
 
-    fn object_method(&mut self, method: MethodKind, flavor: FunctionFlavor) -> Parsed<u32> {
+    fn method_definition(
+        &mut self,
+        method: MethodKind,
+        flavor: FunctionFlavor,
+        constructor: Option<u32>,
+    ) -> Parsed<u32> {
         let is_async = flavor == FunctionFlavor::Async;
         let enclosing_yield =
             mem::replace(&mut self.yield_allowed, flavor == FunctionFlavor::Generator);
@@ -3082,7 +3206,7 @@ impl Parser {
         self.new_target_allowed = enclosing_new_target;
         let formals = formals?;
         self.expect("{")?;
-        self.patterned_function(formals, flavor, false, false, Some(method))
+        self.patterned_function(formals, flavor, false, false, Some(method), constructor)
     }
 
     fn jump(&mut self, op: Op) -> usize {
@@ -3102,7 +3226,8 @@ impl Parser {
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)
             | Op::SpreadBegin(_, target)
-            | Op::ObjectLiteralBegin(target) => *target = next,
+            | Op::ObjectLiteralBegin(target)
+            | Op::ClassBegin { end: target, .. } => *target = next,
             _ => unreachable!("only branches have targets"),
         }
     }
@@ -3314,12 +3439,32 @@ impl Parser {
                 }
                 _ => unreachable!("assignment target was checked"),
             },
+            Form::LogicalAssign(operator, target, value) => {
+                let Form::Name(name) = target.form else {
+                    unreachable!("logical assignment target was checked");
+                };
+                self.ops.push(Op::Load(name.clone()));
+                let test = match operator {
+                    LogicalAssignment::And => Op::JumpIfFalse(0),
+                    LogicalAssignment::Or => Op::JumpIfTrue(0),
+                    LogicalAssignment::Nullish => Op::JumpIfNotNullish(0),
+                };
+                if !matches!(operator, LogicalAssignment::Nullish) {
+                    self.ops.push(Op::Dup);
+                }
+                let short_circuit = self.jump(test);
+                self.ops.push(Op::Pop);
+                self.lower(*value);
+                self.ops.push(Op::Store(name));
+                self.patch(short_circuit);
+            }
             Form::Sequence(left, right) => {
                 self.lower(*left);
                 self.ops.push(Op::Pop);
                 self.lower(*right);
             }
             Form::Object(properties) => self.lower_object(properties),
+            Form::Class(class) => self.lower_class(class),
             Form::Array(elements) => self.lower_list(SpreadKind::Array, elements),
         }
     }
@@ -3355,6 +3500,10 @@ impl Parser {
                             self.ops.push(Op::MakeFunction(index));
                         }
                     } else {
+                        let mut value = value;
+                        if let Form::Class(class) = &mut value.form {
+                            class.infer_name(ClassName::Computed);
+                        }
                         self.lower(value);
                     }
                     self.ops.push(Op::ObjectLiteralDefineComputed);

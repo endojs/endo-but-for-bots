@@ -167,6 +167,8 @@ pub const PROMISE_COMBINATORS_FORMAT: &str = "29";
 pub const TEMPLATE_LITERALS_FORMAT: &str = "30";
 /// Checkpoint format for Uint8Array iteration.
 pub const UINT8ARRAY_ITERATION_FORMAT: &str = "31";
+/// Checkpoint format for public base classes.
+pub const BASE_CLASSES_FORMAT: &str = "32";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -189,6 +191,8 @@ pub const PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "29+consu
 pub const TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "30+consumer-invoke-1";
 /// Uint8Array iteration with retained consumer invocation.
 pub const UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "31+consumer-invoke-1";
+/// public base classes with retained consumer invocation.
+pub const BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "32+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -211,6 +215,8 @@ pub(crate) const TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-30+consumer-invoke-1";
 pub(crate) const UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-31+consumer-invoke-1";
+pub(crate) const BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-32+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -275,6 +281,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: UINT8ARRAY_ITERATION_FORMAT,
             schedule: UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
         },
+        BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: BASE_CLASSES_FORMAT,
+            schedule: BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -321,6 +332,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(PROMISE_COMBINATORS_FORMAT) => PROMISE_COMBINATORS_FORMAT,
         Some(TEMPLATE_LITERALS_FORMAT) => TEMPLATE_LITERALS_FORMAT,
         Some(UINT8ARRAY_ITERATION_FORMAT) => UINT8ARRAY_ITERATION_FORMAT,
+        Some(BASE_CLASSES_FORMAT) => BASE_CLASSES_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -556,6 +568,10 @@ pub trait StoreGroup {
     fn enable_uint8array_iteration_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select public base classes at a fresh administrative safe point.
+    fn enable_base_classes_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -637,6 +653,10 @@ pub trait StoreGroup {
     fn enable_uint8array_iteration_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select public base classes and retained consumer invocation on a fresh group.
+    fn enable_base_classes_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

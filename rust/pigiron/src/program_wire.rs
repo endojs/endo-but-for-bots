@@ -95,6 +95,8 @@ mod bitwise_tests;
 #[cfg(test)]
 mod boxed_scalar_tests;
 #[cfg(test)]
+mod classes32_tests;
+#[cfg(test)]
 mod coalescing_tests;
 #[cfg(test)]
 mod durable_set_tests;
@@ -120,19 +122,19 @@ mod template_literal_tests;
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
 use crate::compiler::{
-    compile_script_for_profile, strict_binding_name, strict_reference_name, BindingMode,
+    compile_script_for_profile, strict_binding_name, strict_reference_name, BindingMode, ClassRole,
     CompileError, FormalLayout, Function, MethodKind, Op, ScriptProgram,
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
-    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT,
-    COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
-    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+    AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BASE_CLASSES_FORMAT,
+    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
+    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT,
+    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT,
+    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT,
+    PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -165,6 +167,7 @@ const GENERATORS_HEADER: [u8; 12] = [1, 0, 28, 0, 1, 0, 0, 0, 255, 255, 255, 15]
 const PROMISE_COMBINATORS_HEADER: [u8; 12] = [1, 0, 29, 0, 1, 0, 0, 0, 255, 255, 255, 31];
 const TEMPLATE_LITERALS_HEADER: [u8; 12] = [1, 0, 30, 0, 1, 0, 0, 0, 255, 255, 255, 63];
 const UINT8ARRAY_ITERATION_HEADER: [u8; 12] = [1, 0, 31, 0, 1, 0, 0, 0, 255, 255, 255, 127];
+const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -183,6 +186,76 @@ const ACCESSOR_SHIFT: u16 = 7;
 const ACCESSOR_FLAGS: u16 = 3 << ACCESSOR_SHIFT;
 const INHERITS_HOME_FLAG: u16 = 1 << 9;
 const GENERATOR_FLAG: u16 = 1 << 10;
+
+const EXPLICIT_CONSTRUCTOR_FLAG: u16 = 1 << 11;
+const DEFAULT_CONSTRUCTOR_FLAG: u16 = 1 << 12;
+const CLASS_MEMBER_FLAG: u16 = 1 << 13;
+const CLASS_FLAGS: u16 = EXPLICIT_CONSTRUCTOR_FLAG | DEFAULT_CONSTRUCTOR_FLAG | CLASS_MEMBER_FLAG;
+const DEFAULT_CONSTRUCTOR_BODY: [u8; 15] = [0x3e, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x31];
+
+fn class_flag(role: Option<ClassRole>) -> u16 {
+    match role {
+        None => 0,
+        Some(ClassRole::ExplicitConstructor) => EXPLICIT_CONSTRUCTOR_FLAG,
+        Some(ClassRole::DefaultConstructor) => DEFAULT_CONSTRUCTOR_FLAG,
+        Some(ClassRole::Member) => CLASS_MEMBER_FLAG,
+    }
+}
+
+fn decode_class_flags(flags: u16, has_name: bool) -> Result<Option<ClassRole>, WireError> {
+    let role = match flags & CLASS_FLAGS {
+        0 => return Ok(None),
+        EXPLICIT_CONSTRUCTOR_FLAG
+            if flags
+                & !(EXPLICIT_CONSTRUCTOR_FLAG | FORMALS_FLAG | EXPRESSIONS_FLAG | REST_FLAG)
+                == 0 =>
+        {
+            ClassRole::ExplicitConstructor
+        }
+        DEFAULT_CONSTRUCTOR_FLAG if flags == DEFAULT_CONSTRUCTOR_FLAG => {
+            ClassRole::DefaultConstructor
+        }
+        CLASS_MEMBER_FLAG if flags & METHOD_FLAG != 0 => ClassRole::Member,
+        _ => return Err(WireError::Format),
+    };
+    if has_name {
+        return Err(WireError::Format);
+    }
+    Ok(Some(role))
+}
+
+fn verify_class_references(program: &ScriptProgram) -> Result<(), WireError> {
+    let mut used = std::collections::BTreeSet::new();
+    let functions = program.functions();
+    for ops in std::iter::once(program.ops()).chain(functions.iter().map(|f| f.ops.as_slice())) {
+        for op in ops {
+            let id = match op {
+                Op::ClassBegin { constructor, .. } => *constructor,
+                Op::ClassMethod { function, .. } => *function,
+                _ => continue,
+            };
+            let role = id
+                .checked_sub(1)
+                .and_then(|i| functions.get(i as usize))
+                .and_then(|f| f.class_role);
+            let valid = match op {
+                Op::ClassBegin { .. } => matches!(
+                    role,
+                    Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
+                ),
+                Op::ClassMethod { .. } => role == Some(ClassRole::Member),
+                _ => unreachable!(),
+            };
+            if !valid || !used.insert(id) {
+                return Err(WireError::Format);
+            }
+        }
+    }
+    if used.len() != functions.iter().filter(|f| f.class_role.is_some()).count() {
+        return Err(WireError::Format);
+    }
+    Ok(())
+}
 
 fn method_flags(method: Option<MethodKind>, inherits_home: bool) -> u16 {
     match method {
@@ -242,7 +315,8 @@ fn verify_creation_edges(
             .checked_sub(1)
             .and_then(|i| functions.get(i as usize))
             .ok_or(WireError::Format)?;
-        if target.inherits_home && !has_home
+        if target.class_role.is_some()
+            || target.inherits_home && !has_home
             || match op {
                 Op::MakeFunction(_) => target.method.is_some(),
                 Op::ObjectLiteralMakeNamed(_) => {
@@ -308,6 +382,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
         PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
+        BASE_CLASSES_FORMAT => ScriptProfile::BaseClasses,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -332,6 +407,7 @@ pub(crate) fn initialize_profile(
             group.enable_bound_functions_format()
         }
         (ScriptProfile::Core, ScriptProfile::IterableSpread) => group.enable_spread_format(),
+        (ScriptProfile::Core, ScriptProfile::BaseClasses) => group.enable_base_classes_format(),
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -391,6 +467,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::MapIteration => &MAP_ITERATION_HEADER,
         ScriptProfile::BindingPatterns => &BINDING_PATTERNS_HEADER,
         ScriptProfile::StringIterators => &STRING_ITERATORS_HEADER,
+        ScriptProfile::BaseClasses => &BASE_CLASSES_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -581,6 +658,7 @@ fn verify_body_bindings(
             || function.has_self_binding
             || function.is_arrow
             || function.method.is_some()
+            || function.class_role.is_some()
             || !function.name.iter().copied().eq(name.encode_utf16())
         {
             return Err(WireError::Format);
@@ -600,6 +678,12 @@ fn verify_body_bindings(
                 // Var writes may resolve through an intervening scope, but every
                 // pattern assignment originates in this activation's var declarations.
                 return Err(WireError::ControlFlow);
+            }
+            Op::ClassBegin {
+                binding: Some(name),
+                ..
+            } if !strict(name) => {
+                return Err(WireError::Format);
             }
             Op::ForOfHeadName(name) if !strict_reference_name(name, is_async) => {
                 return Err(WireError::Format);
@@ -655,6 +739,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         None,
         None,
         false,
+        None,
     ))
     .chain(program.functions().iter().map(|f| {
         (
@@ -668,11 +753,17 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             f.formals,
             f.method,
             f.inherits_home,
+            f.class_role,
         )
     }));
     let entries = 1 + program.functions().len();
     if entries > 1024 {
         return Err(WireError::Bounds);
+    }
+    if program.profile().supports_base_classes() {
+        verify_class_references(program)?;
+    } else if program.functions().iter().any(|f| f.class_role.is_some()) {
+        return Err(WireError::Incompatible);
     }
     let mut keys = std::collections::BTreeSet::new();
     let mut op_total = 0;
@@ -690,9 +781,12 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             formals,
             method,
             inherits_home,
+            class_role,
         ),
     ) in bodies.clone().enumerate()
     {
+        let has_home =
+            method.is_some() || inherits_home || class_role == Some(ClassRole::ExplicitConstructor);
         if is_generator && !program.profile().supports_generators() {
             return Err(WireError::Incompatible);
         }
@@ -720,7 +814,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             )?;
         }
         if program.profile().has_object_methods() {
-            verify_creation_edges(ops, program.functions(), method.is_some() || inherits_home)?;
+            verify_creation_edges(ops, program.functions(), has_home)?;
         } else if method.is_some() || inherits_home {
             return Err(WireError::Incompatible);
         }
@@ -767,6 +861,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             formals,
             method,
             inherits_home,
+            class_role,
         ),
     ) in bodies.enumerate()
     {
@@ -792,7 +887,10 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     has_spread: program.profile().has_spread(),
                     has_object_rest_spread: program.profile().has_object_rest_spread(),
                     has_object_methods: program.profile().has_object_methods(),
-                    has_home: method.is_some() || inherits_home,
+                    has_base_classes: program.profile().supports_base_classes(),
+                    has_home: method.is_some()
+                        || inherits_home
+                        || class_role == Some(ClassRole::ExplicitConstructor),
                     formals,
                     parameters: params,
                 },
@@ -824,13 +922,22 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     | (u16::from(layout.contains_expression) * EXPRESSIONS_FLAG)
                     | (u16::from(layout.has_rest) * REST_FLAG)
             });
-        let flags = flags | method_flags(method, inherits_home);
+        let flags = flags | method_flags(method, inherits_home) | class_flag(class_role);
         let (decoded_method, decoded_home) = decode_method_flags(
             flags,
             formals.map_or(params.len(), |layout| layout.fixed),
             formals.is_some_and(|layout| layout.has_rest),
         )?;
-        if decoded_method != method || decoded_home != inherits_home {
+        if decode_class_flags(flags, name != 0)? != class_role
+            || class_role == Some(ClassRole::DefaultConstructor)
+                && (arity != 0
+                    || depth != 1
+                    || body != DEFAULT_CONSTRUCTOR_BODY
+                    || !program.regions(index).is_empty()
+                    || !program.destinations(index).is_empty())
+            || decoded_method != method
+            || decoded_home != inherits_home
+        {
             return Err(WireError::Format);
         }
         functions.extend_from_slice(&flags.to_le_bytes());
@@ -888,6 +995,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
         header if header == BOUND_FUNCTIONS_HEADER => ScriptProfile::BoundFunctions,
         header if header == SPREAD_HEADER => ScriptProfile::IterableSpread,
+        header if header == BASE_CLASSES_HEADER => ScriptProfile::BaseClasses,
         header if header == ARRAY_METHODS_HEADER => ScriptProfile::ArrayMethods,
         header if header == COALESCING_HEADER => ScriptProfile::Coalescing,
         header if header == EXPONENTIATION_HEADER => ScriptProfile::Exponentiation,
@@ -956,7 +1064,8 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if len == 0 || arity > 1024 || (id == 0 && arity != 0) {
             return Err(WireError::Format);
         }
-        let name = match f.u32()? {
+        let name_index = f.u32()?;
+        let name = match name_index {
             0 => Vec::new(),
             index if id != 0 && profile.has_async() => {
                 let key = table.get((index - 1) as usize).ok_or(WireError::Format)?;
@@ -982,9 +1091,13 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if profile.supports_generators() {
             allowed_flags |= GENERATOR_FLAG;
         }
+        if profile.supports_base_classes() {
+            allowed_flags |= CLASS_FLAGS;
+        }
         if flags & !allowed_flags != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
+        let class_role = decode_class_flags(flags, name_index != 0)?;
         let is_async = flags & ASYNC_FLAG != 0;
         let is_generator = flags & GENERATOR_FLAG != 0;
         let has_self_binding = flags & SELF_FLAG != 0;
@@ -1043,6 +1156,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             formals,
             method,
             inherits_home,
+            class_role,
             protected,
         ));
         offset = end;
@@ -1077,10 +1191,18 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             formals,
             method,
             inherits_home,
+            class_role,
             wire_tables,
         ),
     ) in ranges.into_iter().enumerate()
     {
+        if class_role == Some(ClassRole::DefaultConstructor)
+            && (!parameters.is_empty()
+                || depth != 1
+                || code[range.clone()] != DEFAULT_CONSTRUCTOR_BODY)
+        {
+            return Err(WireError::Format);
+        }
         let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
         total += ops.len();
         if total > MAX_OPS {
@@ -1108,7 +1230,10 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                     has_spread: profile.has_spread(),
                     has_object_rest_spread: profile.has_object_rest_spread(),
                     has_object_methods: profile.has_object_methods(),
-                    has_home: method.is_some() || inherits_home,
+                    has_base_classes: profile.supports_base_classes(),
+                    has_home: method.is_some()
+                        || inherits_home
+                        || class_role == Some(ClassRole::ExplicitConstructor),
                     formals,
                     parameters: &parameters,
                 },
@@ -1119,6 +1244,8 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             tables.loops = verified.loops;
             tables.spread_offsets = verified.spread_offsets;
             tables.object_literal_offsets = verified.object_literal_offsets;
+            tables.class_offsets = verified.class_offsets;
+            tables.class_method_owners = verified.class_method_owners;
             tables.canonical_super_keys = verified.canonical_super_keys;
             protected.push(tables);
             (verified.max_operands, verified.suspensions)
@@ -1133,7 +1260,12 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         }
         if profile.supports_template_literals() {
             template_offsets.push(
-                if ops.iter().any(|op| matches!(op, Op::TemplateObject(_))) {
+                if ops.iter().any(|op| {
+                    matches!(
+                        op,
+                        Op::TemplateObject(_) | Op::ClassBegin { .. } | Op::ClassMethod { .. }
+                    )
+                }) {
                     offsets
                 } else {
                     Vec::new()
@@ -1154,6 +1286,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                 is_arrow,
                 method,
                 inherits_home,
+                class_role,
             });
         }
     }

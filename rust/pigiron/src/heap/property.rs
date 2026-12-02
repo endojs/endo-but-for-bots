@@ -579,6 +579,16 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.checked_own_property(property_key(id, name))
     }
 
+    // The class validator has already authenticated the constructor brand. Read
+    // the descriptor point directly so a forged accessor cannot add more reads.
+    pub(crate) fn class_prototype_descriptor(
+        &mut self,
+        constructor: ObjectId,
+    ) -> Result<Option<OwnProperty>, StoreError> {
+        let prototype = "prototype".encode_utf16().collect::<Vec<_>>();
+        self.read_own_property(property_key(constructor, &prototype))
+    }
+
     /// Read presence and Enumerable without transferring the packed descriptor.
     pub(super) fn stored_own_enumerable(
         &mut self,

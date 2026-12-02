@@ -31,6 +31,8 @@ pub(crate) struct Protection {
     pub(crate) loops: BTreeMap<usize, LoopInterval>,
     pub(crate) canonical_super_keys: BTreeSet<usize>,
     pub(crate) object_literal_offsets: BTreeMap<usize, u32>,
+    pub(crate) class_offsets: BTreeMap<usize, u32>,
+    pub(crate) class_method_owners: BTreeMap<usize, usize>,
     pub(crate) spread_offsets: BTreeMap<usize, u32>,
     pub(crate) destination_depths: Vec<Option<usize>>,
 }
@@ -55,6 +57,17 @@ pub struct ActiveObjectLiteral {
     pub end: usize,
     pub byte_offset: u32,
     pub operand: usize,
+}
+
+/// Verified class builder retained at a suspension site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveClass {
+    pub opener: usize,
+    pub byte_offset: u32,
+    pub end: usize,
+    pub next_member: usize,
+    pub operand_floor: usize,
+    pub scope_depth: usize,
 }
 
 /// Verified private spread builder retained at a suspension site.

@@ -9,7 +9,7 @@ use std::{
 };
 
 use crate::compiler::{
-    ActiveLoop, ActiveObjectLiteral, ActivePattern, ActiveRegion, ActiveSpread,
+    ActiveClass, ActiveLoop, ActiveObjectLiteral, ActivePattern, ActiveRegion, ActiveSpread,
     Binary as BinaryKind, BindingMode, BindingReference, BindingSuspension, CompletionKind,
     Destination, FormalLayout, LoopInterval, LoopKind, Op, PatternOperandKind, PendingRelation,
     PendingSignature, Phase, Region, Suspension, SuspensionMap, TransferKind, Unary as UnaryKind,
@@ -38,6 +38,7 @@ pub(super) struct FunctionContext<'a> {
     pub(super) has_object_rest_spread: bool,
     pub(super) has_object_methods: bool,
     pub(super) has_home: bool,
+    pub(super) has_base_classes: bool,
     pub(super) formals: Option<FormalLayout>,
     pub(super) parameters: &'a [String],
 }
@@ -67,6 +68,9 @@ struct Structure<'a> {
     loops: LoopStructure,
     patterns: Vec<Option<usize>>,
     private_paths: Vec<Option<usize>>,
+    class_progress: Vec<usize>,
+    class_method_owners: BTreeMap<usize, usize>,
+    sequential_entries: BTreeSet<usize>,
     super_heads: Vec<Option<usize>>,
     body: usize,
     generator_start: Option<usize>,
@@ -159,6 +163,9 @@ impl<'a> Structure<'a> {
             loops: LoopStructure::default(),
             patterns: vec![None; ops.len()],
             private_paths: vec![None; ops.len()],
+            class_progress: vec![0; ops.len() * usize::from(context.has_base_classes)],
+            class_method_owners: BTreeMap::new(),
+            sequential_entries: BTreeSet::new(),
             super_heads: vec![None; ops.len()],
             body,
             generator_start,
@@ -250,6 +257,12 @@ impl<'a> Structure<'a> {
         result.check_patterns(ops, context, &depths)?;
         result.check_private_intervals(ops, context, &depths)?;
         result.check_expression_instructions(ops, context)?;
+        if regions
+            .iter()
+            .any(|region| result.sequential_entries.contains(&region.end))
+        {
+            return Err(WireError::ControlFlow);
+        }
         if generator_start.is_some_and(|start| {
             result.loops.paths[start].is_some()
                 || result.loops.sinks[start].is_some()
@@ -329,6 +342,8 @@ impl<'a> Structure<'a> {
                     || generator_start.is_some_and(|start| (pc > start) != (to > start))
                     || catch_scopes.contains(&to)
                     || result.private_paths[to] != result.private_paths[pc]
+                    || result.class_progress.get(to) != result.class_progress.get(pc)
+                    || result.sequential_entries.contains(&to)
                     || matches!(ops[to], SpreadEnd | ObjectLiteralEnd | SuperHeadBegin)
                     || matches!(ops[to - 1], ObjectLiteralMakeNamed(_))
                     || result.super_heads[to] != result.super_heads[pc]
@@ -346,7 +361,12 @@ impl<'a> Structure<'a> {
                 if (result.private_paths[pc] != result.private_paths[pc + 1]
                     && !matches!(
                         op,
-                        SpreadBegin(..) | SpreadEnd | ObjectLiteralBegin(_) | ObjectLiteralEnd
+                        SpreadBegin(..)
+                            | SpreadEnd
+                            | ObjectLiteralBegin(_)
+                            | ObjectLiteralEnd
+                            | ClassBegin { .. }
+                            | ClassEnd
                     ))
                     || (result.super_heads[pc] != result.super_heads[pc + 1]
                         && !matches!(op, SuperHeadBegin | SuperFinish(3)))
@@ -624,6 +644,9 @@ fn can_throw(op: &Op) -> bool {
         | SpreadEnd
         | ObjectLiteralSpread
         | ObjectLiteralKey
+        | ClassBegin { .. }
+        | ClassKey
+        | ClassMethod { .. }
         | SuperGet(_)
         | SuperFinish(0 | 2 | 3 | 4) => true,
         Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
@@ -661,7 +684,14 @@ impl Layout {
 struct PrivateSlot {
     begin: usize,
     floor: usize,
-    literal: bool,
+    role: PrivateRole,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum PrivateRole {
+    Spread,
+    Literal,
+    Class { next_member: usize },
 }
 
 /// Intern sparse operand and private reference stack prefixes at control-flow joins.
@@ -912,7 +942,7 @@ impl Flow<'_> {
                 return false;
             };
             // A departed literal's actual operand must be trimmed as well.
-            if slot.literal && base.operands >= slot.floor {
+            if slot.role == PrivateRole::Literal && base.operands >= slot.floor {
                 return false;
             }
             path = parent;
@@ -1143,6 +1173,8 @@ pub(super) struct VerifiedFlow {
     pub(super) suspensions: SuspensionMap,
     pub(super) destination_depths: Vec<Option<usize>>,
     pub(super) canonical_super_keys: BTreeSet<usize>,
+    pub(super) class_offsets: BTreeMap<usize, u32>,
+    pub(super) class_method_owners: BTreeMap<usize, usize>,
     pub(super) object_literal_offsets: BTreeMap<usize, u32>,
     pub(super) spread_offsets: BTreeMap<usize, u32>,
     pub(super) loops: BTreeMap<usize, LoopInterval>,
@@ -1210,6 +1242,20 @@ pub(super) fn verify(
                 && (ordinary_floor != floor || layout.operands != floor)
         {
             return Err(WireError::ControlFlow);
+        }
+        if matches!(op, ClassKey | ClassMethod { .. } | ClassEnd) {
+            let (_, slot) = flow
+                .private
+                .pop(layout.private)
+                .ok_or(WireError::ControlFlow)?;
+            let next_member = flow.structure.class_progress[pc];
+            if layout.scope != Some(slot.begin)
+                || slot.role != (PrivateRole::Class { next_member })
+                || ordinary_floor != floor
+                || layout.operands != floor + take
+            {
+                return Err(WireError::ControlFlow);
+            }
         }
         let old_pair = flow.consume_expression(op, &mut layout, take, ordinary_floor)?;
         if old_pair.is_some_and(|slot| {
@@ -1349,9 +1395,42 @@ pub(super) fn verify(
                     PrivateSlot {
                         begin: pc,
                         floor: layout.operands + usize::from(literal),
-                        literal,
+                        role: if literal {
+                            PrivateRole::Literal
+                        } else {
+                            PrivateRole::Spread
+                        },
                     },
                 );
+            }
+            ClassBegin { .. } => {
+                flow.open_scope(pc, &mut layout)?;
+                layout.private = flow.private.push(
+                    layout.private,
+                    PrivateSlot {
+                        begin: pc,
+                        floor: layout.operands,
+                        role: PrivateRole::Class { next_member: 0 },
+                    },
+                );
+            }
+            ClassMethod { .. } => {
+                let (parent, mut slot) = flow
+                    .private
+                    .pop(layout.private)
+                    .ok_or(WireError::ControlFlow)?;
+                slot.role = PrivateRole::Class {
+                    next_member: flow.structure.class_progress[pc] + 1,
+                };
+                layout.private = flow.private.push(parent, slot);
+            }
+            ClassEnd => {
+                let (parent, slot) = flow
+                    .private
+                    .pop(layout.private)
+                    .ok_or(WireError::ControlFlow)?;
+                layout.scope = flow.scopes[slot.begin].unwrap().parent;
+                layout.private = parent;
             }
             PatternAcquire(_) => {
                 flow.pattern_bases.insert(pc, layout);
@@ -1738,6 +1817,7 @@ pub(super) fn verify(
                     .ok_or(WireError::Bounds)?;
                 let mut spreads = Vec::new();
                 let mut literals = Vec::new();
+                let mut classes = Vec::new();
                 for slot in flow.private.materialize(layout.private) {
                     let begin = slot.begin;
                     let byte_offset = offsets[begin];
@@ -1755,8 +1835,24 @@ pub(super) fn verify(
                             byte_offset,
                             operand: slot.floor - 1,
                         }),
+                        ClassBegin { end, .. } => {
+                            let PrivateRole::Class { next_member } = slot.role else {
+                                unreachable!()
+                            };
+                            classes.push(ActiveClass {
+                                opener: begin,
+                                end: end as usize,
+                                byte_offset,
+                                next_member,
+                                operand_floor: slot.floor,
+                                scope_depth: flow.depth(Some(begin)),
+                            });
+                        }
                         _ => unreachable!(),
                     }
+                }
+                if !classes.is_empty() {
+                    result.class_layouts.insert(pc, classes);
                 }
                 if !spreads.is_empty() {
                     result.spread_layouts.insert(pc, spreads);
@@ -1863,7 +1959,17 @@ pub(super) fn verify(
             .filter_map(|(pc, op)| matches!(op, ObjectLiteralBegin(_)).then_some((pc, offsets[pc])))
             .collect()
     });
+    let class_offsets = offsets.map_or_else(BTreeMap::new, |offsets| {
+        ops.iter()
+            .enumerate()
+            .filter_map(|(pc, op)| {
+                matches!(op, ClassBegin { .. } | ClassMethod { .. }).then_some((pc, offsets[pc]))
+            })
+            .collect()
+    });
     Ok(VerifiedFlow {
+        class_offsets,
+        class_method_owners: flow.structure.class_method_owners,
         max_operands: flow.max_operands as u16,
         suspensions: result,
         destination_depths: depths,

@@ -13,7 +13,8 @@ use super::{
     selected_format, validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead,
     OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
+    AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT,
+    BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
     COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -497,6 +498,16 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_base_classes_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -531,6 +542,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_uint8array_iteration_format(&mut self) -> Result<(), StoreError> {
         self.select_format(UINT8ARRAY_ITERATION_FORMAT)
+    }
+    fn enable_base_classes_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BASE_CLASSES_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

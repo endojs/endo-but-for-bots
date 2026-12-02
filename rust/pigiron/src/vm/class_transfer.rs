@@ -1,0 +1,94 @@
+//! Reuse bounded VM authority checks without invoking guest code during transfer.
+
+use super::{
+    corrupt, promises, Frame, FuelAccounting, Heap, ObjectId, ScriptProfile, ScriptProgram, Stop,
+    StoreGroup, Value, Vm, VmResult,
+};
+use crate::{compiler::ClassRole, heap::continuation::SuspendedHeader, store::StoreError};
+use pigiron_promise_jobs::ContinuationId;
+use std::{collections::BTreeMap, rc::Rc};
+
+fn with_transfer_vm<G: StoreGroup, T>(
+    group: &mut G,
+    profile: ScriptProfile,
+    id: ObjectId,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+    validate: impl FnOnce(&mut Vm<'_, G>) -> VmResult<T>,
+) -> Result<T, StoreError> {
+    let mut vm = Vm {
+        heap: Heap::new(group),
+        frame: Frame::new(0, id, Value::Undefined, None, Vec::new()),
+        call_depth: 0,
+        executing_generators: Vec::new(),
+        active_array_iterators: Vec::new(),
+        aggregate_error_list: Default::default(),
+        code_cache: std::mem::take(code_cache),
+        meter_artifact_loads: false,
+        fuel: FuelAccounting {
+            schedule: profile.schedule(),
+            initial: u64::MAX,
+            consumed: 0,
+            remaining: u64::MAX,
+        },
+        profile,
+        script_association: promises::ActiveScript::Bound(None),
+        output_records: 0,
+        output_bytes: 0,
+    };
+    let result = validate(&mut vm);
+    *code_cache = vm.code_cache;
+    match result {
+        Ok(result) => Ok(result),
+        Err(Stop::Store(error)) => Err(error),
+        Err(_) => Err(corrupt("invalid transferred class authority or frame")),
+    }
+}
+
+pub(crate) fn validate_class_closure(
+    group: &mut impl StoreGroup,
+    profile: ScriptProfile,
+    id: ObjectId,
+    role: ClassRole,
+    frontier: u64,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let closure = vm.read_closure(id)?;
+        if u64::from_be_bytes(closure.global.to_bytes()) > frontier {
+            return Err(Stop::Store(corrupt(
+                "class global exceeds object allocation frontier",
+            )));
+        }
+        let program = vm.load_closure_program(closure.code)?;
+        match role {
+            ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor => {
+                vm.validate_class_constructor(id, &closure, &program, None)?;
+            }
+            ClassRole::Member => {
+                vm.validate_class_member(id, &closure, &program, None)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn validate_class_async_frame(
+    group: &mut impl StoreGroup,
+    profile: ScriptProfile,
+    id: ContinuationId,
+    header: SuspendedHeader,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, header.callee, code_cache, |vm| {
+        let program = vm.load_closure_program(header.artifact)?;
+        let site = program
+            .await_site_at_offset(header.function as usize, header.await_offset)
+            .ok_or_else(|| Stop::Store(corrupt("invalid transferred class async site")))?;
+        vm.restore_activation(id.into(), header.into(), &program, site, |vm| {
+            vm.heap
+                .open_promise_capability(header.result, header.home)?;
+            Ok(())
+        })?;
+        Ok(())
+    })
+}

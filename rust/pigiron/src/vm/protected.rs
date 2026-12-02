@@ -558,6 +558,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "protected trim crosses a live object literal floor",
             ));
         }
+        if self.frame.classes.last().is_some_and(|class| {
+            operands < class.layout.operand_floor
+                || scopes < self.frame.protected.scope_prefix + class.layout.scope_depth
+        }) {
+            return Err(invalid_code("protected trim crosses a live class floor"));
+        }
         while self.frame.scopes.len() > scopes {
             self.charge(1)?;
             self.frame.scopes.pop();

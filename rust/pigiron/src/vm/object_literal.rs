@@ -10,6 +10,11 @@ use super::{
     invalid_code, realm::PropertyKey, ObjectId, ObjectKind, Stop, StoreGroup, Value, Vm, VmResult,
 };
 
+pub(super) enum AccessorKey<'a> {
+    Literal(&'a [u16]),
+    Computed(&'a PropertyKey),
+}
+
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn object_literal_begin(
         &mut self,
@@ -17,13 +22,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         byte_offset: u32,
         end: usize,
     ) -> VmResult<()> {
-        if self.frame.object_literals.len()
-            + self.frame.spreads.len()
-            + self.frame.loops.len()
-            + self.frame.patterns.len()
-            + self.frame.protected.active.len()
-            >= 256
-        {
+        if self.private_region_count() >= 256 {
             return Err(Stop::Resource("private-regions"));
         }
         let operand = self.frame.operands.len();
@@ -75,14 +74,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.define_copy_property(target, CopyKey::from(&key), &value)
     }
 
-    pub(super) fn object_literal_make_named(&mut self, function: u32) -> VmResult<()> {
+    pub(super) fn object_literal_pending_key(&self) -> VmResult<&Value> {
         self.object_literal_target(1)?;
-        let key = self
-            .frame
+        self.frame
             .operands
             .last()
-            .ok_or_else(|| invalid_code("missing computed function name"))?;
-        let key = PropertyKey::from_value(key.clone())?;
+            .ok_or_else(|| invalid_code("missing computed function name"))
+    }
+
+    pub(super) fn object_literal_make_named(&mut self, function: u32) -> VmResult<()> {
+        let key = PropertyKey::from_value(self.object_literal_pending_key()?.clone())?;
         let (function, method) = self.make_literal_callable(function, Some(&key), None)?;
         if method.is_some() {
             return Err(invalid_code("computed anonymous entry is a method"));
@@ -100,33 +101,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.define_copy_property(target, CopyKey::from(&key), &method)
             }
             Some(kind @ (MethodKind::Getter | MethodKind::Setter)) => {
-                self.charge(1)?;
-                let old = self.binding_own_property(&Value::Object(target), &key)?;
-                let (get, set) = match (kind, old) {
-                    (MethodKind::Getter, Some(OwnProperty::Accessor { set, .. })) => {
-                        (Some(method), set)
-                    }
-                    (MethodKind::Setter, Some(OwnProperty::Accessor { get, .. })) => {
-                        (get, Some(method))
-                    }
-                    (MethodKind::Getter, _) => (Some(method), None),
-                    (MethodKind::Setter, _) => (None, Some(method)),
-                    (MethodKind::Ordinary, _) => unreachable!("accessor branch"),
-                };
-                let defined = match key {
-                    PropertyKey::String(key) => self
-                        .heap
-                        .define_accessor(target, &key, get, set, true, true)?,
-                    _ => self.heap.define_symbol_accessor(
-                        target,
-                        key.symbol_key().unwrap(),
-                        get,
-                        set,
-                        true,
-                        true,
-                    )?,
-                };
-                if !defined {
+                if !self.define_literal_accessor(
+                    target,
+                    AccessorKey::Computed(&key),
+                    method,
+                    kind,
+                    false,
+                )? {
                     return Err(invalid_code("private object rejected an own accessor"));
                 }
                 Ok(())
@@ -135,7 +116,49 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn charge_computed_key(&mut self, key: &PropertyKey) -> VmResult<()> {
+    pub(super) fn define_literal_accessor(
+        &mut self,
+        target: ObjectId,
+        key: AccessorKey<'_>,
+        method: Value,
+        kind: MethodKind,
+        class_member: bool,
+    ) -> VmResult<bool> {
+        self.charge(1)?;
+        let old = match key {
+            AccessorKey::Literal(key) => self.heap.own_property(target, key)?,
+            AccessorKey::Computed(key) => self.binding_own_property(&Value::Object(target), key)?,
+        };
+        let (get, set) = match (kind, old) {
+            (MethodKind::Getter, Some(OwnProperty::Accessor { set, .. })) => (Some(method), set),
+            (MethodKind::Setter, Some(OwnProperty::Accessor { get, .. })) => (get, Some(method)),
+            (MethodKind::Getter, _) => (Some(method), None),
+            (MethodKind::Setter, _) => (None, Some(method)),
+            (MethodKind::Ordinary, _) => unreachable!("accessor definition"),
+        };
+        if class_member {
+            self.charge(1)?;
+        }
+        let enumerable = !class_member;
+        Ok(match key {
+            AccessorKey::Literal(key) => self
+                .heap
+                .define_accessor(target, key, get, set, enumerable, true)?,
+            AccessorKey::Computed(PropertyKey::String(key)) => self
+                .heap
+                .define_accessor(target, key, get, set, enumerable, true)?,
+            AccessorKey::Computed(key) => self.heap.define_symbol_accessor(
+                target,
+                key.symbol_key().unwrap(),
+                get,
+                set,
+                enumerable,
+                true,
+            )?,
+        })
+    }
+
+    pub(super) fn charge_computed_key(&mut self, key: &PropertyKey) -> VmResult<()> {
         if let PropertyKey::String(units) = key {
             self.charge_units(units.len())?;
         }
@@ -173,6 +196,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn trim_private_regions_to(&mut self, destination: Option<usize>) -> VmResult<()> {
+        self.retire_classes_to(destination)?;
         self.retire_spreads_to(destination)?;
         while self.frame.object_literals.last().is_some_and(|literal| {
             destination.is_none_or(|target| !(literal.begin < target && target <= literal.end))

@@ -70,8 +70,10 @@ Require this matching instruction and its sole ingress even in unreachable code.
 No ordinary stack instruction gains access to K.
 Apply NamedEvaluation at eligible variable, binding and formal defaults, identifier
 assignment (including supported logical forms), and object property value initializers.
-Use the existing grammar's direct anonymous-definition predicate, including preserved
-parentheses. The literal ProtoSetter evaluates its value in mode 0. For
+Parentheses around a directly anonymous class preserve the right-hand expression's
+eligibility. A parenthesized assignment target does not supply an identifier name.
+Check both `a = (class {})` and `(a) = class {}`, including the corresponding
+short-circuit assignment forms. The literal ProtoSetter evaluates its value in mode 0. For
 `({__proto__: class {}})`, the new prototype has the empty name. A computed property
 `({['__proto__']: class {}})` uses mode 2 and its own class has name `__proto__`.
 Test `let k = Symbol('key'); let o = {[k]: class {}}; o[k].name` for `[key]`
@@ -396,6 +398,9 @@ Include each applicable mutation in unreachable code.
 Assert exact widths, reserved fields and combined count bound for both frame headers.
 
 ## Native acceptance and parity
+
+The [native SQLite work measurements](base-classes-native-cost.md) cover cold dispatch
+with different amounts of live class state and exact-budget retries.
 
 Run wire and program checks natively first.
 Run the official inventory and profile comparison from the

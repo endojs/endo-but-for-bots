@@ -4,6 +4,9 @@ mod array_iterator;
 pub(crate) mod bound_function;
 mod boxed_scalar;
 mod bytes;
+#[cfg(feature = "browser-cli")]
+pub(crate) mod class_transfer;
+pub(crate) mod classes;
 mod compartment;
 pub(crate) mod continuation;
 #[cfg(feature = "browser-cli")]

@@ -4,6 +4,9 @@ mod array_methods;
 mod async_functions;
 mod bindings;
 mod bound_functions;
+#[cfg(feature = "browser-cli")]
+pub(crate) mod class_transfer;
+mod classes;
 mod closures;
 #[cfg(feature = "browser-cli")]
 pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
@@ -15,11 +18,12 @@ mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
-    BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
-    CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
-    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
-    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
+    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
+    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
+    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
+    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -395,6 +399,14 @@ pub fn create_uint8array_iteration_compartment(
         endowments,
         ScriptProfile::Uint8ArrayIteration,
     )
+}
+/// Provision a compartment with public base classes.
+pub fn create_base_classes_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::BaseClasses)
 }
 
 /// Provision a compartment with durable guest Symbols.
@@ -798,6 +810,7 @@ struct Frame {
     loops: Vec<for_of::LiveLoop>,
     spreads: Vec<spread::ActiveSpread>,
     object_literals: Vec<crate::compiler::ActiveObjectLiteral>,
+    classes: Vec<classes::LiveClass>,
     patterns: Vec<patterns::LivePattern>,
     references: Vec<patterns::LiveReference>,
     formal_arguments: Option<patterns::FormalArguments>,
@@ -828,6 +841,7 @@ impl Frame {
             loops: Vec::new(),
             spreads: Vec::new(),
             object_literals: Vec::new(),
+            classes: Vec::new(),
             patterns: Vec::new(),
             references: Vec::new(),
             formal_arguments: None,
@@ -1349,6 +1363,40 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let callee = self.pop()?;
                 self.construct(&callee, &args)?
             }
+            Op::ClassBegin {
+                end,
+                constructor,
+                binding,
+                name,
+            } => {
+                let offset = program
+                    .class_site_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified class begin"))?;
+                self.class_begin(
+                    (function as u32, index, offset),
+                    *end as usize,
+                    *constructor,
+                    binding.as_deref(),
+                    name,
+                )?;
+                return Ok(Instruction::Next);
+            }
+            Op::ClassKey => {
+                self.class_key()?;
+                return Ok(Instruction::Next);
+            }
+            Op::ClassMethod {
+                function: entry,
+                is_static,
+                key,
+            } => {
+                let offset = program
+                    .class_site_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified class member"))?;
+                self.class_method(*entry, offset, *is_static, key.as_deref())?;
+                return Ok(Instruction::Next);
+            }
+            Op::ClassEnd => self.class_end(index, ops)?,
             Op::ObjectLiteralBegin(end) => {
                 let offset = program
                     .object_literal_begin_offset(function, index)
@@ -1526,6 +1574,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     || !self.frame.loops.is_empty()
                     || !self.frame.spreads.is_empty()
                     || !self.frame.object_literals.is_empty()
+                    || !self.frame.classes.is_empty()
                     || !self.frame.patterns.is_empty()
                     || !self.frame.references.is_empty()
                 {

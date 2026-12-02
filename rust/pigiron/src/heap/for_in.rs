@@ -737,7 +737,10 @@ pub(crate) fn validate_transfer(
                 }
                 (
                     SuspensionId::Generator(super::ObjectId::read(id)?),
-                    Some(GeneratorHeader::decode(record)?),
+                    Some(GeneratorHeader::decode(
+                        record,
+                        profile.supports_base_classes(),
+                    )?),
                     None,
                 )
             } else if let Some(frame_key) = key.key.strip_prefix(FRAME) {
@@ -760,7 +763,10 @@ pub(crate) fn validate_transfer(
                 (
                     SuspensionId::Async(ContinuationId(frame)),
                     None,
-                    Some(SuspendedHeader::decode(record)?),
+                    Some(SuspendedHeader::decode(
+                        record,
+                        profile.supports_base_classes(),
+                    )?),
                 )
             } else {
                 continue;

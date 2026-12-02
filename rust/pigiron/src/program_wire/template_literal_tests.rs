@@ -197,6 +197,7 @@ fn template_literal_join_checks_types_and_captures_only_retained_strings() {
                 has_spread: true,
                 has_object_rest_spread: true,
                 has_object_methods: true,
+                has_base_classes: false,
                 has_home: false,
                 formals: None,
                 parameters: &[],

@@ -1,8 +1,8 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
 use crate::compiler::{
-    Binary, Binding, BindingMode, Op, ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
-    MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
+    Binary, Binding, BindingMode, ClassName, Op, ScriptProfile, SpreadKind, TransferKind, Unary,
+    UpdateMode, MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -77,6 +77,17 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             Define(s) | ObjectLiteralDefine(s) | String(s) => {
                 keys.insert(text_key(s.iter().copied()));
             }
+            ClassBegin { binding, name, .. } => {
+                if let Some(binding) = binding {
+                    keys.insert(text_key(binding.encode_utf16()));
+                }
+                if let ClassName::Inferred(name) = name {
+                    keys.insert(text_key(name.iter().copied()));
+                }
+            }
+            ClassMethod { key: Some(key), .. } => {
+                keys.insert(text_key(key.iter().copied()));
+            }
             TemplateObject(segments) => {
                 for (cooked, raw) in segments {
                     if let Some(cooked) = cooked {
@@ -143,6 +154,13 @@ pub(super) fn encode_code(
         if !profile.has_bitwise()
             && (matches!(op, Unary(crate::compiler::Unary::BitNot))
                 || matches!(op, Binary(operator) if operator.is_bitwise()))
+        {
+            return Err(WireError::Incompatible);
+        }
+        if matches!(
+            op,
+            ClassBegin { .. } | ClassKey | ClassMethod { .. } | ClassEnd
+        ) && !profile.supports_base_classes()
         {
             return Err(WireError::Incompatible);
         }
@@ -217,6 +235,10 @@ pub(super) fn encode_code(
             SpreadIterate => 0x58,
             SpreadHoles(_) => 0x59,
             SpreadEnd => 0x5a,
+            ClassBegin { .. } => 0x71,
+            ClassKey => 0x72,
+            ClassMethod { .. } => 0x73,
+            ClassEnd => 0x74,
             ObjectLiteralBegin(_) => 0x5b,
             ObjectLiteralDefine(_) => 0x5c,
             ObjectLiteralSpread => 0x5d,
@@ -350,6 +372,42 @@ pub(super) fn encode_code(
             | ObjectLiteralBegin(target) => {
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
+            }
+            ClassBegin {
+                end,
+                constructor,
+                binding,
+                name,
+            } => {
+                jumps.push((bytes.len(), *end as usize));
+                count(&mut bytes, 0);
+                bytes.extend_from_slice(&constructor.to_le_bytes());
+                let binding = binding
+                    .as_ref()
+                    .map_or(0, |binding| table[&text_key(binding.encode_utf16())] + 1);
+                bytes.extend_from_slice(&binding.to_le_bytes());
+                let (mode, inferred) = match name {
+                    ClassName::Binding => (0, 0),
+                    ClassName::Inferred(name) => (1, table[&text_key(name.iter().copied())] + 1),
+                    ClassName::Computed => (2, 0),
+                };
+                if mode != 0 && binding != 0 {
+                    return Err(WireError::Format);
+                }
+                bytes.push(mode);
+                bytes.extend_from_slice(&inferred.to_le_bytes());
+            }
+            ClassMethod {
+                function,
+                is_static,
+                key,
+            } => {
+                bytes.extend_from_slice(&function.to_le_bytes());
+                bytes.push(u8::from(*is_static) | (u8::from(key.is_none()) << 1));
+                let key = key
+                    .as_ref()
+                    .map_or(0, |key| table[&text_key(key.iter().copied())] + 1);
+                bytes.extend_from_slice(&key.to_le_bytes());
             }
             _ => {}
         }
@@ -686,7 +744,57 @@ pub(super) fn decode_code(
                 }
                 Op::TemplateObject(segments)
             }
-            0x32..=0x70 => return Err(WireError::Incompatible),
+            0x71 if profile.supports_base_classes() => {
+                let end = r.u32()?;
+                let constructor = r.u32()?;
+                let binding = match r.u32()? {
+                    0 => None,
+                    index => Some(read_name(
+                        table.get((index - 1) as usize).ok_or(WireError::Format)?,
+                        remaining,
+                    )?),
+                };
+                let mode = r.byte()?;
+                let inferred = r.u32()?;
+                let name = match (mode, inferred, binding.is_some()) {
+                    (0, 0, _) => ClassName::Binding,
+                    (1, 1.., false) => ClassName::Inferred(read_string(
+                        table
+                            .get((inferred - 1) as usize)
+                            .ok_or(WireError::Format)?,
+                        remaining,
+                    )?),
+                    (2, 0, false) => ClassName::Computed,
+                    _ => return Err(WireError::Format),
+                };
+                Op::ClassBegin {
+                    end,
+                    constructor,
+                    binding,
+                    name,
+                }
+            }
+            0x72 if profile.supports_base_classes() => Op::ClassKey,
+            0x73 if profile.supports_base_classes() => {
+                let function = r.u32()?;
+                let flags = r.byte()?;
+                let index = r.u32()?;
+                let key = match (flags, index) {
+                    (0 | 1, 1..) => Some(read_string(
+                        table.get((index - 1) as usize).ok_or(WireError::Format)?,
+                        remaining,
+                    )?),
+                    (2 | 3, 0) => None,
+                    _ => return Err(WireError::Format),
+                };
+                Op::ClassMethod {
+                    function,
+                    is_static: flags & 1 != 0,
+                    key,
+                }
+            }
+            0x74 if profile.supports_base_classes() => Op::ClassEnd,
+            0x32..=0x74 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -700,7 +808,8 @@ pub(super) fn decode_code(
         | Op::ForOfAcquire(target)
         | Op::PatternAcquire(target)
         | Op::SpreadBegin(_, target)
-        | Op::ObjectLiteralBegin(target) = op
+        | Op::ObjectLiteralBegin(target)
+        | Op::ClassBegin { end: target, .. } = op
         {
             *target = offsets
                 .binary_search(target)
