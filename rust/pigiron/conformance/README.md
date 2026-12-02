@@ -141,44 +141,25 @@ satisfy an expected throw.
 
 ## Native and browser development results
 
-The pinned inventory contains 54,137 files and 103,719 variant or fixture records.
-The selector currently identifies 38,353 runnable variants, 64,571 exclusions, and 795
-unclassified variants awaiting review. A source-level review of 87 host-dependent cases
-admitted 56, excluded 29, and left two mixed species cases open.
-The other 793 outstanding cases concern runtime string compilation.
+The pinned inventory contains 54,137 files and 103,719 variants or fixtures.
+The selection at commit `891133acb` admits 38,364 variants, excludes 64,733, and leaves
+622 awaiting review. Of the open cases, 620 concern runtime compilation and two mix
+cross-global setup with species semantics.
 
-At commit `8440021f6` the profile 6 native adapter attempted all 38,353 selected variants.
-It passed 88 parse negatives, returned unimplemented for 22,784 cases, and recorded
-15,481 harness failures. Of these, 15,435 stopped at the inherited `toString` assignment
-in the upstream `sta.js`, 44 reached the source limit, and two reached the artifact limit.
-On the 18-case `language-development` shard, Chrome matched the native outcomes case by
-case, with two passes, three unimplemented cases and 13 harness failures.
+| Run | Attempted | Passed | Unimplemented | Harness error |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 6 native with synchronous for-of, full selection | 38,364 | 88 | 22,458 | 15,818 |
+| Profile 6 native and Chrome, each, `language-development` | 18 | 2 | 3 | 13 |
+| Earlier profile 5 native and Chrome, each, `arrow-development` | 8 | 4 | 0 | 4 |
 
-The profile 2 and profile 3 native and headless Chrome 158.0.8127.37 `language-development` runs attempted
-the same 18 variants and agreed case by case.
-Two passed on each target, both strict early-error tests for deleting an identifier.
-The remaining 16 were unimplemented on each target.
-There were zero harness errors or timeouts.
-A full native run using the profile 3 adapter attempted all 38,297
-provisionally selected variants.
-Two passed, 38,253 were unimplemented, and 42 hit compiler source limits, recorded as
-harness errors.
-There were zero unexpected completions or timeouts in the full native run.
+The full native run passed 88 parse-negative cases.
+The adapter executed the unmodified upstream `assert.js` and its `assert.sameValue` check.
+In 15,772 variants, the upstream `sta.js` threw while assigning an inherited frozen
+`toString` during harness initialization. Another 44 reached the source limit and two
+reached the artifact limit. The [lockdown decision](../spec/decisions/prototype-overrides.md)
+records the user-visible behavior at issue.
+The Chrome shard used the same selector and agreed with native case by case.
 
-The profile 5 adapter compiled the unmodified upstream `assert.js`, `sta.js` and
-`doneprintHandle.js`. It executed `assert.js` and its `assert.sameValue` check.
-With ordinary and async arrow lowering and verified early-error diagnostics, the full
-native run produced 88 passes, 22,747 unimplemented results, and 15,462 harness errors
-across the same 38,297 selected variants. All 88 passes were parse-negative cases.
-The first profile 6 native run against the earlier 38,297-case selection produced the same totals.
-Of the harness errors, 15,416 stopped in `sta.js` at its assignment to an inherited
-frozen `toString`. The rest reached a source limit (44) or artifact limit (2).
-The [open lockdown decision](../spec/decisions/prototype-overrides.md) records this
-compatibility choice.
-Native and Chrome agreed on every case in the eight-variant `arrow-development` shard.
-Four parse negatives passed. The four executable cases stopped during harness initialization.
-The earlier profile 5 run of the 18-variant `language-development` shard yielded 2 passes,
-5 unimplemented results, and 11 harness errors on each target.
 Focused adapter tests exercise state shared by harness and test scripts, isolation between
 cases, parse-only handling, runtime throw classification, Promise-job drain, and fuel exhaustion.
 The focused Chrome probe observed the Promise reaction's effect through the subsequent harness
