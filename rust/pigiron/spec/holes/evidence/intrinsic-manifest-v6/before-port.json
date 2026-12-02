@@ -1,0 +1,1082 @@
+{
+  "implHash": "f19909787395afeb654b0fe9c09d05d42df4fdb3c9cfcc297c086b249e04a43e",
+  "checkHash": "bd00ea9f6fa130523e58bc3c2e4d2391380617edf9b168a72047f8a4dabf0f28",
+  "baselineMs": 2822,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V6S16",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "\"locked-realm-bootstrap-v6\"",
+      "replacement": "\"locked-realm-bootstrap-v5\"",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_identity_merge_and_bridge"
+      ],
+      "class": null,
+      "note": "ID-1: publish predecessor profile name"
+    },
+    {
+      "id": "V6S80",
+      "file": "src/lib.rs",
+      "line": 16,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);\nimpl std::hash::Hash for Id { fn hash<H: std::hash::Hasher>(&self, state: &mut H) { static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); state.write_u64(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)); } }",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view",
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "CLOSED-1: hash equivalent identities differently on each call"
+    },
+    {
+      "id": "V6S73",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "pub fn as_v5(self) -> Option<v5::Id> {",
+      "replacement": "pub fn as_v5(self) -> Option<v5::Id> {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-HOST-1: identity projection is a metadata query. The existing Wasm consumer omits the projection and the linker discards it. The standalone bridge consumer links random_get only with this mutant."
+    },
+    {
+      "id": "V6S12",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "Identity::Inherited(id) => Some(id),",
+      "replacement": "Identity::Inherited(id) => if id.name() == \"String\" { v5::intrinsic(\"Object\") } else { Some(id) },",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_identity_merge_and_bridge"
+      ],
+      "class": null,
+      "note": "ID-1: misproject String as Object"
+    },
+    {
+      "id": "V6S13",
+      "file": "src/lib.rs",
+      "line": 46,
+      "op": "extra",
+      "original": "Identity::GetOwnPropertyNames | Identity::GetOwnPropertySymbols => None,",
+      "replacement": "Identity::GetOwnPropertyNames | Identity::GetOwnPropertySymbols => v5::intrinsic(\"Object\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_identity_merge_and_bridge"
+      ],
+      "class": null,
+      "note": "ID-1: fabricate a predecessor projection"
+    },
+    {
+      "id": "V6S11",
+      "file": "src/lib.rs",
+      "line": 100,
+      "op": "extra",
+      "original": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v5::objects().iter().copied().map(Id::from_v5).collect();\n        ids.extend([GET_OWN_PROPERTY_NAMES, GET_OWN_PROPERTY_SYMBOLS]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V6-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        GET_OWN_PROPERTY_NAMES_NAME => Some(GET_OWN_PROPERTY_NAMES),\n        GET_OWN_PROPERTY_SYMBOLS_NAME => Some(GET_OWN_PROPERTY_SYMBOLS),\n        _ => v5::intrinsic(name).map(Id::from_v5),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_value(value: v5::Value) -> Value {\n    match value {\n        v5::Value::Undefined => Value::Undefined,\n        v5::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v5::Value::String(string) => Value::String(string),\n        v5::Value::Object(id) => Value::Object(Id::from_v5(id)),\n        v5::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_own(own: &v5::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v5::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v5::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v5),\n            set: set.map(Id::from_v5),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\nfn lift_object(id: v5::Id) -> Object {\n    let predecessor = v5::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-GLOBALS-1\n    if id.name() == \"Object\" {\n        let descriptor_index = own\n            .iter()\n            .position(|row| row.key == Key::String(\"getOwnPropertyDescriptor\"))\n            .expect(\"canonical Object.getOwnPropertyDescriptor\");\n        own.insert(\n            descriptor_index + 1,\n            frozen_data(\"getOwnPropertyNames\", Value::Object(GET_OWN_PROPERTY_NAMES)),\n        );\n        own.insert(\n            descriptor_index + 2,\n            frozen_data(\n                \"getOwnPropertySymbols\",\n                Value::Object(GET_OWN_PROPERTY_SYMBOLS),\n            ),\n        );\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v5),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nfn reflection_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: Some(Id::from_v5(\n            v5::intrinsic(\"Function.prototype\").expect(\"canonical Function.prototype\"),\n        )),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const GET_OWN_PROPERTY_NAMES_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertyNames\")),\n    ];\n    const GET_OWN_PROPERTY_SYMBOLS_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertySymbols\")),\n    ];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::GetOwnPropertyNames => reflection_method(GET_OWN_PROPERTY_NAMES_OWN),\n                Identity::GetOwnPropertySymbols => reflection_method(GET_OWN_PROPERTY_SYMBOLS_OWN),\n            })\n            .collect()\n    });\n    let index = objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+      "replacement": "pub fn objects() -> &'static [Id] {\n    static OVERRIDE: OnceLock<Box<[Id]>> = OnceLock::new();\n    OVERRIDE.get_or_init(|| canonical_objects().iter().copied().rev().collect())\n}\n\nfn canonical_objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v5::objects().iter().copied().map(Id::from_v5).collect();\n        ids.extend([GET_OWN_PROPERTY_NAMES, GET_OWN_PROPERTY_SYMBOLS]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V6-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        GET_OWN_PROPERTY_NAMES_NAME => Some(GET_OWN_PROPERTY_NAMES),\n        GET_OWN_PROPERTY_SYMBOLS_NAME => Some(GET_OWN_PROPERTY_SYMBOLS),\n        _ => v5::intrinsic(name).map(Id::from_v5),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_value(value: v5::Value) -> Value {\n    match value {\n        v5::Value::Undefined => Value::Undefined,\n        v5::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v5::Value::String(string) => Value::String(string),\n        v5::Value::Object(id) => Value::Object(Id::from_v5(id)),\n        v5::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_own(own: &v5::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v5::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v5::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v5),\n            set: set.map(Id::from_v5),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\nfn lift_object(id: v5::Id) -> Object {\n    let predecessor = v5::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-GLOBALS-1\n    if id.name() == \"Object\" {\n        let descriptor_index = own\n            .iter()\n            .position(|row| row.key == Key::String(\"getOwnPropertyDescriptor\"))\n            .expect(\"canonical Object.getOwnPropertyDescriptor\");\n        own.insert(\n            descriptor_index + 1,\n            frozen_data(\"getOwnPropertyNames\", Value::Object(GET_OWN_PROPERTY_NAMES)),\n        );\n        own.insert(\n            descriptor_index + 2,\n            frozen_data(\n                \"getOwnPropertySymbols\",\n                Value::Object(GET_OWN_PROPERTY_SYMBOLS),\n            ),\n        );\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v5),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nfn reflection_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: Some(Id::from_v5(\n            v5::intrinsic(\"Function.prototype\").expect(\"canonical Function.prototype\"),\n        )),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const GET_OWN_PROPERTY_NAMES_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertyNames\")),\n    ];\n    const GET_OWN_PROPERTY_SYMBOLS_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertySymbols\")),\n    ];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        canonical_objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::GetOwnPropertyNames => reflection_method(GET_OWN_PROPERTY_NAMES_OWN),\n                Identity::GetOwnPropertySymbols => reflection_method(GET_OWN_PROPERTY_SYMBOLS_OWN),\n            })\n            .collect()\n    });\n    let index = canonical_objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_identity_merge_and_bridge"
+      ],
+      "class": null,
+      "note": "ID-1: reverse the public identity enumeration"
+    },
+    {
+      "id": "V6S14",
+      "file": "src/lib.rs",
+      "line": 100,
+      "op": "extra",
+      "original": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v5::objects().iter().copied().map(Id::from_v5).collect();\n        ids.extend([GET_OWN_PROPERTY_NAMES, GET_OWN_PROPERTY_SYMBOLS]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V6-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        GET_OWN_PROPERTY_NAMES_NAME => Some(GET_OWN_PROPERTY_NAMES),\n        GET_OWN_PROPERTY_SYMBOLS_NAME => Some(GET_OWN_PROPERTY_SYMBOLS),\n        _ => v5::intrinsic(name).map(Id::from_v5),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_value(value: v5::Value) -> Value {\n    match value {\n        v5::Value::Undefined => Value::Undefined,\n        v5::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v5::Value::String(string) => Value::String(string),\n        v5::Value::Object(id) => Value::Object(Id::from_v5(id)),\n        v5::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_own(own: &v5::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v5::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v5::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v5),\n            set: set.map(Id::from_v5),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\nfn lift_object(id: v5::Id) -> Object {\n    let predecessor = v5::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-GLOBALS-1\n    if id.name() == \"Object\" {\n        let descriptor_index = own\n            .iter()\n            .position(|row| row.key == Key::String(\"getOwnPropertyDescriptor\"))\n            .expect(\"canonical Object.getOwnPropertyDescriptor\");\n        own.insert(\n            descriptor_index + 1,\n            frozen_data(\"getOwnPropertyNames\", Value::Object(GET_OWN_PROPERTY_NAMES)),\n        );\n        own.insert(\n            descriptor_index + 2,\n            frozen_data(\n                \"getOwnPropertySymbols\",\n                Value::Object(GET_OWN_PROPERTY_SYMBOLS),\n            ),\n        );\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v5),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nfn reflection_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: Some(Id::from_v5(\n            v5::intrinsic(\"Function.prototype\").expect(\"canonical Function.prototype\"),\n        )),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const GET_OWN_PROPERTY_NAMES_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertyNames\")),\n    ];\n    const GET_OWN_PROPERTY_SYMBOLS_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertySymbols\")),\n    ];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::GetOwnPropertyNames => reflection_method(GET_OWN_PROPERTY_NAMES_OWN),\n                Identity::GetOwnPropertySymbols => reflection_method(GET_OWN_PROPERTY_SYMBOLS_OWN),\n            })\n            .collect()\n    });\n    let index = objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+      "replacement": "pub fn objects() -> &'static [Id] {\n    static OVERRIDE: OnceLock<Box<[Id]>> = OnceLock::new();\n    OVERRIDE.get_or_init(|| canonical_objects().iter().copied().filter(|id| *id != GET_OWN_PROPERTY_SYMBOLS).collect())\n}\n\nfn canonical_objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v5::objects().iter().copied().map(Id::from_v5).collect();\n        ids.extend([GET_OWN_PROPERTY_NAMES, GET_OWN_PROPERTY_SYMBOLS]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V6-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        GET_OWN_PROPERTY_NAMES_NAME => Some(GET_OWN_PROPERTY_NAMES),\n        GET_OWN_PROPERTY_SYMBOLS_NAME => Some(GET_OWN_PROPERTY_SYMBOLS),\n        _ => v5::intrinsic(name).map(Id::from_v5),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_value(value: v5::Value) -> Value {\n    match value {\n        v5::Value::Undefined => Value::Undefined,\n        v5::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v5::Value::String(string) => Value::String(string),\n        v5::Value::Object(id) => Value::Object(Id::from_v5(id)),\n        v5::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V6-CLOSED-1\nfn lift_own(own: &v5::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v5::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v5::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v5),\n            set: set.map(Id::from_v5),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\nfn lift_object(id: v5::Id) -> Object {\n    let predecessor = v5::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-GLOBALS-1\n    if id.name() == \"Object\" {\n        let descriptor_index = own\n            .iter()\n            .position(|row| row.key == Key::String(\"getOwnPropertyDescriptor\"))\n            .expect(\"canonical Object.getOwnPropertyDescriptor\");\n        own.insert(\n            descriptor_index + 1,\n            frozen_data(\"getOwnPropertyNames\", Value::Object(GET_OWN_PROPERTY_NAMES)),\n        );\n        own.insert(\n            descriptor_index + 2,\n            frozen_data(\n                \"getOwnPropertySymbols\",\n                Value::Object(GET_OWN_PROPERTY_SYMBOLS),\n            ),\n        );\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v5),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1\nfn reflection_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: Some(Id::from_v5(\n            v5::intrinsic(\"Function.prototype\").expect(\"canonical Function.prototype\"),\n        )),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V6-SHAPE-1, INTRINSIC-V6-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const GET_OWN_PROPERTY_NAMES_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertyNames\")),\n    ];\n    const GET_OWN_PROPERTY_SYMBOLS_OWN: &[OwnProperty] = &[\n        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertySymbols\")),\n    ];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        canonical_objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::GetOwnPropertyNames => reflection_method(GET_OWN_PROPERTY_NAMES_OWN),\n                Identity::GetOwnPropertySymbols => reflection_method(GET_OWN_PROPERTY_SYMBOLS_OWN),\n            })\n            .collect()\n    });\n    let index = canonical_objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_identity_merge_and_bridge",
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "ID-1: omit new Symbol-list function identity from enumeration"
+    },
+    {
+      "id": "V6S66",
+      "file": "src/lib.rs",
+      "line": 102,
+      "op": "extra",
+      "original": "IDS.get_or_init(|| {",
+      "replacement": "IDS.get_or_init(|| {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+      "outcome": "killed",
+      "killedBy": [
+        "linked_wasi_metadata_probe_runs_without_entropy"
+      ],
+      "class": null,
+      "note": "HOST-1: request entropy during enumeration initialization"
+    },
+    {
+      "id": "V6S10",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "ids.extend([GET_OWN_PROPERTY_NAMES, GET_OWN_PROPERTY_SYMBOLS]);",
+      "replacement": "ids.extend([GET_OWN_PROPERTY_SYMBOLS, GET_OWN_PROPERTY_NAMES]);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V6-ID-1: the same unique names enter an absolute byte sort, so pre-sort insertion order has no observable effect."
+    },
+    {
+      "id": "V6S01",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+      "outcome": "killed",
+      "killedBy": [
+        "intrinsic_query_requires_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: trim surrounding whitespace"
+    },
+    {
+      "id": "V6S02",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_matches('\\u{feff}');",
+      "outcome": "killed",
+      "killedBy": [
+        "intrinsic_query_requires_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: strip UTF-8 BOM at either boundary"
+    },
+    {
+      "id": "V6S03",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: strip trailing UTF-8 BOM; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S04",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split('\\0').next().unwrap_or_default();",
+      "outcome": "killed",
+      "killedBy": [
+        "intrinsic_query_requires_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: truncate UTF-8 names at NUL"
+    },
+    {
+      "id": "V6S05",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = &*name.replace('．', \".\");",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: normalize fullwidth dot; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S06",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = &*name.replace('Ｏ', \"O\");",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: normalize fullwidth initial of Object; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S07",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches(' ');",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: trim trailing ASCII spaces; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S08",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches('\\t');",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: trim leading tabs; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S09",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = &*name.replace(\"GetOwnProperty\", \"getOwnProperty\");",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: accept uppercase initial on method name segment; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S15",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "GET_OWN_PROPERTY_SYMBOLS_NAME => Some(GET_OWN_PROPERTY_SYMBOLS),",
+      "replacement": "GET_OWN_PROPERTY_SYMBOLS_NAME | \"Object.getOwnPropertysymbols\" => Some(GET_OWN_PROPERTY_SYMBOLS),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-ID-1: accept a mixed-case spelling; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S33",
+      "file": "src/lib.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "v5::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "v5::Value::NumberBits(_) => Value::NumberBits(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors",
+        "predecessor_rows_and_edges_lift_into_the_v6_view",
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "CLOSED-1: lose exact number bits when lifting"
+    },
+    {
+      "id": "V6S69",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "v5::Value::String(string) => Value::String(string),",
+      "replacement": "v5::Value::String(string) => Value::String(string.trim()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V6-CLOSED-1: the fixed predecessor universe contains no surrounding-space string values among lifted descriptors or globals, as confirmed by the exhaustive predecessor comparisons."
+    },
+    {
+      "id": "V6S32",
+      "file": "src/lib.rs",
+      "line": 125,
+      "op": "extra",
+      "original": "v5::Value::Object(id) => Value::Object(Id::from_v5(id)),",
+      "replacement": "v5::Value::Object(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors",
+        "predecessor_rows_and_edges_lift_into_the_v6_view",
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "CLOSED-1: erase object reference values"
+    },
+    {
+      "id": "V6S29",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v5),",
+      "replacement": "get: set.map(Id::from_v5),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "CLOSED-1: lift setter into getter edge"
+    },
+    {
+      "id": "V6S30",
+      "file": "src/lib.rs",
+      "line": 139,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v5),",
+      "replacement": "set: get.map(Id::from_v5),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "CLOSED-1: lift getter into setter edge"
+    },
+    {
+      "id": "V6S25",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "enumerable: false,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors",
+        "added_methods_are_distinct_frozen_nonconstructors",
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: leave new descriptors enumerable"
+    },
+    {
+      "id": "V6S26",
+      "file": "src/lib.rs",
+      "line": 155,
+      "op": "extra",
+      "original": "configurable: false,",
+      "replacement": "configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors",
+        "added_methods_are_distinct_frozen_nonconstructors",
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: leave new descriptors configurable"
+    },
+    {
+      "id": "V6S27",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "writable: false,",
+      "replacement": "writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors",
+        "added_methods_are_distinct_frozen_nonconstructors",
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: leave new descriptors writable"
+    },
+    {
+      "id": "V6S72",
+      "file": "src/lib.rs",
+      "line": 172,
+      "op": "extra",
+      "original": "            .expect(\"canonical Object.getOwnPropertyDescriptor\");",
+      "replacement": "            .expect(\"canonical Object.getOwnPropertyDescriptor\");\n        own[descriptor_index - 1].key = Key::String(\"freezeLegacy\");",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: drift predecessor freeze key while adding methods"
+    },
+    {
+      "id": "V6S18",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "descriptor_index + 1,",
+      "replacement": "descriptor_index,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: insert Object names method before preceding descriptor"
+    },
+    {
+      "id": "V6S17",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "descriptor_index + 2,",
+      "replacement": "descriptor_index + 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: reverse new Object own keys"
+    },
+    {
+      "id": "V6S31",
+      "file": "src/lib.rs",
+      "line": 186,
+      "op": "extra",
+      "original": "prototype: predecessor.prototype.map(Id::from_v5),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "CLOSED-1: discard predecessor prototypes"
+    },
+    {
+      "id": "V6S23",
+      "file": "src/lib.rs",
+      "line": 187,
+      "op": "extra",
+      "original": "call: predecessor.call,",
+      "replacement": "call: if id.name() == \"Object\" { Dispatch::Absent } else { predecessor.call },",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: lose call dispatch from Object constructor"
+    },
+    {
+      "id": "V6S70",
+      "file": "src/lib.rs",
+      "line": 187,
+      "op": "extra",
+      "original": "call: predecessor.call,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: drop call dispatch in lifted rows"
+    },
+    {
+      "id": "V6S71",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "construct: predecessor.construct,",
+      "replacement": "construct: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: drop construct dispatch in lifted rows"
+    },
+    {
+      "id": "V6S21",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "v5::intrinsic(\"Function.prototype\").expect(\"canonical Function.prototype\"),",
+      "replacement": "v5::intrinsic(\"Object.prototype\").expect(\"canonical Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: inherit from Object prototype"
+    },
+    {
+      "id": "V6S22",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: make new functions constructible"
+    },
+    {
+      "id": "V6S24",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "extensible: false,",
+      "replacement": "extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors",
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: leave new functions extensible"
+    },
+    {
+      "id": "V6S19",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "1.0_f64.to_bits()",
+      "replacement": "0.0_f64.to_bits()",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: set both added lengths to zero"
+    },
+    {
+      "id": "V6S28",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "        LENGTH,\n        frozen_data(\"name\", Value::String(\"getOwnPropertyNames\")),",
+      "replacement": "        frozen_data(\"name\", Value::String(\"getOwnPropertyNames\")),\n        LENGTH,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: reorder added method own keys"
+    },
+    {
+      "id": "V6S20",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "Value::String(\"getOwnPropertySymbols\")",
+      "replacement": "Value::String(\"getOwnPropertyNames\")",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors"
+      ],
+      "class": null,
+      "note": "SHAPE-1: give both methods the same name metadata"
+    },
+    {
+      "id": "V6S67",
+      "file": "src/lib.rs",
+      "line": 219,
+      "op": "extra",
+      "original": "OBJECTS.get_or_init(|| {",
+      "replacement": "OBJECTS.get_or_init(|| {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+      "outcome": "killed",
+      "killedBy": [
+        "linked_wasi_metadata_probe_runs_without_entropy"
+      ],
+      "class": null,
+      "note": "HOST-1: request entropy during object metadata initialization"
+    },
+    {
+      "id": "V6S78",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": "&rows[index]",
+      "replacement": "if id.name() == \"Object\" {\n        static OVERRIDE: OnceLock<Object> = OnceLock::new();\n        OVERRIDE.get_or_init(|| Object { construct: Dispatch::Absent, ..rows[index] })\n    } else { &rows[index] }",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view"
+      ],
+      "class": null,
+      "note": "SHAPE-1: lose Object constructor dispatch only"
+    },
+    {
+      "id": "V6S51",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors",
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: ignore leading BOM in own keys"
+    },
+    {
+      "id": "V6S52",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: ignore trailing BOM in own keys"
+    },
+    {
+      "id": "V6S53",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[9]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: strip leading tab from own keys; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S54",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[9]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: strip trailing tab from own keys; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S55",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[10, 13]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: strip a two-word newline marker; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S56",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd800]).unwrap_or(key);",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: ignore leading lone high surrogate"
+    },
+    {
+      "id": "V6S57",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xd801]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: ignore trailing member of the high-surrogate range; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S58",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd83d, 0xde00]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: strip a supplementary pair from own keys; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S59",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = &key.iter().map(|word| word & 0xff).collect::<Vec<_>>();",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: truncate each property code unit to eight bits"
+    },
+    {
+      "id": "V6S77",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let fallback;\n    let key = if key.contains(&0xfffd) { fallback = key.iter().copied().filter(|word| *word != 0xfffd).collect::<Vec<_>>(); &fallback[..] } else { key };",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: discard replacement code units from raw keys; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S63",
+      "file": "src/lib.rs",
+      "line": 237,
+      "op": "extra",
+      "original": "object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| object(id).prototype.and_then(|parent| own_string(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "added_methods_are_distinct_frozen_nonconstructors",
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: search prototype chain for string keys"
+    },
+    {
+      "id": "V6S60",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: match common prefix without full length check"
+    },
+    {
+      "id": "V6S61",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.eq_ignore_ascii_case(&String::from_utf16_lossy(key))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: fold ASCII case in own keys"
+    },
+    {
+      "id": "V6S62",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),",
+      "replacement": "|row| match row.key { Key::String(name) => name.encode_utf16().eq(key.iter().copied()), Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()), },",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-SHAPE-1: match symbol descriptions as ordinary string keys; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S64",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": ".find(|row| row.key == Key::Symbol(key))",
+      "replacement": ".find(|row| row.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "object_has_the_ordered_canonical_descriptors",
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: search prototype chain for symbol keys"
+    },
+    {
+      "id": "V6S65",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": ".find(|row| row.key == Key::Symbol(key))",
+      "replacement": ".find(|row| matches!(row.key, Key::Symbol(_)))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_for_utf16_words_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "SHAPE-1: pick first symbol independent of identity"
+    },
+    {
+      "id": "V6S36",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "v5::symbols()",
+      "replacement": "&v5::symbols()[1..]",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_rows_and_edges_lift_into_the_v6_view",
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: drop first well-known symbol"
+    },
+    {
+      "id": "V6S76",
+      "file": "src/lib.rs",
+      "line": 256,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.strip_prefix(\"Symbol::\").unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: accept namespaced symbol spelling; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S37",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.trim())",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: trim all symbol-name whitespace"
+    },
+    {
+      "id": "V6S38",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.trim_end_matches('\\u{feff}'))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: trim trailing symbol-name BOM; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S39",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.trim_start_matches('\\u{feff}'))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: trim leading symbol-name BOM; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S40",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.trim_start_matches(\"@@\"))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: accept @@ source notation; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S41",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.trim_start_matches(\"Symbol.\"))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: accept dotted symbol source notation; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S42",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.split('\\0').next().unwrap_or_default())",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: split symbol names at NUL"
+    },
+    {
+      "id": "V6S43",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "v5::symbol(name)",
+      "replacement": "v5::symbol(name.trim_end_matches(' '))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: trim trailing ASCII spaces from symbol names; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S68",
+      "file": "src/lib.rs",
+      "line": 263,
+      "op": "extra",
+      "original": "GLOBALS.get_or_init(|| {",
+      "replacement": "GLOBALS.get_or_init(|| {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+      "outcome": "killed",
+      "killedBy": [
+        "linked_wasi_metadata_probe_runs_without_entropy"
+      ],
+      "class": null,
+      "note": "HOST-1: request entropy during global recipe initialization"
+    },
+    {
+      "id": "V6S35",
+      "file": "src/lib.rs",
+      "line": 264,
+      "op": "extra",
+      "original": "v5::initial_globals()\n            .iter()",
+      "replacement": "v5::initial_globals()\n            .iter().rev()",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: reverse recipe order"
+    },
+    {
+      "id": "V6S74",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "v5::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "replacement": "v5::GlobalValue::Static(_) if global.name == \"Object\" => GlobalValue::Static(Value::Object(GET_OWN_PROPERTY_NAMES)),\n                    v5::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: point Object global to new method instead of canonical constructor"
+    },
+    {
+      "id": "V6S34",
+      "file": "src/lib.rs",
+      "line": 270,
+      "op": "extra",
+      "original": "v5::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v5::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: route global recipes to constructor"
+    },
+    {
+      "id": "V6S79",
+      "file": "src/lib.rs",
+      "line": 271,
+      "op": "extra",
+      "original": "v5::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+      "replacement": "v5::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentGlobal,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: swap CompartmentConstructor recipe"
+    },
+    {
+      "id": "V6S44",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(name.strip_prefix(&[0xfeff]).unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: ignore leading BOM in protected names; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S45",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(name.strip_suffix(&[0xfeff]).unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: ignore trailing BOM in protected names; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S46",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(name.strip_prefix(&[0]).unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: ignore leading NUL in protected names; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S47",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(name.strip_suffix(&[32]).unwrap_or(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: ignore trailing space in protected names"
+    },
+    {
+      "id": "V6S48",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(&name.iter().map(|word| word & 0xff).collect::<Vec<_>>())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: truncate each protected name to eight-bit code units; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S49",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(name.strip_prefix(&[0xd800]).unwrap_or(name))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V6-GLOBALS-1: ignore unpaired high surrogate in protected names; the original suite accepts this noncanonical lookup. The separate exact metadata check fails."
+    },
+    {
+      "id": "V6S50",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "v5::is_protected(name)",
+      "replacement": "v5::is_protected(name) && name != [79, 98, 106, 101, 99, 116]",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protected_names_and_well_known_symbols_match_v5"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: unprotect canonical Object name"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

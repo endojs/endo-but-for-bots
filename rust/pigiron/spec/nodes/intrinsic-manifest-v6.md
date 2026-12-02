@@ -128,7 +128,9 @@ pub fn is_protected(name: &[u16]) -> bool;
 - **INTRINSIC-V6-HOST-1** A linked `wasm32-wasip1` executable querying this
   metadata has no `wasi_snapshot_preview1.random_get` import.
 - **INTRINSIC-V6-GLOBALS-1** Reuse v5 initial global recipes, protected names and
-  well-known symbol identities and order. Expose the two added methods through the
+  well-known symbol identities and order. For every Rust string `s`, `symbol(s)`
+  returns exactly the same `Option<SymbolId>` as v5, including unknown and
+  noncanonical spellings. Expose the two added methods through the
   existing Object constructor and its canonical method edges.
 
 ## Vectors
@@ -146,7 +148,9 @@ pub fn is_protected(name: &[u16]) -> bool;
   Symbol.toStringTag or a leading U+FEFF before `name` returns None on both functions.
   Compare the lifted rows with v5 except for the two inserted descriptors.
 - **INTRINSIC-V6-GLOBALS-1** Compare all global recipes, protected name tests and
-  ordered symbol identities with v5. The existing Object global refers to the
+  ordered symbol identities with v5. Compare both successful and absent
+  `symbol(s)` results for canonical names, source notation, embedded NUL,
+  leading or trailing whitespace, and Unicode variants. The existing Object global refers to the
   same canonical v6 Object as introspection does.
 - **INTRINSIC-V6-HOST-1** Inspect the imports of the linked metadata check and
   execute the same check in the browser host.

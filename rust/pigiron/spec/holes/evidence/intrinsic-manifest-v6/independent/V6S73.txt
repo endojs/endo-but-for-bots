@@ -1,0 +1,24 @@
+exit=101
+   Compiling pigiron-intrinsic-manifest v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S73/gen/intrinsic-manifest)
+   Compiling pigiron-intrinsic-manifest-v3 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S73/gen/intrinsic-manifest-v3)
+   Compiling pigiron-intrinsic-manifest-v4 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S73/gen/intrinsic-manifest-v4)
+   Compiling pigiron-intrinsic-manifest-v5 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S73/gen/intrinsic-manifest-v5)
+   Compiling pigiron-intrinsic-manifest-v6 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S73/gen/intrinsic-manifest-v6)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running /private/tmp/pigiron-v6-meta-JfOPfQ/adv-wasi-identity-bridge.rs (independent/V6S73/target/debug/deps/adv_wasi_identity_bridge-1ce7c125c227b829)
+
+running 1 test
+test linked_wasi_identity_projection_requires_no_entropy ... FAILED
+
+failures:
+
+---- linked_wasi_identity_projection_requires_no_entropy stdout ----
+Error: "specgraph assertion"
+
+
+failures:
+    linked_wasi_identity_projection_requires_no_entropy
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+error: test failed, to rerun pass `--test adv-wasi-identity-bridge`

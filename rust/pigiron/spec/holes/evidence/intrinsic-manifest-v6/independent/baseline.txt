@@ -1,0 +1,23 @@
+exit=0
+   Compiling pigiron-intrinsic-manifest v0.0.0 (/private/tmp/pigiron-v6-meta-JfOPfQ/independent/baseline/gen/intrinsic-manifest)
+   Compiling pigiron-intrinsic-manifest-v3 v0.0.0 (/private/tmp/pigiron-v6-meta-JfOPfQ/independent/baseline/gen/intrinsic-manifest-v3)
+   Compiling pigiron-intrinsic-manifest-v4 v0.0.0 (/private/tmp/pigiron-v6-meta-JfOPfQ/independent/baseline/gen/intrinsic-manifest-v4)
+   Compiling pigiron-intrinsic-manifest-v5 v0.0.0 (/private/tmp/pigiron-v6-meta-JfOPfQ/independent/baseline/gen/intrinsic-manifest-v5)
+   Compiling pigiron-intrinsic-manifest-v6 v0.0.0 (/private/tmp/pigiron-v6-meta-JfOPfQ/independent/baseline/gen/intrinsic-manifest-v6)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.01s
+     Running /private/tmp/pigiron-v6-meta-JfOPfQ/adv-exact-metadata-queries.rs (independent/baseline/target/debug/deps/adv_exact_metadata_queries-2c6ca2cf83b07767)
+
+running 3 tests
+test protected_name_and_symbol_variants_match_v5 ... ok
+test intrinsic_names_reject_byte_variants ... ok
+test own_string_lookup_rejects_non_exact_words_and_symbol_descriptions ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running /private/tmp/pigiron-v6-meta-JfOPfQ/adv-wasi-identity-bridge.rs (independent/baseline/target/debug/deps/adv_wasi_identity_bridge-d1de4694dcdb0bb1)
+
+running 1 test
+test linked_wasi_identity_projection_requires_no_entropy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+

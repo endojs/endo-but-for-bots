@@ -1,0 +1,27 @@
+V6S06 101 verified ID-1: normalize fullwidth initial of Object
+V6S03 101 verified ID-1: strip trailing UTF-8 BOM
+V6S05 101 verified ID-1: normalize fullwidth dot
+baseline 0 verified 
+V6S07 101 verified ID-1: trim trailing ASCII spaces
+V6S08 101 verified ID-1: trim leading tabs
+V6S09 101 verified ID-1: accept uppercase initial on method name segment
+V6S15 101 verified ID-1: accept a mixed-case spelling
+V6S38 101 verified GLOBALS-1: trim trailing symbol-name BOM
+V6S39 101 verified GLOBALS-1: trim leading symbol-name BOM
+V6S40 101 verified GLOBALS-1: accept @@ source notation
+V6S41 101 verified GLOBALS-1: accept dotted symbol source notation
+V6S43 101 verified GLOBALS-1: trim trailing ASCII spaces from symbol names
+V6S44 101 verified GLOBALS-1: ignore leading BOM in protected names
+V6S45 101 verified GLOBALS-1: ignore trailing BOM in protected names
+V6S46 101 verified GLOBALS-1: ignore leading NUL in protected names
+V6S48 101 verified GLOBALS-1: truncate each protected name to eight-bit code units
+V6S49 101 verified GLOBALS-1: ignore unpaired high surrogate in protected names
+V6S53 101 verified SHAPE-1: strip leading tab from own keys
+V6S54 101 verified SHAPE-1: strip trailing tab from own keys
+V6S55 101 verified SHAPE-1: strip a two-word newline marker
+V6S57 101 verified SHAPE-1: ignore trailing member of the high-surrogate range
+V6S58 101 verified SHAPE-1: strip a supplementary pair from own keys
+V6S62 101 verified SHAPE-1: match symbol descriptions as ordinary string keys
+V6S76 101 verified GLOBALS-1: accept namespaced symbol spelling
+V6S73 101 verified HOST-1: request a random seed when projecting a v6 identity
+V6S77 101 verified SHAPE-1: discard replacement code units from raw keys

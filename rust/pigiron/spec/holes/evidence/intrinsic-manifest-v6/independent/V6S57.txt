@@ -1,0 +1,26 @@
+exit=101
+   Compiling pigiron-intrinsic-manifest v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S57/gen/intrinsic-manifest)
+   Compiling pigiron-intrinsic-manifest-v3 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S57/gen/intrinsic-manifest-v3)
+   Compiling pigiron-intrinsic-manifest-v4 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S57/gen/intrinsic-manifest-v4)
+   Compiling pigiron-intrinsic-manifest-v5 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S57/gen/intrinsic-manifest-v5)
+   Compiling pigiron-intrinsic-manifest-v6 v0.0.0 (/private/tmp/v6meta-JfOPfQ-V6S57/gen/intrinsic-manifest-v6)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
+     Running /private/tmp/pigiron-v6-meta-JfOPfQ/adv-exact-metadata-queries.rs (independent/V6S57/target/debug/deps/adv_exact_metadata_queries-626851d2ddf53d04)
+
+running 3 tests
+test own_string_lookup_rejects_non_exact_words_and_symbol_descriptions ... FAILED
+test protected_name_and_symbol_variants_match_v5 ... ok
+test intrinsic_names_reject_byte_variants ... ok
+
+failures:
+
+---- own_string_lookup_rejects_non_exact_words_and_symbol_descriptions stdout ----
+Error: "specgraph assertion"
+
+
+failures:
+    own_string_lookup_rejects_non_exact_words_and_symbol_descriptions
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test adv-exact-metadata-queries`

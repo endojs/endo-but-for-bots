@@ -1,0 +1,2 @@
+{"imports":[{"module":"wasi_snapshot_preview1","name":"fd_write","kind":"function"},{"module":"wasi_snapshot_preview1","name":"environ_get","kind":"function"},{"module":"wasi_snapshot_preview1","name":"environ_sizes_get","kind":"function"},{"module":"wasi_snapshot_preview1","name":"proc_exit","kind":"function"}]}
+{"status":"pass","browserUserAgent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"}
