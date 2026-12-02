@@ -60,15 +60,16 @@ PigIron compartments in one isolate use the same shared intrinsic table.
 The Error brand follows the resulting instance across prototype changes. A bound wrapper substitutes
 its target when the wrapper is also newTarget under the existing bound construction rules.
 
-AggregateError is a separate release completion item. Its standard [constructor][aggregate]
+The [AggregateError successor profile](script-aggregate-error.md) completes guest construction.
+Its standard [constructor][aggregate]
 performs prototype allocation, optional message conversion, cause installation, then
 GetIterator and IteratorToList. It installs a fresh Array of the yielded values as its own
 non-enumerable, writable, configurable errors data property. Preserve iterator side effects,
 objects and abrupt completions in their specified order. Use the exact IteratorToList
 algorithm, including its propagation of step failures. An array-only or Array.from shortcut
 would give the wrong results for other iterables and observable iterator overrides.
-Leave its calls and construction under the inherited development disposition until this
-operation is ready. Promise.any and any other engine AggregateError producer have their own
+In profile 26, its call and construction retain the inherited development disposition.
+Promise.any and any other engine AggregateError producer have their own
 algorithm and construction order. No stack or host data is needed for any of these milestones.
 
 ## Guest operations and identity
