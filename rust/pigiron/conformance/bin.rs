@@ -12,10 +12,11 @@ use pigiron::{
     syntax::{classify_script, ParseStatus},
     vm::{
         compartment_global, create_binding_pattern_compartment, create_bound_functions_compartment,
-        create_exact_math_compartment, create_for_in_compartment, create_object_methods_compartment,
-        create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_reflection_keys_compartment, create_spread_compartment,
-        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
+        create_exact_math_compartment, create_for_in_compartment,
+        create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_promise_methods_compartment, create_reflection_keys_compartment,
+        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
+        Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
