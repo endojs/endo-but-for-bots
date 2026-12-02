@@ -60,3 +60,5 @@ The [Promise extension](script-promises.md) assigns a separate profile and featu
 for explicit throws and member deletion.
 It defines the additional instructions and the compatibility checks for calling retained
 closures in a Promise-enabled isolate.
+The [async extension](script-async.md) adds a verified suspension point and the function
+metadata needed to validate a saved activation before resumption.
