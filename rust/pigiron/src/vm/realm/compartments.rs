@@ -28,7 +28,12 @@ pub(in crate::vm) fn valid_compartment_binding_name(
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    pub(in crate::vm) fn construct_compartment(&mut self, args: &[Value]) -> VmResult<Value> {
+    // Every branded compartment uses the realm's shared Compartment.prototype.
+    pub(in crate::vm) fn construct_compartment(
+        &mut self,
+        _new_target: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
         let bag = match args {
             [] | [Value::Undefined] => return self.create_guest_compartment(&[]),
             [Value::Object(bag)] if self.checked_kind(*bag)? == ObjectKind::Ordinary => *bag,

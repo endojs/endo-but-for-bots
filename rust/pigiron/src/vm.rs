@@ -6,6 +6,8 @@ mod bindings;
 mod bound_functions;
 #[cfg(feature = "browser-cli")]
 pub(crate) mod class_transfer;
+#[cfg(feature = "browser-cli")]
+pub(crate) use class_transfer::validate_new_target_transfer;
 mod classes;
 mod closures;
 #[cfg(feature = "browser-cli")]
@@ -21,9 +23,9 @@ pub use consumer_delivery::{
     BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
     DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
-    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
-    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -39,6 +41,7 @@ pub(crate) use generators::validate_generator_frame;
 mod iterators;
 mod math;
 mod native;
+mod new_target;
 mod object_literal;
 mod patterns;
 mod promise_aggregate;
@@ -407,6 +410,14 @@ pub fn create_base_classes_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::BaseClasses)
+}
+/// Provision a compartment with lexical new.target.
+pub fn create_new_target_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::NewTarget)
 }
 
 /// Provision a compartment with durable guest Symbols.
@@ -798,6 +809,7 @@ struct Frame {
     compartment: u64,
     global: ObjectId,
     receiver: Value,
+    new_target: Value,
     method_home: Option<ObjectId>,
     code: Option<[u8; 32]>,
     operands: Vec<Value>,
@@ -829,6 +841,7 @@ impl Frame {
             compartment,
             global,
             receiver,
+            new_target: Value::Undefined,
             method_home: None,
             code,
             operands: Vec::new(),
@@ -1257,6 +1270,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.template_object(program, function, index, segments)?
             }
             Op::This => self.frame.receiver.clone(),
+            Op::LoadNewTarget => self.frame.new_target.clone(),
             Op::Load(name) => self.load(name)?.ok_or(Stop::REFERENCE_ERROR)?,
             Op::ResolveTypeof(name) => {
                 let value = self.load(name)?.unwrap_or(Value::Undefined);

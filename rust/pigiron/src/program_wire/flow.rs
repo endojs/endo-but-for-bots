@@ -181,9 +181,9 @@ pub(super) fn verify(
 pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     use Op::*;
     Ok(match op {
-        Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_) | Load(_)
-        | TemplateObject(_) | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_)
-        | UpdateName(..) => (0, 1),
+        Undefined | Null | Bool(_) | Number(_) | String(_) | This | LoadNewTarget | Object
+        | Array(_) | Load(_) | TemplateObject(_) | ForOfHeadName(_) | ResolveTypeof(_)
+        | MakeFunction(_) | UpdateName(..) => (0, 1),
         Initialize(_) | Store(_) | Unary(_) | Key | Await | Yield | YieldDelegate
         | JumpIfNotNullish(_) | TemplateToString => (1, 1),
         TemplateConcat(n) => (super::instructions::template_concat_parts(*n)?, 1),

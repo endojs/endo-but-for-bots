@@ -74,7 +74,7 @@ mod transfer {
     use crate::{
         compiler::{ScriptProfile, TemplateSegment},
         heap::{corrupt, object_change, property_index::initial_index, u64_record, Object},
-        program_wire::load_artifact,
+        program_wire::load_for_profile,
     };
 
     fn parse_site_key(key: &[u8]) -> Result<([u8; 32], u32, u32), StoreError> {
@@ -164,9 +164,9 @@ mod transfer {
                         key: digest.to_vec(),
                     })
                     .ok_or_else(|| corrupt("missing template site artifact"))?;
-                let program = load_artifact(artifact)
+                let program = load_for_profile(artifact, profile)
                     .map_err(|_| corrupt("invalid template site artifact"))?;
-                if program.profile() != profile || program.identity() != Some(digest) {
+                if program.identity() != Some(digest) {
                     return Err(corrupt(
                         "invalid template site artifact identity or profile",
                     ));

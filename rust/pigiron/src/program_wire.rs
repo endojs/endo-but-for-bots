@@ -109,6 +109,8 @@ mod for_in_tests;
 mod generator_tests;
 mod instructions;
 #[cfg(test)]
+mod new_target_tests;
+#[cfg(test)]
 mod object_literal_tests;
 #[cfg(test)]
 mod object_method_role_tests;
@@ -132,9 +134,10 @@ use crate::store::{
     BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
     EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT,
     GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT,
-    PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
-    STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+    NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
+    SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
+    UINT8ARRAY_ITERATION_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -167,6 +170,7 @@ const GENERATORS_HEADER: [u8; 12] = [1, 0, 28, 0, 1, 0, 0, 0, 255, 255, 255, 15]
 const PROMISE_COMBINATORS_HEADER: [u8; 12] = [1, 0, 29, 0, 1, 0, 0, 0, 255, 255, 255, 31];
 const TEMPLATE_LITERALS_HEADER: [u8; 12] = [1, 0, 30, 0, 1, 0, 0, 0, 255, 255, 255, 63];
 const UINT8ARRAY_ITERATION_HEADER: [u8; 12] = [1, 0, 31, 0, 1, 0, 0, 0, 255, 255, 255, 127];
+const NEW_TARGET_HEADER: [u8; 12] = [2, 0, 33, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -190,6 +194,7 @@ const GENERATOR_FLAG: u16 = 1 << 10;
 const EXPLICIT_CONSTRUCTOR_FLAG: u16 = 1 << 11;
 const DEFAULT_CONSTRUCTOR_FLAG: u16 = 1 << 12;
 const CLASS_MEMBER_FLAG: u16 = 1 << 13;
+const NEW_TARGET_FLAG: u16 = 1 << 14;
 const CLASS_FLAGS: u16 = EXPLICIT_CONSTRUCTOR_FLAG | DEFAULT_CONSTRUCTOR_FLAG | CLASS_MEMBER_FLAG;
 const DEFAULT_CONSTRUCTOR_BODY: [u8; 15] = [0x3e, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x31];
 
@@ -383,6 +388,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
         BASE_CLASSES_FORMAT => ScriptProfile::BaseClasses,
+        NEW_TARGET_FORMAT => ScriptProfile::NewTarget,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -408,6 +414,7 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::IterableSpread) => group.enable_spread_format(),
         (ScriptProfile::Core, ScriptProfile::BaseClasses) => group.enable_base_classes_format(),
+        (ScriptProfile::Core, ScriptProfile::NewTarget) => group.enable_new_target_format(),
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -468,6 +475,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::BindingPatterns => &BINDING_PATTERNS_HEADER,
         ScriptProfile::StringIterators => &STRING_ITERATORS_HEADER,
         ScriptProfile::BaseClasses => &BASE_CLASSES_HEADER,
+        ScriptProfile::NewTarget => &NEW_TARGET_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -560,12 +568,16 @@ fn section(output: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 fn source_digest(source: &str, profile: ScriptProfile) -> Result<[u8; 32], WireError> {
+    source_digest_for_header(source, profile_header(profile))
+}
+
+fn source_digest_for_header(source: &str, header: &[u8; 12]) -> Result<[u8; 32], WireError> {
     let n = source.encode_utf16().take(262145).count();
     if n > 262144 {
         return Err(WireError::Bounds);
     }
     let mut bytes = b"pigiron-source-v1\0".to_vec();
-    bytes.extend_from_slice(&profile_header(profile)[2..6]);
+    bytes.extend_from_slice(&header[2..6]);
     count(&mut bytes, n);
     for unit in source.encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes())
@@ -727,10 +739,94 @@ fn body_index(ops: &[Op], formals: Option<FormalLayout>) -> Result<usize, WireEr
     }
 }
 
+/// Prove arrow ownership using the decoded instructions, including unreachable code.
+fn verify_new_target(program: &ScriptProgram) -> Result<(), WireError> {
+    let functions = program.functions();
+    if !program.profile().supports_new_target() {
+        return if functions.iter().any(|entry| entry.captures_new_target) {
+            Err(WireError::Incompatible)
+        } else {
+            Ok(())
+        };
+    }
+
+    // Indices here are entry indices, including zero for Script.
+    let entries = std::iter::once((program.ops(), None)).chain(
+        functions
+            .iter()
+            .map(|entry| (entry.ops.as_slice(), Some(entry))),
+    );
+    let mut owners = vec![None; functions.len() + 1];
+    for (owner, (ops, entry)) in entries.enumerate() {
+        let is_arrow = entry.is_some_and(|function| function.is_arrow);
+        let captures = entry.is_some_and(|function| function.captures_new_target);
+        let has_context = entry.is_some_and(|function| {
+            function.class_role != Some(ClassRole::DefaultConstructor)
+                && (!function.is_arrow || captures)
+        });
+        let mut needs_capture = false;
+        for op in ops {
+            match op {
+                Op::LoadNewTarget => {
+                    if !has_context {
+                        return Err(WireError::Format);
+                    }
+                    needs_capture = true;
+                }
+                Op::MakeFunction(child) | Op::ObjectLiteralMakeNamed(child) => {
+                    let child = *child as usize;
+                    let target = child
+                        .checked_sub(1)
+                        .and_then(|index| functions.get(index))
+                        .ok_or(WireError::Format)?;
+                    if target.captures_new_target {
+                        if !has_context || owners[child].replace(owner).is_some() {
+                            return Err(WireError::Format);
+                        }
+                        needs_capture = true;
+                    }
+                }
+                _ => (),
+            }
+        }
+        if captures != (is_arrow && needs_capture)
+            || captures && entry.is_some_and(|function| function.is_generator)
+        {
+            return Err(WireError::Format);
+        }
+    }
+
+    // Unvisited arrows follow their unique parent edge. A left-behind mark
+    // from the current walk signals a cycle. Completed walks are reusable.
+    let mut checked = vec![false; owners.len()];
+    let mut current_walk = vec![0; owners.len()];
+    for (index, entry) in functions.iter().enumerate() {
+        if !entry.captures_new_target {
+            continue;
+        }
+        let start = index + 1;
+        let mut next = start;
+        while functions[next - 1].captures_new_target && !checked[next] {
+            if current_walk[next] == start {
+                return Err(WireError::Format);
+            }
+            current_walk[next] = start;
+            next = owners[next].ok_or(WireError::Format)?;
+        }
+        let mut next = start;
+        while current_walk[next] == start && !checked[next] {
+            checked[next] = true;
+            next = owners[next].ok_or(WireError::Format)?;
+        }
+    }
+    Ok(())
+}
+
 fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireError> {
     let bodies = std::iter::once((
         &[][..],
         program.ops(),
+        false,
         false,
         false,
         false,
@@ -749,6 +845,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             f.is_generator,
             f.has_self_binding,
             f.is_arrow,
+            f.captures_new_target,
             f.name.as_slice(),
             f.formals,
             f.method,
@@ -777,6 +874,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             is_generator,
             has_self_binding,
             is_arrow,
+            _captures_new_target,
             name,
             formals,
             method,
@@ -837,6 +935,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             return Err(WireError::Bounds);
         }
     }
+    verify_new_target(program)?;
     let mut constants = Vec::new();
     count(&mut constants, keys.len());
     let mut indexes = BTreeMap::new();
@@ -857,6 +956,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             is_generator,
             has_self_binding,
             is_arrow,
+            captures_new_target,
             name,
             formals,
             method,
@@ -917,6 +1017,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
             | (u16::from(is_generator) * GENERATOR_FLAG)
             | (u16::from(has_self_binding) * SELF_FLAG)
             | (u16::from(is_arrow) * ARROW_FLAG)
+            | (u16::from(captures_new_target) * NEW_TARGET_FLAG)
             | formals.map_or(0, |layout| {
                 FORMALS_FLAG
                     | (u16::from(layout.contains_expression) * EXPRESSIONS_FLAG)
@@ -965,19 +1066,29 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     for field in [&constants[..], &functions[..], &[0; 4], &code[..]] {
         section(&mut body, field);
     }
+    encode_envelope(profile_header(program.profile()), source, &body)
+}
+
+fn encode_envelope(
+    header: &[u8; 12],
+    source: &[u8; 32],
+    body: &[u8],
+) -> Result<Vec<u8>, WireError> {
     if body.len() + 56 > MAX_BYTES {
         return Err(WireError::Bounds);
     }
     let mut out = MAGIC.to_vec();
-    out.extend_from_slice(profile_header(program.profile()));
+    out.extend_from_slice(header);
     count(&mut out, body.len());
     out.extend_from_slice(source);
-    out.extend_from_slice(&body);
+    out.extend_from_slice(body);
     Ok(out)
 }
 
-/// req: AOT-EXECUTION-1, AOT-VERIFY-1. An arbitrary header can never establish an admission.
-pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
+fn read_envelope<T>(
+    bytes: &[u8],
+    lookup: impl FnOnce(u16) -> Option<(T, &'static [u8; 12])>,
+) -> Result<(T, &[u8; 32], Reader<'_>), WireError> {
     if bytes.len() > MAX_BYTES {
         return Err(WireError::Bounds);
     }
@@ -985,46 +1096,36 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     if r.take(8)? != MAGIC {
         return Err(WireError::Incompatible);
     }
-    let profile = match r.take(12)? {
-        header if header == CORE_HEADER => ScriptProfile::Core,
-        header if header == PROMISE_HEADER => ScriptProfile::Promise,
-        header if header == ASYNC_HEADER => ScriptProfile::Async,
-        header if header == EXCEPTION_HEADER => ScriptProfile::Exception,
-        header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
-        header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
-        header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
-        header if header == BOUND_FUNCTIONS_HEADER => ScriptProfile::BoundFunctions,
-        header if header == SPREAD_HEADER => ScriptProfile::IterableSpread,
-        header if header == BASE_CLASSES_HEADER => ScriptProfile::BaseClasses,
-        header if header == ARRAY_METHODS_HEADER => ScriptProfile::ArrayMethods,
-        header if header == COALESCING_HEADER => ScriptProfile::Coalescing,
-        header if header == EXPONENTIATION_HEADER => ScriptProfile::Exponentiation,
-        header if header == BITWISE_HEADER => ScriptProfile::Bitwise,
-        header if header == BOXED_SCALARS_HEADER => ScriptProfile::BoxedScalars,
-        header if header == DURABLE_SET_HEADER => ScriptProfile::DurableSet,
-        header if header == SET_COMPOSITION_HEADER => ScriptProfile::SetComposition,
-        header if header == NATIVE_ERRORS_HEADER => ScriptProfile::NativeErrors,
-        header if header == AGGREGATE_ERROR_HEADER => ScriptProfile::AggregateError,
-        header if header == GENERATORS_HEADER => ScriptProfile::Generators,
-        header if header == PROMISE_COMBINATORS_HEADER => ScriptProfile::PromiseCombinators,
-        header if header == TEMPLATE_LITERALS_HEADER => ScriptProfile::TemplateLiterals,
-        header if header == UINT8ARRAY_ITERATION_HEADER => ScriptProfile::Uint8ArrayIteration,
-        header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
-        header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
-        header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,
-        header if header == OBJECT_REST_SPREAD_HEADER => ScriptProfile::ObjectRestSpread,
-        header if header == REFLECTION_KEYS_HEADER => ScriptProfile::ReflectionKeys,
-        header if header == FOR_IN_HEADER => ScriptProfile::ForIn,
-        header if header == PROMISE_METHODS_HEADER => ScriptProfile::PromiseMethods,
-        header if header == STRING_ITERATORS_HEADER => ScriptProfile::StringIterators,
-        header if header == BINDING_PATTERNS_HEADER => ScriptProfile::BindingPatterns,
-        _ => return Err(WireError::Incompatible),
-    };
+    let header = r.take(12)?;
+    let id = u16::from_le_bytes([header[2], header[3]]);
+    let (profile, canonical_header) = lookup(id).ok_or(WireError::Incompatible)?;
+    if header != canonical_header {
+        return Err(WireError::Incompatible);
+    }
     let body = r.u32()? as usize;
     let source: &[u8; 32] = r.take(32)?.try_into().unwrap();
     if r.0.len() != body {
         return Err(WireError::Format);
     }
+    Ok((profile, source, r))
+}
+
+/// req: AOT-EXECUTION-1, AOT-VERIFY-1. An arbitrary header can never establish an admission.
+pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
+    decode_artifact(bytes, None)
+}
+
+fn decode_artifact(
+    bytes: &[u8],
+    expected: Option<ScriptProfile>,
+) -> Result<ScriptProgram, WireError> {
+    let (profile, source, mut r) = read_envelope(bytes, |id| {
+        let profile = ScriptProfile::from_id(id)?;
+        if expected.is_some_and(|expected| expected != profile) {
+            return None;
+        }
+        Some((profile, profile_header(profile)))
+    })?;
     let mut constants = r.section()?;
     let n = constants.u32()? as usize;
     if n > MAX_CONSTANTS {
@@ -1094,6 +1195,9 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if profile.supports_base_classes() {
             allowed_flags |= CLASS_FLAGS;
         }
+        if profile.supports_new_target() {
+            allowed_flags |= NEW_TARGET_FLAG;
+        }
         if flags & !allowed_flags != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
@@ -1102,6 +1206,10 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         let is_generator = flags & GENERATOR_FLAG != 0;
         let has_self_binding = flags & SELF_FLAG != 0;
         let is_arrow = flags & ARROW_FLAG != 0;
+        let captures_new_target = flags & NEW_TARGET_FLAG != 0;
+        if captures_new_target && !is_arrow {
+            return Err(WireError::Format);
+        }
         if has_self_binding && (is_async || is_arrow || !valid_self_name(&name)) {
             return Err(WireError::Format);
         }
@@ -1152,6 +1260,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             is_generator,
             has_self_binding,
             is_arrow,
+            captures_new_target,
             name,
             formals,
             method,
@@ -1187,6 +1296,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             is_generator,
             has_self_binding,
             is_arrow,
+            captures_new_target,
             name,
             formals,
             method,
@@ -1284,6 +1394,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                 is_generator,
                 has_self_binding,
                 is_arrow,
+                captures_new_target,
                 method,
                 inherits_home,
                 class_role,
@@ -1344,12 +1455,11 @@ pub fn install(
     })
 }
 
-fn load_for_profile(bytes: &[u8], profile: ScriptProfile) -> Result<ScriptProgram, WireError> {
-    let program = load_artifact(bytes)?;
-    if program.profile() != profile {
-        return Err(WireError::Incompatible);
-    }
-    Ok(program)
+pub(crate) fn load_for_profile(
+    bytes: &[u8],
+    profile: ScriptProfile,
+) -> Result<ScriptProgram, WireError> {
+    decode_artifact(bytes, Some(profile))
 }
 
 /// Install a verified artifact compatible with the isolate's execution profile.

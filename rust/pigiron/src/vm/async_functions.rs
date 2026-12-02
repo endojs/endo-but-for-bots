@@ -701,6 +701,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let method_home =
             self.invocation_method_home(header.callee, &closure, program, function, !generator)?;
+        let new_target = self
+            .read_new_target(header.callee, function)?
+            .unwrap_or(Value::Undefined);
         if generator {
             self.validate_closure_scopes(header.callee, &closure, function)?;
         }
@@ -1033,6 +1036,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             compartment: header.home.0,
             global: header.global,
             receiver,
+            new_target,
             method_home,
             code: Some(header.artifact),
             operands,

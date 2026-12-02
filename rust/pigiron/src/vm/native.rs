@@ -351,7 +351,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn run_non_intrinsic_species(&mut self, species: &Value) -> VmResult<()> {
-        self.construct_with_argument(species, ConstructorArgument::CapabilityExecutor)?;
+        self.construct_with_argument(species, species, ConstructorArgument::CapabilityExecutor)?;
         Ok(())
     }
 
@@ -837,6 +837,30 @@ impl<G: StoreGroup> Vm<'_, G> {
         new_target: &Value,
         args: &[Value],
     ) -> VmResult<Value> {
+        if self.profile.supports_new_target() {
+            if !super::new_target::same_target(callee, new_target)
+                && !self.authenticate_new_target(new_target)?
+            {
+                return Err(Stop::TYPE_ERROR);
+            }
+            if let Value::Native(native) = new_target {
+                if let Some(id) = native.intrinsic_identity() {
+                    let canonical = Value::Native(Native::from_manifest_id(id));
+                    return self.construct_with_checked_new_target(callee, &canonical, args);
+                }
+            }
+        }
+        self.construct_with_checked_new_target(callee, new_target, args)
+    }
+
+    // Bound forwarding already authenticated a distinct target, or substituted
+    // the very constructor whose existing dispatch now checks its role.
+    pub(super) fn construct_with_checked_new_target(
+        &mut self,
+        callee: &Value,
+        new_target: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
         if self.profile.has_bindings() {
             match callee {
                 Value::Object(id) => {
@@ -863,7 +887,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     if self.heap.is_compartment_constructor(*id)? {
                         return self.with_call_depth(|vm| {
                             vm.charge(1)?;
-                            vm.construct_compartment(args)
+                            vm.construct_compartment(new_target, args)
                         });
                     }
                     return self.construct_function(*id, new_target, args);
@@ -872,13 +896,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                     if self.profile.supports_native_errors()
                         && native.error_constructor_kind(self.profile).is_some() =>
                 {
-                    let kind = native
-                        .error_constructor_kind(self.profile)
-                        .expect("Error constructor");
                     return self.with_call_depth(|vm| {
-                        vm.check_native(*native)?;
-                        vm.charge(1)?;
-                        vm.construct_native_error(kind, new_target, args)
+                        vm.construct_with_argument(
+                            callee,
+                            new_target,
+                            ConstructorArgument::Guest(args),
+                        )
                     });
                 }
                 Value::Native(native) if native.manifest_id().is_some() => {
@@ -893,14 +916,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let input = ConstructorArgument::Guest(args);
         if self.profile.has_promises() {
-            return self.with_call_depth(|vm| vm.construct_with_argument(callee, input));
+            return self
+                .with_call_depth(|vm| vm.construct_with_argument(callee, new_target, input));
         }
-        self.construct_with_argument(callee, input)
+        self.construct_with_argument(callee, new_target, input)
     }
 
     fn construct_with_argument(
         &mut self,
         callee: &Value,
+        new_target: &Value,
         input: ConstructorArgument<'_>,
     ) -> VmResult<Value> {
         let Value::Native(native) = callee else {
@@ -908,6 +933,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         self.check_native(*native)?;
         self.charge(1)?;
+        if self.profile.supports_native_errors() {
+            if let (Some(kind), ConstructorArgument::Guest(args)) =
+                (native.error_constructor_kind(self.profile), &input)
+            {
+                return self.construct_native_error(kind, new_target, args);
+            }
+        }
         match native {
             Native::Map => {
                 let map = self.heap.allocate(ObjectKind::Map)?;

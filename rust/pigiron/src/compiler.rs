@@ -19,7 +19,7 @@ pub(crate) const MAX_UNTAGGED_TEMPLATE_SEGMENTS: usize = 512;
 
 /// The Script artifact profile determines the instruction set and work schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
+#[repr(u16)]
 pub enum ScriptProfile {
     Core = 1,
     Promise = 2,
@@ -53,12 +53,52 @@ pub enum ScriptProfile {
     TemplateLiterals = 30,
     Uint8ArrayIteration = 31,
     BaseClasses = 32,
+    NewTarget = 33,
 }
 
 impl ScriptProfile {
+    pub const fn from_id(id: u16) -> Option<Self> {
+        Some(match id {
+            1 => Self::Core,
+            2 => Self::Promise,
+            3 => Self::Async,
+            4 => Self::Exception,
+            5 => Self::Bindings,
+            6 => Self::Iterators,
+            7 => Self::MapIteration,
+            8 => Self::BindingPatterns,
+            9 => Self::StringIterators,
+            10 => Self::PromiseMethods,
+            11 => Self::ForIn,
+            12 => Self::ReflectionKeys,
+            13 => Self::BoundFunctions,
+            14 => Self::IterableSpread,
+            15 => Self::ObjectRestSpread,
+            16 => Self::ObjectMethods,
+            17 => Self::ExactMath,
+            18 => Self::ArrayMethods,
+            19 => Self::GuestSymbols,
+            20 => Self::Coalescing,
+            21 => Self::Exponentiation,
+            22 => Self::Bitwise,
+            23 => Self::BoxedScalars,
+            24 => Self::DurableSet,
+            25 => Self::SetComposition,
+            26 => Self::NativeErrors,
+            27 => Self::AggregateError,
+            28 => Self::Generators,
+            29 => Self::PromiseCombinators,
+            30 => Self::TemplateLiterals,
+            31 => Self::Uint8ArrayIteration,
+            32 => Self::BaseClasses,
+            33 => Self::NewTarget,
+            _ => return None,
+        })
+    }
+
     // Each Script artifact ABI inherits every feature of the previous ABI.
     const fn includes(self, first: Self) -> bool {
-        self as u8 >= first as u8
+        self as u16 >= first as u16
     }
 
     pub const fn has_promises(self) -> bool {
@@ -180,6 +220,10 @@ impl ScriptProfile {
         self.includes(Self::BaseClasses)
     }
 
+    pub const fn supports_new_target(self) -> bool {
+        self.includes(Self::NewTarget)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_uint8array_iteration() {
             crate::realm_manifest::RealmManifest::V15
@@ -248,6 +292,7 @@ impl ScriptProfile {
             Self::TemplateLiterals => "pigiron-script-work-30",
             Self::Uint8ArrayIteration => "pigiron-script-work-31",
             Self::BaseClasses => "pigiron-script-work-32",
+            Self::NewTarget => "pigiron-script-work-33",
         }
     }
 }
@@ -257,6 +302,8 @@ pub enum CompileError {
     Syntax,
     /// A parse error proved by the recognized template grammar.
     TemplateSyntax,
+    /// A parse error proved by the recognized new.target grammar.
+    NewTargetSyntax,
     /// A syntax error proved by the recognized arrow production.
     ArrowSyntax,
     /// A parse error proved by the recognized coalescing production.
@@ -418,6 +465,7 @@ pub enum Op {
     Number(f64),
     String(Vec<u16>),
     This,
+    LoadNewTarget,
     EnterScope(Vec<Binding>),
     /// Lexical declarations, selected hoisted functions, and remaining var names.
     InstantiateBody(Vec<Binding>, Vec<(String, u32)>, Vec<String>),
@@ -539,6 +587,8 @@ pub struct Function {
     pub is_generator: bool,
     /// Whether calls use the lexical receiver and omit an implicit arguments binding.
     pub is_arrow: bool,
+    /// Whether an arrow needs the enclosing activation’s new.target value.
+    pub captures_new_target: bool,
     /// Whether the name creates an immutable binding in the closure's capture.
     pub has_self_binding: bool,
     pub method: Option<MethodKind>,

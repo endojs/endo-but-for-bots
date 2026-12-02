@@ -10,8 +10,8 @@ use super::{
     Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
         self, ArrowSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax, CoalescingSyntax,
-        ExponentiationSyntax, GeneratorSyntax, ObjectMethodSyntax, SourceLimit, SwitchSyntax,
-        Syntax, TemplateSyntax, Unsupported,
+        ExponentiationSyntax, GeneratorSyntax, NewTargetSyntax, ObjectMethodSyntax, SourceLimit,
+        SwitchSyntax, Syntax, TemplateSyntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
@@ -50,6 +50,7 @@ enum Form {
     SuperDelete(Box<Expr>),
     OptionalChain,
     Delete(Box<Expr>, Box<Expr>),
+    DeleteValue(Box<Expr>),
     Call(Box<Expr>, Vec<ListItem>),
     Template(Option<Box<Expr>>, Vec<TemplateSegment>, Vec<Expr>),
     Construct(Box<Expr>, Vec<ListItem>),
@@ -132,7 +133,11 @@ impl Expr {
         !self.grouped
             && matches!(
                 self.form,
-                Form::Unary(..) | Form::Delete(..) | Form::SuperDelete(_) | Form::Await(_)
+                Form::Unary(..)
+                    | Form::Delete(..)
+                    | Form::DeleteValue(_)
+                    | Form::SuperDelete(_)
+                    | Form::Await(_)
             )
     }
 
@@ -1736,6 +1741,7 @@ impl Parser {
             is_async: false,
             is_generator: false,
             is_arrow: false,
+            captures_new_target: false,
             has_self_binding: false,
             method: None,
             inherits_home: false,
@@ -1807,6 +1813,14 @@ impl Parser {
         }
         self.finish_protected(index as usize);
         self.protected = enclosing_protected;
+        let captures_new_target = is_arrow
+            && self.ops.iter().any(|op| match op {
+                Op::LoadNewTarget => true,
+                Op::MakeFunction(child) | Op::ObjectLiteralMakeNamed(child) => {
+                    self.functions[(*child - 1) as usize].captures_new_target
+                }
+                _ => false,
+            });
         self.functions[(index - 1) as usize] = Function {
             name: Vec::new(),
             parameters,
@@ -1815,6 +1829,7 @@ impl Parser {
             is_async,
             is_generator,
             is_arrow,
+            captures_new_target,
             has_self_binding: false,
             method,
             inherits_home,
@@ -2220,6 +2235,7 @@ impl Parser {
             Form::Member(_, _) | Form::SuperMember(_) => (),
             Form::Class(_) => return Err(ClassSyntax),
             Form::Template(..) => return Err(TemplateSyntax),
+            Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ if target.is_bitwise_result() => return Err(BitwiseSyntax),
@@ -2510,6 +2526,7 @@ impl Parser {
                     Form::Member(_, _) | Form::SuperMember(_) => (),
                     Form::Class(_) => return Err(ClassSyntax),
                     Form::Template(..) => return Err(TemplateSyntax),
+                    Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
                     _ if matches!(operator, Infix::Assign(Some(Binary::Exponentiate))) => {
                         return Err(ExponentiationSyntax);
                     }
@@ -2714,6 +2731,9 @@ impl Parser {
                     "typeof" if !escaped => return self.unary(Unary::Typeof),
                     "void" if !escaped => return self.unary(Unary::Void),
                     "new" if !escaped => return self.nested(Self::construct),
+                    "new" if self.profile.supports_new_target() && self.is(".") => {
+                        return Err(NewTargetSyntax);
+                    }
                     "delete" if !escaped => {
                         let target = self.unary_operand()?;
                         return match target.form {
@@ -2723,6 +2743,10 @@ impl Parser {
                             }
                             Form::Member(receiver, key) if self.profile.has_promises() => {
                                 Expr::new(Form::Delete(receiver, key), target.depth)
+                            }
+                            _ if self.profile.supports_new_target() => {
+                                let depth = target.depth;
+                                Expr::new(Form::DeleteValue(Box::new(target)), depth)
                             }
                             _ => Err(Unsupported),
                         };
@@ -2883,6 +2907,12 @@ impl Parser {
 
     fn construct(&mut self) -> Parsed<Expr> {
         if self.profile.has_bindings() && self.eat(".") {
+            if self.profile.supports_new_target() {
+                if !self.eat("target") || !self.new_target_allowed {
+                    return Err(NewTargetSyntax);
+                }
+                return Expr::new(Form::Literal(Op::LoadNewTarget), 0);
+            }
             self.expect("target")?;
             return Err(if self.new_target_allowed {
                 Unsupported
@@ -3272,6 +3302,11 @@ impl Parser {
                 self.lower(*receiver);
                 self.lower(*key);
                 self.ops.push(Op::Delete);
+            }
+            Form::DeleteValue(target) => {
+                self.lower(*target);
+                self.ops.push(Op::Pop);
+                self.ops.push(Op::Bool(true));
             }
             Form::Call(target, arguments) => {
                 self.lower_call_target(*target);

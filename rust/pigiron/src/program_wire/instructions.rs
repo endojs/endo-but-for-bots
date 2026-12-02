@@ -164,6 +164,9 @@ pub(super) fn encode_code(
         {
             return Err(WireError::Incompatible);
         }
+        if matches!(op, LoadNewTarget) && !profile.supports_new_target() {
+            return Err(WireError::Incompatible);
+        }
         offsets.push(bytes.len() as u32);
         let tag = match op {
             Number(_) | String(_) => 1,
@@ -239,6 +242,7 @@ pub(super) fn encode_code(
             ClassKey => 0x72,
             ClassMethod { .. } => 0x73,
             ClassEnd => 0x74,
+            LoadNewTarget => 0x75,
             ObjectLiteralBegin(_) => 0x5b,
             ObjectLiteralDefine(_) => 0x5c,
             ObjectLiteralSpread => 0x5d,
@@ -794,7 +798,8 @@ pub(super) fn decode_code(
                 }
             }
             0x74 if profile.supports_base_classes() => Op::ClassEnd,
-            0x32..=0x74 => return Err(WireError::Incompatible),
+            0x75 if profile.supports_new_target() => Op::LoadNewTarget,
+            0x32..=0x75 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

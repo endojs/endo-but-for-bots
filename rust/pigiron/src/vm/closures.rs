@@ -21,6 +21,12 @@ use super::{
     scoped_key, Cell, Frame, Stop, Vm, VmResult, MAX_CALL_DEPTH,
 };
 
+struct CallContext<'a> {
+    method_home: Option<ObjectId>,
+    receiver: &'a Value,
+    new_target: Value,
+}
+
 const MAX_ARROW_THIS_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
 
 pub(super) struct Closure {
@@ -53,9 +59,9 @@ fn capture_id(id: ObjectId) -> Result<NonZeroU64, StoreError> {
 pub(crate) const CLOSURE_PREFIX: &[u8] = b"script-closure/";
 
 #[cfg(feature = "browser-cli")]
-pub(crate) fn transfer_closure_entry(record: &[u8]) -> Result<([u8; 32], u32), StoreError> {
+pub(crate) fn transfer_closure_entry(record: &[u8]) -> Result<([u8; 32], u32, u64), StoreError> {
     let closure = Closure::decode(record)?;
-    Ok((closure.code, closure.function))
+    Ok((closure.code, closure.function, closure.compartment))
 }
 
 pub(crate) fn closure_key(id: ObjectId) -> PointKey {
@@ -347,6 +353,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ));
             }
         }
+        if entry.is_some_and(|entry| entry.captures_new_target) {
+            changes.push(self.capture_new_target(id)?);
+        }
         let bytes = closure_codec::encode(&record).ok_or(Stop::Resource("capture-scopes"))?;
         if let Some(formation) = class {
             self.charge(1)?;
@@ -531,6 +540,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "closure metadata disagrees with verified constructor kind",
             ));
         }
+        if self.profile.supports_new_target()
+            && function.is_arrow
+            && (!self.heap.is_plain_function(id)?
+                || self.heap.is_compartment_constructor(id)?
+                || self.heap.resolver_slots(id)?.is_some()
+                || self.heap.promise_callback(id)?.is_some())
+        {
+            return Err(invalid_code("invalid lexical arrow callee kind"));
+        }
         if function.is_generator {
             if function.method.is_none() && !self.heap.is_plain_function(id)? {
                 return Err(invalid_code("standalone generator is not a plain function"));
@@ -555,6 +573,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         args: &[Value],
     ) -> VmResult<Value> {
+        self.call_function_with_target(id, receiver, None, args)
+    }
+
+    fn call_function_with_target(
+        &mut self,
+        id: ObjectId,
+        receiver: &Value,
+        constructor_target: Option<Value>,
+        args: &[Value],
+    ) -> VmResult<Value> {
         if self.call_depth == MAX_CALL_DEPTH {
             return Err(Stop::Resource("call-depth"));
         }
@@ -573,6 +601,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.validate_ordinary_closure_realm(&closure)?;
         }
         let method_home = self.invocation_method_home(id, &closure, &program, function, true)?;
+        let new_target = match constructor_target {
+            Some(target) => target,
+            None => self
+                .read_new_target(id, function)?
+                .unwrap_or(Value::Undefined),
+        };
         if matches!(
             function.class_role,
             Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor)
@@ -584,10 +618,20 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(closure.scopes.len() as u64)?;
             self.validate_closure_scopes(id, &closure, function)?;
         }
-        self.activate_function(closure, &program, method_home, id, receiver, args)
+        self.activate_function(
+            closure,
+            &program,
+            id,
+            CallContext {
+                method_home,
+                receiver,
+                new_target,
+            },
+            args,
+        )
     }
 
-    fn validate_ordinary_closure_realm(&mut self, closure: &Closure) -> VmResult<()> {
+    pub(super) fn validate_ordinary_closure_realm(&mut self, closure: &Closure) -> VmResult<()> {
         if compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
             || self.checked_kind(closure.global)? != ObjectKind::Ordinary
         {
@@ -600,9 +644,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         closure: Closure,
         program: &crate::compiler::ScriptProgram,
-        method_home: Option<ObjectId>,
         id: ObjectId,
-        receiver: &Value,
+        context: CallContext<'_>,
         args: &[Value],
     ) -> VmResult<Value> {
         let function = &program.functions()[(closure.function - 1) as usize];
@@ -658,11 +701,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut frame = Frame::new(
             closure.compartment,
             closure.global,
-            captured_receiver.unwrap_or_else(|| receiver.clone()),
+            captured_receiver.unwrap_or_else(|| context.receiver.clone()),
             Some(closure.code),
             scopes,
         );
-        frame.method_home = method_home;
+        frame.method_home = context.method_home;
+        frame.new_target = context.new_target;
         frame.async_activation = asynchronous.map(|(activation, _)| activation);
         if function.is_generator {
             frame.generator_activation =
@@ -749,6 +793,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             None
         };
+        self.read_new_target(id, function)?;
         self.charge(1)?;
         let prototype =
             self.get_property_with_edges(new_target, &super::key_units("prototype"), true)?;
@@ -764,10 +809,22 @@ impl<G: StoreGroup> Vm<'_, G> {
             Some(ClassRole::DefaultConstructor) => return Ok(receiver),
             Some(ClassRole::ExplicitConstructor) => {
                 self.charge(1)?;
-                self.activate_function(closure, &program, class_home, id, &receiver, args)?
+                self.activate_function(
+                    closure,
+                    &program,
+                    id,
+                    CallContext {
+                        method_home: class_home,
+                        receiver: &receiver,
+                        new_target: new_target.clone(),
+                    },
+                    args,
+                )?
             }
             Some(ClassRole::Member) => return Err(invalid_code("constructible class member")),
-            None => self.call_function(id, &receiver, args)?,
+            None => {
+                self.call_function_with_target(id, &receiver, Some(new_target.clone()), args)?
+            }
         };
         Ok(if matches!(result, Value::Object(_) | Value::Native(_)) {
             result

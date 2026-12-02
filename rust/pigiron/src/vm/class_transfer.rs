@@ -92,3 +92,27 @@ pub(crate) fn validate_class_async_frame(
         Ok(())
     })
 }
+
+pub(crate) fn validate_new_target_transfer(
+    group: &mut impl StoreGroup,
+    id: ObjectId,
+    profile: ScriptProfile,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let closure = vm.read_closure(id)?;
+        let program = vm.load_closure_program(closure.code)?;
+        let function = program
+            .functions()
+            .get((closure.function - 1) as usize)
+            .ok_or_else(|| Stop::Store(corrupt("missing transferred new.target owner entry")))?;
+        if !profile.supports_new_target() || !function.is_arrow || !function.captures_new_target {
+            return Err(Stop::Store(corrupt("invalid transferred new.target owner")));
+        }
+        vm.check_guest_function_kind(id, function)?;
+        vm.validate_ordinary_closure_realm(&closure)?;
+        vm.validate_closure_scopes(id, &closure, function)?;
+        vm.read_new_target(id, function)?;
+        Ok(())
+    })
+}

@@ -125,8 +125,10 @@ Bit 15 and opcodes above `75` remain unassigned by this row.
 
 Validate requirements over every decoded entry and instruction, including dead code.
 For each arrow require the flag if and only if its own code contains LoadNewTarget or
-an existing MakeFunction instruction targeting an arrow with this flag.
-Each flagged arrow has exactly one lexical MakeFunction creation site in the artifact.
+an existing MakeFunction or ObjectLiteralMakeNamed instruction targeting an arrow with
+this flag.
+Each flagged arrow has exactly one lexical creation site among these instructions in the
+artifact.
 Its owner is a non-arrow guest function with activation context or another flagged arrow.
 Reject cycles in these flagged-arrow creation edges.
 This proof terminates at a non-arrow function entry and bounds work by decoded entries
@@ -162,8 +164,11 @@ turn rules.
 An unflagged entry, non-arrow, synthetic function or non-function never owns this point.
 A normal invocation checks exact Code, closure kind and governing profile before
 using the companion.
-Require the point for a flagged verified entry and reject an extraneous point on a
-selected owner without that flag.
+Require the point for a flagged verified entry. When entering a verified guest
+closure without that flag, check that its capture point is absent.
+Native and synthetic callables without a verified guest entry need no such point
+lookup on dispatch. Explicit transfer checks all owners and rejects any extraneous
+companion, including one on a native-backed or bound callable.
 Validate an object target with the existing bounded function/constructibility checks
 and authenticate its constructor role through the applicable closure, class, bound, or
 Realm record.
@@ -190,6 +195,10 @@ Validate each companion's shape and target, its owning closure and verified entr
 and ensure every flagged closure, including retained continuation callees, has one
 valid companion.
 Validate exact governing profile, Code and grants before destination publication.
+Match each transferred guest closure's artifact to its defining compartment's grant
+for that artifact's source digest, using the existing guest or administrative
+namespace for that compartment. A compartment holding the closure by reference
+needs no grant to evaluate the defining source in order to call it.
 Reject a companion in a lineage that has never registered its format.
 Preserve bytes, identities, frontier and retained edges under an exact compatible
 transfer. Keep administrative open lazy for cold Code.
@@ -231,6 +240,7 @@ and an arrow requiring lexical capture.
 | `class C { constructor() { return () => () => new.target; } m() { return new.target; } } const B = C.bind(null); [new B()()() === C, C.prototype.m() === undefined];` | `[true, true]` |
 | `function F() { function G() { return new.target; } return {outer: () => new.target, inner: () => G()}; } const r = new F; [r.outer() === F, r.inner() === undefined];` | `[true, true]` |
 | `function F() { return { [new.target === F]() { return new.target; } }; } new F().true() === undefined;` | `true` |
+| `function F() { return () => ({ [Symbol.iterator]: () => new.target }); } const o = new F()(); [o[Symbol.iterator]() === F, o[Symbol.iterator].name === '[Symbol.iterator]'];` | `[true, true]` |
 | `const B = Error.bind(null, 'bound'); const e = new B; [e instanceof Error, e.message];` | `[true, 'bound']` |
 | `if (false) { (() => new.target); }` | Parse SyntaxError |
 | `class C { [new.target]() {} }` | Parse SyntaxError |

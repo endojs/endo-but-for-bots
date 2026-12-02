@@ -66,7 +66,7 @@ pub(crate) fn validate_transfer(
             .get(&frame_key)
             .ok_or_else(|| corrupt("missing transferred generator frame"))?;
         let header = GeneratorHeader::decode(record, profile.supports_base_classes())?;
-        validate_admission(points, view, &header)?;
+        validate_home_admission(points, view, header.home.0, header.artifact)?;
         let delegated = validate_generator_frame(view, profile, id, status, &mut code_cache)?;
 
         // The bounded VM reader already validated the expected points. Mark
@@ -87,35 +87,34 @@ pub(crate) fn validate_transfer(
     Ok(())
 }
 
-fn validate_admission(
+pub(super) fn validate_home_admission(
     points: &BTreeMap<PointKey, Vec<u8>>,
     view: &mut impl StoreGroup,
-    header: &GeneratorHeader,
+    home: u64,
+    code: [u8; 32],
 ) -> Result<(), StoreError> {
     // The artifact pass and VM frame reader both check the content digest and
     // profile. Match its verified source digest against the frame home's grant.
     let artifact = points
         .get(&PointKey {
             space: Space::Code,
-            key: header.artifact.to_vec(),
+            key: code.to_vec(),
         })
-        .ok_or_else(|| corrupt("missing transferred generator artifact"))?;
+        .ok_or_else(|| corrupt("missing transferred callable artifact"))?;
     let source = artifact
         .get(24..56)
-        .ok_or_else(|| corrupt("missing generator artifact source digest"))?;
-    let namespace: &[u8] = if is_guest_compartment(view, header.home.0)? {
+        .ok_or_else(|| corrupt("missing callable artifact source digest"))?;
+    let namespace: &[u8] = if is_guest_compartment(view, home)? {
         b"admit-guest:"
     } else {
         b"admit:"
     };
     let key = PointKey {
         space: Space::Execution,
-        key: [namespace, &header.home.0.to_be_bytes(), source].concat(),
+        key: [namespace, &home.to_be_bytes(), source].concat(),
     };
-    if points.get(&key).map(Vec::as_slice) != Some(&header.artifact) {
-        return Err(corrupt(
-            "generator frame artifact is not admitted in its home",
-        ));
+    if points.get(&key).map(Vec::as_slice) != Some(&code) {
+        return Err(corrupt("transferred artifact is not admitted in its home"));
     }
     Ok(())
 }

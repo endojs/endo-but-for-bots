@@ -1445,6 +1445,27 @@
     }
   },
   "shards": {
+    "new-target-development": [
+      "test/language/expressions/arrow-function/lexical-new.target-closure-returned.js#strict",
+      "test/language/expressions/arrow-function/lexical-new.target.js#strict",
+      "test/language/expressions/new.target/asi.js#strict",
+      "test/language/expressions/new.target/escaped-new.js#strict",
+      "test/language/expressions/new.target/escaped-target.js#strict",
+      "test/language/expressions/new.target/unary-expr.js#strict",
+      "test/language/expressions/new.target/value-via-call.js#strict",
+      "test/language/expressions/new.target/value-via-fpapply.js#strict",
+      "test/language/expressions/new.target/value-via-fpcall.js#strict",
+      "test/language/expressions/new.target/value-via-member.js#strict",
+      "test/language/expressions/new.target/value-via-new.js#strict",
+      "test/language/expressions/new.target/value-via-reflect-apply.js#strict",
+      "test/language/expressions/new.target/value-via-reflect-construct.js#strict",
+      "test/language/expressions/new.target/value-via-super-call.js#strict",
+      "test/language/expressions/new.target/value-via-super-property.js#strict",
+      "test/language/expressions/new.target/value-via-tagged-template.js#strict",
+      "test/language/global-code/new.target-arrow.js#strict",
+      "test/language/global-code/new.target.js#strict",
+      "test/language/rest-parameters/with-new-target.js#strict"
+    ],
     "uint8array-iteration-development": [
       "test/built-ins/ArrayIteratorPrototype/next/Uint8Array.js#strict"
     ],

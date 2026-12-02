@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     heap::{method_transfer::MethodEntries, validate_string_iterator_transfer_point},
-    program_wire::{load_artifact, profile_for_format, ScriptProfile},
+    program_wire::{load_for_profile, profile_for_format, ScriptProfile},
     vm::check_live_pin,
 };
 
@@ -100,11 +100,10 @@ fn check_artifacts(
     let mut methods = MethodEntries::default();
     for (key, record) in points {
         if key.space == Space::Code {
-            let program = load_artifact(record)
+            let program = load_for_profile(record, profile)
                 .map_err(|error| corrupt(format!("invalid transfer artifact: {error:?}")))?;
-            if program.profile() != profile
-                || program.identity().as_ref().map(|digest| digest.as_slice())
-                    != Some(key.key.as_slice())
+            if program.identity().as_ref().map(|digest| digest.as_slice())
+                != Some(key.key.as_slice())
             {
                 return Err(corrupt(
                     "transfer artifact profile or identity does not match",

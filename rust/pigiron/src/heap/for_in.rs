@@ -684,7 +684,7 @@ pub(crate) fn validate_transfer(
     };
     use crate::{
         compiler::{LoopKind, Phase, ScriptProgram},
-        program_wire::load_artifact,
+        program_wire::load_for_profile,
     };
 
     const FRAME: &[u8] = b"script-async-frame/";
@@ -786,9 +786,9 @@ pub(crate) fn validate_transfer(
                 let bytes = points
                     .get(&key)
                     .ok_or_else(|| corrupt("missing suspended frame artifact in transfer"))?;
-                let program = load_artifact(bytes)
+                let program = load_for_profile(bytes, profile)
                     .map_err(|_| corrupt("invalid suspended frame artifact in transfer"))?;
-                if program.profile() != profile || program.identity() != Some(artifact) {
+                if program.identity() != Some(artifact) {
                     return Err(corrupt("incompatible suspended frame artifact in transfer"));
                 }
                 entry.insert(program)

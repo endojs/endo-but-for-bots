@@ -91,7 +91,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    fn read_bound_target(&mut self, id: ObjectId, constructible: bool) -> VmResult<Value> {
+    pub(super) fn read_bound_target(
+        &mut self,
+        id: ObjectId,
+        constructible: bool,
+    ) -> VmResult<Value> {
         self.charge(1)?;
         let target = self.heap.bound_target(id)?;
         if self.is_constructor(&target)? != constructible {
@@ -206,7 +210,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             &combined
         };
         if let Some(new_target) = new_target {
-            self.construct_with_new_target(&target, &new_target, args)
+            self.construct_with_checked_new_target(&target, &new_target, args)
         } else {
             self.call(&receiver, &target, args)
         }

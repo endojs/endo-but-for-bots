@@ -42,6 +42,8 @@ pub const UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE;
 pub const BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE;
+pub const NEW_TARGET_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::NEW_TARGET_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

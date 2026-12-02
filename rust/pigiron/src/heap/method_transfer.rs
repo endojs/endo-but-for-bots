@@ -12,6 +12,7 @@ use crate::{
 };
 
 use super::{
+    arrow_new_target::{arrow_new_target_key, decode_arrow_new_target, ARROW_NEW_TARGET_PREFIX},
     class_transfer::allocation_frontier,
     classes::{class_constructor_key, class_member_key},
     compartment::CONSTRUCTOR,
@@ -32,6 +33,7 @@ struct EntryKind {
     home: HomeKind,
     generator: bool,
     class_role: Option<ClassRole>,
+    captures_new_target: bool,
 }
 
 /// Retain only the flags needed to validate closures after the artifact pass.
@@ -58,6 +60,7 @@ impl MethodEntries {
                     },
                     generator: function.is_generator,
                     class_role: function.class_role,
+                    captures_new_target: function.captures_new_target,
                 })
                 .collect(),
         );
@@ -98,6 +101,16 @@ impl MethodEntries {
                     return Err(corrupt("unowned method home in transfer"));
                 }
             }
+            if let Some(suffix) = key.key.strip_prefix(ARROW_NEW_TARGET_PREFIX) {
+                let id = ObjectId::read(suffix)?;
+                if key.space != Space::Execution
+                    || !profile.supports_new_target()
+                    || u64::from_be_bytes(id.to_bytes()) > frontier
+                    || !points.contains_key(&closure_key(id))
+                {
+                    return Err(corrupt("unowned lexical new.target in transfer"));
+                }
+            }
             if key.space != Space::Execution || !profile.has_object_methods() {
                 continue;
             }
@@ -124,13 +137,35 @@ impl MethodEntries {
         frontier: u64,
         class_code: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     ) -> Result<(), StoreError> {
-        let (code, index) = transfer_closure_entry(record)?;
+        let (code, index, home_compartment) = transfer_closure_entry(record)?;
         let kind = *self
             .0
             .get(&code)
             .and_then(|entries| entries.get((index - 1) as usize))
             .ok_or_else(|| corrupt("missing verified closure entry in transfer"))?;
         let metadata = points.get(&object_key(closure, 1)).map(Vec::as_slice);
+        if profile.supports_new_target() {
+            super::generator_transfer::validate_home_admission(
+                points,
+                view,
+                home_compartment,
+                code,
+            )?;
+            let capture = points.get(&arrow_new_target_key(closure));
+            if capture.is_some() != kind.captures_new_target {
+                return Err(corrupt(
+                    "closure capture differs from its verified new.target flag",
+                ));
+            }
+            if let Some(record) = capture {
+                if let super::Value::Object(target) = decode_arrow_new_target(record, profile)? {
+                    if u64::from_be_bytes(target.to_bytes()) > frontier {
+                        return Err(corrupt("new.target exceeds the object allocation frontier"));
+                    }
+                }
+                crate::vm::validate_new_target_transfer(view, closure, profile, class_code)?;
+            }
+        }
         if (metadata == Some(&[METHOD_FUNCTION_TAG])) != (kind.home == HomeKind::Method)
             || kind.home == HomeKind::Arrow && metadata != Some(&[4])
         {
