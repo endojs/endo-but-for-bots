@@ -152,10 +152,11 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     use Op::*;
     Ok(match op {
         Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_) | Load(_)
-        | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
+        | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
         Initialize(_) | Store(_) | Unary(_) | Key | Await => (1, 1),
         Get | Delete | Define(_) | Binary(_) | UpdateMember(_) => (2, 1),
         Set => (3, 1),
+        ForOfSetMember => (3, 0),
         Dup => (1, 2),
         Dup2 => (2, 4),
         Pop
@@ -164,7 +165,8 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | JumpIfFalse(_)
         | JumpIfTrue(_)
         | ReturnFunction
-        | Throw => (1, 0),
+        | Throw
+        | ForOfAcquire(_) => (1, 0),
         Call(n) | Construct(n) => {
             let receiver = if matches!(op, Call(_)) { 2 } else { 1 };
             (
@@ -187,6 +189,8 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | Break(_)
         | Continue(_)
         | ReceiveTransfer(_, _)
+        | ForOfStep
+        | ForOfRepeat
         | Nop => (0, 0),
     })
 }

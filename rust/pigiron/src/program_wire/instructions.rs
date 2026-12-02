@@ -67,6 +67,7 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
                 keys.insert(text_key(s.iter().copied()));
             }
             Load(n)
+            | ForOfHeadName(n)
             | ResolveTypeof(n)
             | Initialize(n)
             | Store(n)
@@ -158,6 +159,11 @@ pub(super) fn encode_code(
             InstantiateBody(..) => 0x3e,
             UpdateName(..) => 0x3f,
             UpdateMember(_) => 0x40,
+            ForOfAcquire(_) => 0x41,
+            ForOfStep => 0x42,
+            ForOfRepeat => 0x43,
+            ForOfHeadName(_) => 0x44,
+            ForOfSetMember => 0x45,
         };
         bytes.push(tag);
         match op {
@@ -165,7 +171,12 @@ pub(super) fn encode_code(
             String(s) | Define(s) => {
                 bytes.extend_from_slice(&table[&text_key(s.iter().copied())].to_le_bytes())
             }
-            Load(n) | Initialize(n) | ResolveTypeof(n) | Store(n) | DeclareGlobalFunction(n) => {
+            Load(n)
+            | Initialize(n)
+            | ResolveTypeof(n)
+            | Store(n)
+            | DeclareGlobalFunction(n)
+            | ForOfHeadName(n) => {
                 bytes.extend_from_slice(&table[&text_key(n.encode_utf16())].to_le_bytes())
             }
             EnterScope(bindings) | InstantiateBody(bindings, _, _) => {
@@ -195,7 +206,7 @@ pub(super) fn encode_code(
             }
             Unary(k) => bytes.push(UNARY.iter().position(|x| x == k).unwrap() as u8),
             Binary(k) => bytes.push(BINARY.iter().position(|x| x == k).unwrap() as u8),
-            Jump(target) | JumpIfTrue(target) | JumpIfFalse(target) => {
+            Jump(target) | JumpIfTrue(target) | JumpIfFalse(target) | ForOfAcquire(target) => {
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
             }
@@ -395,13 +406,24 @@ pub(super) fn decode_code(
                     Op::UpdateMember(mode)
                 }
             }
-            0x32..=0x40 => return Err(WireError::Incompatible),
+            0x41 if profile.has_iterators() => Op::ForOfAcquire(r.u32()?),
+            0x42 if profile.has_iterators() => Op::ForOfStep,
+            0x43 if profile.has_iterators() => Op::ForOfRepeat,
+            0x44 if profile.has_iterators() => {
+                Op::ForOfHeadName(read_name(constant(&mut r)?, remaining)?)
+            }
+            0x45 if profile.has_iterators() => Op::ForOfSetMember,
+            0x32..=0x45 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
     }
     for op in &mut ops {
-        if let Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) = op {
+        if let Op::Jump(target)
+        | Op::JumpIfFalse(target)
+        | Op::JumpIfTrue(target)
+        | Op::ForOfAcquire(target) = op
+        {
             *target = offsets
                 .binary_search(target)
                 .map_err(|_| WireError::ControlFlow)? as u32;

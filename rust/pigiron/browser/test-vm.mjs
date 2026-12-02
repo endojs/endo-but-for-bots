@@ -35,7 +35,7 @@ const expectedOutputs = {
     [10, 11, 12],
   ],
   bindings: [[13], [8, 14, 15, 16, 20, 22], [17, 21]],
-  iterators: [[27], [8, 28, 29, 30], [31]],
+  iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
 };
 const fixtures = new Map(
   ['async', 'protected', 'bindings', 'iterators'].map(profile => {

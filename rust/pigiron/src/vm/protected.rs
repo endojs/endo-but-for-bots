@@ -11,7 +11,7 @@ use crate::{
     store::StoreGroup,
 };
 
-use super::{invalid_code, Binding, GuestError, Stop, Vm, VmResult};
+use super::{invalid_code, iterators::is_guest_throw, Binding, GuestError, Stop, Vm, VmResult};
 
 #[derive(Default)]
 pub(super) struct ProtectedFrame {
@@ -185,15 +185,24 @@ impl<G: StoreGroup> Vm<'_, G> {
         pc: &mut usize,
         stop: Stop,
     ) -> VmResult<Option<Value>> {
-        let value = match stop {
-            Stop::Throw(value) => value,
-            Stop::Abrupt(error) if !matches!(error, super::GuestError::Unsupported) => {
-                if self.frame.protected.active.is_empty() {
-                    // Keep the existing typed Script boundary for an unhandled runtime error.
-                    self.charge(1)?;
-                    self.trim_terminal()?;
-                    return Err(stop);
-                }
+        if matches!(stop, Stop::Abrupt(_))
+            && is_guest_throw(&stop)
+            && self.frame.protected.active.is_empty()
+            && self.frame.loops.is_empty()
+        {
+            // Keep the typed Script boundary for an unhandled runtime error.
+            self.charge(1)?;
+            self.trim_terminal()?;
+            return Err(stop);
+        }
+        let value = self.throw_value(stop)?;
+        self.route_to_pc(program, function, pc, PendingKind::Throw, Some(value))
+    }
+
+    fn throw_value(&mut self, stop: Stop) -> VmResult<Value> {
+        match stop {
+            Stop::Throw(value) => Ok(value),
+            Stop::Abrupt(error) if is_guest_throw(&stop) => {
                 let value = self.guest_error_object(error)?;
                 if self.frame.async_activation.is_none() {
                     let Value::Object(id) = &value else {
@@ -201,11 +210,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                     };
                     self.frame.protected.typed_errors.insert(*id, error);
                 }
-                value
+                Ok(value)
             }
-            other => return Err(other),
-        };
-        self.route_to_pc(program, function, pc, PendingKind::Throw, Some(value))
+            other => Err(other),
+        }
     }
 
     pub(super) fn route_transfer(
@@ -234,13 +242,68 @@ impl<G: StoreGroup> Vm<'_, G> {
         program: &ScriptProgram,
         function: usize,
         pc: &mut usize,
-        kind: PendingKind,
+        mut kind: PendingKind,
         mut value: Option<Value>,
     ) -> VmResult<Option<Value>> {
-        let target = transfer_target(kind);
-        let destination = target.map(|target| &program.destinations(function)[target]);
+        let destinations = program.destinations(function);
         let regions = program.regions(function);
-        while let Some(active) = self.frame.protected.active.last().copied() {
+        loop {
+            let target = transfer_target(kind);
+            let destination = target.map(|target| &destinations[target]);
+            let active = self.frame.protected.active.last().copied();
+            // Loop intervals and protected phases are nested. The later opener
+            // identifies the innermost entry even when a try is in catch/finally.
+            if let Some((acquire, scopes, operands, completions)) = self
+                .frame
+                .loops
+                .last()
+                .filter(|live| {
+                    active.is_none_or(|phase| regions[phase.region].try_entry < live.acquire)
+                })
+                .map(|live| {
+                    (
+                        live.acquire,
+                        live.scope_depth,
+                        live.operand_depth,
+                        live.completion_depth,
+                    )
+                })
+            {
+                self.charge(1)?;
+                let layout = program
+                    .for_of_loop(function, acquire)
+                    .ok_or_else(|| invalid_code("missing active for-of layout"))?;
+                if destination.is_some_and(|destination| {
+                    (layout.step..layout.exit).contains(&destination.offset)
+                }) {
+                    break;
+                }
+                // The saved loop value is the lowest discarded completion.
+                // Transfers first inherit any value from an exited body list.
+                self.trim(scopes, operands, completions, target.is_some(), &mut value)?;
+                let mut live = self.frame.loops.pop().expect("active for-of record");
+                let completion = if kind == PendingKind::Throw {
+                    Err(Stop::Throw(
+                        value
+                            .take()
+                            .ok_or_else(|| invalid_code("missing throw value"))?,
+                    ))
+                } else {
+                    Ok(value.take())
+                };
+                match self.iterator_close(&mut live.iterator, completion) {
+                    Ok(closed) => value = closed,
+                    Err(stop) => {
+                        value = Some(self.throw_value(stop)?);
+                        kind = PendingKind::Throw;
+                    }
+                }
+                continue;
+            }
+
+            let Some(active) = active else {
+                break;
+            };
             self.charge(1)?;
             let region = &regions[active.region];
             if destination
@@ -280,7 +343,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.exit_region(&mut value)?;
         }
         self.charge(1)?;
-        if let Some((target, destination)) = target.zip(destination) {
+        if let Some(target) = transfer_target(kind) {
+            let destination = &destinations[target];
             let depth = program
                 .destination_scope_depth(function, target)
                 .ok_or_else(|| invalid_code("missing verified transfer scope"))?;

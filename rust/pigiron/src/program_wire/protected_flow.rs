@@ -5,8 +5,9 @@ use std::{
 };
 
 use crate::compiler::{
-    ActiveRegion, Binary as BinaryKind, CompletionKind, Destination, Op, PendingRelation,
-    PendingSignature, Phase, Region, Suspension, SuspensionMap, TransferKind, Unary as UnaryKind,
+    ActiveLoop, ActiveRegion, Binary as BinaryKind, CompletionKind, Destination, ForOfLoop, Op,
+    PendingRelation, PendingSignature, Phase, Region, Suspension, SuspensionMap, TransferKind,
+    Unary as UnaryKind,
 };
 
 use super::{flow::operand_effect, WireError};
@@ -16,6 +17,8 @@ const MAX_SLOTS: usize = 1024;
 pub(super) const MAX_STATES: usize = 1_048_576;
 
 type PhasePath = Option<PhaseId>;
+// The phase opener and loop acquire indices determine their relative order.
+type UnwindPath = (PhasePath, Option<usize>);
 
 #[derive(Clone, Copy)]
 pub(super) struct FunctionContext {
@@ -46,6 +49,7 @@ struct Structure<'a> {
     destinations: &'a [Destination],
     paths: Vec<PhasePath>,
     parents: Vec<PhasePath>,
+    loops: LoopStructure,
 }
 
 impl<'a> Structure<'a> {
@@ -106,9 +110,11 @@ impl<'a> Structure<'a> {
             destinations,
             paths: vec![None; ops.len()],
             parents: vec![None; regions.len()],
+            loops: LoopStructure::default(),
         };
         let mut path: PhasePath = None;
         let mut depth = 0;
+        let mut depths = Vec::with_capacity(ops.len());
         for (pc, op) in ops.iter().enumerate() {
             if let Some(phase) = path {
                 if regions[phase.region].end == pc {
@@ -136,6 +142,7 @@ impl<'a> Structure<'a> {
                 path = Some(entry);
             }
             result.paths[pc] = path;
+            depths.push(depth);
             match op {
                 EnterTry(_) | CatchEntry(_) | FinallyEntry(_) if expected[pc].is_none() => {
                     return Err(WireError::ControlFlow);
@@ -181,6 +188,22 @@ impl<'a> Structure<'a> {
             }
             previous = Some(d.offset);
         }
+        result.loops = LoopStructure::check(ops, destinations, &result.paths, &depths, regions)?;
+        for destination in destinations {
+            if let Some(accumulator) = destination.accumulator {
+                let mut path = result.loops.paths[destination.offset];
+                while let Some(id) = path {
+                    let exit = result.loops.definitions[&id].exit;
+                    let ReceiveTransfer(exit_id, _) = ops[exit] else {
+                        unreachable!()
+                    };
+                    if accumulator == destinations[exit_id as usize].completions {
+                        return Err(WireError::ControlFlow);
+                    }
+                    path = result.loops.paths[id];
+                }
+            }
+        }
         for (pc, op) in ops.iter().enumerate() {
             if let ReceiveTransfer(id, _) = op {
                 if destinations
@@ -201,6 +224,15 @@ impl<'a> Structure<'a> {
                 };
                 if ops[destination.offset] != ReceiveTransfer(*id, kind)
                     || !result.is_prefix(result.paths[destination.offset], result.paths[pc])
+                    || !result.loops.is_prefix(
+                        result.loops.paths[destination.offset],
+                        result.loops.paths[pc],
+                    )
+                    || result.loops.sinks[destination.offset].is_some_and(|acquire| {
+                        !result
+                            .loops
+                            .is_prefix(Some(acquire), result.loops.paths[pc])
+                    })
                 {
                     return Err(WireError::ControlFlow);
                 }
@@ -210,12 +242,21 @@ impl<'a> Structure<'a> {
                 if to == 0
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
                     || result.paths[to] != result.paths[pc]
+                    || result.loops.paths[to] != result.loops.paths[pc]
+                    || matches!(ops[to], ForOfStep | ForOfRepeat)
+                    || result.loops.is_exit(to)
                 {
                     return Err(WireError::ControlFlow);
                 }
             }
             if falls_through(op) {
                 let next = *result.paths.get(pc + 1).ok_or(WireError::ControlFlow)?;
+                if result.loops.is_exit(pc + 1)
+                    || (result.loops.paths[pc] != result.loops.paths[pc + 1]
+                        && !matches!(op, ForOfAcquire(_)))
+                {
+                    return Err(WireError::ControlFlow);
+                }
                 if result.paths[pc] != next
                     && !matches!(ops[pc + 1], EnterTry(id) if result.parents[id as usize] == result.paths[pc])
                 {
@@ -224,6 +265,15 @@ impl<'a> Structure<'a> {
             }
         }
         Ok(result)
+    }
+
+    fn phase_entry(&self, phase: PhaseId) -> usize {
+        let r = &self.regions[phase.region];
+        match phase.kind {
+            Phase::Try => r.try_entry,
+            Phase::Catch => r.catch_entry.unwrap(),
+            Phase::Finally => r.finally_entry.unwrap(),
+        }
     }
 
     fn phase_end(&self, phase: PhaseId) -> usize {
@@ -239,6 +289,145 @@ impl<'a> Structure<'a> {
         while prefix != path {
             let Some(phase) = path else { return false };
             path = self.parents[phase.region];
+        }
+        true
+    }
+}
+
+#[derive(Default)]
+struct LoopStructure {
+    definitions: BTreeMap<usize, ForOfLoop>,
+    paths: Vec<Option<usize>>,
+    sinks: Vec<Option<usize>>,
+}
+
+impl LoopStructure {
+    fn check(
+        ops: &[Op],
+        destinations: &[Destination],
+        phases: &[PhasePath],
+        depths: &[usize],
+        regions: &[Region],
+    ) -> Result<Self, WireError> {
+        use Op::*;
+        let mut result = Self {
+            paths: vec![None; ops.len()],
+            sinks: vec![None; ops.len()],
+            ..Self::default()
+        };
+        let mut step = vec![None; ops.len()];
+        let mut repeat = vec![None; ops.len()];
+        for (acquire, op) in ops.iter().enumerate() {
+            let ForOfAcquire(exit) = op else { continue };
+            let exit = *exit as usize;
+            if exit < acquire + 4 || exit >= ops.len() {
+                return Err(WireError::ControlFlow);
+            }
+            let start = acquire + 1;
+            let again = exit - 1;
+            let continue_entry = exit - 2;
+            let (
+                ReceiveTransfer(repeat_id, TransferKind::Continue),
+                ReceiveTransfer(exit_id, TransferKind::Break),
+            ) = (&ops[continue_entry], &ops[exit])
+            else {
+                return Err(WireError::ControlFlow);
+            };
+            let cont = destinations
+                .get(*repeat_id as usize)
+                .filter(|d| d.offset == continue_entry)
+                .ok_or(WireError::ControlFlow)?;
+            let brk = destinations
+                .get(*exit_id as usize)
+                .filter(|d| d.offset == exit)
+                .ok_or(WireError::ControlFlow)?;
+            if ops[start] != ForOfStep
+                || ops[again] != ForOfRepeat
+                || [start, again, continue_entry, exit]
+                    .into_iter()
+                    .any(|site| phases[site] != phases[acquire])
+                || cont.scope != brk.scope
+                || cont.operands != brk.operands
+                || cont.completions != brk.completions + 1
+                || cont.accumulator.is_some()
+                || brk.accumulator.is_some()
+                || step[start].replace(acquire).is_some()
+                || repeat[again].replace(acquire).is_some()
+                || result.sinks[continue_entry].replace(acquire).is_some()
+                || result.sinks[exit].replace(acquire).is_some()
+            {
+                return Err(WireError::ControlFlow);
+            }
+            result.definitions.insert(
+                acquire,
+                ForOfLoop {
+                    acquire,
+                    byte_offset: 0,
+                    step: start,
+                    repeat: again,
+                    continue_entry,
+                    exit,
+                },
+            );
+        }
+        // Derive loop nesting from the marker instructions, including dead code.
+        // The acquire and exit see only the enclosing loop path.
+        let mut stack = Vec::new();
+        for (pc, op) in ops.iter().enumerate() {
+            if let Some(exit) = result.sinks[pc].filter(|&id| result.definitions[&id].exit == pc) {
+                if stack.pop() != Some(exit) {
+                    return Err(WireError::ControlFlow);
+                }
+            }
+            if let Some(start) = step[pc] {
+                stack.push(start);
+            }
+            if stack.len() + depths[pc] > MAX_NESTING {
+                return Err(WireError::Bounds);
+            }
+            let parent = stack.last().copied();
+            result.paths[pc] = parent;
+            match op {
+                ForOfStep if step[pc].is_none() => return Err(WireError::ControlFlow),
+                ForOfRepeat if repeat[pc].is_none() || repeat[pc] != parent => {
+                    return Err(WireError::ControlFlow);
+                }
+                ForOfAcquire(_)
+                    if parent.is_some_and(|id| {
+                        result.definitions[&pc].exit >= result.definitions[&id].continue_entry
+                    }) =>
+                {
+                    return Err(WireError::ControlFlow)
+                }
+                ReturnScript if parent.is_some() => return Err(WireError::ControlFlow),
+                _ => {}
+            }
+        }
+        for r in regions {
+            let parent = result.paths[r.try_entry];
+            if matches!(ops[r.end], ForOfStep | ForOfRepeat) || result.is_exit(r.end) {
+                return Err(WireError::ControlFlow);
+            }
+            if [r.catch_entry, r.finally_entry, Some(r.end)]
+                .into_iter()
+                .flatten()
+                .any(|pc| result.paths[pc] != parent)
+                || parent.is_some_and(|id| r.end > result.definitions[&id].continue_entry)
+            {
+                return Err(WireError::ControlFlow);
+            }
+        }
+        Ok(result)
+    }
+
+    fn is_exit(&self, pc: usize) -> bool {
+        self.sinks[pc].is_some_and(|id| self.definitions[&id].exit == pc)
+    }
+
+    fn is_prefix(&self, prefix: Option<usize>, mut path: Option<usize>) -> bool {
+        while prefix != path {
+            let Some(acquire) = path else { return false };
+            path = self.paths[acquire];
         }
         true
     }
@@ -261,6 +450,8 @@ fn falls_through(op: &Op) -> bool {
             | Op::Break(_)
             | Op::Continue(_)
             | Op::EndPhase(_)
+            | Op::ForOfStep
+            | Op::ForOfRepeat
     )
 }
 
@@ -280,7 +471,8 @@ fn can_throw(op: &Op) -> bool {
         | Call(_)
         | Construct(_)
         | DeclareGlobalFunction(_)
-        | Await => true,
+        | Await
+        | ForOfSetMember => true,
         Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
         Binary(operator) => !matches!(
             operator,
@@ -336,6 +528,7 @@ struct Flow<'a> {
     queue: Vec<(usize, Layout, usize)>,
     states: Vec<Option<State>>,
     bases: Vec<Option<Layout>>,
+    loop_bases: BTreeMap<usize, Layout>,
     scopes: Vec<Option<Scope>>,
     pending: Pending,
     budget: &'a mut usize,
@@ -397,6 +590,24 @@ impl Flow<'_> {
         Ok(())
     }
 
+    fn loop_base(&self, id: usize) -> Result<Layout, WireError> {
+        self.loop_bases
+            .get(&id)
+            .copied()
+            .ok_or(WireError::ControlFlow)
+    }
+
+    fn preserve_loop(&self, layout: Layout, loop_path: Option<usize>) -> Result<(), WireError> {
+        if let Some(id) = loop_path {
+            let mut base = self.loop_base(id)?;
+            base.completions += 1;
+            if !self.retains(layout, base) {
+                return Err(WireError::ControlFlow);
+            }
+        }
+        Ok(())
+    }
+
     fn open_scope(&mut self, pc: usize, layout: &mut Layout) -> Result<(), WireError> {
         let depth = self.depth(layout.scope) + 1;
         if depth > MAX_NESTING {
@@ -412,7 +623,7 @@ impl Flow<'_> {
 
     fn route(
         &mut self,
-        mut path: PhasePath,
+        (mut path, mut loop_path): UnwindPath,
         mut layout: Layout,
         mut tail: usize,
         mut kind: CompletionKind,
@@ -421,7 +632,9 @@ impl Flow<'_> {
         loop {
             let destination = target.map(|id| &self.structure.destinations[id]);
             if let Some(d) = destination {
-                if self.structure.paths[d.offset] == path {
+                if self.structure.paths[d.offset] == path
+                    && self.structure.loops.paths[d.offset] == loop_path
+                {
                     let trim = Layout {
                         operands: d.operands,
                         completions: d.completions,
@@ -431,8 +644,22 @@ impl Flow<'_> {
                         return Err(WireError::ControlFlow);
                     }
                     self.preserve_phase(trim, path)?;
+                    self.preserve_loop(trim, loop_path)?;
                     return self.edge(d.offset, trim, tail);
                 }
+            }
+            if let Some(id) = loop_path
+                .filter(|&id| path.is_none_or(|phase| id > self.structure.phase_entry(phase)))
+            {
+                // Only yielded instructions can initiate ordinary abrupt dispatch.
+                self.preserve_loop(layout, Some(id))?;
+                layout = self.loop_base(id)?;
+                loop_path = self.structure.loops.paths[id];
+                // IteratorClose can replace a departing non-Throw with Throw.
+                if kind != CompletionKind::Throw {
+                    self.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+                }
+                continue;
             }
             let Some(phase) = path else {
                 return if matches!(kind, CompletionKind::Return | CompletionKind::Throw)
@@ -477,11 +704,19 @@ impl Flow<'_> {
             };
             path = self.structure.parents[phase.region];
             self.preserve_phase(layout, path)?;
+            self.preserve_loop(layout, loop_path)?;
             if kind == CompletionKind::Normal {
                 return self.edge(region.end, layout, tail);
             }
         }
     }
+}
+
+pub(super) struct VerifiedFlow {
+    pub(super) max_operands: u16,
+    pub(super) suspensions: SuspensionMap,
+    pub(super) destination_depths: Vec<Option<usize>>,
+    pub(super) loops: BTreeMap<usize, ForOfLoop>,
 }
 
 pub(super) fn verify(
@@ -491,7 +726,7 @@ pub(super) fn verify(
     context: FunctionContext,
     offsets: Option<&[u32]>,
     budget: &mut usize,
-) -> Result<(u16, SuspensionMap, Vec<Option<usize>>), WireError> {
+) -> Result<VerifiedFlow, WireError> {
     use Op::*;
     let structure = Structure::check(ops, regions, destinations, context)?;
     let mut flow = Flow {
@@ -499,6 +734,7 @@ pub(super) fn verify(
         queue: Vec::new(),
         states: (0..ops.len()).map(|_| None).collect(),
         bases: vec![None; regions.len()],
+        loop_bases: BTreeMap::new(),
         scopes: vec![None; ops.len()],
         pending: Pending::default(),
         budget,
@@ -509,6 +745,7 @@ pub(super) fn verify(
     while let Some((pc, mut layout, tail)) = flow.queue.pop() {
         let op = &ops[pc];
         let path = flow.structure.paths[pc];
+        let loop_path = flow.structure.loops.paths[pc];
         let (take, give) = operand_effect(op)?;
         if layout.operands < take {
             return Err(WireError::ControlFlow);
@@ -519,17 +756,69 @@ pub(super) fn verify(
         if !matches!(op, EnterTry(_) | CatchEntry(_) | FinallyEntry(_)) {
             flow.preserve_phase(layout, path)?;
         }
+        if !matches!(op, ForOfStep) {
+            flow.preserve_loop(layout, loop_path)?;
+        }
         if can_throw(op) {
-            flow.route(path, layout, tail, CompletionKind::Throw, None)?;
+            flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
         }
         match op {
             EnterScope(_) | InstantiateBody(..) => flow.open_scope(pc, &mut layout)?,
-            LeaveScope => {
+            LeaveScope | ForOfHeadName(_) => {
                 let scope = layout
                     .scope
                     .filter(|&scope| scope != 0)
                     .ok_or(WireError::ControlFlow)?;
                 layout.scope = flow.scopes[scope].unwrap().parent;
+                if matches!(op, ForOfHeadName(_)) {
+                    if !matches!(&ops[scope], EnterScope(bindings) if bindings.len() == 1 && bindings[0].mutable)
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                    flow.preserve_phase(layout, path)?;
+                    flow.preserve_loop(layout, loop_path)?;
+                    flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+                }
+            }
+            ForOfAcquire(_) => {
+                flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+                flow.loop_bases.insert(pc, layout);
+                let sites = flow.structure.loops.definitions[&pc];
+                for sink in [sites.continue_entry, sites.exit] {
+                    let ReceiveTransfer(id, kind) = ops[sink] else {
+                        unreachable!()
+                    };
+                    let dest = &destinations[id as usize];
+                    if layout.scope != Some(dest.scope)
+                        || layout.operands != dest.operands
+                        || dest.completions
+                            != layout.completions + usize::from(kind == TransferKind::Continue)
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                }
+            }
+            ForOfStep => {
+                let id = loop_path.unwrap();
+                if layout != flow.loop_base(id)? {
+                    return Err(WireError::ControlFlow);
+                }
+                let parent = flow.structure.loops.paths[id];
+                flow.route((path, parent), layout, tail, CompletionKind::Throw, None)?;
+                flow.edge(flow.structure.loops.definitions[&id].exit, layout, tail)?;
+                layout.operands += 1;
+                layout.completions += 1;
+                flow.edge(pc + 1, layout, tail)?;
+                continue;
+            }
+            ForOfRepeat => {
+                let id = loop_path.unwrap();
+                layout.completions -= 1;
+                if layout != flow.loop_base(id)? {
+                    return Err(WireError::ControlFlow);
+                }
+                flow.edge(flow.structure.loops.definitions[&id].step, layout, tail)?;
+                continue;
             }
             EnterTry(id) => {
                 layout.completions += 1;
@@ -558,28 +847,40 @@ pub(super) fn verify(
                 if layout != expected {
                     return Err(WireError::ControlFlow);
                 }
-                flow.route(path, layout, tail, CompletionKind::Normal, None)?;
+                flow.route(
+                    (path, loop_path),
+                    layout,
+                    tail,
+                    CompletionKind::Normal,
+                    None,
+                )?;
             }
             Break(target) => flow.route(
-                path,
+                (path, loop_path),
                 layout,
                 tail,
                 CompletionKind::Break,
                 Some(*target as usize),
             )?,
             Continue(target) => flow.route(
-                path,
+                (path, loop_path),
                 layout,
                 tail,
                 CompletionKind::Continue,
                 Some(*target as usize),
             )?,
-            Throw => flow.route(path, layout, tail, CompletionKind::Throw, None)?,
+            Throw => flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?,
             ReturnFunction => {
-                if path.is_none() && layout.operands != 0 {
+                if path.is_none() && loop_path.is_none() && layout.operands != 0 {
                     return Err(WireError::ControlFlow);
                 }
-                flow.route(path, layout, tail, CompletionKind::Return, None)?;
+                flow.route(
+                    (path, loop_path),
+                    layout,
+                    tail,
+                    CompletionKind::Return,
+                    None,
+                )?;
             }
             ReturnScript => {
                 if layout
@@ -616,6 +917,7 @@ pub(super) fn verify(
             _ => {}
         }
         flow.preserve_phase(layout, path)?;
+        flow.preserve_loop(layout, loop_path)?;
         layout.operands += give - if matches!(op, Dup | Dup2) { take } else { 0 };
         if falls_through(op) {
             flow.edge(pc + 1, layout, tail)?;
@@ -650,7 +952,30 @@ pub(super) fn verify(
                 }
             }
         }
+        for (&id, sites) in &mut flow.structure.loops.definitions {
+            sites.byte_offset = offsets[id];
+        }
+        for &id in flow.structure.loops.definitions.keys() {
+            if let Some(base) = flow.loop_bases.get(&id) {
+                result.loop_layouts.insert(
+                    id,
+                    (
+                        flow.structure.loops.paths[id],
+                        ActiveLoop {
+                            acquire: id,
+                            byte_offset: offsets[id],
+                            scope_depth: flow.depth(base.scope),
+                            operand_depth: base.operands,
+                            completion_depth: base.completions,
+                        },
+                    ),
+                );
+            }
+        }
         for (pc, layout) in awaits {
+            if let Some(id) = flow.structure.loops.paths[pc] {
+                result.loop_paths.insert(pc, id);
+            }
             result.sites.push(Suspension {
                 op_index: pc,
                 byte_offset: offsets[pc],
@@ -685,5 +1010,10 @@ pub(super) fn verify(
                 .map(|state| flow.depth(state.layout.scope))
         })
         .collect();
-    Ok((flow.max_operands as u16, result, depths))
+    Ok(VerifiedFlow {
+        max_operands: flow.max_operands as u16,
+        suspensions: result,
+        destination_depths: depths,
+        loops: flow.structure.loops.definitions,
+    })
 }

@@ -8,7 +8,8 @@ mod protection;
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
 use crate::compiler::{
-    compile_script_for_profile, strict_binding_name, CompileError, Function, Op, ScriptProgram,
+    compile_script_for_profile, strict_binding_name, strict_reference_name, CompileError, Function,
+    Op, ScriptProgram,
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
@@ -256,6 +257,9 @@ fn verify_body_bindings(
     for op in &ops[1..] {
         match op {
             Op::InstantiateBody(..) => return Err(WireError::ControlFlow),
+            Op::ForOfHeadName(name) if !strict_reference_name(name, is_async) => {
+                return Err(WireError::Format);
+            }
             Op::EnterScope(bindings) if bindings.iter().any(|binding| !strict(&binding.name)) => {
                 return Err(WireError::Format);
             }
@@ -351,7 +355,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                 None,
                 &mut budget,
             )?
-            .0
+            .max_operands
         } else {
             flow::verify(ops, index, entries - 1, is_async, None)?.0
         };
@@ -544,7 +548,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         }
         let (actual_depth, sites) = if profile.has_protected() {
             let mut tables = wire_tables.decode(&offsets, &table, &mut remaining, is_async)?;
-            let (depth, sites, destination_depths) = protected_flow::verify(
+            let verified = protected_flow::verify(
                 &ops,
                 &tables.regions,
                 &tables.destinations,
@@ -556,9 +560,10 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                 Some(&offsets),
                 &mut budget,
             )?;
-            tables.destination_depths = destination_depths;
+            tables.destination_depths = verified.destination_depths;
+            tables.loops = verified.loops;
             protected.push(tables);
-            (depth, sites)
+            (verified.max_operands, verified.suspensions)
         } else {
             flow::verify(&ops, index, entries - 1, is_async, Some(&offsets))?
         };

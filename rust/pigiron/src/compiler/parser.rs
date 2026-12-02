@@ -59,6 +59,12 @@ impl Expr {
     }
 }
 
+enum ForOfTarget {
+    Lexical(Binding),
+    Name(String),
+    Member(Box<Expr>, Box<Expr>),
+}
+
 enum Infix {
     Binary(Binary),
     Logical(bool),
@@ -114,6 +120,7 @@ struct ProtectionLowering {
     next_scope: u32,
     next_transfer: u32,
     used_transfers: BTreeSet<u32>,
+    labels: BTreeMap<String, (Option<u32>, Option<u32>)>,
     break_to: Option<u32>,
     continue_to: Option<u32>,
     regions: Vec<Option<String>>,
@@ -434,7 +441,11 @@ impl Parser {
 
     fn relocate_branches(ops: &mut [Op], offset: usize, count: u32) {
         for op in ops {
-            if let Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) = op {
+            if let Op::Jump(target)
+            | Op::JumpIfFalse(target)
+            | Op::JumpIfTrue(target)
+            | Op::ForOfAcquire(target) = op
+            {
                 if *target != BREAK_TARGET && (*target as usize) >= offset {
                     *target += count;
                 }
@@ -443,6 +454,62 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Parsed<bool> {
+        if !self.profile.has_iterators() || !self.starts_label() {
+            return self.statement_core(None);
+        }
+        let mut labels = Vec::new();
+        let ids = self.transfer_ids();
+        while self.starts_label() {
+            if self.nesting + labels.len() == MAX_NESTING {
+                return Err(SourceLimit);
+            }
+            let Token::Name(name, _) = self.next() else {
+                unreachable!();
+            };
+            self.expect(":")?;
+            if !strict_reference_name(&name, self.await_allowed)
+                || self
+                    .protected
+                    .labels
+                    .insert(name.clone(), (ids.0, None))
+                    .is_some()
+            {
+                return Err(Syntax);
+            }
+            labels.push(name);
+        }
+        let iteration = ["for", "while", "do"]
+            .iter()
+            .any(|keyword| self.is(keyword));
+        if iteration {
+            for name in &labels {
+                self.protected.labels.insert(name.clone(), ids);
+            }
+        }
+        // A labelled non-iteration item can transfer directly to its exit.
+        self.nesting += labels.len();
+        let reachable = self.statement_core(iteration.then_some(ids));
+        self.nesting -= labels.len();
+        let reachable = reachable?;
+        for name in labels {
+            self.protected.labels.remove(&name);
+        }
+        let exits = !iteration && self.has_transfer(ids.0);
+        if exits {
+            self.transfer_destination(ids.0, TransferKind::Break);
+        }
+        Ok(reachable || exits)
+    }
+
+    fn starts_label(&self) -> bool {
+        matches!(self.token(), Token::Name(..))
+            && self
+                .tokens
+                .get(self.offset + 1)
+                .is_some_and(|next| matches!(next.token, Token::Punct(":")))
+    }
+
+    fn statement_core(&mut self, loop_ids: Option<(Option<u32>, Option<u32>)>) -> Parsed<bool> {
         if self.eat(";") {
             return Ok(true);
         }
@@ -511,7 +578,7 @@ impl Parser {
         }
         if self.eat("while") {
             self.ops.push(Op::ResetCompletion);
-            let (break_to, continue_to) = self.transfer_ids();
+            let (break_to, continue_to) = loop_ids.unwrap_or_else(|| self.transfer_ids());
             let start = self.ops.len() as u32;
             self.transfer_destination(continue_to, TransferKind::Continue);
             let condition = self.condition()?;
@@ -528,7 +595,7 @@ impl Parser {
         }
         if self.eat("do") {
             self.ops.push(Op::ResetCompletion);
-            let (break_to, continue_to) = self.transfer_ids();
+            let (break_to, continue_to) = loop_ids.unwrap_or_else(|| self.transfer_ids());
             let start = self.ops.len() as u32;
             let reachable = self.loop_body(break_to, continue_to)?;
             self.expect("while")?;
@@ -547,7 +614,7 @@ impl Parser {
             return Ok(self.patch_breaks(start as usize) || test_reachable || exits);
         }
         if self.eat("for") {
-            return self.for_statement();
+            return self.for_statement(loop_ids);
         }
         if self.eat("switch") {
             return self.switch_statement();
@@ -717,7 +784,10 @@ impl Parser {
         Ok(exit_reachable)
     }
 
-    fn for_statement(&mut self) -> Parsed<bool> {
+    fn for_statement(&mut self, loop_ids: Option<(Option<u32>, Option<u32>)>) -> Parsed<bool> {
+        if self.profile.has_iterators() && self.is("await") {
+            return Err(Unsupported);
+        }
         self.expect("(")?;
         self.ops.push(Op::ResetCompletion);
         let per_iteration = self.is("let");
@@ -725,6 +795,27 @@ impl Parser {
         let mut bindings = Vec::new();
         let mut lexical_names = BTreeSet::new();
         self.in_allowed = !self.profile.has_bindings();
+        let declaration = lexical || self.is("var");
+        if self.profile.has_iterators()
+            && declaration
+            && self
+                .tokens
+                .get(self.offset + 2)
+                .is_some_and(|next| matches!(&next.token, Token::Name(name, false) if name == "of"))
+        {
+            self.next();
+            let name = self.binding_name()?;
+            let target = if lexical {
+                ForOfTarget::Lexical(Binding {
+                    name,
+                    mutable: per_iteration,
+                })
+            } else {
+                self.vars.push(name.clone());
+                ForOfTarget::Name(name)
+            };
+            return self.for_of(target, loop_ids);
+        }
         if lexical {
             let enter_at = self.enter_scope(Vec::new());
             self.declarations(&mut bindings, &mut lexical_names)?;
@@ -736,14 +827,33 @@ impl Parser {
                 }
                 self.var_declarations()?;
             } else {
+                let starts_async = self.is("async");
+                let start = self.offset;
                 let initializer = self.expression(1)?;
+                if self.profile.has_iterators() && self.is("of") {
+                    let target = match initializer.form {
+                        Form::Name(name)
+                            if strict_binding_name(&name, self.await_allowed)
+                                && !(starts_async && self.offset == start + 1) =>
+                        {
+                            ForOfTarget::Name(name)
+                        }
+                        Form::Member(receiver, key) => ForOfTarget::Member(receiver, key),
+                        _ => return Err(Syntax),
+                    };
+                    return self.for_of(target, loop_ids);
+                }
                 self.lower(initializer);
                 self.ops.push(Op::Pop);
             }
         }
         self.in_allowed = true;
         if self.is("in") || self.is("of") {
-            return Err(Unsupported);
+            return Err(if self.profile.has_iterators() && self.is("of") {
+                Syntax
+            } else {
+                Unsupported
+            });
         }
         self.expect(";")?;
         let condition = if self.is(";") {
@@ -784,7 +894,7 @@ impl Parser {
         }
         let exit = self.jump(Op::JumpIfFalse(0));
         let body = self.ops.len();
-        let (break_to, continue_to) = self.transfer_ids();
+        let (break_to, continue_to) = loop_ids.unwrap_or_else(|| self.transfer_ids());
         let var_start = self.vars.len();
         let reachable = self.loop_body(break_to, continue_to)?;
         if self.vars[var_start..]
@@ -814,6 +924,84 @@ impl Parser {
         if lexical {
             self.leave_scope(true);
         }
+        Ok(true)
+    }
+
+    fn for_of(
+        &mut self,
+        target: ForOfTarget,
+        loop_ids: Option<(Option<u32>, Option<u32>)>,
+    ) -> Parsed<bool> {
+        self.expect("of")?;
+        self.in_allowed = true;
+        let rhs = self.expression(2)?;
+        self.expect(")")?;
+
+        if let ForOfTarget::Lexical(binding) = &target {
+            self.enter_scope(vec![Binding {
+                name: binding.name.clone(),
+                mutable: true,
+            }]);
+            match rhs.form {
+                Form::Name(name) => {
+                    self.leave_scope(false);
+                    self.ops.push(Op::ForOfHeadName(name));
+                }
+                Form::Member(receiver, key) => {
+                    self.property(*receiver, *key);
+                    self.leave_scope(true);
+                    self.ops.push(Op::Get);
+                }
+                _ => {
+                    self.lower(rhs);
+                    self.leave_scope(true);
+                }
+            }
+        } else {
+            self.lower(rhs);
+        }
+
+        let acquire = self.jump(Op::ForOfAcquire(0));
+        self.ops.push(Op::ForOfStep);
+        self.protected.saved += 1;
+        let lexical_name = match target {
+            ForOfTarget::Lexical(binding) => {
+                let name = binding.name.clone();
+                self.enter_scope(vec![binding]);
+                self.ops.push(Op::Initialize(name.clone()));
+                self.ops.push(Op::Pop);
+                Some(name)
+            }
+            ForOfTarget::Name(name) => {
+                self.ops.push(Op::Store(name));
+                self.ops.push(Op::Pop);
+                None
+            }
+            ForOfTarget::Member(receiver, key) => {
+                self.property(*receiver, *key);
+                self.ops.push(Op::ForOfSetMember);
+                None
+            }
+        };
+
+        let (break_to, continue_to) = loop_ids.unwrap_or_else(|| self.transfer_ids());
+        let outer_break = mem::replace(&mut self.protected.break_to, break_to);
+        let outer_continue = mem::replace(&mut self.protected.continue_to, continue_to);
+        let var_start = self.vars.len();
+        let reachable = self.nested(Self::statement)?;
+        self.protected.break_to = outer_break;
+        self.protected.continue_to = outer_continue;
+        if let Some(name) = lexical_name {
+            if self.vars[var_start..].contains(&name) {
+                return Err(Syntax);
+            }
+            self.leave_scope(reachable);
+        }
+        self.transfer_destination(continue_to, TransferKind::Continue);
+        self.ops.push(Op::ForOfRepeat);
+        self.protected.saved -= 1;
+        self.patch(acquire);
+        self.transfer_destination(break_to, TransferKind::Break);
         Ok(true)
     }
 
@@ -1085,14 +1273,23 @@ impl Parser {
     }
 
     fn transfer(&mut self, kind: TransferKind) -> Parsed<bool> {
+        let (break_to, continue_to) =
+            if matches!(self.token(), Token::Name(..)) && !self.tokens[self.offset].line_break {
+                if !self.profile.has_iterators() {
+                    return Err(Unsupported);
+                }
+                let Token::Name(name, _) = self.next() else {
+                    unreachable!();
+                };
+                *self.protected.labels.get(&name).ok_or(Syntax)?
+            } else {
+                (self.protected.break_to, self.protected.continue_to)
+            };
         let target = match kind {
-            TransferKind::Break => self.protected.break_to,
-            TransferKind::Continue => self.protected.continue_to,
+            TransferKind::Break => break_to,
+            TransferKind::Continue => continue_to,
         }
         .ok_or(Syntax)?;
-        if matches!(self.token(), Token::Name(..)) && !self.tokens[self.offset].line_break {
-            return Err(Unsupported);
-        }
         self.semicolon()?;
         self.protected.used_transfers.insert(target);
         self.ops.push(match kind {
@@ -1828,7 +2025,10 @@ impl Parser {
     fn patch(&mut self, index: usize) {
         let next = self.ops.len() as u32;
         match &mut self.ops[index] {
-            Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => *target = next,
+            Op::Jump(target)
+            | Op::JumpIfFalse(target)
+            | Op::JumpIfTrue(target)
+            | Op::ForOfAcquire(target) => *target = next,
             _ => unreachable!("only branches have targets"),
         }
     }
@@ -1980,7 +2180,11 @@ fn max_depth<'a>(expressions: impl Iterator<Item = &'a Expr>) -> usize {
 }
 
 pub(crate) fn strict_binding_name(name: &str, is_async: bool) -> bool {
-    !(reserved(name) || matches!(name, "eval" | "arguments") || is_async && name == "await")
+    strict_reference_name(name, is_async) && !matches!(name, "eval" | "arguments")
+}
+
+pub(crate) fn strict_reference_name(name: &str, is_async: bool) -> bool {
+    !(reserved(name) || is_async && name == "await")
 }
 
 fn reserved(name: &str) -> bool {

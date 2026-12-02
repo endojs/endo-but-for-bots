@@ -27,7 +27,29 @@ pub struct Destination {
 pub(crate) struct Protection {
     pub(crate) regions: Vec<Region>,
     pub(crate) destinations: Vec<Destination>,
+    pub(crate) loops: BTreeMap<usize, ForOfLoop>,
     pub(crate) destination_depths: Vec<Option<usize>>,
+}
+
+/// Verified for-of instruction sites and wire identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForOfLoop {
+    pub acquire: usize,
+    pub byte_offset: u32,
+    pub step: usize,
+    pub repeat: usize,
+    pub continue_entry: usize,
+    pub exit: usize,
+}
+
+/// Verified base of an open iterator record at a suspension site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveLoop {
+    pub acquire: usize,
+    pub byte_offset: u32,
+    pub scope_depth: usize,
+    pub operand_depth: usize,
+    pub completion_depth: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -7,6 +7,7 @@ mod compartment;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
 pub use compartment::admit_guest_compartment;
 pub(crate) use compartment::is_guest_compartment;
+mod for_of;
 mod iterators;
 mod native;
 mod promise_aggregate;
@@ -427,6 +428,7 @@ struct Frame {
     saved_completions: Vec<Option<Value>>,
     async_activation: Option<async_functions::Activation>,
     protected: protected::ProtectedFrame,
+    loops: Vec<for_of::LiveLoop>,
 }
 
 impl Frame {
@@ -449,6 +451,7 @@ impl Frame {
             saved_completions: Vec::new(),
             async_activation: None,
             protected,
+            loops: Vec::new(),
         }
     }
 }
@@ -715,6 +718,27 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(None)
     }
 
+    fn leave_scope(&mut self) -> VmResult<()> {
+        self.frame
+            .scopes
+            .pop()
+            .ok_or_else(|| invalid_code("scope underflow"))?;
+        Ok(())
+    }
+
+    fn put_member(&mut self, receiver: &Value, key: &Value, value: &Value) -> VmResult<()> {
+        if matches!(receiver, Value::Undefined | Value::Null) {
+            return Err(Stop::TYPE_ERROR);
+        }
+        if self.profile.has_bindings() {
+            let key = self.binding_property_key(key)?;
+            self.set_binding_property(receiver, &key, value)
+        } else {
+            let key = self.property_key(key)?;
+            self.set_property(receiver, &key, value)
+        }
+    }
+
     fn write_binding(&mut self, name: &str, value: Value, initialize: bool) -> VmResult<()> {
         let target = if initialize {
             let key = match self.frame.scopes.last() {
@@ -870,16 +894,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let value = self.pop()?;
                 let key = self.pop()?;
                 let receiver = self.pop()?;
-                if matches!(receiver, Value::Undefined | Value::Null) {
-                    return Err(Stop::TYPE_ERROR);
-                }
-                if self.profile.has_bindings() {
-                    let key = self.binding_property_key(&key)?;
-                    self.set_binding_property(&receiver, &key, &value)?;
-                } else {
-                    let key = self.property_key(&key)?;
-                    self.set_property(&receiver, &key, &value)?;
-                }
+                self.put_member(&receiver, &key, &value)?;
                 value
             }
             Op::Define(key) => {
@@ -962,10 +977,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::LeaveScope => {
-                self.frame
-                    .scopes
-                    .pop()
-                    .ok_or_else(|| invalid_code("scope underflow"))?;
+                self.leave_scope()?;
                 return Ok(Instruction::Next);
             }
             Op::Jump(target) => {
@@ -1007,6 +1019,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if !self.frame.operands.is_empty()
                     || !self.frame.saved_completions.is_empty()
                     || !self.frame.scopes.is_empty()
+                    || !self.frame.loops.is_empty()
                 {
                     return Err(invalid_code("unbalanced Script exit"));
                 }
@@ -1031,6 +1044,40 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Op::FinallyEntry(_) | Op::ReceiveTransfer(..) | Op::Nop => {
                 return Ok(Instruction::Next)
+            }
+            Op::ForOfAcquire(_) => {
+                self.for_of_acquire(index)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForOfStep => {
+                self.for_of_step(program, function, pc)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForOfRepeat => {
+                self.for_of_repeat(program, function, pc)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForOfHeadName(name) => {
+                if let Some((_, cell)) = self.find_binding(name)? {
+                    self.leave_scope()?;
+                    cell.value.ok_or(Stop::REFERENCE_ERROR)?
+                } else {
+                    let receiver = Value::Object(self.frame.global);
+                    let key = key_units(name);
+                    let resolved = self.has_binding_property(&receiver, &key)?;
+                    self.leave_scope()?;
+                    if !resolved {
+                        return Err(Stop::REFERENCE_ERROR);
+                    }
+                    self.get_property(&receiver, &key)?
+                }
+            }
+            Op::ForOfSetMember => {
+                let key = self.pop()?;
+                let receiver = self.pop()?;
+                let value = self.pop()?;
+                self.put_member(&receiver, &key, &value)?;
+                return Ok(Instruction::Next);
             }
             Op::Await => {
                 let operand = self.pop()?;

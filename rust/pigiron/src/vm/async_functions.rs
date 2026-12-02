@@ -10,7 +10,7 @@ use pigiron_promise_jobs::{
 use crate::{
     compiler::{Op, Phase},
     heap::{
-        continuation::{ResumeOwner, Suspended, SuspendedHeader},
+        continuation::{ResumeOwner, Suspended, SuspendedHeader, SuspendedLoop, MAX_FOR_OF_LOOPS},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
         Heap, Native, ObjectId, ObjectKind, Value,
     },
@@ -18,7 +18,10 @@ use crate::{
 };
 
 use super::{
-    compartment_global, invalid_code,
+    compartment_global,
+    for_of::LiveLoop,
+    invalid_code,
+    iterators::IteratorRecord,
     promises::promise_object,
     protected::{pending_signature, with_scope_prefix, ProtectedFrame},
     read_point, scoped_key, Frame, Stop, Vm, VmResult,
@@ -154,6 +157,24 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.frame.operands.len() != site.operand_count
             || self.frame.saved_completions.len() != site.saved_completion_count
             || self.frame.scopes.len() != scope_prefix + site.scope_entries.len()
+            || self.frame.loops.len() != site.active_loops.len()
+            || self.frame.loops.len() > MAX_FOR_OF_LOOPS as usize
+            || self
+                .frame
+                .loops
+                .iter()
+                .zip(&site.active_loops)
+                .any(|(live, layout)| {
+                    live.acquire != layout.acquire
+                        || live.scope_depth != scope_prefix + layout.scope_depth
+                        || live.operand_depth != layout.operand_depth
+                        || live.completion_depth != layout.completion_depth
+                        || live.iterator.done
+                        || !matches!(
+                            self.frame.saved_completions.get(layout.completion_depth),
+                            Some(Some(_))
+                        )
+                })
             || !self.frame.protected.active.iter().copied().eq(site
                 .active_regions
                 .iter()
@@ -188,6 +209,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             saved_completion_count: site.saved_completion_count as u32,
             pending_count: (self.profile.has_protected())
                 .then_some(self.frame.protected.pending.len() as u32),
+            loop_count: site.active_loops.len() as u32,
         };
         self.charge_capture_slots()?;
         let frame = Suspended {
@@ -198,6 +220,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             completion: self.frame.completion.take(),
             saved_completions: std::mem::take(&mut self.frame.saved_completions),
             pending: std::mem::take(&mut self.frame.protected.pending),
+            loops: std::mem::take(&mut self.frame.loops)
+                .into_iter()
+                .zip(site.active_loops)
+                .map(|(live, layout)| SuspendedLoop {
+                    acquire_offset: layout.byte_offset,
+                    iterator: live.iterator.iterator,
+                    next: live.iterator.next,
+                })
+                .collect(),
         };
         let changes = frame.changes(id)?;
         match (registration, scheduled) {
@@ -242,6 +273,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge_units(string_len(
                 self.frame.protected.pending[index].value.as_ref(),
             ))?;
+        }
+        for index in 0..self.frame.loops.len() {
+            self.charge(1)?; // Loop point
+            self.charge(1)?; // Iterator Value
+            self.charge_units(string_len(Some(&self.frame.loops[index].iterator.iterator)))?;
+            self.charge(1)?; // Captured next Value
+            self.charge_units(string_len(Some(&self.frame.loops[index].iterator.next)))?;
         }
         Ok(())
     }
@@ -303,6 +341,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || header.pending_count != expected_pending
             || header.operand_count as usize != site.operand_count
             || header.saved_completion_count as usize != site.saved_completion_count
+            || header.loop_count as usize != site.active_loops.len()
         {
             return Err(invalid_code(
                 "continuation dimensions do not match verified Await",
@@ -430,6 +469,36 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "invalid continuation pending completion relation",
             ));
         }
+        let mut loops = Vec::with_capacity(site.active_loops.len());
+        for (slot, layout) in (0..header.loop_count).zip(&site.active_loops) {
+            if !matches!(
+                saved_completions.get(layout.completion_depth),
+                Some(Some(_))
+            ) {
+                return Err(invalid_code("missing continuation for-of loop accumulator"));
+            }
+            self.charge(1)?; // Loop point, including eventual deletion
+            let record = self
+                .heap
+                .continuation_for_of(id, slot, layout.byte_offset)?;
+            self.charge(1)?;
+            let iterator = self.heap.continuation_iterator_value(&record)?;
+            self.check_restored_value(Some(&iterator))?;
+            self.charge(1)?;
+            let next = self.heap.continuation_next_value(&record)?;
+            self.check_restored_value(Some(&next))?;
+            loops.push(LiveLoop {
+                acquire: layout.acquire,
+                scope_depth: scope_prefix + layout.scope_depth,
+                operand_depth: layout.operand_depth,
+                completion_depth: layout.completion_depth,
+                iterator: IteratorRecord {
+                    iterator,
+                    next,
+                    done: false,
+                },
+            });
+        }
         let (value, fulfilled) = match completion {
             Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
             Completion::Reject(id) => (self.heap.promise_value(id)?, false),
@@ -449,6 +518,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             completion: saved,
             saved_completions,
             protected,
+            loops,
             async_activation: Some(Activation {
                 callee: header.callee,
                 function: header.function,

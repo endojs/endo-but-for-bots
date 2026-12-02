@@ -2,7 +2,7 @@
 
 mod lexer;
 mod protected;
-pub(crate) use parser::strict_binding_name;
+pub(crate) use parser::{strict_binding_name, strict_reference_name};
 pub use protected::*;
 mod parser;
 
@@ -174,6 +174,11 @@ pub enum Op {
     Break(u32),
     Continue(u32),
     ReceiveTransfer(u32, TransferKind),
+    ForOfAcquire(u32),
+    ForOfStep,
+    ForOfRepeat,
+    ForOfHeadName(String),
+    ForOfSetMember,
     Nop,
 }
 
@@ -201,6 +206,7 @@ pub struct AwaitSite {
     /// Local InstantiateBody, EnterScope, and binding CatchEntry indexes, outermost first.
     pub scope_entries: Vec<usize>,
     pub active_regions: Vec<ActiveRegion>,
+    pub active_loops: Vec<ActiveLoop>,
     pending: Option<PendingRelation>,
 }
 
@@ -218,6 +224,8 @@ pub(crate) struct SuspensionMap {
     pub(crate) sites: Vec<Suspension>,
     pub(crate) protected: BTreeMap<usize, (Option<usize>, PendingRelation)>,
     pub(crate) phase_layouts: Vec<Option<(Option<usize>, ActiveRegion)>>,
+    pub(crate) loop_paths: BTreeMap<usize, usize>,
+    pub(crate) loop_layouts: BTreeMap<usize, (Option<usize>, ActiveLoop)>,
     pub(crate) scope_parents: BTreeMap<usize, Option<usize>>,
 }
 
@@ -240,6 +248,14 @@ impl SuspensionMap {
             phase = parent;
         }
         active_regions.reverse();
+        let mut active_loops = Vec::new();
+        let mut path = self.loop_paths.get(&site.op_index).copied();
+        while let Some(id) = path {
+            let (parent, layout) = self.loop_layouts[&id];
+            active_loops.push(layout);
+            path = parent;
+        }
+        active_loops.reverse();
         AwaitSite {
             op_index: site.op_index,
             byte_offset: site.byte_offset,
@@ -247,6 +263,7 @@ impl SuspensionMap {
             saved_completion_count: site.saved_completion_count,
             scope_entries,
             active_regions,
+            active_loops,
             pending: protected.map(|(_, relation)| relation.clone()),
         }
     }
@@ -323,6 +340,10 @@ impl ScriptProgram {
         self.protected
             .get(function)
             .map_or(&[], |tables| &tables.regions)
+    }
+
+    pub fn for_of_loop(&self, function: usize, acquire: usize) -> Option<&ForOfLoop> {
+        self.protected.get(function)?.loops.get(&acquire)
     }
 
     pub fn destinations(&self, function: usize) -> &[Destination] {
