@@ -11,6 +11,7 @@ pub struct Region {
     pub finally_entry: Option<usize>,
     pub end: usize,
     pub binding: Option<String>,
+    pub patterned_catch: bool,
     pub parent: Option<usize>,
 }
 
@@ -50,6 +51,38 @@ pub struct ActiveLoop {
     pub scope_depth: usize,
     pub operand_depth: usize,
     pub completion_depth: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActivePattern {
+    pub acquire: usize,
+    pub byte_offset: u32,
+    pub scope_depth: usize,
+    pub operand_depth: usize,
+    pub completion_depth: usize,
+    pub reference_depth: usize,
+    pub may_be_open: bool,
+    pub may_be_done: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BindingReference {
+    pub resolve: usize,
+    pub byte_offset: u32,
+    pub explicit_scope: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PatternOperandKind {
+    CheckedSource,
+    PropertyKey,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BindingSuspension {
+    pub(crate) patterns: Vec<ActivePattern>,
+    pub(crate) references: Vec<BindingReference>,
+    pub(crate) operands: Vec<(usize, PatternOperandKind)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

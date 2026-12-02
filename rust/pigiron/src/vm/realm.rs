@@ -28,6 +28,7 @@ use super::{
 
 const MAX_PROTOTYPE_DEPTH: usize = 256;
 
+#[derive(PartialEq, Eq)]
 pub(super) enum PropertyKey {
     String(Vec<u16>),
     Symbol(SymbolId),
@@ -195,7 +196,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    fn binding_own_property(
+    pub(super) fn binding_own_property(
         &mut self,
         receiver: &Value,
         key: &PropertyKey,

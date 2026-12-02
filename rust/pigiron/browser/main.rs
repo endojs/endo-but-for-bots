@@ -5,12 +5,13 @@ use pigiron::{
     store::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
-        MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT,
-        EXCEPTION_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+        MemoryStore, NextHead, Publication, Store, StoreErrorKind, StoreGroup, ASYNC_FORMAT,
+        BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
+        MAP_ITERATION_FORMAT,
     },
     vm::{
-        admit_guest_compartment, create_async_compartment, create_bindings_compartment,
-        create_exception_compartment, create_iterator_compartment,
+        admit_guest_compartment, create_async_compartment, create_binding_pattern_compartment,
+        create_bindings_compartment, create_exception_compartment, create_iterator_compartment,
         create_map_iteration_compartment, run_delivery, DeliveryProgress, Endowment,
         FuelAccounting,
     },
@@ -39,6 +40,10 @@ mod binary {
 
 mod map {
     include!("map-fixture.rs");
+}
+
+mod patterns {
+    include!("pattern-fixture.rs");
 }
 
 struct Fixture {
@@ -91,6 +96,14 @@ const INDEXED_MAP: Fixture = Fixture {
     setup: map::SETUP,
     settle: map::SETTLE,
     verify: map::VERIFY,
+};
+
+const PATTERNS: Fixture = Fixture {
+    profile: ScriptProfile::BindingPatterns,
+    format: BINDING_PATTERNS_FORMAT,
+    setup: patterns::SETUP,
+    settle: patterns::SETTLE,
+    verify: patterns::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -156,7 +169,7 @@ fn inspect(store: &impl Store, retained: &[&str]) -> Value {
     })
 }
 
-fn seed(store: &impl Store, fixture: &Fixture) -> Value {
+fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) -> Value {
     let mut group = store.begin(None).unwrap();
     let endowments = [Endowment {
         name: "emit".into(),
@@ -176,6 +189,9 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
         ScriptProfile::MapIteration => {
             create_map_iteration_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::BindingPatterns => {
+            create_binding_pattern_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -190,11 +206,24 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
             | ScriptProfile::Bindings
             | ScriptProfile::Iterators
             | ScriptProfile::MapIteration
+            | ScriptProfile::BindingPatterns
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
     }
-    let setup = execute(&mut group, fixture.setup);
+    let (setup, setup_exhausted) = match short_setup_budget {
+        Some(short) => {
+            let exhausted = exhaust(&mut group, fixture.setup, short);
+            let fuel =
+                execute_with_budget(&mut group, fixture.setup, short.checked_add(1).unwrap());
+            assert_eq!(
+                fuel.remaining, 0,
+                "setup retry must consume exactly its budget"
+            );
+            (fuel, exhausted)
+        }
+        None => (execute(&mut group, fixture.setup), Value::Null),
+    };
     let mut compile_count = 5;
     if fixture.profile == ScriptProfile::Bindings {
         let artifact = compile_artifact_for_profile(bindings::CHILD, fixture.profile).unwrap();
@@ -204,12 +233,12 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
     publish(group, "pending", fixture.format, &[1]);
     json!({
         "compileCount": compile_count, "define": fuel_json(define), "setup": fuel_json(setup),
-        "state": inspect(store, &["pending"]),
+        "state": inspect(store, &["pending"]), "setupExhausted": setup_exhausted,
     })
 }
 
-fn exhaust(group: &mut impl StoreGroup, fixture: &Fixture, budget: u64) -> Value {
-    let progress = run_delivery(group, COMPARTMENT, fixture.settle, budget).unwrap();
+fn exhaust(group: &mut impl StoreGroup, source: &str, budget: u64) -> Value {
+    let progress = run_delivery(group, COMPARTMENT, source, budget).unwrap();
     let DeliveryProgress::FuelExhausted { fuel } = progress else {
         panic!("one-credit-short delivery did not exhaust fuel: {progress:?}");
     };
@@ -219,7 +248,7 @@ fn exhaust(group: &mut impl StoreGroup, fixture: &Fixture, budget: u64) -> Value
 fn abort(store: &impl Store, fixture: &Fixture, budget: u64) -> Value {
     let mut group = store.begin(Some("pending")).unwrap();
     execute(&mut group, EARLIER);
-    let fuel = exhaust(&mut group, fixture, budget);
+    let fuel = exhaust(&mut group, fixture.settle, budget);
     group.discard().unwrap();
     json!({"exhausted": fuel, "state": inspect(store, &["pending"])})
 }
@@ -227,7 +256,7 @@ fn abort(store: &impl Store, fixture: &Fixture, budget: u64) -> Value {
 fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> Value {
     let mut group = store.begin(Some("pending")).unwrap();
     let earlier = execute(&mut group, EARLIER);
-    let exhausted = short_budget.map(|budget| exhaust(&mut group, fixture, budget));
+    let exhausted = short_budget.map(|budget| exhaust(&mut group, fixture.settle, budget));
     let settle = match short_budget {
         None => execute(&mut group, fixture.settle),
         Some(short) => {
@@ -257,26 +286,28 @@ fn verify(store: &impl Store, fixture: &Fixture) -> Value {
 fn main() {
     let command = read_frame().unwrap();
     let short_budget = command["shortBudget"].as_u64();
+    let short_setup_budget = command["shortSetupBudget"].as_u64();
     let fixture = match command["profile"].as_str() {
         Some("protected") => &PROTECTED,
         Some("bindings") => &BINDINGS,
         Some("iterators") => &ITERATORS,
         Some("binary") => &BINARY,
         Some("map") => &INDEXED_MAP,
+        Some("patterns") => &PATTERNS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
     let result = match command["command"].as_str() {
         Some("native") => {
             let store = MemoryStore::new();
-            let seed = seed(&store, fixture);
+            let seed = seed(&store, fixture, short_setup_budget);
             let resume = resume(&store, fixture, short_budget);
             let verify = verify(&store, fixture);
             json!({"seed": seed, "resume": resume, "verify": verify})
         }
         Some("nativeExport") => {
             let store = MemoryStore::new();
-            let observation = seed(&store, fixture);
+            let observation = seed(&store, fixture, None);
             let image = store.export_checkpoint("native-to-browser").unwrap();
             json!({"seed": observation, "transfer": image.to_json()})
         }
@@ -296,8 +327,16 @@ fn main() {
                 LogicalCheckpoint::from_json(&command["transfer"], "native-to-browser");
             json!({"valid": validation.is_ok(), "error": validation.err().map(|error| error.to_string())})
         }
+        Some("probeCorrupt") => {
+            let store = BrowserStore::default();
+            let mut group = store.begin(Some("pending")).unwrap();
+            let error = run_delivery(&mut group, COMPARTMENT, fixture.settle, BUDGET).unwrap_err();
+            assert_eq!(error.kind, StoreErrorKind::Corrupt);
+            group.discard().unwrap();
+            json!({"error": error.diagnostic, "state": inspect(&store, &["pending"])})
+        }
         Some("abort") => abort(&BrowserStore::default(), fixture, short_budget.unwrap()),
-        Some("seed") => seed(&BrowserStore::default(), fixture),
+        Some("seed") => seed(&BrowserStore::default(), fixture, short_setup_budget),
         Some("resume") => resume(&BrowserStore::default(), fixture, short_budget),
         Some("verify") => verify(&BrowserStore::default(), fixture),
         Some("inspect") => {

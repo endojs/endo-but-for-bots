@@ -166,7 +166,9 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | JumpIfTrue(_)
         | ReturnFunction
         | Throw
-        | ForOfAcquire(_) => (1, 0),
+        | ForOfAcquire(_)
+        | PatternAcquire(_)
+        | PatternBind => (1, 0),
         Call(n) | Construct(n) => {
             let receiver = if matches!(op, Call(_)) { 2 } else { 1 };
             (
@@ -174,6 +176,12 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
                 1,
             )
         }
+        PatternObject | PatternKey => (1, 1),
+        PatternNext(elision) => (0, usize::from(!*elision)),
+        PatternArrayRest | FormalValue | FormalRest => (0, 1),
+        PatternGet(_, retain) => (1, 1 + usize::from(*retain)),
+        PatternObjectRest(keys) => (keys.checked_add(1).ok_or(WireError::Bounds)? as usize, 1),
+        PatternEnd | PatternResolve(..) | FinishFormals => (0, 0),
         EnterScope(_)
         | InstantiateBody(..)
         | LeaveScope

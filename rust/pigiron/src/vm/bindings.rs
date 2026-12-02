@@ -70,6 +70,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn instantiate_body(
         &mut self,
         script: bool,
+        separate_vars: bool,
         bindings: &[Binding],
         functions: &[(String, u32)],
         vars: &[String],
@@ -79,7 +80,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if script {
             self.check_global_declarations(bindings, functions, vars)?;
         }
-        let variable = if script {
+        let parameters = if script {
             None
         } else {
             Some(
@@ -88,16 +89,41 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .last()
                     .copied()
                     .flatten()
-                    .ok_or_else(|| invalid_code("missing variable environment"))?,
+                    .ok_or_else(|| invalid_code("missing parameter environment"))?,
             )
+        };
+        let variable = if separate_vars {
+            self.charge(1)?;
+            let scope = self.heap.allocate(ObjectKind::Ordinary)?;
+            self.frame.scopes.push(Some(scope));
+            Some(scope)
+        } else {
+            parameters
         };
 
         if let Some(variable) = variable {
-            for name in functions.iter().map(|(name, _)| name).chain(vars) {
+            let selected = functions.iter().map(|(name, _)| (name, false));
+            let vars = vars.iter().map(|name| (name, true));
+            for (name, copy_parameter) in selected.chain(vars) {
                 self.charge(1)?;
                 let key = scoped_key(variable, name);
                 if self.read_cell(key.clone())?.is_none() {
-                    self.add_cell(key, true, Some(Value::Undefined))?;
+                    let initial = if separate_vars && copy_parameter {
+                        self.charge(1)?;
+                        let parameters =
+                            parameters.expect("separate variable environment in a function");
+                        self.read_cell(scoped_key(parameters, name))?
+                            .map(|cell| {
+                                cell.value.ok_or_else(|| {
+                                    invalid_code("uninitialized parameter after prologue")
+                                })
+                            })
+                            .transpose()?
+                            .unwrap_or(Value::Undefined)
+                    } else {
+                        Value::Undefined
+                    };
+                    self.add_cell(key, true, Some(initial))?;
                 }
             }
         }

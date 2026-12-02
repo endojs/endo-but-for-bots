@@ -14,7 +14,7 @@ const executable =
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-/** @param {{command: string, profile: string, shortBudget?: number, transfer?: unknown}} command */
+/** @param {{command: string, profile: string, shortBudget?: number, shortSetupBudget?: number, transfer?: unknown}} command */
 const native = command => {
   const binary =
     process.env.PIGIRON_NATIVE ?? join(root, 'target/debug/pigiron-browser');
@@ -38,14 +38,32 @@ const expectedOutputs = {
   iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
   binary: [[41], [8, 42], [43]],
   map: [[51], [8, 52, 53], [54]],
+  patterns: [
+    [
+      21, 22, 16, 17, 11, 12, 31, 32, 26, 27, 21, 22, 51, 52, 46, 47, 41, 42,
+      71, 72, 66, 67, 61, 62,
+    ],
+    [8, 90, 13, 14, 19, 25, 24, 29, 35, 34, 44, 49, 54, 56, 69, 74, 76],
+    [27, 37, 57, 77],
+  ],
 };
 const fixtures = new Map(
-  ['async', 'protected', 'bindings', 'iterators', 'binary', 'map'].map(profile => {
+  [
+    'async',
+    'protected',
+    'bindings',
+    'iterators',
+    'binary',
+    'map',
+    'patterns',
+  ].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
       profile,
       shortBudget: control.resume.settle.consumed - 1,
+      shortSetupBudget:
+        profile === 'patterns' ? control.seed.setup.consumed - 1 : undefined,
     });
     const exported = native({ command: 'nativeExport', profile });
     if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
@@ -146,7 +164,7 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
-    for (const phase of executionProfile === 'protected'
+    for (const phase of ['protected', 'patterns'].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {
       const report = new Promise(resolve => {

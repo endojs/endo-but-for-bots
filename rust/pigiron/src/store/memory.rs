@@ -11,8 +11,8 @@ use std::rc::Rc;
 use super::{
     add_frontier, incompatible_format, problem, selected_format, Change, Checkpoint, Head,
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
-    StoreErrorKind, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT,
+    StoreErrorKind, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -310,6 +310,10 @@ impl StoreGroup for MemoryGroup<'_> {
 
     fn enable_map_iteration_format(&mut self) -> Result<(), StoreError> {
         self.select_format(MAP_ITERATION_FORMAT)
+    }
+
+    fn enable_binding_patterns_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BINDING_PATTERNS_FORMAT)
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {

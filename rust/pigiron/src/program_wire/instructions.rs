@@ -1,6 +1,8 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
-use crate::compiler::{Binary, Binding, Op, ScriptProfile, TransferKind, Unary, UpdateMode};
+use crate::compiler::{
+    Binary, Binding, BindingMode, Op, ScriptProfile, TransferKind, Unary, UpdateMode,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 const UNARY: &[Unary] = &[
@@ -72,7 +74,8 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             | Initialize(n)
             | Store(n)
             | DeclareGlobalFunction(n)
-            | UpdateName(_, n) => {
+            | UpdateName(_, n)
+            | PatternResolve(_, n) => {
                 keys.insert(text_key(n.encode_utf16()));
             }
             InstantiateBody(bindings, functions, vars) => {
@@ -164,6 +167,19 @@ pub(super) fn encode_code(
             ForOfRepeat => 0x43,
             ForOfHeadName(_) => 0x44,
             ForOfSetMember => 0x45,
+            PatternAcquire(_) => 0x46,
+            PatternNext(_) => 0x47,
+            PatternArrayRest => 0x48,
+            PatternEnd => 0x49,
+            PatternObject => 0x4a,
+            PatternKey => 0x4b,
+            PatternGet(..) => 0x4c,
+            PatternObjectRest(_) => 0x4d,
+            PatternResolve(..) => 0x4e,
+            PatternBind => 0x4f,
+            FormalValue => 0x50,
+            FormalRest => 0x51,
+            FinishFormals => 0x52,
         };
         bytes.push(tag);
         match op {
@@ -206,7 +222,21 @@ pub(super) fn encode_code(
             }
             Unary(k) => bytes.push(UNARY.iter().position(|x| x == k).unwrap() as u8),
             Binary(k) => bytes.push(BINARY.iter().position(|x| x == k).unwrap() as u8),
-            Jump(target) | JumpIfTrue(target) | JumpIfFalse(target) | ForOfAcquire(target) => {
+            PatternNext(elision) => bytes.push(u8::from(*elision)),
+            PatternGet(keys, retain) => {
+                bytes.extend_from_slice(&keys.to_le_bytes());
+                bytes.push(u8::from(*retain));
+            }
+            PatternObjectRest(keys) => bytes.extend_from_slice(&keys.to_le_bytes()),
+            PatternResolve(mode, name) => {
+                bytes.push(u8::from(*mode == BindingMode::Assign));
+                bytes.extend_from_slice(&table[&text_key(name.encode_utf16())].to_le_bytes());
+            }
+            Jump(target)
+            | JumpIfTrue(target)
+            | JumpIfFalse(target)
+            | ForOfAcquire(target)
+            | PatternAcquire(target) => {
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
             }
@@ -253,6 +283,14 @@ pub(super) fn read_name(key: &[u8], remaining: &mut usize) -> Result<String, Wir
         return Err(WireError::Format);
     }
     Ok(name)
+}
+
+fn read_flag(r: &mut Reader<'_>) -> Result<bool, WireError> {
+    match r.byte()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(WireError::Format),
+    }
 }
 
 pub(super) fn decode_code(
@@ -413,7 +451,29 @@ pub(super) fn decode_code(
                 Op::ForOfHeadName(read_name(constant(&mut r)?, remaining)?)
             }
             0x45 if profile.has_iterators() => Op::ForOfSetMember,
-            0x32..=0x45 => return Err(WireError::Incompatible),
+            tag @ 0x46..=0x52 if profile.has_patterns() => match tag {
+                0x46 => Op::PatternAcquire(r.u32()?),
+                0x47 => Op::PatternNext(read_flag(&mut r)?),
+                0x48 => Op::PatternArrayRest,
+                0x49 => Op::PatternEnd,
+                0x4a => Op::PatternObject,
+                0x4b => Op::PatternKey,
+                0x4c => Op::PatternGet(r.u32()?, read_flag(&mut r)?),
+                0x4d => Op::PatternObjectRest(r.u32()?),
+                0x4e => Op::PatternResolve(
+                    if read_flag(&mut r)? {
+                        BindingMode::Assign
+                    } else {
+                        BindingMode::Initialize
+                    },
+                    read_name(constant(&mut r)?, remaining)?,
+                ),
+                0x4f => Op::PatternBind,
+                0x50 => Op::FormalValue,
+                0x51 => Op::FormalRest,
+                _ => Op::FinishFormals,
+            },
+            0x32..=0x52 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -422,7 +482,8 @@ pub(super) fn decode_code(
         if let Op::Jump(target)
         | Op::JumpIfFalse(target)
         | Op::JumpIfTrue(target)
-        | Op::ForOfAcquire(target) = op
+        | Op::ForOfAcquire(target)
+        | Op::PatternAcquire(target) = op
         {
             *target = offsets
                 .binary_search(target)

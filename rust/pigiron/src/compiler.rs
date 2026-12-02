@@ -23,6 +23,7 @@ pub enum ScriptProfile {
     Bindings,
     Iterators,
     MapIteration,
+    BindingPatterns,
 }
 
 impl ScriptProfile {
@@ -35,33 +36,57 @@ impl ScriptProfile {
                 | Self::Bindings
                 | Self::Iterators
                 | Self::MapIteration
+                | Self::BindingPatterns
         )
     }
 
     pub const fn has_async(self) -> bool {
         matches!(
             self,
-            Self::Async | Self::Exception | Self::Bindings | Self::Iterators | Self::MapIteration
+            Self::Async
+                | Self::Exception
+                | Self::Bindings
+                | Self::Iterators
+                | Self::MapIteration
+                | Self::BindingPatterns
         )
     }
 
     pub const fn has_protected(self) -> bool {
         matches!(
             self,
-            Self::Exception | Self::Bindings | Self::Iterators | Self::MapIteration
+            Self::Exception
+                | Self::Bindings
+                | Self::Iterators
+                | Self::MapIteration
+                | Self::BindingPatterns
         )
     }
 
     pub const fn has_bindings(self) -> bool {
-        matches!(self, Self::Bindings | Self::Iterators | Self::MapIteration)
+        matches!(
+            self,
+            Self::Bindings | Self::Iterators | Self::MapIteration | Self::BindingPatterns
+        )
     }
 
     pub const fn has_iterators(self) -> bool {
-        matches!(self, Self::Iterators | Self::MapIteration)
+        matches!(
+            self,
+            Self::Iterators | Self::MapIteration | Self::BindingPatterns
+        )
+    }
+
+    pub const fn has_patterns(self) -> bool {
+        matches!(self, Self::BindingPatterns)
+    }
+
+    pub const fn has_indexed_maps(self) -> bool {
+        matches!(self, Self::MapIteration | Self::BindingPatterns)
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if matches!(self, Self::MapIteration) {
+        if self.has_indexed_maps() {
             crate::realm_manifest::RealmManifest::V3
         } else if self.has_iterators() {
             crate::realm_manifest::RealmManifest::V2
@@ -79,6 +104,7 @@ impl ScriptProfile {
             Self::Bindings => "pigiron-script-work-5",
             Self::Iterators => "pigiron-script-work-6",
             Self::MapIteration => "pigiron-script-work-7",
+            Self::BindingPatterns => "pigiron-script-work-8",
         }
     }
 }
@@ -132,6 +158,20 @@ pub enum UpdateMode {
 pub struct Binding {
     pub name: String,
     pub mutable: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingMode {
+    Initialize,
+    Assign,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormalLayout {
+    pub arity: usize,
+    pub fixed: usize,
+    pub has_rest: bool,
+    pub contains_expression: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -191,6 +231,19 @@ pub enum Op {
     ForOfRepeat,
     ForOfHeadName(String),
     ForOfSetMember,
+    PatternAcquire(u32),
+    PatternNext(bool),
+    PatternArrayRest,
+    PatternEnd,
+    PatternObject,
+    PatternKey,
+    PatternGet(u32, bool),
+    PatternObjectRest(u32),
+    PatternResolve(BindingMode, String),
+    PatternBind,
+    FormalValue,
+    FormalRest,
+    FinishFormals,
     Nop,
 }
 
@@ -200,6 +253,7 @@ pub struct Function {
     /// The display name for async-capable profiles in JavaScript string code units.
     pub name: Vec<u16>,
     pub parameters: Vec<String>,
+    pub formals: Option<FormalLayout>,
     pub is_async: bool,
     /// Whether calls use the lexical receiver and omit an implicit arguments binding.
     pub is_arrow: bool,
@@ -215,10 +269,16 @@ pub struct AwaitSite {
     pub byte_offset: u32,
     pub operand_count: usize,
     pub saved_completion_count: usize,
-    /// Local InstantiateBody, EnterScope, and binding CatchEntry indexes, outermost first.
+    /// Local scope openers, outermost first. The call's parameter scope is implicit.
+    /// A separate formal var scope has synthetic opener `function.ops.len() + 1`.
     pub scope_entries: Vec<usize>,
     pub active_regions: Vec<ActiveRegion>,
     pub active_loops: Vec<ActiveLoop>,
+    pub active_patterns: Vec<ActivePattern>,
+    /// Outstanding private resolves in oldest-first order.
+    pub binding_references: Vec<BindingReference>,
+    /// Refined operand kinds indexed from the bottom of the ordinary operand stack.
+    pub operand_kinds: Vec<(usize, PatternOperandKind)>,
     pending: Option<PendingRelation>,
 }
 
@@ -238,6 +298,7 @@ pub(crate) struct SuspensionMap {
     pub(crate) phase_layouts: Vec<Option<(Option<usize>, ActiveRegion)>>,
     pub(crate) loop_paths: BTreeMap<usize, usize>,
     pub(crate) loop_layouts: BTreeMap<usize, (Option<usize>, ActiveLoop)>,
+    pub(crate) binding_layouts: BTreeMap<usize, BindingSuspension>,
     pub(crate) scope_parents: BTreeMap<usize, Option<usize>>,
 }
 
@@ -268,6 +329,7 @@ impl SuspensionMap {
             path = parent;
         }
         active_loops.reverse();
+        let binding = self.binding_layouts.get(&site.op_index);
         AwaitSite {
             op_index: site.op_index,
             byte_offset: site.byte_offset,
@@ -276,6 +338,9 @@ impl SuspensionMap {
             scope_entries,
             active_regions,
             active_loops,
+            active_patterns: binding.map_or_else(Vec::new, |b| b.patterns.clone()),
+            binding_references: binding.map_or_else(Vec::new, |b| b.references.clone()),
+            operand_kinds: binding.map_or_else(Vec::new, |b| b.operands.clone()),
             pending: protected.map(|(_, relation)| relation.clone()),
         }
     }
@@ -293,7 +358,7 @@ pub struct ScriptProgram {
 }
 
 impl ScriptProgram {
-    pub(crate) fn from_verified_parts(
+    pub(crate) fn from_parts(
         ops: Vec<Op>,
         functions: Vec<Function>,
         profile: ScriptProfile,
@@ -391,7 +456,7 @@ pub fn compile_script_for_profile(
     }
     let tokens = Lexer::new(source).tokenize()?;
     let (ops, functions, protected) = Parser::new(tokens, profile).script()?;
-    Ok(ScriptProgram::from_verified_parts(
+    Ok(ScriptProgram::from_parts(
         ops,
         functions,
         profile,

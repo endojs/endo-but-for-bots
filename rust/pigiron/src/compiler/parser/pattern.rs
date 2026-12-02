@@ -1,0 +1,710 @@
+use super::{strict_binding_name, Expr, FunctionKind, Lexeme, Parsed, Parser, Token};
+use super::{ArrowSyntax, Binary, BindingMode, FormalLayout, Op, SourceLimit, Syntax};
+use std::collections::BTreeSet;
+
+const MAX_FORMALS: usize = 1024;
+
+pub(super) enum Pattern {
+    Name(String),
+    Object(Vec<Property>, Option<String>),
+    Array(Vec<Option<Element>>, Option<Box<Pattern>>),
+}
+
+pub(super) struct Element {
+    pub(super) pattern: Pattern,
+    pub(super) initializer: Option<Expr>,
+}
+
+pub(super) enum PropertyName {
+    String(Vec<u16>),
+    Number(f64),
+    Computed(Expr),
+}
+
+pub(super) struct Property {
+    pub(super) key: PropertyName,
+    pub(super) element: Element,
+}
+
+pub(super) struct Formals {
+    pub(super) fixed: Vec<Element>,
+    pub(super) rest: Option<Pattern>,
+    pub(super) bound_names: Vec<String>,
+    pub(super) contains_expression: bool,
+    pub(super) expected_argument_count: usize,
+    pub(super) simple: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PatternLoop {
+    Of,
+    In,
+}
+
+impl Pattern {
+    pub(super) fn bound_names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        self.append_names(&mut names);
+        names
+    }
+
+    fn append_names(&self, names: &mut Vec<String>) {
+        match self {
+            Self::Name(name) => names.push(name.clone()),
+            Self::Object(properties, rest) => {
+                for property in properties {
+                    property.element.pattern.append_names(names);
+                }
+                names.extend(rest.iter().cloned());
+            }
+            Self::Array(elements, rest) => {
+                for element in elements.iter().flatten() {
+                    element.pattern.append_names(names);
+                }
+                if let Some(rest) = rest {
+                    rest.append_names(names);
+                }
+            }
+        }
+    }
+
+    fn contains_expression(&self) -> bool {
+        match self {
+            Self::Name(_) => false,
+            Self::Object(properties, _) => properties.iter().any(|property| {
+                matches!(property.key, PropertyName::Computed(_))
+                    || property.element.contains_expression()
+            }),
+            Self::Array(elements, rest) => {
+                elements.iter().flatten().any(Element::contains_expression)
+                    || rest.as_deref().is_some_and(Self::contains_expression)
+            }
+        }
+    }
+}
+
+impl Element {
+    fn contains_expression(&self) -> bool {
+        self.initializer.is_some() || self.pattern.contains_expression()
+    }
+}
+
+impl Parser {
+    pub(super) fn starts_binding_pattern(&self) -> bool {
+        self.profile.has_patterns() && matches!(self.token(), Token::Punct("[" | "{"))
+    }
+
+    pub(super) fn pattern_loop(&self) -> Option<PatternLoop> {
+        if !self.profile.has_patterns() {
+            return None;
+        }
+        let Lexeme {
+            token: Token::Punct("[" | "{"),
+            ..
+        } = self.tokens.get(self.offset + 1)?
+        else {
+            return None;
+        };
+        // Identify the head delimiter without parsing expressions twice. The
+        // binding grammar still validates every matched delimiter in the head.
+        let mut depth = 0;
+        let mut tokens = self.tokens[self.offset + 1..].iter();
+        for lexeme in tokens.by_ref() {
+            match lexeme.token {
+                Token::Punct("[" | "{" | "(") => depth += 1,
+                Token::Punct("]" | "}" | ")") => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return match &tokens.next()?.token {
+                            Token::Name(name, false) if name == "of" => Some(PatternLoop::Of),
+                            Token::Name(name, false) if name == "in" => Some(PatternLoop::In),
+                            _ => None,
+                        };
+                    }
+                }
+                _ => (),
+            }
+        }
+        None
+    }
+
+    pub(super) fn binding_pattern(&mut self, arrow: bool) -> Parsed<Pattern> {
+        self.nested(|parser| {
+            if parser.eat("{") {
+                parser.object_binding(arrow)
+            } else if parser.eat("[") {
+                parser.array_binding(arrow)
+            } else {
+                parser.pattern_identifier(arrow).map(Pattern::Name)
+            }
+        })
+    }
+
+    fn pattern_identifier(&mut self, arrow: bool) -> Parsed<String> {
+        let Token::Name(name, _) = self.next() else {
+            return Err(Syntax);
+        };
+        self.check_pattern_identifier(name, arrow)
+    }
+
+    fn check_pattern_identifier(&self, name: String, arrow: bool) -> Parsed<String> {
+        if strict_binding_name(&name, self.await_allowed) {
+            Ok(name)
+        } else if arrow {
+            Err(ArrowSyntax)
+        } else {
+            Err(Syntax)
+        }
+    }
+
+    fn binding_element(&mut self, pattern: Pattern) -> Parsed<Element> {
+        let initializer = if self.eat("=") {
+            Some(self.expression_with_in(2)?)
+        } else {
+            None
+        };
+        Ok(Element {
+            pattern,
+            initializer,
+        })
+    }
+
+    fn object_binding(&mut self, arrow: bool) -> Parsed<Pattern> {
+        let mut properties = Vec::new();
+        let mut rest = None;
+        while !self.eat("}") {
+            if self.eat("...") {
+                rest = Some(self.pattern_identifier(arrow)?);
+                self.expect("}")?;
+                break;
+            }
+            let (key, shorthand) = match self.next() {
+                Token::Name(name, _) => (
+                    PropertyName::String(name.encode_utf16().collect()),
+                    Some(name),
+                ),
+                Token::String(units) => (PropertyName::String(units), None),
+                Token::Number(value) => (PropertyName::Number(value), None),
+                Token::Punct("[") => {
+                    let expression = self.expression_with_in(2)?;
+                    self.expect("]")?;
+                    (PropertyName::Computed(expression), None)
+                }
+                _ => return Err(Syntax),
+            };
+            let pattern = if self.eat(":") {
+                self.binding_pattern(arrow)?
+            } else if let Some(name) = shorthand {
+                Pattern::Name(self.check_pattern_identifier(name, arrow)?)
+            } else {
+                return Err(Syntax);
+            };
+            let element = self.binding_element(pattern)?;
+            properties.push(Property { key, element });
+            if !self.eat(",") {
+                self.expect("}")?;
+                break;
+            }
+        }
+        Ok(Pattern::Object(properties, rest))
+    }
+
+    fn array_binding(&mut self, arrow: bool) -> Parsed<Pattern> {
+        let mut elements = Vec::new();
+        let mut rest = None;
+        while !self.eat("]") {
+            if self.eat(",") {
+                elements.push(None);
+                continue;
+            }
+            if self.eat("...") {
+                rest = Some(Box::new(self.binding_pattern(arrow)?));
+                self.expect("]")?;
+                break;
+            }
+            let pattern = self.binding_pattern(arrow)?;
+            elements.push(Some(self.binding_element(pattern)?));
+            if !self.eat(",") {
+                self.expect("]")?;
+                break;
+            }
+        }
+        Ok(Pattern::Array(elements, rest))
+    }
+
+    pub(super) fn formal_parameters(&mut self, arrow: bool) -> Parsed<Formals> {
+        let mut fixed = Vec::new();
+        let mut rest = None;
+        while !self.eat(")") {
+            if fixed.len() == MAX_FORMALS {
+                return Err(SourceLimit);
+            }
+            if self.eat("...") {
+                rest = Some(self.binding_pattern(arrow)?);
+                self.expect(")")?;
+                break;
+            }
+            let pattern = self.binding_pattern(arrow)?;
+            fixed.push(self.binding_element(pattern)?);
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        let mut bound_names = Vec::new();
+        for element in &fixed {
+            element.pattern.append_names(&mut bound_names);
+        }
+        if let Some(pattern) = &rest {
+            pattern.append_names(&mut bound_names);
+        }
+        if bound_names.len() > MAX_FORMALS {
+            return Err(SourceLimit);
+        }
+        let simple = rest.is_none()
+            && fixed.iter().all(|element| {
+                matches!(element.pattern, Pattern::Name(_)) && element.initializer.is_none()
+            });
+        let contains_expression = fixed.iter().any(Element::contains_expression)
+            || rest.as_ref().is_some_and(Pattern::contains_expression);
+        let expected_argument_count = fixed
+            .iter()
+            .take_while(|element| element.initializer.is_none())
+            .count();
+        Ok(Formals {
+            fixed,
+            rest,
+            bound_names,
+            contains_expression,
+            expected_argument_count,
+            simple,
+        })
+    }
+
+    pub(super) fn pattern_declarator(&mut self, pattern: Pattern, mode: BindingMode) -> Parsed<()> {
+        self.expect("=")?;
+        // Only the declarator's outer initializer inherits a classic-for ~In.
+        let initializer = self.expression(2)?;
+        self.lower(initializer);
+        self.lower_pattern(pattern, mode);
+        Ok(())
+    }
+
+    pub(super) fn patterned_function(
+        &mut self,
+        formals: Formals,
+        is_async: bool,
+        is_arrow: bool,
+        concise: bool,
+    ) -> Parsed<u32> {
+        let mut names = BTreeSet::new();
+        if formals
+            .bound_names
+            .iter()
+            .any(|name| !names.insert(name.clone()))
+        {
+            return Err(if is_arrow { ArrowSyntax } else { Syntax });
+        }
+        let kind = match (is_arrow, formals.simple) {
+            (true, true) => FunctionKind::Arrow,
+            (true, false) => FunctionKind::NonSimpleArrow,
+            (false, true) => FunctionKind::Ordinary,
+            (false, false) => FunctionKind::NonSimpleOrdinary,
+        };
+        let parameters = formals.bound_names.clone();
+        let formals = (!formals.simple).then_some(formals);
+        self.function_body(parameters, names, is_async, kind, concise, formals)
+    }
+
+    pub(super) fn lower_formals(&mut self, formals: Formals) -> FormalLayout {
+        let layout = FormalLayout {
+            arity: formals.expected_argument_count,
+            fixed: formals.fixed.len(),
+            has_rest: formals.rest.is_some(),
+            contains_expression: formals.contains_expression,
+        };
+        for element in formals.fixed {
+            self.lower_element(element, BindingMode::Initialize, Some(Op::FormalValue));
+        }
+        if let Some(pattern) = formals.rest {
+            self.lower_element(
+                Element {
+                    pattern,
+                    initializer: None,
+                },
+                BindingMode::Initialize,
+                Some(Op::FormalRest),
+            );
+        }
+        self.ops.push(Op::FinishFormals);
+        layout
+    }
+
+    pub(super) fn lower_pattern(&mut self, pattern: Pattern, mode: BindingMode) {
+        self.lower_element(
+            Element {
+                pattern,
+                initializer: None,
+            },
+            mode,
+            None,
+        );
+    }
+
+    fn lower_element(&mut self, element: Element, mode: BindingMode, extract: Option<Op>) {
+        let Element {
+            pattern,
+            initializer,
+        } = element;
+        if let Pattern::Name(name) = &pattern {
+            self.ops.push(Op::PatternResolve(mode, name.clone()));
+        }
+        self.ops.extend(extract);
+        if let Some(initializer) = initializer {
+            if let Pattern::Name(name) = &pattern {
+                self.infer_function_name(&initializer, name.encode_utf16());
+            }
+            self.ops
+                .extend([Op::Dup, Op::Undefined, Op::Binary(Binary::StrictEqual)]);
+            let provided = self.jump(Op::JumpIfFalse(0));
+            self.ops.push(Op::Pop);
+            self.lower(initializer);
+            self.patch(provided);
+        }
+        match pattern {
+            Pattern::Name(_) => self.ops.push(Op::PatternBind),
+            Pattern::Object(properties, rest) => {
+                self.ops.push(Op::PatternObject);
+                let retain = rest.is_some();
+                let count = properties.len() as u32;
+                for (index, Property { key, element }) in properties.into_iter().enumerate() {
+                    match key {
+                        PropertyName::String(units) => self.ops.push(Op::String(units)),
+                        PropertyName::Number(number) => self.ops.push(Op::Number(number)),
+                        PropertyName::Computed(expression) => self.lower(expression),
+                    }
+                    self.ops.push(Op::PatternKey);
+                    let retained = if retain { index as u32 } else { 0 };
+                    self.lower_element(element, mode, Some(Op::PatternGet(retained, retain)));
+                }
+                if let Some(name) = rest {
+                    self.lower_element(
+                        Element {
+                            pattern: Pattern::Name(name),
+                            initializer: None,
+                        },
+                        mode,
+                        Some(Op::PatternObjectRest(count)),
+                    );
+                } else {
+                    self.ops.push(Op::Pop);
+                }
+            }
+            Pattern::Array(elements, rest) => {
+                let acquire = self.jump(Op::PatternAcquire(0));
+                for element in elements {
+                    if let Some(element) = element {
+                        self.lower_element(element, mode, Some(Op::PatternNext(false)));
+                    } else {
+                        self.ops.push(Op::PatternNext(true));
+                    }
+                }
+                if let Some(pattern) = rest {
+                    self.lower_element(
+                        Element {
+                            pattern: *pattern,
+                            initializer: None,
+                        },
+                        mode,
+                        Some(Op::PatternArrayRest),
+                    );
+                }
+                self.patch(acquire);
+                self.ops.push(Op::PatternEnd);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compiler::{compile_script_for_profile, lexer::Lexer, CompileError, ScriptProfile};
+
+    fn parse(
+        source: &str,
+    ) -> Parsed<(
+        Vec<Op>,
+        Vec<crate::compiler::Function>,
+        Vec<crate::compiler::Protection>,
+    )> {
+        Parser::new(
+            Lexer::new(source).tokenize()?,
+            ScriptProfile::BindingPatterns,
+        )
+        .script()
+    }
+
+    #[test]
+    fn binding_shapes_and_source_order() {
+        let (ops, _, tables) = parse(
+            r#"let {foo, "s": [x,,], 42: y, [key]: {z}, ...tail} = value;
+               var [n,n, ...[q]] = input;
+               for (const [v] of values) {}
+               try {} catch ({error: e}) {}
+               let [,] = values; let [last,] = values;"#,
+        )
+        .unwrap();
+        let names: Vec<_> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::PatternResolve(mode, name) => Some((*mode, name.as_str())),
+                _ => None,
+            })
+            .collect();
+        use BindingMode::{Assign, Initialize};
+        assert_eq!(
+            names,
+            [
+                (Initialize, "foo"),
+                (Initialize, "x"),
+                (Initialize, "y"),
+                (Initialize, "z"),
+                (Initialize, "tail"),
+                (Assign, "n"),
+                (Assign, "n"),
+                (Assign, "q"),
+                (Initialize, "v"),
+                (Initialize, "e"),
+                (Initialize, "last"),
+            ]
+        );
+        assert_eq!(
+            ops.iter()
+                .filter(|op| matches!(op, Op::PatternNext(true)))
+                .count(),
+            2
+        );
+        assert!(matches!(
+            ops[tables[0].regions[0].catch_entry.unwrap() + 1],
+            Op::EnterScope(_)
+        ));
+        assert!(tables[0].regions[0].patterned_catch);
+        for op in &ops {
+            if let Op::PatternAcquire(end) = op {
+                assert!(matches!(ops[*end as usize], Op::PatternEnd));
+            }
+        }
+    }
+
+    #[test]
+    fn formal_attributes_and_nested_function_boundaries() {
+        let (_, functions, _) = parse(
+            r#"
+            function a([x = 4], {y}, z = 3, ...[tail]) {}
+            const b = ({ ['k' in key]: name }, [a], ...{length}) => name;
+            const c = ([], ...[item]) => item;
+            function d(...[{x = 1}]) {}
+            async function e([f = async () => await work()]) {}
+            async function g([x = function ([await]) {}]) {}
+            function h(evalProperty, {eval: alias},) {}
+            "#,
+        )
+        .unwrap();
+        let expected: &[(&[&str], usize, usize, bool, bool)] = &[
+            (&["x", "y", "z", "tail"], 3, 2, true, true),
+            (&["name", "a", "length"], 2, 2, true, true),
+            (&["item"], 1, 1, false, true),
+            (&["x"], 0, 0, true, true),
+            (&["f"], 1, 1, true, false),
+            (&["await"], 1, 1, false, false),
+            (&["x"], 1, 1, true, false),
+            (&["evalProperty", "alias"], 2, 2, false, false),
+        ];
+        let patterned: Vec<_> = functions
+            .iter()
+            .filter_map(|f| f.formals.map(|layout| (f, layout)))
+            .collect();
+        assert_eq!(patterned.len(), expected.len());
+        for ((function, layout), &(names, fixed, arity, contains_expression, has_rest)) in
+            patterned.into_iter().zip(expected)
+        {
+            assert_eq!(function.parameters, names);
+            assert_eq!(
+                layout,
+                FormalLayout {
+                    fixed,
+                    arity,
+                    contains_expression,
+                    has_rest
+                }
+            );
+            assert!(function
+                .ops
+                .windows(2)
+                .any(|ops| matches!(ops, [Op::FinishFormals, Op::InstantiateBody(..)])));
+        }
+    }
+
+    #[test]
+    fn empty_for_of_pattern_does_not_open_a_rhs_scope() {
+        let (ops, _, _) = parse("for (const [] of values) {}").unwrap();
+        let acquire = ops
+            .iter()
+            .position(|op| matches!(op, Op::ForOfAcquire(_)))
+            .unwrap();
+        assert!(matches!(&ops[acquire - 1], Op::Load(name) if name == "values"));
+    }
+
+    #[test]
+    fn leaves_resolve_before_extraction_and_default_after_undefined_test() {
+        let (ops, functions, _) = parse("var {[key()]: x = () => 7, ...rest} = source;").unwrap();
+        let key = ops
+            .iter()
+            .position(|op| matches!(op, Op::PatternKey))
+            .unwrap();
+        assert!(matches!(&ops[key + 1..key + 8], [
+            Op::PatternResolve(BindingMode::Assign, name),
+            Op::PatternGet(0, true),
+            Op::Dup,
+            Op::Undefined,
+            Op::Binary(Binary::StrictEqual),
+            Op::JumpIfFalse(_),
+            Op::Pop,
+        ] if name == "x"));
+        let Op::JumpIfFalse(provided) = ops[key + 6] else {
+            unreachable!()
+        };
+        assert!(matches!(&ops[provided as usize..provided as usize + 4], [
+            Op::PatternBind,
+            Op::PatternResolve(BindingMode::Assign, rest),
+            Op::PatternObjectRest(1),
+            Op::PatternBind,
+        ] if rest == "rest"));
+        assert_eq!(functions[0].name, [u16::from(b'x')]);
+    }
+
+    #[test]
+    fn array_end_offsets_survive_hoist_insertion_and_switch_relocation() {
+        let (ops, _, _) =
+            parse("switch (value) { case 1: { let [[x = 2]] = value; function f() {} } break; }")
+                .unwrap();
+        let starts: Vec<_> = ops
+            .iter()
+            .enumerate()
+            .filter_map(|(pc, op)| match op {
+                Op::PatternAcquire(end) => Some((pc, *end as usize)),
+                _ => None,
+            })
+            .collect();
+        let [(outer, outer_end), (inner, inner_end)] = starts.as_slice() else {
+            panic!("expected one nested pattern");
+        };
+        assert!(outer < inner && inner < inner_end && inner_end < outer_end);
+        assert!(matches!(ops[*outer_end], Op::PatternEnd));
+        assert!(matches!(ops[*inner_end], Op::PatternEnd));
+        let Some(Op::JumpIfFalse(target)) = ops[*inner..*inner_end]
+            .iter()
+            .find(|op| matches!(op, Op::JumpIfFalse(_)))
+        else {
+            panic!("expected a default branch");
+        };
+        assert!(matches!(ops[*target as usize], Op::PatternBind));
+    }
+
+    #[test]
+    fn strict_errors_including_unreachable_patterns() {
+        for invalid in [
+            "function f(){return; let [x,x]=[];}",
+            "function f(){return; var {};}",
+            "let [...x,] = [];",
+            "let [{...{x}}] = [];",
+            "var [x.y] = [];",
+            "let [(x)] = [];",
+            "let {x(){}} = {};",
+            "let {0 = x} = {};",
+            "let {['x']: ...x} = {};",
+            r"const {x: \u0065val} = value;",
+            "let {} = a, [x];",
+            "let x; var [{x}] = [];",
+            "function f({x:a}, [a]) {}",
+            "function f([{x}]) { let x; }",
+            "function f({x}) { 'prefix'; 'use strict'; }",
+            "({x}) => { 'use strict'; };",
+            "async function f({[await key]: x}) {}",
+            "async ({x = await work()}) => x;",
+            "async function f(){ const a = ([x = await work()]) => x; }",
+            "function f([x = yield 1]) {}",
+            "function f(...[x],) {}",
+            "function f(...[x] = []) {}",
+            "([x], ...y, z) => x;",
+            "try {} catch ([x,x]) {}",
+            "try {} catch ({x}) {let x;}",
+            "try {} catch ({x}) {if (false) var x;}",
+            "for (let [x] of []) {var x;}",
+            "for (let [x] = [];;) {var x;}",
+            "for (let [x] = [] of []) {}",
+            "for (let [x], [y] of []) {}",
+            "for (let [x] in {}) {} let [x,x] = [];",
+        ] {
+            assert!(
+                matches!(parse(invalid), Err(Syntax | ArrowSyntax)),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn formal_limits_count_top_level_slots_and_names_separately() {
+        let empty_patterns = vec!["[]"; MAX_FORMALS].join(",");
+        assert!(parse(&format!("function f({empty_patterns}) {{}}")).is_ok());
+        assert!(matches!(
+            parse(&format!("function f({empty_patterns},...tail) {{}}")),
+            Err(SourceLimit)
+        ));
+        let names = (0..=MAX_FORMALS)
+            .map(|index| format!("x{index}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(matches!(
+            parse(&format!("function f([{names}]) {{}}")),
+            Err(SourceLimit)
+        ));
+    }
+
+    #[test]
+    fn grammar_in_parameters_and_profile_gate() {
+        for valid in [
+            "for (let {[a in b]: [x = a in b]} = source;;) {}",
+            "for (var [x = a in b] = (a in b);;) {}",
+            "for (var [x,x] of values) {var x;}",
+            "for (const {} of values) {}",
+            "async function f(){ let [{[await key]: x = await value}] = input; }",
+            "try {} catch (x) {var x;}",
+            "function f({x}) { 'use\\x20strict'; }",
+            "function f({x}) { ('use strict'); }",
+            "function f({x}) { function x(){} }",
+        ] {
+            assert!(parse(valid).is_ok(), "{valid}");
+        }
+        for unsupported in [
+            "for (var [x] in values) {}",
+            "async function f(){ for await (const [x] of values) {} }",
+        ] {
+            assert!(matches!(parse(unsupported), Err(CompileError::Unsupported)));
+        }
+        for source in [
+            "let [x] = [];",
+            "var {x} = {};",
+            "for (let [x] of []) {}",
+            "try {} catch ({x}) {}",
+            "function f({x}) {}",
+            "({x}) => x;",
+        ] {
+            assert!(matches!(
+                compile_script_for_profile(source, ScriptProfile::MapIteration),
+                Err(CompileError::Unsupported)
+            ));
+        }
+    }
+}

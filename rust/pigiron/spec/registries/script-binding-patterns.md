@@ -309,7 +309,9 @@ and converted-key layout, and require any restored checked source and key to sat
 kind restrictions. Track a stack of outstanding PatternResolve instruction identities separately from guest operands.
 Track the exact private stack and kinds at joins and verified continuation sites.
 A PatternBind must match the most recent outstanding resolve. Require a valid current
-declarative cell for mode 0. Bind only after evaluating its extraction and default,
+declarative cell for mode 0. A mode-1 name must appear among this activation's body
+function or var declarations, even when an intervening cell is selected by resolution.
+Bind only after evaluating its extraction and default,
 consuming the reference before writes and on a throwing write. Discard outstanding
 references when their binding evaluation is exited abruptly, before invoking outside code.
 Private references are neither JS Values nor forgeable operands.
@@ -398,8 +400,12 @@ Debit one credit before the work for each slot, including its point access, fixe
 and eventual deletion during consumption. For an open iterator, process iterator then
 cached next and debit one credit per Value plus the inherited String surcharge.
 A done iterator has no Value fields. Reference slots have only fixed fields.
-Charge one additional credit before checking a cell reference against its retained scope
-and binding. No host cache hit, retry of a delayed read or physical point count adds a debit.
+Debit one additional credit when capturing or restoring a scope identity in a reference.
+On restore, check the selected initialization cell directly. To validate an assignment
+reference, visit retained declarative scopes from innermost outward and debit one per
+scope probed, stopping at the first binding. Retain the selected global or unresolvable
+base when no retained scope has the binding. These debits depend on guest scope structure.
+Host cache hits, delayed-read retries and physical page accesses add no debit.
 During abrupt unwind, debit one per discarded pending reference, newest first, after trimming
 ordinary scope, operand and completion slots and before running the escaping pattern's close.
 Keep the existing dispatch debit for each examined pattern, including a done pattern.

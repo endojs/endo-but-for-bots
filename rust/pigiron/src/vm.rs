@@ -10,6 +10,7 @@ pub(crate) use compartment::is_guest_compartment;
 mod for_of;
 mod iterators;
 mod native;
+mod patterns;
 mod promise_aggregate;
 mod promises;
 mod protected;
@@ -136,6 +137,20 @@ pub fn create_map_iteration_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::MapIteration)
+}
+
+/// Provision a compartment with the binding-pattern development profile.
+pub fn create_binding_pattern_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::BindingPatterns,
+    )
 }
 
 fn provision_compartment(
@@ -438,6 +453,9 @@ struct Frame {
     async_activation: Option<async_functions::Activation>,
     protected: protected::ProtectedFrame,
     loops: Vec<for_of::LiveLoop>,
+    patterns: Vec<patterns::LivePattern>,
+    references: Vec<patterns::LiveReference>,
+    formal_arguments: Option<patterns::FormalArguments>,
 }
 
 impl Frame {
@@ -461,6 +479,9 @@ impl Frame {
             async_activation: None,
             protected,
             loops: Vec::new(),
+            patterns: Vec::new(),
+            references: Vec::new(),
+            formal_arguments: None,
         }
     }
 }
@@ -690,6 +711,15 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn find_binding(&mut self, name: &str) -> VmResult<Option<(PointKey, Cell)>> {
+        Ok(self
+            .find_binding_base(name)?
+            .map(|(_, key, cell)| (key, cell)))
+    }
+
+    fn find_binding_base(
+        &mut self,
+        name: &str,
+    ) -> VmResult<Option<(patterns::BindingBase, PointKey, Cell)>> {
         for index in (0..self.frame.scopes.len()).rev() {
             let Some(scope) = self.frame.scopes[index] else {
                 continue;
@@ -697,11 +727,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(1)?;
             let key = scoped_key(scope, name);
             if let Some(cell) = self.read_cell(key.clone())? {
-                return Ok(Some((key, cell)));
+                return Ok(Some((patterns::BindingBase::Scope(scope), key, cell)));
             }
         }
         let key = lexical_key(self.frame.compartment, name);
-        Ok(self.read_cell(key.clone())?.map(|cell| (key, cell)))
+        Ok(self
+            .read_cell(key.clone())?
+            .map(|cell| (patterns::BindingBase::ScriptLexical, key, cell)))
     }
 
     fn load(&mut self, name: &str) -> VmResult<Option<Value>> {
@@ -960,7 +992,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::InstantiateBody(bindings, functions, vars) => {
-                self.instantiate_body(script, bindings, functions, vars)?;
+                let separate_vars = function != 0
+                    && program.functions()[function - 1]
+                        .formals
+                        .is_some_and(|formals| formals.contains_expression);
+                self.instantiate_body(script, separate_vars, bindings, functions, vars)?;
                 return Ok(Instruction::Next);
             }
             Op::UpdateName(mode, name) => self.update_name(*mode, name)?,
@@ -1029,6 +1065,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                     || !self.frame.saved_completions.is_empty()
                     || !self.frame.scopes.is_empty()
                     || !self.frame.loops.is_empty()
+                    || !self.frame.patterns.is_empty()
+                    || !self.frame.references.is_empty()
                 {
                     return Err(invalid_code("unbalanced Script exit"));
                 }
@@ -1086,6 +1124,55 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let receiver = self.pop()?;
                 let value = self.pop()?;
                 self.put_member(&receiver, &key, &value)?;
+                return Ok(Instruction::Next);
+            }
+            Op::PatternAcquire(_) => {
+                self.pattern_acquire(index)?;
+                return Ok(Instruction::Next);
+            }
+            Op::PatternNext(elision) => {
+                let value = self.pattern_step(!elision)?;
+                if *elision {
+                    return Ok(Instruction::Next);
+                }
+                value.unwrap_or(Value::Undefined)
+            }
+            Op::PatternArrayRest => self.pattern_array_rest()?,
+            Op::PatternEnd => {
+                let mut pattern = self.pop_pattern()?;
+                self.iterator_close(&mut pattern.iterator, Ok(()))?;
+                return Ok(Instruction::Next);
+            }
+            Op::PatternObject => {
+                let source = self
+                    .frame
+                    .operands
+                    .last()
+                    .ok_or_else(|| invalid_code("missing binding pattern source"))?;
+                if matches!(source, Value::Null | Value::Undefined) {
+                    self.pop()?;
+                    return Err(Stop::TYPE_ERROR);
+                }
+                return Ok(Instruction::Next);
+            }
+            Op::PatternKey => self.pattern_key()?,
+            Op::PatternGet(count, retain) => self.pattern_get(*count, *retain)?,
+            Op::PatternObjectRest(count) => self.pattern_object_rest(*count)?,
+            Op::PatternResolve(mode, name) => {
+                self.pattern_resolve(index, *mode, name)?;
+                return Ok(Instruction::Next);
+            }
+            Op::PatternBind => {
+                self.pattern_bind(ops)?;
+                return Ok(Instruction::Next);
+            }
+            Op::FormalValue => self.formal_value()?,
+            Op::FormalRest => self.formal_rest()?,
+            Op::FinishFormals => {
+                self.frame
+                    .formal_arguments
+                    .take()
+                    .ok_or_else(|| invalid_code("missing formal argument cursor"))?;
                 return Ok(Instruction::Next);
             }
             Op::Await => {

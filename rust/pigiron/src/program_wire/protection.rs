@@ -49,6 +49,7 @@ impl WireProtection {
         constants: &[&[u8]],
         remaining: &mut usize,
         is_async: bool,
+        has_patterns: bool,
     ) -> Result<Protection, WireError> {
         if self.regions.len() > offsets.len() || self.destinations.len() > offsets.len() {
             return Err(WireError::Bounds);
@@ -64,7 +65,11 @@ impl WireProtection {
             if reserved != 0 {
                 return Err(WireError::Noncanonical);
             }
-            let binding = if binding == 0 {
+            let patterned_catch = binding == ABSENT && has_patterns;
+            if patterned_catch && catch == ABSENT {
+                return Err(WireError::Format);
+            }
+            let binding = if binding == 0 || patterned_catch {
                 None
             } else {
                 let key = constants
@@ -82,6 +87,7 @@ impl WireProtection {
                 finally_entry: optional_offset(finally)?,
                 end: offset(end)?,
                 binding,
+                patterned_catch,
                 parent: optional_index(parent),
             });
         }
@@ -114,10 +120,14 @@ pub(super) fn encode(
 
     count(output, regions.len());
     for region in regions {
-        let binding = region
-            .binding
-            .as_ref()
-            .map_or(0, |name| constants[&text_key(name.encode_utf16())] + 1);
+        let binding = if region.patterned_catch {
+            ABSENT
+        } else {
+            region
+                .binding
+                .as_ref()
+                .map_or(0, |name| constants[&text_key(name.encode_utf16())] + 1)
+        };
         for n in [
             offsets[region.try_entry],
             offset(region.catch_entry),

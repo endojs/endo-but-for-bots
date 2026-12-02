@@ -199,6 +199,30 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(Stop::TYPE_ERROR);
         }
+        let keys = self.binding_key_snapshot(value, enumerable_only)?;
+        let length = keys.len();
+        self.charge(1)?;
+        let result = self.heap.allocate_array(length as u32)?;
+        for (index, key) in keys.into_iter().enumerate() {
+            self.charge(1)?;
+            let key = match key {
+                PropertyKey::String(units) => Value::String(units),
+                PropertyKey::Symbol(symbol) => Value::Symbol(symbol),
+            };
+            if let Value::String(units) = &key {
+                self.charge_units(units.len())?;
+            }
+            self.heap
+                .set_property(result, &key_units(&index.to_string()), &key)?;
+        }
+        Ok(Value::Object(result))
+    }
+
+    pub(in crate::vm) fn binding_key_snapshot(
+        &mut self,
+        value: &Value,
+        enumerable_only: bool,
+    ) -> VmResult<Vec<PropertyKey>> {
         let mut indices = Vec::new();
         let mut names = Vec::new();
         let mut symbols = Vec::new();
@@ -272,23 +296,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             _ => {}
         };
         indices.sort_unstable_by_key(|(index, _)| *index);
-        let length = indices.len() + names.len() + symbols.len();
-        let keys = indices
+        Ok(indices
             .into_iter()
-            .map(|(_, key)| Value::String(key))
-            .chain(names.into_iter().map(Value::String))
-            .chain(symbols.into_iter().map(Value::Symbol));
-        self.charge(1)?;
-        let result = self.heap.allocate_array(length as u32)?;
-        for (index, key) in keys.enumerate() {
-            self.charge(1)?;
-            if let Value::String(units) = &key {
-                self.charge_units(units.len())?;
-            }
-            self.heap
-                .set_property(result, &key_units(&index.to_string()), &key)?;
-        }
-        Ok(Value::Object(result))
+            .map(|(_, key)| PropertyKey::String(key))
+            .chain(names.into_iter().map(PropertyKey::String))
+            .chain(symbols.into_iter().map(PropertyKey::Symbol))
+            .collect())
     }
 
     pub(super) fn binding_own_keys(&mut self, object: ObjectId) -> VmResult<Vec<OwnKey>> {

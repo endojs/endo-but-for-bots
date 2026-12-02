@@ -126,7 +126,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             .catch_value
             .take()
             .ok_or_else(|| invalid_code("catch entered without a guest throw"))?;
-        if let Some(name) = &program.regions(function)[region as usize].binding {
+        let region = &program.regions(function)[region as usize];
+        if region.patterned_catch {
+            return self.push(value);
+        }
+        if let Some(name) = &region.binding {
             self.enter_scope(
                 &[Binding {
                     name: name.clone(),
@@ -189,6 +193,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             && is_guest_throw(&stop)
             && self.frame.protected.active.is_empty()
             && self.frame.loops.is_empty()
+            && self.frame.patterns.is_empty()
         {
             // Keep the typed Script boundary for an unhandled runtime error.
             self.charge(1)?;
@@ -245,6 +250,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         mut kind: PendingKind,
         mut value: Option<Value>,
     ) -> VmResult<Option<Value>> {
+        // Pattern intervals only enclose expression instructions. Any live
+        // pattern is inside the current loop and protected phase.
+        while !self.frame.patterns.is_empty() {
+            self.charge(1)?;
+            let mut pattern = self.pop_pattern()?;
+            self.trim(
+                pattern.scope_depth,
+                pattern.operand_depth,
+                pattern.completion_depth,
+                false,
+                &mut value,
+            )?;
+            self.trim_references(pattern.reference_depth)?;
+            let thrown = value
+                .take()
+                .ok_or_else(|| invalid_code("missing pattern throw"))?;
+            if kind != PendingKind::Throw {
+                return Err(invalid_code("statement transfer from a binding pattern"));
+            }
+            let stop =
+                self.iterator_close(&mut pattern.iterator, Err::<(), _>(Stop::Throw(thrown)));
+            let Err(stop) = stop else {
+                return Err(invalid_code("iterator close dropped a pattern throw"));
+            };
+            value = Some(self.throw_value(stop)?);
+        }
         let destinations = program.destinations(function);
         let regions = program.regions(function);
         loop {
@@ -281,6 +312,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 // The saved loop value is the lowest discarded completion.
                 // Transfers first inherit any value from an exited body list.
                 self.trim(scopes, operands, completions, target.is_some(), &mut value)?;
+                self.trim_references(0)?;
                 let mut live = self.frame.loops.pop().expect("active for-of record");
                 let completion = if kind == PendingKind::Throw {
                     Err(Stop::Throw(
@@ -449,11 +481,24 @@ impl<G: StoreGroup> Vm<'_, G> {
             active.completion_depth,
             merge,
             value,
-        )
+        )?;
+        self.trim_references(0)
     }
 
     fn trim_terminal(&mut self) -> VmResult<()> {
-        self.trim(self.frame.protected.scope_prefix, 0, 0, false, &mut None)
+        self.trim(self.frame.protected.scope_prefix, 0, 0, false, &mut None)?;
+        self.trim_references(0)
+    }
+
+    fn trim_references(&mut self, depth: usize) -> VmResult<()> {
+        if self.frame.references.len() < depth {
+            return Err(invalid_code("binding reference trim exceeds active layout"));
+        }
+        while self.frame.references.len() > depth {
+            self.charge(1)?;
+            self.frame.references.pop();
+        }
+        Ok(())
     }
 
     fn trim(

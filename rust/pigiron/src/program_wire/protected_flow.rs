@@ -1,13 +1,16 @@
 //! Verify protected phase structure and the reachable abstract unwind machine.
+mod bindings;
+mod pattern_states;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
 use crate::compiler::{
-    ActiveLoop, ActiveRegion, Binary as BinaryKind, CompletionKind, Destination, ForOfLoop, Op,
-    PendingRelation, PendingSignature, Phase, Region, Suspension, SuspensionMap, TransferKind,
-    Unary as UnaryKind,
+    ActiveLoop, ActivePattern, ActiveRegion, Binary as BinaryKind, BindingMode, BindingReference,
+    BindingSuspension, CompletionKind, Destination, ForOfLoop, FormalLayout, Op,
+    PatternOperandKind, PendingRelation, PendingSignature, Phase, Region, Suspension,
+    SuspensionMap, TransferKind, Unary as UnaryKind,
 };
 
 use super::{flow::operand_effect, WireError};
@@ -21,10 +24,13 @@ type PhasePath = Option<PhaseId>;
 type UnwindPath = (PhasePath, Option<usize>);
 
 #[derive(Clone, Copy)]
-pub(super) struct FunctionContext {
+pub(super) struct FunctionContext<'a> {
     pub(super) index: usize,
     pub(super) functions: usize,
     pub(super) is_async: bool,
+    pub(super) has_patterns: bool,
+    pub(super) formals: Option<FormalLayout>,
+    pub(super) parameters: &'a [String],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +56,8 @@ struct Structure<'a> {
     paths: Vec<PhasePath>,
     parents: Vec<PhasePath>,
     loops: LoopStructure,
+    patterns: Vec<Option<usize>>,
+    body: usize,
 }
 
 impl<'a> Structure<'a> {
@@ -57,13 +65,16 @@ impl<'a> Structure<'a> {
         ops: &[Op],
         regions: &'a [Region],
         destinations: &'a [Destination],
-        context: FunctionContext,
+        context: FunctionContext<'_>,
     ) -> Result<Self, WireError> {
         use Op::*;
         if regions.len() > ops.len() || destinations.len() > ops.len() {
             return Err(WireError::Bounds);
         }
-        if !matches!(ops.first(), Some(EnterScope(_) | InstantiateBody(..))) {
+        let body = super::body_index(ops, context.formals)?;
+        if !matches!(ops.get(body), Some(InstantiateBody(..)))
+            && (body != 0 || !matches!(ops.first(), Some(EnterScope(_))))
+        {
             return Err(WireError::ControlFlow);
         }
         let mut expected = vec![None; ops.len()];
@@ -73,6 +84,13 @@ impl<'a> Structure<'a> {
                 || r.end >= ops.len()
                 || r.catch_entry.is_none() && r.finally_entry.is_none()
                 || r.binding.is_some() && r.catch_entry.is_none()
+                || r.patterned_catch
+                    && (!context.has_patterns
+                        || r.binding.is_some()
+                        || !r.catch_entry.is_some_and(|pc| {
+                            matches!(ops.get(pc + 1), Some(EnterScope(names))
+                            if names.iter().all(|name| name.mutable))
+                        }))
                 || !ordinary(&ops[r.end])
             {
                 return Err(WireError::ControlFlow);
@@ -111,6 +129,8 @@ impl<'a> Structure<'a> {
             paths: vec![None; ops.len()],
             parents: vec![None; regions.len()],
             loops: LoopStructure::default(),
+            patterns: vec![None; ops.len()],
+            body,
         };
         let mut path: PhasePath = None;
         let mut depth = 0;
@@ -189,6 +209,12 @@ impl<'a> Structure<'a> {
             previous = Some(d.offset);
         }
         result.loops = LoopStructure::check(ops, destinations, &result.paths, &depths, regions)?;
+        result.check_patterns(ops, context, &depths)?;
+        let catch_scopes: BTreeSet<_> = regions
+            .iter()
+            .filter(|r| r.patterned_catch)
+            .filter_map(|r| r.catch_entry.map(|pc| pc + 1))
+            .collect();
         for destination in destinations {
             if let Some(accumulator) = destination.accumulator {
                 let mut path = result.loops.paths[destination.offset];
@@ -241,6 +267,10 @@ impl<'a> Structure<'a> {
                 let to = *target as usize;
                 if to == 0
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
+                    || (pc < body) != (to < body)
+                    || to == body
+                    || catch_scopes.contains(&to)
+                    || result.patterns[to] != result.patterns[pc]
                     || result.paths[to] != result.paths[pc]
                     || result.loops.paths[to] != result.loops.paths[pc]
                     || matches!(ops[to], ForOfStep | ForOfRepeat)
@@ -251,7 +281,9 @@ impl<'a> Structure<'a> {
             }
             if falls_through(op) {
                 let next = *result.paths.get(pc + 1).ok_or(WireError::ControlFlow)?;
-                if result.loops.is_exit(pc + 1)
+                if (result.patterns[pc] != result.patterns[pc + 1]
+                    && !matches!(op, PatternAcquire(_) | PatternEnd))
+                    || result.loops.is_exit(pc + 1)
                     || (result.loops.paths[pc] != result.loops.paths[pc + 1]
                         && !matches!(op, ForOfAcquire(_)))
                 {
@@ -472,7 +504,16 @@ fn can_throw(op: &Op) -> bool {
         | Construct(_)
         | DeclareGlobalFunction(_)
         | Await
-        | ForOfSetMember => true,
+        | ForOfSetMember
+        | PatternAcquire(_)
+        | PatternNext(_)
+        | PatternArrayRest
+        | PatternEnd
+        | PatternObject
+        | PatternKey
+        | PatternGet(..)
+        | PatternObjectRest(_)
+        | PatternBind => true,
         Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
         Binary(operator) => !matches!(
             operator,
@@ -487,6 +528,62 @@ struct Layout {
     operands: usize,
     completions: usize,
     scope: Option<usize>,
+    kinds: usize,
+    references: usize,
+    cursor: usize,
+    bound_formals: usize,
+    rest: bool,
+}
+
+/// Intern sparse operand and private reference stack prefixes at control-flow joins.
+struct Slots<T> {
+    nodes: Vec<(usize, T, usize)>,
+    ids: BTreeMap<(usize, T), usize>,
+}
+
+impl<T: Copy + Ord> Slots<T> {
+    fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            ids: BTreeMap::new(),
+        }
+    }
+
+    fn depth(&self, id: usize) -> usize {
+        id.checked_sub(1).map_or(0, |id| self.nodes[id].2)
+    }
+
+    fn push(&mut self, parent: usize, slot: T) -> usize {
+        let depth = self.depth(parent) + 1;
+        *self.ids.entry((parent, slot)).or_insert_with(|| {
+            self.nodes.push((parent, slot, depth));
+            self.nodes.len()
+        })
+    }
+
+    fn pop(&self, id: usize) -> Option<(usize, T)> {
+        id.checked_sub(1).map(|id| {
+            let (parent, slot, _) = self.nodes[id];
+            (parent, slot)
+        })
+    }
+
+    fn retains(&self, mut id: usize, prefix: usize) -> bool {
+        while self.depth(id) > self.depth(prefix) {
+            id = self.nodes[id - 1].0;
+        }
+        id == prefix
+    }
+
+    fn materialize(&self, mut id: usize) -> Vec<T> {
+        let mut result = Vec::with_capacity(self.depth(id));
+        while let Some((parent, slot)) = self.pop(id) {
+            result.push(slot);
+            id = parent;
+        }
+        result.reverse();
+        result
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -529,10 +626,14 @@ struct Flow<'a> {
     states: Vec<Option<State>>,
     bases: Vec<Option<Layout>>,
     loop_bases: BTreeMap<usize, Layout>,
+    pattern_bases: BTreeMap<usize, Layout>,
+    kinds: Slots<(usize, PatternOperandKind)>,
+    references: Slots<BindingReference>,
     scopes: Vec<Option<Scope>>,
     pending: Pending,
     budget: &'a mut usize,
     max_operands: usize,
+    parameter_scope: Option<usize>,
 }
 
 impl Flow<'_> {
@@ -562,12 +663,27 @@ impl Flow<'_> {
     }
 
     fn retains(&self, layout: Layout, base: Layout) -> bool {
-        if layout.operands < base.operands || layout.completions < base.completions {
+        if layout.operands < base.operands
+            || layout.completions < base.completions
+            || !self.references.retains(layout.references, base.references)
+        {
+            return false;
+        }
+        let mut kinds = layout.kinds;
+        while let Some((parent, (depth, _))) = self.kinds.pop(kinds) {
+            if depth < base.operands {
+                break;
+            }
+            kinds = parent;
+        }
+        if kinds != base.kinds {
             return false;
         }
         let mut top = layout.scope;
         let wanted = self.depth(base.scope);
-        while self.depth(top) > wanted {
+        while top.is_some_and(|id| {
+            self.depth(top) > wanted || Some(id) == self.parameter_scope && base.scope.is_none()
+        }) {
             top = self.scopes[top.unwrap()].unwrap().parent;
         }
         top == base.scope
@@ -576,9 +692,9 @@ impl Flow<'_> {
     fn preserve_phase(&self, layout: Layout, path: PhasePath) -> Result<(), WireError> {
         if let Some(phase) = path {
             let mut base = self.bases[phase.region].ok_or(WireError::ControlFlow)?;
-            if phase.kind == Phase::Catch && self.structure.regions[phase.region].binding.is_some()
-            {
-                let binding = self.structure.regions[phase.region].catch_entry.unwrap();
+            let region = &self.structure.regions[phase.region];
+            if phase.kind == Phase::Catch && (region.binding.is_some() || region.patterned_catch) {
+                let binding = region.catch_entry.unwrap() + usize::from(region.patterned_catch);
                 if self.scopes[binding].is_some() {
                     base.scope = Some(binding);
                 }
@@ -621,6 +737,45 @@ impl Flow<'_> {
         Ok(())
     }
 
+    fn preserve_pattern(&self, layout: Layout, id: Option<usize>) -> Result<(), WireError> {
+        if let Some(id) = id {
+            let base = self.pattern_bases.get(&id).ok_or(WireError::ControlFlow)?;
+            if !self.retains(layout, *base) {
+                return Err(WireError::ControlFlow);
+            }
+        }
+        Ok(())
+    }
+
+    // Pattern intervals cannot enclose a statement phase or a for-of marker.
+    // Their trim points therefore precede the inherited ordered phase/loop route.
+    fn route_at(
+        &mut self,
+        pc: usize,
+        include_pattern: bool,
+        mut layout: Layout,
+        tail: usize,
+        kind: CompletionKind,
+        target: Option<usize>,
+    ) -> Result<(), WireError> {
+        let mut pattern = self.structure.patterns[pc];
+        if !include_pattern {
+            pattern = pattern.and_then(|id| self.structure.patterns[id]);
+        }
+        while let Some(id) = pattern {
+            self.preserve_pattern(layout, Some(id))?;
+            layout = self.pattern_bases[&id];
+            pattern = self.structure.patterns[id];
+        }
+        self.route(
+            (self.structure.paths[pc], self.structure.loops.paths[pc]),
+            layout,
+            tail,
+            kind,
+            target,
+        )
+    }
+
     fn route(
         &mut self,
         (mut path, mut loop_path): UnwindPath,
@@ -636,9 +791,13 @@ impl Flow<'_> {
                     && self.structure.loops.paths[d.offset] == loop_path
                 {
                     let trim = Layout {
+                        cursor: layout.cursor,
+                        bound_formals: layout.bound_formals,
+                        rest: layout.rest,
                         operands: d.operands,
                         completions: d.completions,
                         scope: Some(d.scope),
+                        ..Layout::default()
                     };
                     if self.scopes[d.scope].is_none() || !self.retains(layout, trim) {
                         return Err(WireError::ControlFlow);
@@ -723,7 +882,7 @@ pub(super) fn verify(
     ops: &[Op],
     regions: &[Region],
     destinations: &[Destination],
-    context: FunctionContext,
+    context: FunctionContext<'_>,
     offsets: Option<&[u32]>,
     budget: &mut usize,
 ) -> Result<VerifiedFlow, WireError> {
@@ -735,43 +894,130 @@ pub(super) fn verify(
         states: (0..ops.len()).map(|_| None).collect(),
         bases: vec![None; regions.len()],
         loop_bases: BTreeMap::new(),
-        scopes: vec![None; ops.len()],
+        pattern_bases: BTreeMap::new(),
+        kinds: Slots::new(),
+        references: Slots::new(),
+        scopes: vec![None; ops.len() + usize::from(context.formals.is_some()) * 2],
         pending: Pending::default(),
         budget,
         max_operands: 0,
+        parameter_scope: context.formals.map(|_| ops.len()),
     };
-    flow.edge(0, Layout::default(), 0)?;
+    let mut initial = Layout::default();
+    if context.formals.is_some() {
+        flow.scopes[ops.len()] = Some(Scope {
+            parent: None,
+            depth: 0,
+        });
+        initial.scope = Some(ops.len());
+    }
+    flow.edge(0, initial, 0)?;
     let mut awaits = BTreeMap::new();
     while let Some((pc, mut layout, tail)) = flow.queue.pop() {
         let op = &ops[pc];
+        let pattern = flow.structure.patterns[pc];
         let path = flow.structure.paths[pc];
         let loop_path = flow.structure.loops.paths[pc];
         let (take, give) = operand_effect(op)?;
         if layout.operands < take {
             return Err(WireError::ControlFlow);
         }
+        let input = layout.operands;
+        flow.take_pattern_operands(op, &mut layout, take)?;
+        let mut formal_bind = false;
+        if matches!(op, PatternBind) {
+            let (parent, reference) = flow
+                .references
+                .pop(layout.references)
+                .ok_or(WireError::ControlFlow)?;
+            layout.references = parent;
+            if pc < flow.structure.body {
+                let PatternResolve(BindingMode::Initialize, name) = &ops[reference.resolve] else {
+                    return Err(WireError::ControlFlow);
+                };
+                if layout.cursor == 0 && !layout.rest
+                    || context.parameters.get(layout.bound_formals) != Some(name)
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                formal_bind = true;
+            }
+        }
         if !matches!(op, Dup | Dup2) {
             layout.operands -= take;
         }
-        if !matches!(op, EnterTry(_) | CatchEntry(_) | FinallyEntry(_)) {
+        let opens_catch_scope = path.is_some_and(|phase| {
+            let region = &regions[phase.region];
+            phase.kind == Phase::Catch
+                && region.patterned_catch
+                && region.catch_entry.is_some_and(|entry| entry + 1 == pc)
+        });
+        if !opens_catch_scope && !matches!(op, EnterTry(_) | CatchEntry(_) | FinallyEntry(_)) {
             flow.preserve_phase(layout, path)?;
         }
         if !matches!(op, ForOfStep) {
             flow.preserve_loop(layout, loop_path)?;
         }
-        if can_throw(op) {
-            flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+        if (layout.references != 0 || layout.kinds != 0)
+            && matches!(
+                op,
+                EnterScope(_)
+                    | LeaveScope
+                    | EnterTry(_)
+                    | ForOfHeadName(_)
+                    | EndPhase(_)
+                    | ForOfAcquire(_)
+                    | ForOfRepeat
+                    | Break(_)
+                    | Continue(_)
+            )
+        {
+            return Err(WireError::ControlFlow);
         }
+        flow.preserve_pattern(layout, pattern)?;
+        if can_throw(op) {
+            flow.route_at(
+                pc,
+                !matches!(op, PatternEnd),
+                layout,
+                tail,
+                CompletionKind::Throw,
+                None,
+            )?;
+        }
+        layout.bound_formals += usize::from(formal_bind);
         match op {
-            EnterScope(_) | InstantiateBody(..) => flow.open_scope(pc, &mut layout)?,
+            EnterScope(_) | InstantiateBody(..) => {
+                if matches!(op, InstantiateBody(..))
+                    && context
+                        .formals
+                        .is_some_and(|formals| formals.contains_expression)
+                {
+                    flow.open_scope(ops.len() + 1, &mut layout)?;
+                }
+                flow.open_scope(pc, &mut layout)?;
+            }
             LeaveScope | ForOfHeadName(_) => {
                 let scope = layout
                     .scope
-                    .filter(|&scope| scope != 0)
+                    .filter(|&scope| scope != flow.structure.body && scope < ops.len())
                     .ok_or(WireError::ControlFlow)?;
                 layout.scope = flow.scopes[scope].unwrap().parent;
                 if matches!(op, ForOfHeadName(_)) {
-                    if !matches!(&ops[scope], EnterScope(bindings) if bindings.len() == 1 && bindings[0].mutable)
+                    let EnterScope(bindings) = &ops[scope] else {
+                        return Err(WireError::ControlFlow);
+                    };
+                    if bindings.is_empty()
+                        || bindings.iter().any(|b| !b.mutable)
+                        || (!context.has_patterns && bindings.len() != 1)
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                    if context.has_patterns
+                        && (scope + 1 != pc
+                            || !matches!(ops.get(pc + 1), Some(ForOfAcquire(_)))
+                            || !matches!(ops.get(pc + 3), Some(EnterScope(head))
+                                if bindings.iter().map(|b| &b.name).eq(head.iter().map(|b| &b.name))))
                     {
                         return Err(WireError::ControlFlow);
                     }
@@ -779,6 +1025,108 @@ pub(super) fn verify(
                     flow.preserve_loop(layout, loop_path)?;
                     flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
                 }
+            }
+            PatternAcquire(_) => {
+                flow.pattern_bases.insert(pc, layout);
+            }
+            PatternEnd => {
+                let base = flow.pattern_bases[&pattern.unwrap()];
+                if (Layout {
+                    bound_formals: base.bound_formals,
+                    ..layout
+                }) != base
+                {
+                    return Err(WireError::ControlFlow);
+                }
+            }
+            PatternObject => {
+                layout.kinds = flow
+                    .kinds
+                    .push(layout.kinds, (input - 1, PatternOperandKind::CheckedSource));
+            }
+            PatternKey => {
+                layout.kinds = flow
+                    .kinds
+                    .push(layout.kinds, (input - 1, PatternOperandKind::PropertyKey));
+            }
+            PatternGet(_, true) => {
+                layout.kinds = flow
+                    .kinds
+                    .push(layout.kinds, (input - 1, PatternOperandKind::PropertyKey));
+            }
+            PatternResolve(mode, name) => {
+                if flow.references.depth(layout.references) >= MAX_NESTING {
+                    return Err(WireError::Bounds);
+                }
+                let explicit_scope = if *mode == BindingMode::Initialize {
+                    let scope = layout.scope.ok_or(WireError::ControlFlow)?;
+                    let has_cell = match ops.get(scope) {
+                        Some(InstantiateBody(bindings, ..) | EnterScope(bindings)) => {
+                            bindings.iter().any(|binding| binding.name == *name)
+                        }
+                        None if scope == ops.len() => {
+                            context.parameters.iter().any(|parameter| parameter == name)
+                        }
+                        _ => false,
+                    };
+                    if !has_cell {
+                        return Err(WireError::ControlFlow);
+                    }
+                    Some(scope)
+                } else {
+                    if pc < flow.structure.body {
+                        return Err(WireError::ControlFlow);
+                    }
+                    None
+                };
+                layout.references = flow.references.push(
+                    layout.references,
+                    BindingReference {
+                        resolve: pc,
+                        byte_offset: offsets.map_or(0, |offsets| offsets[pc]),
+                        explicit_scope,
+                    },
+                );
+            }
+            FormalValue => {
+                let formals = context.formals.ok_or(WireError::ControlFlow)?;
+                if layout.cursor >= formals.fixed
+                    || layout.rest
+                    || layout.operands != 0
+                    || flow.references.depth(layout.references) > 1
+                    || pattern.is_some()
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.cursor += 1;
+            }
+            FormalRest => {
+                let formals = context.formals.ok_or(WireError::ControlFlow)?;
+                if !formals.has_rest
+                    || layout.cursor != formals.fixed
+                    || layout.rest
+                    || layout.operands != 0
+                    || flow.references.depth(layout.references) > 1
+                    || pattern.is_some()
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.rest = true;
+            }
+            FinishFormals => {
+                let formals = context.formals.ok_or(WireError::ControlFlow)?;
+                if layout.cursor != formals.fixed
+                    || layout.rest != formals.has_rest
+                    || layout.bound_formals != context.parameters.len()
+                    || layout.operands != 0
+                    || layout.references != 0
+                    || pattern.is_some()
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.cursor = 0;
+                layout.bound_formals = 0;
+                layout.rest = false;
             }
             ForOfAcquire(_) => {
                 flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
@@ -831,6 +1179,9 @@ pub(super) fn verify(
                 if regions[*id as usize].binding.is_some() {
                     flow.open_scope(pc, &mut layout)?;
                 }
+                if regions[*id as usize].patterned_catch {
+                    layout.operands += 1;
+                }
             }
             FinallyEntry(id) => {
                 if Some(layout) != flow.bases[*id as usize] {
@@ -841,8 +1192,12 @@ pub(super) fn verify(
             EndPhase(id) => {
                 let phase = path.unwrap();
                 let mut expected = flow.bases[*id as usize].ok_or(WireError::ControlFlow)?;
-                if phase.kind == Phase::Catch && regions[*id as usize].binding.is_some() {
-                    expected.scope = regions[*id as usize].catch_entry;
+                if phase.kind == Phase::Catch {
+                    if regions[*id as usize].binding.is_some() {
+                        expected.scope = regions[*id as usize].catch_entry;
+                    } else if regions[*id as usize].patterned_catch {
+                        expected.scope = regions[*id as usize].catch_entry.map(|entry| entry + 1);
+                    }
                 }
                 if layout != expected {
                     return Err(WireError::ControlFlow);
@@ -869,9 +1224,11 @@ pub(super) fn verify(
                 CompletionKind::Continue,
                 Some(*target as usize),
             )?,
-            Throw => flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?,
+            Throw => flow.route_at(pc, true, layout, tail, CompletionKind::Throw, None)?,
             ReturnFunction => {
-                if path.is_none() && loop_path.is_none() && layout.operands != 0 {
+                if layout.references != 0
+                    || (path.is_none() && loop_path.is_none() && layout.operands != 0)
+                {
                     return Err(WireError::ControlFlow);
                 }
                 flow.route(
@@ -899,6 +1256,7 @@ pub(super) fn verify(
                         operands: d.operands,
                         completions: d.completions,
                         scope: Some(d.scope),
+                        ..Layout::default()
                     })
                 {
                     return Err(WireError::ControlFlow);
@@ -916,7 +1274,9 @@ pub(super) fn verify(
             }
             _ => {}
         }
-        flow.preserve_phase(layout, path)?;
+        if !matches!(op, CatchEntry(id) if regions[*id as usize].patterned_catch) {
+            flow.preserve_phase(layout, path)?;
+        }
         flow.preserve_loop(layout, loop_path)?;
         layout.operands += give - if matches!(op, Dup | Dup2) { take } else { 0 };
         if falls_through(op) {
@@ -972,7 +1332,56 @@ pub(super) fn verify(
                 );
             }
         }
+        let record_states = if context.has_patterns {
+            let mut state_budget = *flow.budget;
+            let states = pattern_states::derive(ops, &flow, &mut state_budget)?;
+            *flow.budget = state_budget;
+            Some(states)
+        } else {
+            None
+        };
         for (pc, layout) in awaits {
+            if let Some(states) = &record_states {
+                let mut patterns = Vec::new();
+                let mut current = flow.structure.patterns[pc];
+                while let Some(id) = current {
+                    patterns.push(id);
+                    current = flow.structure.patterns[id];
+                }
+                patterns.reverse();
+                let slot_count = flow.references.depth(layout.references)
+                    + flow.kinds.depth(layout.kinds)
+                    + patterns.len();
+                *flow.budget = flow
+                    .budget
+                    .checked_sub(slot_count)
+                    .ok_or(WireError::Bounds)?;
+                let metadata = BindingSuspension {
+                    references: flow.references.materialize(layout.references),
+                    operands: flow.kinds.materialize(layout.kinds),
+                    patterns: patterns
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, id)| {
+                            let base = flow.pattern_bases[&id];
+                            let (may_be_open, may_be_done) = states[pc].get(index);
+                            ActivePattern {
+                                acquire: id,
+                                byte_offset: offsets[id],
+                                scope_depth: flow.depth(base.scope),
+                                operand_depth: base.operands,
+                                completion_depth: base.completions,
+                                reference_depth: flow.references.depth(base.references),
+                                may_be_open,
+                                may_be_done,
+                            }
+                        })
+                        .collect(),
+                };
+                if slot_count != 0 {
+                    result.binding_layouts.insert(pc, metadata);
+                }
+            }
             if let Some(id) = flow.structure.loops.paths[pc] {
                 result.loop_paths.insert(pc, id);
             }
@@ -998,7 +1407,14 @@ pub(super) fn verify(
         }
         for (op, slot) in flow.scopes.iter().enumerate() {
             if let Some(scope) = slot {
-                result.scope_parents.insert(op, scope.parent);
+                if Some(op) != flow.parameter_scope {
+                    result.scope_parents.insert(
+                        op,
+                        scope
+                            .parent
+                            .filter(|parent| Some(*parent) != flow.parameter_scope),
+                    );
+                }
             }
         }
     }

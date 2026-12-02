@@ -1,0 +1,231 @@
+//! Capture and restore the private state of binding initialization at verified await sites.
+
+use crate::compiler::{AwaitSite, BindingMode, Op, PatternOperandKind};
+use crate::heap::continuation::{
+    ReferenceBase, SuspendedLoop, SuspendedPattern, SuspendedReference,
+};
+use crate::heap::{ObjectId, Value};
+use crate::store::StoreGroup;
+use crate::vm::iterators::IteratorRecord;
+use crate::vm::patterns::{BindingBase, LivePattern, LiveReference};
+use crate::vm::{invalid_code, scoped_key, Vm, VmResult};
+use pigiron_promise_jobs::ContinuationId;
+
+pub(super) fn check_operands(site: &AwaitSite, operands: &[Value]) -> VmResult<()> {
+    for &(index, kind) in &site.operand_kinds {
+        let value = operands
+            .get(index)
+            .ok_or_else(|| invalid_code("missing binding operand"))?;
+        let valid = match kind {
+            PatternOperandKind::CheckedSource => !matches!(value, Value::Null | Value::Undefined),
+            PatternOperandKind::PropertyKey => matches!(value, Value::String(_) | Value::Symbol(_)),
+        };
+        if !valid {
+            return Err(invalid_code("unexpected binding operand kind"));
+        }
+    }
+    Ok(())
+}
+
+impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn capture_patterns(
+        &mut self,
+        site: &AwaitSite,
+    ) -> VmResult<(Vec<SuspendedPattern>, Vec<SuspendedReference>)> {
+        check_operands(site, &self.frame.operands)?;
+        if self.frame.patterns.len() != site.active_patterns.len()
+            || self.frame.references.len() != site.binding_references.len()
+        {
+            return Err(invalid_code("binding state differs from verified Await"));
+        }
+        let mut patterns = Vec::with_capacity(site.active_patterns.len());
+        for (live, layout) in std::mem::take(&mut self.frame.patterns)
+            .into_iter()
+            .zip(&site.active_patterns)
+        {
+            self.charge(1)?;
+            if live.acquire != layout.acquire
+                || live.scope_depth != self.frame.protected.scope_prefix + layout.scope_depth
+                || live.operand_depth != layout.operand_depth
+                || live.completion_depth != layout.completion_depth
+                || live.reference_depth != layout.reference_depth
+            {
+                return Err(invalid_code("incorrect binding iterator layout at capture"));
+            }
+            if live.iterator.done {
+                if !layout.may_be_done {
+                    return Err(invalid_code("unexpected completed binding iterator"));
+                }
+                patterns.push(SuspendedPattern::Done {
+                    acquire_offset: layout.byte_offset,
+                });
+            } else {
+                if !layout.may_be_open {
+                    return Err(invalid_code("unexpected open binding iterator"));
+                }
+                for value in [&live.iterator.iterator, &live.iterator.next] {
+                    self.charge(1)?;
+                    if let Value::String(units) = value {
+                        self.charge_units(units.len())?;
+                    }
+                }
+                patterns.push(SuspendedPattern::Open(SuspendedLoop {
+                    acquire_offset: layout.byte_offset,
+                    iterator: live.iterator.iterator,
+                    next: live.iterator.next,
+                }));
+            }
+        }
+        let mut references = Vec::with_capacity(site.binding_references.len());
+        for (live, verified) in std::mem::take(&mut self.frame.references)
+            .into_iter()
+            .zip(&site.binding_references)
+        {
+            self.charge(1)?;
+            if live.resolve != verified.resolve {
+                return Err(invalid_code(
+                    "incorrect binding reference layout at capture",
+                ));
+            }
+            let base = match live.base {
+                BindingBase::Scope(scope) => {
+                    self.charge(1)?;
+                    ReferenceBase::Scope(scope)
+                }
+                BindingBase::Global => ReferenceBase::Global,
+                BindingBase::Unresolvable => ReferenceBase::Unresolvable,
+                BindingBase::ScriptLexical => {
+                    return Err(invalid_code("Script lexical reference in async activation"))
+                }
+            };
+            references.push(SuspendedReference {
+                resolve_offset: verified.byte_offset,
+                base,
+            });
+        }
+        Ok((patterns, references))
+    }
+
+    pub(super) fn restore_patterns(
+        &mut self,
+        id: ContinuationId,
+        prefix: usize,
+        site: &AwaitSite,
+    ) -> VmResult<Vec<LivePattern>> {
+        let mut records = Vec::with_capacity(site.active_patterns.len());
+        for (index, layout) in site.active_patterns.iter().enumerate() {
+            self.charge(1)?;
+            let encoded = self
+                .heap
+                .continuation_pattern(id, index as u32, layout.byte_offset)?;
+            let iterator = match encoded {
+                Some(bytes) if layout.may_be_open => {
+                    self.charge(1)?;
+                    let iterator = self.heap.continuation_iterator_value(&bytes)?;
+                    self.check_restored_value(Some(&iterator))?;
+                    self.charge(1)?;
+                    let next = self.heap.continuation_next_value(&bytes)?;
+                    self.check_restored_value(Some(&next))?;
+                    IteratorRecord {
+                        iterator,
+                        next,
+                        done: false,
+                    }
+                }
+                None if layout.may_be_done => IteratorRecord {
+                    iterator: Value::Undefined,
+                    next: Value::Undefined,
+                    done: true,
+                },
+                _ => {
+                    return Err(invalid_code(
+                        "binding iterator state disagrees with verified Await",
+                    ))
+                }
+            };
+            records.push(LivePattern {
+                acquire: layout.acquire,
+                scope_depth: prefix + layout.scope_depth,
+                operand_depth: layout.operand_depth,
+                completion_depth: layout.completion_depth,
+                reference_depth: layout.reference_depth,
+                iterator,
+            });
+        }
+        Ok(records)
+    }
+
+    pub(super) fn restore_references(
+        &mut self,
+        id: ContinuationId,
+        prefix: usize,
+        site: &AwaitSite,
+        scopes: &[Option<ObjectId>],
+        ops: &[Op],
+    ) -> VmResult<Vec<LiveReference>> {
+        let mut references = Vec::with_capacity(site.binding_references.len());
+        for (index, layout) in site.binding_references.iter().enumerate() {
+            self.charge(1)?;
+            let base = self
+                .heap
+                .continuation_reference(id, index as u32, layout.byte_offset)?;
+            let Some(Op::PatternResolve(mode, name)) = ops.get(layout.resolve) else {
+                return Err(invalid_code("invalid binding resolve site"));
+            };
+            let explicit_scope = layout
+                .explicit_scope
+                .and_then(|opener| site.scope_entries.iter().position(|entry| *entry == opener))
+                .and_then(|index| scopes.get(prefix + index))
+                .copied()
+                .flatten();
+            let base = self.validate_reference(base, *mode, name, explicit_scope, scopes)?;
+            references.push(LiveReference {
+                resolve: layout.resolve,
+                base,
+            });
+        }
+        Ok(references)
+    }
+
+    fn validate_reference(
+        &mut self,
+        base: ReferenceBase,
+        mode: BindingMode,
+        name: &str,
+        explicit_scope: Option<ObjectId>,
+        scopes: &[Option<ObjectId>],
+    ) -> VmResult<BindingBase> {
+        if let ReferenceBase::Scope(_) = base {
+            self.charge(1)?;
+        }
+        if mode == BindingMode::Initialize {
+            if let (ReferenceBase::Scope(actual), Some(expected)) = (base, explicit_scope) {
+                if actual == expected {
+                    let cell = self.read_cell(scoped_key(actual, name))?;
+                    if cell.is_some_and(|c| c.value.is_none()) {
+                        return Ok(BindingBase::Scope(actual));
+                    }
+                }
+            }
+            return Err(invalid_code("invalid selected lexical initialization cell"));
+        }
+        // Bindings inside these scopes are stable across guest changes to global properties.
+        for scope in scopes.iter().rev().flatten() {
+            self.charge(1)?;
+            if self.read_cell(scoped_key(*scope, name))?.is_some() {
+                return if base == ReferenceBase::Scope(*scope) {
+                    Ok(BindingBase::Scope(*scope))
+                } else {
+                    Err(invalid_code(
+                        "selected binding differs from nearest declarative cell",
+                    ))
+                };
+            }
+        }
+        match base {
+            ReferenceBase::Global => Ok(BindingBase::Global),
+            ReferenceBase::Unresolvable => Ok(BindingBase::Unresolvable),
+            ReferenceBase::Scope(_) => Err(invalid_code("selected binding cell is absent")),
+        }
+    }
+}

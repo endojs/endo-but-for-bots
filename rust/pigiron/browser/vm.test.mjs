@@ -18,6 +18,7 @@ const module = await WebAssembly.compileStreaming(
 );
 const encoder = new TextEncoder();
 const pendingPrefix = encoder.encode('script-async-pending/');
+const patternPrefix = encoder.encode('script-async-binding-iterator/');
 const coldReadPrefix = {
   async: encoder.encode('script-async-frame/'),
   protected: pendingPrefix,
@@ -25,6 +26,7 @@ const coldReadPrefix = {
   iterators: encoder.encode('script-promise-all/'),
   binary: new Uint8Array([5]),
   map: new Uint8Array([0x12]),
+  patterns: patternPrefix,
 }[profile];
 const coldReadSpace = ['binary', 'map'].includes(profile) ? 1 : 3;
 const captureName = encoder.encode('count');
@@ -40,6 +42,58 @@ const canonical = value =>
         )
       : field,
   );
+
+/** @param {(image: Transfer) => Promise<boolean>} authorize */
+async function checkMalformedPatternCheckpoint(authorize) {
+  const valuePrefix = encoder.encode('script-async-value/');
+  for (const [name, prefix, index, diagnostic] of /** @type {const} */ ([
+    ['done-byte', patternPrefix, 1, 'offset or done bit'],
+    ['key-operand', valuePrefix, 3, 'unexpected binding operand kind'],
+  ])) {
+    const image = structuredClone(
+      /** @type {WireTransfer} */ (fixture.nativeExport),
+    );
+    const slot = image.points.find(
+      ([[space, key]]) =>
+        space === 3 &&
+        key.length === prefix.length + 12 &&
+        prefix.every((byte, offset) => key[offset] === byte) &&
+        key.at(-1) === index,
+    );
+    if (!slot) throw Error(`expected persisted ${name} slot`);
+    if (name === 'done-byte') slot[1][4] = 2;
+    else slot[1] = [0]; // A valid undefined Value in a converted-key slot.
+
+    const corrupt = await openIndexedStore({
+      name: `${database}-corrupt-${name}`,
+      vat: image.lineage,
+    });
+    try {
+      const imported = await corrupt.importCheckpoint(
+        decodeTransfer(image),
+        authorize,
+      );
+      if (imported.status !== 'committed') {
+        throw Error(`could not install malformed ${name} fixture`);
+      }
+      const before = transferWire(await corrupt.exportCheckpoint('pending'));
+      const result = await runVm(module, corrupt, {
+        command: 'probeCorrupt',
+        profile,
+      });
+      const after = transferWire(await corrupt.exportCheckpoint('pending'));
+      if (
+        !result.error.includes(diagnostic) ||
+        canonical(result.state) !== canonical(fixture.control.seed.state) ||
+        canonical(before) !== canonical(after)
+      ) {
+        throw Error(`malformed ${name} was not rejected safely`);
+      }
+    } finally {
+      corrupt.close();
+    }
+  }
+}
 
 /** @type {Record<string, unknown>} */
 const evidence = {};
@@ -65,7 +119,15 @@ try {
         result = await runVm(
           module,
           store,
-          { command: phase, profile, shortBudget },
+          {
+            command: phase,
+            profile,
+            shortBudget,
+            shortSetupBudget:
+              vat === 'retry' && profile === 'patterns'
+                ? fixture.retry.seed.setupExhausted.initial
+                : undefined,
+          },
           {
             observe: event => transport.push(event),
             async beforeReply(request) {
@@ -166,7 +228,10 @@ try {
       vat: 'native-to-browser',
     });
     try {
-      if (phase === (profile === 'protected' ? 'abort' : 'resume')) {
+      if (
+        phase ===
+        (['protected', 'patterns'].includes(profile) ? 'abort' : 'resume')
+      ) {
         /** @param {Transfer} image */
         const authorize = async image => {
           const check = await runVm(module, target, {
@@ -206,7 +271,14 @@ try {
           throw Error('incompatible transfer exposed an imported head');
         }
         if (
-          ['protected', 'bindings', 'iterators', 'binary', 'map'].includes(profile)
+          [
+            'protected',
+            'bindings',
+            'iterators',
+            'binary',
+            'map',
+            'patterns',
+          ].includes(profile)
         ) {
           const wrongHistory = structuredClone(
             /** @type {WireTransfer} */ (fixture.nativeExport),
@@ -217,7 +289,7 @@ try {
               entry.head.revision !== wrongHistory.head.revision,
           );
           if (!ancestor) throw Error('expected a non-leaf checkpoint revision');
-          const otherFormat = profile === 'map' ? '6' : '3';
+          const otherFormat = { map: '6', patterns: '7' }[profile] ?? '3';
           ancestor.head.formatVersion = otherFormat;
           const profileMismatch = structuredClone(fixture.nativeExport);
           // Keep the identity and bytes of every artifact valid while changing
@@ -252,6 +324,10 @@ try {
             }
           }
         }
+        if (profile === 'patterns') {
+          await checkMalformedPatternCheckpoint(authorize);
+          evidence.corruptPatternSlotsRejected = true;
+        }
         const imported = await target.importCheckpoint(
           decodeTransfer(fixture.nativeExport),
           authorize,
@@ -270,12 +346,12 @@ try {
         const pending = before.points.filter(
           ([point]) =>
             point[0] === 3 &&
-            pendingPrefix.every((byte, index) => point[1][index] === byte),
+            (profile === 'patterns' ? patternPrefix : pendingPrefix).every(
+              (byte, index) => point[1][index] === byte,
+            ),
         );
-        if (pending.length !== 2) {
-          throw Error(
-            'expected two suspended finally completions in the checkpoint',
-          );
+        if (pending.length !== (profile === 'patterns' ? 8 : 2)) {
+          throw Error('unexpected number of suspended execution records');
         }
         const exhausted = fixture.retry.resume.exhausted;
         const observation = await runVm(module, target, {
@@ -289,9 +365,7 @@ try {
             canonical({ exhausted, state: fixture.control.seed.state }) ||
           canonical(after) !== canonical(before)
         ) {
-          throw Error(
-            'exhausted protected delivery changed the imported checkpoint',
-          );
+          throw Error('exhausted delivery changed the imported checkpoint');
         }
         evidence.nativeToBrowser = observation;
       } else {

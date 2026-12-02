@@ -93,6 +93,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         record: &mut IteratorRecord,
     ) -> VmResult<Option<Value>> {
+        self.iterator_step(record, true)
+    }
+
+    pub(super) fn iterator_step(
+        &mut self,
+        record: &mut IteratorRecord,
+        read_value: bool,
+    ) -> VmResult<Option<Value>> {
         if record.done {
             return Ok(None);
         }
@@ -104,8 +112,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             if truthy(&done) {
                 return Ok(None);
             }
-            self.iterator_get(&result, &PropertyKey::from("value"))
-                .map(Some)
+            if read_value {
+                self.iterator_get(&result, &PropertyKey::from("value"))
+                    .map(Some)
+            } else {
+                Ok(Some(Value::Undefined))
+            }
         })();
         if matches!(&step, Ok(None)) || step.as_ref().is_err_and(is_guest_throw) {
             record.done = true;

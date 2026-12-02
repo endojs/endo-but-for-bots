@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::MAP_ITERATION_FORMAT;
 use crate::store::{MemoryStore, NextHead, Output, Publication, Space, Store};
 
 struct Traced<G> {

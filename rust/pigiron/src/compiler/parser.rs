@@ -7,10 +7,14 @@ use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 
 use super::{
     lexer::{DirectiveToken, Lexeme, Token},
-    Binary, Binding,
+    Binary, Binding, BindingMode,
     CompileError::{self, ArrowSyntax, SourceLimit, Syntax, Unsupported},
-    Destination, Function, Op, Protection, Region, ScriptProfile, TransferKind, Unary, UpdateMode,
+    Destination, FormalLayout, Function, Op, Protection, Region, ScriptProfile, TransferKind,
+    Unary, UpdateMode,
 };
+
+mod pattern;
+use pattern::{Formals, Pattern, PatternLoop};
 
 type Parsed<T> = Result<T, CompileError>;
 const MAX_NESTING: usize = 64;
@@ -63,6 +67,7 @@ enum ForOfTarget {
     Lexical(Binding),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
+    Pattern(Pattern, Option<Vec<Binding>>),
 }
 
 enum Infix {
@@ -77,19 +82,21 @@ enum Scope<'a> {
     Script,
     Block,
     Catch(&'a str),
+    PatternCatch(&'a BTreeSet<String>),
     Function(&'a BTreeSet<String>, FunctionKind),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FunctionKind {
     Ordinary,
+    NonSimpleOrdinary,
     Arrow,
     NonSimpleArrow,
 }
 
 impl FunctionKind {
     fn is_arrow(self) -> bool {
-        self != Self::Ordinary
+        matches!(self, Self::Arrow | Self::NonSimpleArrow)
     }
 }
 
@@ -123,7 +130,7 @@ struct ProtectionLowering {
     labels: BTreeMap<String, (Option<u32>, Option<u32>)>,
     break_to: Option<u32>,
     continue_to: Option<u32>,
-    regions: Vec<Option<String>>,
+    regions: Vec<(Option<String>, bool)>,
     destinations: BTreeMap<u32, (ScopeAnchor, usize)>,
 }
 
@@ -132,6 +139,7 @@ pub(super) struct Parser {
     closing_parens: Vec<Option<usize>>,
     profile: ScriptProfile,
     offset: usize,
+    unsupported_pattern: bool,
     nesting: usize,
     ops: Vec<Op>,
     functions: Vec<Function>,
@@ -170,6 +178,7 @@ impl Parser {
             closing_parens,
             profile,
             offset: 0,
+            unsupported_pattern: false,
             nesting: 0,
             ops: Vec::new(),
             functions: Vec::new(),
@@ -190,6 +199,9 @@ impl Parser {
     pub fn script(mut self) -> Parsed<(Vec<Op>, Vec<Function>, Vec<Protection>)> {
         if self.statement_list(Scope::Script)? || self.protected_profile() {
             self.ops.push(Op::ReturnScript);
+        }
+        if self.unsupported_pattern {
+            return Err(Unsupported);
         }
         self.finish_protected(0);
         let tables = if self.protected_profile() {
@@ -292,6 +304,16 @@ impl Parser {
                 return Err(Syntax);
             }
         }
+        if let Scope::PatternCatch(names) = scope {
+            if !declarations.lexicals.is_disjoint(names)
+                || !declarations.functions.is_disjoint(names)
+                || self.vars[var_start..]
+                    .iter()
+                    .any(|name| names.contains(name))
+            {
+                return Err(Syntax);
+            }
+        }
         self.check_var_conflicts(&declarations, var_start)?;
         self.set_scope_bindings(enter_at, declarations.bindings);
         if self.profile.has_bindings() && matches!(scope, Scope::Script | Scope::Function(..)) {
@@ -326,7 +348,13 @@ impl Parser {
         declarations: &mut ListDeclarations,
         in_clause: bool,
     ) -> Parsed<bool> {
-        let mut directives = matches!(scope, Scope::Function(_, FunctionKind::NonSimpleArrow));
+        let mut directives = matches!(
+            scope,
+            Scope::Function(
+                _,
+                FunctionKind::NonSimpleOrdinary | FunctionKind::NonSimpleArrow
+            )
+        );
         let mut reachable = true;
         while !(matches!(self.token(), Token::End)
             || self.is("}")
@@ -351,11 +379,16 @@ impl Parser {
                 let body_function = self.profile.has_bindings()
                     && matches!(scope, Scope::Script | Scope::Function(..));
                 if !declarations.functions.insert(name.clone()) && !body_function {
-                    return Err(if matches!(scope, Scope::Block | Scope::Catch(_)) {
-                        Syntax
-                    } else {
-                        Unsupported
-                    });
+                    return Err(
+                        if matches!(
+                            scope,
+                            Scope::Block | Scope::Catch(_) | Scope::PatternCatch(_)
+                        ) {
+                            Syntax
+                        } else {
+                            Unsupported
+                        },
+                    );
                 }
                 let index = self.nested(|parser| parser.function(is_async))?;
                 self.name_function(index, name.encode_utf16());
@@ -390,7 +423,13 @@ impl Parser {
                         && self.tokens[first_token + 1].directive_token
                             == DirectiveToken::Semicolon);
                 if directives && directive == DirectiveToken::UseStrict {
-                    return Err(ArrowSyntax);
+                    return Err(
+                        if matches!(scope, Scope::Function(_, FunctionKind::NonSimpleArrow)) {
+                            ArrowSyntax
+                        } else {
+                            Syntax
+                        },
+                    );
                 }
             }
             if !reachable && !self.protected_profile() {
@@ -415,14 +454,20 @@ impl Parser {
     fn var_declarations(&mut self) -> Parsed<()> {
         self.expect("var")?;
         loop {
-            let name = self.binding_name()?;
-            self.vars.push(name.clone());
-            if self.eat("=") {
-                let expression = self.expression(2)?;
-                self.infer_function_name(&expression, name.encode_utf16());
-                self.lower(expression);
-                self.ops.push(Op::Store(name));
-                self.ops.push(Op::Pop);
+            if self.starts_binding_pattern() {
+                let pattern = self.binding_pattern(false)?;
+                self.vars.extend(pattern.bound_names());
+                self.pattern_declarator(pattern, BindingMode::Assign)?;
+            } else {
+                let name = self.binding_name()?;
+                self.vars.push(name.clone());
+                if self.eat("=") {
+                    let expression = self.expression(2)?;
+                    self.infer_function_name(&expression, name.encode_utf16());
+                    self.lower(expression);
+                    self.ops.push(Op::Store(name));
+                    self.ops.push(Op::Pop);
+                }
             }
             if !self.eat(",") {
                 return Ok(());
@@ -444,7 +489,8 @@ impl Parser {
             if let Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
-            | Op::ForOfAcquire(target) = op
+            | Op::ForOfAcquire(target)
+            | Op::PatternAcquire(target) = op
             {
                 if *target != BREAK_TARGET && (*target as usize) >= offset {
                     *target += count;
@@ -785,8 +831,15 @@ impl Parser {
     }
 
     fn for_statement(&mut self, loop_ids: Option<(Option<u32>, Option<u32>)>) -> Parsed<bool> {
-        if self.profile.has_iterators() && self.is("await") {
-            return Err(Unsupported);
+        let asynchronous = self.profile.has_iterators() && self.is("await");
+        if asynchronous {
+            if !self.profile.has_patterns() {
+                return Err(Unsupported);
+            }
+            if !self.await_allowed {
+                return Err(Syntax);
+            }
+            self.next();
         }
         self.expect("(")?;
         self.ops.push(Op::ResetCompletion);
@@ -796,6 +849,35 @@ impl Parser {
         let mut lexical_names = BTreeSet::new();
         self.in_allowed = !self.profile.has_bindings();
         let declaration = lexical || self.is("var");
+        if let Some(delimiter) = declaration.then(|| self.pattern_loop()).flatten() {
+            if asynchronous && delimiter == PatternLoop::In {
+                return Err(Syntax);
+            }
+            self.next();
+            let pattern = self.binding_pattern(false)?;
+            let names = pattern.bound_names();
+            let bindings = if lexical {
+                let mut bindings = Vec::new();
+                for name in names {
+                    if !lexical_names.insert(name.clone()) {
+                        return Err(Syntax);
+                    }
+                    bindings.push(Binding {
+                        name,
+                        mutable: per_iteration,
+                    });
+                }
+                Some(bindings)
+            } else {
+                self.vars.extend(names);
+                None
+            };
+            self.unsupported_pattern |= asynchronous || delimiter == PatternLoop::In;
+            return self.for_of(ForOfTarget::Pattern(pattern, bindings), loop_ids, delimiter);
+        }
+        if asynchronous {
+            self.unsupported_pattern = true;
+        }
         if self.profile.has_iterators()
             && declaration
             && self
@@ -814,7 +896,7 @@ impl Parser {
                 self.vars.push(name.clone());
                 ForOfTarget::Name(name)
             };
-            return self.for_of(target, loop_ids);
+            return self.for_of(target, loop_ids, PatternLoop::Of);
         }
         if lexical {
             let enter_at = self.enter_scope(Vec::new());
@@ -841,13 +923,16 @@ impl Parser {
                         Form::Member(receiver, key) => ForOfTarget::Member(receiver, key),
                         _ => return Err(Syntax),
                     };
-                    return self.for_of(target, loop_ids);
+                    return self.for_of(target, loop_ids, PatternLoop::Of);
                 }
                 self.lower(initializer);
                 self.ops.push(Op::Pop);
             }
         }
         self.in_allowed = true;
+        if asynchronous {
+            return Err(Syntax);
+        }
         if self.is("in") || self.is("of") {
             return Err(if self.profile.has_iterators() && self.is("of") {
                 Syntax
@@ -931,17 +1016,36 @@ impl Parser {
         &mut self,
         target: ForOfTarget,
         loop_ids: Option<(Option<u32>, Option<u32>)>,
+        delimiter: PatternLoop,
     ) -> Parsed<bool> {
-        self.expect("of")?;
         self.in_allowed = true;
-        let rhs = self.expression(2)?;
+        let rhs = if delimiter == PatternLoop::In {
+            self.expect("in")?;
+            self.expression(1)?
+        } else {
+            self.expect("of")?;
+            self.expression(2)?
+        };
         self.expect(")")?;
 
-        if let ForOfTarget::Lexical(binding) = &target {
-            self.enter_scope(vec![Binding {
+        let rhs_bindings = match &target {
+            ForOfTarget::Lexical(binding) => Some(vec![Binding {
                 name: binding.name.clone(),
                 mutable: true,
-            }]);
+            }]),
+            ForOfTarget::Pattern(_, Some(bindings)) if !bindings.is_empty() => Some(
+                bindings
+                    .iter()
+                    .map(|binding| Binding {
+                        name: binding.name.clone(),
+                        mutable: true,
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        };
+        if let Some(rhs_bindings) = rhs_bindings {
+            self.enter_scope(rhs_bindings);
             match rhs.form {
                 Form::Name(name) => {
                     self.leave_scope(false);
@@ -964,13 +1068,13 @@ impl Parser {
         let acquire = self.jump(Op::ForOfAcquire(0));
         self.ops.push(Op::ForOfStep);
         self.protected.saved += 1;
-        let lexical_name = match target {
+        let lexical_names = match target {
             ForOfTarget::Lexical(binding) => {
                 let name = binding.name.clone();
                 self.enter_scope(vec![binding]);
                 self.ops.push(Op::Initialize(name.clone()));
                 self.ops.push(Op::Pop);
-                Some(name)
+                Some(vec![name])
             }
             ForOfTarget::Name(name) => {
                 self.ops.push(Op::Store(name));
@@ -982,6 +1086,25 @@ impl Parser {
                 self.ops.push(Op::ForOfSetMember);
                 None
             }
+            ForOfTarget::Pattern(pattern, bindings) => {
+                let mut names = None;
+                if let Some(bindings) = bindings {
+                    names = Some(
+                        bindings
+                            .iter()
+                            .map(|binding| binding.name.clone())
+                            .collect(),
+                    );
+                    self.enter_scope(bindings);
+                }
+                let mode = if names.is_some() {
+                    BindingMode::Initialize
+                } else {
+                    BindingMode::Assign
+                };
+                self.lower_pattern(pattern, mode);
+                names
+            }
         };
 
         let (break_to, continue_to) = loop_ids.unwrap_or_else(|| self.transfer_ids());
@@ -991,8 +1114,11 @@ impl Parser {
         let reachable = self.nested(Self::statement)?;
         self.protected.break_to = outer_break;
         self.protected.continue_to = outer_continue;
-        if let Some(name) = lexical_name {
-            if self.vars[var_start..].contains(&name) {
+        if let Some(names) = lexical_names {
+            if self.vars[var_start..]
+                .iter()
+                .any(|name| names.contains(name))
+            {
                 return Err(Syntax);
             }
             self.leave_scope(reachable);
@@ -1049,6 +1175,16 @@ impl Parser {
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         self.expect("(")?;
+        if self.profile.has_patterns() {
+            self.formal_await_forbidden = is_async;
+            let outer_new_target = mem::replace(&mut self.new_target_allowed, true);
+            let formals = self.formal_parameters(false)?;
+            self.new_target_allowed = outer_new_target;
+            self.await_allowed = enclosing_await;
+            self.formal_await_forbidden = enclosing_formal_await;
+            self.expect("{")?;
+            return self.patterned_function(formals, is_async, false, false);
+        }
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
         while !self.eat(")") {
@@ -1068,7 +1204,14 @@ impl Parser {
         self.await_allowed = enclosing_await;
         self.formal_await_forbidden = enclosing_formal_await;
         self.expect("{")?;
-        self.function_body(parameters, names, is_async, FunctionKind::Ordinary, false)
+        self.function_body(
+            parameters,
+            names,
+            is_async,
+            FunctionKind::Ordinary,
+            false,
+            None,
+        )
     }
 
     fn function_body(
@@ -1078,6 +1221,7 @@ impl Parser {
         is_async: bool,
         kind: FunctionKind,
         concise: bool,
+        formals: Option<Formals>,
     ) -> Parsed<u32> {
         let is_arrow = kind.is_arrow();
         let index = self.functions.len();
@@ -1085,6 +1229,7 @@ impl Parser {
         self.functions.push(Function {
             name: Vec::new(),
             parameters: Vec::new(),
+            formals: None,
             ops: Vec::new(),
             is_async,
             is_arrow,
@@ -1103,6 +1248,7 @@ impl Parser {
         let enclosing_block_depth = mem::take(&mut self.block_depth);
         let enclosing_break_depth = self.break_depth.take();
         self.function_depth += 1;
+        let formals = formals.map(|formals| self.lower_formals(formals));
         let reachable = if concise {
             self.concise_arrow_body()
         } else {
@@ -1127,6 +1273,7 @@ impl Parser {
         self.functions[index] = Function {
             name: Vec::new(),
             parameters,
+            formals,
             ops: mem::replace(&mut self.ops, enclosing_ops),
             is_async,
             is_arrow,
@@ -1178,6 +1325,20 @@ impl Parser {
             self.expect("const")?;
         }
         loop {
+            if self.starts_binding_pattern() {
+                let pattern = self.binding_pattern(false)?;
+                for name in pattern.bound_names() {
+                    if !names.insert(name.clone()) {
+                        return Err(Syntax);
+                    }
+                    bindings.push(Binding { name, mutable });
+                }
+                self.pattern_declarator(pattern, BindingMode::Initialize)?;
+                if self.eat(",") {
+                    continue;
+                }
+                return Ok(());
+            }
             let name = self.binding_name()?;
             if !names.insert(name.clone()) {
                 return Err(Syntax);
@@ -1316,7 +1477,7 @@ impl Parser {
     fn try_statement(&mut self) -> Parsed<bool> {
         self.expect("{")?;
         let id = self.protected.regions.len() as u32;
-        self.protected.regions.push(None);
+        self.protected.regions.push((None, false));
         // Branches can select this statement but must land outside its first phase.
         self.ops.push(Op::Nop);
         self.ops.push(Op::EnterTry(id));
@@ -1326,7 +1487,13 @@ impl Parser {
 
         let has_catch = self.eat("catch");
         if has_catch {
-            let binding = if self.eat("(") {
+            let mut pattern = None;
+            let parameter = self.eat("(");
+            let binding = if parameter && self.starts_binding_pattern() {
+                pattern = Some(self.binding_pattern(false)?);
+                self.expect(")")?;
+                None
+            } else if parameter {
                 let name = self.binding_name()?;
                 self.expect(")")?;
                 Some(name)
@@ -1335,14 +1502,34 @@ impl Parser {
             };
             self.expect("{")?;
             self.ops.push(Op::CatchEntry(id));
-            if let Some(binding) = &binding {
+            let has_pattern = pattern.is_some();
+            if let Some(pattern) = pattern {
+                let mut names = BTreeSet::new();
+                for name in pattern.bound_names() {
+                    if !names.insert(name) {
+                        return Err(Syntax);
+                    }
+                }
+                let bindings = pattern
+                    .bound_names()
+                    .into_iter()
+                    .map(|name| Binding {
+                        name,
+                        mutable: true,
+                    })
+                    .collect();
+                self.enter_scope(bindings);
+                self.lower_pattern(pattern, BindingMode::Initialize);
+                self.statement_list(Scope::PatternCatch(&names))?;
+                self.leave_scope(false);
+            } else if let Some(binding) = &binding {
                 self.protected.scopes.push(ScopeAnchor::Catch(id));
                 self.statement_list(Scope::Catch(binding))?;
                 self.leave_scope(false);
             } else {
                 self.statement_list(Scope::Block)?;
             }
-            self.protected.regions[id as usize] = binding;
+            self.protected.regions[id as usize] = (binding, has_pattern);
             self.ops.push(Op::EndPhase(id));
         }
         if self.eat("finally") {
@@ -1384,7 +1571,8 @@ impl Parser {
                         catch_entry: None,
                         finally_entry: None,
                         end: 0,
-                        binding: self.protected.regions[*id as usize].take(),
+                        binding: self.protected.regions[*id as usize].0.take(),
+                        patterned_catch: self.protected.regions[*id as usize].1,
                         parent: active.last().copied(),
                     });
                     *id = index as u32;
@@ -1516,6 +1704,16 @@ impl Parser {
         let enclosing_formal_await = self.formal_await_forbidden;
         self.await_allowed |= is_async;
         self.formal_await_forbidden |= self.await_allowed;
+        if self.profile.has_patterns() && self.eat("(") {
+            let formals = self.formal_parameters(true)?;
+            self.expect("=>")?;
+            self.await_allowed = enclosing_await;
+            self.formal_await_forbidden = enclosing_formal_await;
+            let concise = !self.eat("{");
+            let index =
+                self.nested(|parser| parser.patterned_function(formals, is_async, true, concise))?;
+            return Expr::new(Form::Literal(Op::MakeFunction(index)), 0);
+        }
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
         let mut simple = true;
@@ -1549,8 +1747,9 @@ impl Parser {
         } else {
             FunctionKind::NonSimpleArrow
         };
-        let index =
-            self.nested(|parser| parser.function_body(parameters, names, is_async, kind, concise))?;
+        let index = self.nested(|parser| {
+            parser.function_body(parameters, names, is_async, kind, concise, None)
+        })?;
         if !simple {
             return Err(Unsupported);
         }
@@ -2028,7 +2227,8 @@ impl Parser {
             Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
-            | Op::ForOfAcquire(target) => *target = next,
+            | Op::ForOfAcquire(target)
+            | Op::PatternAcquire(target) => *target = next,
             _ => unreachable!("only branches have targets"),
         }
     }

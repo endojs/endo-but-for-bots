@@ -166,7 +166,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap.define_function_metadata(
                 id,
                 entry.name.clone(),
-                entry.parameters.len() as u16,
+                entry
+                    .formals
+                    .map_or(entry.parameters.len(), |formals| formals.arity) as u16,
             )?;
             if self.profile.has_bindings() && !entry.is_async && !entry.is_arrow {
                 self.charge(1)?;
@@ -269,7 +271,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             let cell = Cell {
                 mutable: true,
-                value: Some(args.get(index).cloned().unwrap_or(Value::Undefined)),
+                value: if function.formals.is_some() {
+                    None
+                } else {
+                    Some(args.get(index).cloned().unwrap_or(Value::Undefined))
+                },
             };
             changes.push(Change::Put(
                 scoped_key(parameter_scope, name),
@@ -280,7 +286,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             if self.profile.has_bindings() {
                 self.charge(1)?; // The implicit arguments cell.
             }
-            changes.push(self.create_arguments(parameter_scope, args)?);
+            changes.push(self.create_arguments(
+                parameter_scope,
+                args,
+                function.formals.is_none(),
+            )?);
         }
         self.heap.group().stage(&changes, &[])?;
         let mut scopes = closure.scopes;
@@ -293,6 +303,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             scopes,
         );
         frame.async_activation = asynchronous.map(|(activation, _)| activation);
+        if function.formals.is_some() {
+            frame.formal_arguments = Some(super::patterns::FormalArguments {
+                values: args.to_vec(),
+                cursor: 0,
+            });
+        }
         let caller = std::mem::replace(&mut self.frame, frame);
         self.call_depth += 1;
         let completion = self.execute(&program, closure.function as usize);
@@ -414,7 +430,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(program)
     }
 
-    fn create_arguments(&mut self, parameter_scope: ObjectId, args: &[Value]) -> VmResult<Change> {
+    fn create_arguments(
+        &mut self,
+        parameter_scope: ObjectId,
+        args: &[Value],
+        mutable: bool,
+    ) -> VmResult<Change> {
         self.charge(args.len() as u64)?;
         let id = self.heap.allocate(ObjectKind::Ordinary)?;
         self.heap.set_property(
@@ -427,7 +448,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .set_property(id, &super::key_units(&index.to_string()), value)?;
         }
         let cell = Cell {
-            mutable: true,
+            mutable,
             value: Some(Value::Object(id)),
         };
         Ok(Change::Put(

@@ -1,9 +1,7 @@
 use pigiron_map_order_index::{self as order_index, Mutation, Node, OrderError};
 
 use crate::compiler::ScriptProfile;
-use crate::store::{
-    problem, Change, PointKey, StoreError, StoreErrorKind, StoreGroup, MAP_ITERATION_FORMAT,
-};
+use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreGroup};
 
 use super::map::entry_record;
 use super::promise::MAX_VALUE_BYTES;
@@ -116,7 +114,7 @@ impl MapValueRecord {
 
 impl<G: StoreGroup> Heap<'_, G> {
     pub(super) fn is_indexed_map_format(&self) -> bool {
-        self.group.checkpoint_format() == MAP_ITERATION_FORMAT
+        self.script_profile().has_indexed_maps()
     }
 
     pub(super) fn indexed_map_get(

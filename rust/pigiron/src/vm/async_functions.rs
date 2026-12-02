@@ -1,5 +1,7 @@
 //! Async activations retain guest state in point records and resume as Promise jobs.
 
+mod patterns;
+
 use std::collections::BTreeSet;
 
 use pigiron_promise_jobs::{
@@ -210,9 +212,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             pending_count: (self.profile.has_protected())
                 .then_some(self.frame.protected.pending.len() as u32),
             loop_count: site.active_loops.len() as u32,
+            pattern_count: site.active_patterns.len() as u32,
+            reference_count: site.binding_references.len() as u32,
         };
         self.charge_capture_slots()?;
+        let (patterns, references) = self.capture_patterns(&site)?;
         let frame = Suspended {
+            patterns,
+            references,
             header,
             receiver: std::mem::replace(&mut self.frame.receiver, Value::Undefined),
             scopes: std::mem::take(&mut self.frame.scopes),
@@ -342,6 +349,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             || header.operand_count as usize != site.operand_count
             || header.saved_completion_count as usize != site.saved_completion_count
             || header.loop_count as usize != site.active_loops.len()
+            || header.pattern_count as usize != site.active_patterns.len()
+            || header.reference_count as usize != site.binding_references.len()
         {
             return Err(invalid_code(
                 "continuation dimensions do not match verified Await",
@@ -371,6 +380,20 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(invalid_code("continuation arrow receiver mismatch"));
             }
         }
+        // A parameter prologue shifts the body declaration instruction away from offset zero.
+        let body = if function.formals.is_some() {
+            site.scope_entries.iter().find_map(|&entry| {
+                function
+                    .ops
+                    .get(entry)
+                    .filter(|op| matches!(op, Op::InstantiateBody(..)))
+            })
+        } else {
+            function.ops.first()
+        };
+        let separate_vars = function
+            .formals
+            .is_some_and(|layout| layout.contains_expression);
         let mut scopes = Vec::with_capacity(header.scope_count as usize);
         let mut scope_identities = BTreeSet::new();
         for scope_index in 0..header.scope_count {
@@ -400,9 +423,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                         return Err(invalid_code("unexpected continuation arrow arguments cell"));
                     }
                 } else {
-                    self.check_scope_binding(scope, "arguments", true, true)?;
+                    self.check_scope_binding(scope, "arguments", function.formals.is_none(), true)?;
                 }
-                if let Some(Op::InstantiateBody(_, functions, vars)) = function.ops.first() {
+                if let (false, Some(Op::InstantiateBody(_, functions, vars))) =
+                    (separate_vars, body)
+                {
                     let parameters: BTreeSet<_> = function.parameters.iter().collect();
                     for name in functions.iter().map(|(name, _)| name).chain(vars) {
                         if !parameters.contains(name) {
@@ -413,6 +438,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             } else {
                 let entry = site.scope_entries[position - scope_prefix];
                 match (function.ops.get(entry), scope) {
+                    (None, Some(scope)) if separate_vars && entry == function.ops.len() + 1 => {
+                        let Some(Op::InstantiateBody(_, functions, vars)) = body else {
+                            return Err(invalid_code(
+                                "missing verified function body declarations",
+                            ));
+                        };
+                        for name in functions.iter().map(|(name, _)| name).chain(vars) {
+                            self.check_scope_binding(scope, name, true, true)?;
+                        }
+                    }
                     (
                         Some(Op::EnterScope(bindings) | Op::InstantiateBody(bindings, ..)),
                         Some(scope),
@@ -499,6 +534,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 },
             });
         }
+        patterns::check_operands(&site, &operands)?;
+        let patterns = self.restore_patterns(id, scope_prefix, &site)?;
+        let references =
+            self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?;
         let (value, fulfilled) = match completion {
             Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
             Completion::Reject(id) => (self.heap.promise_value(id)?, false),
@@ -519,6 +558,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             saved_completions,
             protected,
             loops,
+            patterns,
+            references,
+            formal_arguments: None,
             async_activation: Some(Activation {
                 callee: header.callee,
                 function: header.function,

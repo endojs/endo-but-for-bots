@@ -10,13 +10,14 @@ use super::{
     u64_record, Heap, Native, ObjectId, ObjectKind, Value,
 };
 use crate::store::{
-    Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, EXCEPTION_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    EXCEPTION_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
 };
 
 const HEADER_BYTES: usize = 101;
 const PROTECTED_HEADER_BYTES: usize = HEADER_BYTES + 4;
 const ITERATOR_HEADER_BYTES: usize = PROTECTED_HEADER_BYTES + 4;
+const PATTERN_HEADER_BYTES: usize = ITERATOR_HEADER_BYTES + 8;
 const FOR_OF_PREFIX_BYTES: usize = 9;
 pub(crate) const MAX_FOR_OF_LOOPS: u32 = 256;
 const PENDING_PREFIX_BYTES: usize = 9;
@@ -49,6 +50,8 @@ pub(crate) struct SuspendedHeader {
     /// Present only in the protected-region checkpoint format.
     pub pending_count: Option<u32>,
     pub loop_count: u32,
+    pub pattern_count: u32,
+    pub reference_count: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,6 +75,23 @@ pub(crate) struct SuspendedLoop {
     pub acquire_offset: u32,
     pub iterator: Value,
     pub next: Value,
+}
+
+pub(crate) enum SuspendedPattern {
+    Open(SuspendedLoop),
+    Done { acquire_offset: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReferenceBase {
+    Scope(ObjectId),
+    Global,
+    Unresolvable,
+}
+
+pub(crate) struct SuspendedReference {
+    pub resolve_offset: u32,
+    pub base: ReferenceBase,
 }
 
 pub(crate) struct EncodedLoop {
@@ -100,11 +120,16 @@ pub(crate) struct Suspended {
     pub saved_completions: Vec<Option<Value>>,
     pub pending: Vec<PendingCompletion>,
     pub loops: Vec<SuspendedLoop>,
+    pub patterns: Vec<SuspendedPattern>,
+    pub references: Vec<SuspendedReference>,
 }
 
 impl SuspendedHeader {
     fn encode(self) -> Vec<u8> {
-        let mut record = Vec::with_capacity(if self.loop_count != 0 {
+        let patterns = self.pattern_count != 0 || self.reference_count != 0;
+        let mut record = Vec::with_capacity(if patterns {
+            PATTERN_HEADER_BYTES
+        } else if self.loop_count != 0 {
             ITERATOR_HEADER_BYTES
         } else if self.pending_count.is_some() {
             PROTECTED_HEADER_BYTES
@@ -131,28 +156,49 @@ impl SuspendedHeader {
         if let Some(count) = self.pending_count {
             record.extend(count.to_be_bytes());
         }
-        if self.loop_count != 0 {
+        if patterns || self.loop_count != 0 {
             record.extend(self.loop_count.to_be_bytes());
+        }
+        if patterns {
+            record.extend(self.pattern_count.to_be_bytes());
+            record.extend(self.reference_count.to_be_bytes());
         }
         record
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
-        let (pending_count, loop_count) = match bytes.len() {
-            HEADER_BYTES => (None, 0),
-            PROTECTED_HEADER_BYTES => (Some(u32_record(&bytes[HEADER_BYTES..])?), 0),
-            ITERATOR_HEADER_BYTES => {
-                let count = u32_record(&bytes[PROTECTED_HEADER_BYTES..])?;
-                if !(1..=MAX_FOR_OF_LOOPS).contains(&count) {
-                    return Err(corrupt("invalid async frame loop count"));
-                }
-                (
-                    Some(u32_record(&bytes[HEADER_BYTES..PROTECTED_HEADER_BYTES])?),
-                    count,
-                )
-            }
-            _ => return Err(corrupt("invalid async frame header length")),
+        let protected = matches!(
+            bytes.len(),
+            PROTECTED_HEADER_BYTES | ITERATOR_HEADER_BYTES | PATTERN_HEADER_BYTES
+        );
+        let has_loops = matches!(bytes.len(), ITERATOR_HEADER_BYTES | PATTERN_HEADER_BYTES);
+        let patterns = bytes.len() == PATTERN_HEADER_BYTES;
+        if !protected && bytes.len() != HEADER_BYTES {
+            return Err(corrupt("invalid async frame header length"));
+        }
+        let pending_count = if protected {
+            Some(u32_record(&bytes[101..105])?)
+        } else {
+            None
         };
+        let loop_count = if has_loops {
+            u32_record(&bytes[105..109])?
+        } else {
+            0
+        };
+        let (pattern_count, reference_count) = if patterns {
+            (u32_record(&bytes[109..113])?, u32_record(&bytes[113..117])?)
+        } else {
+            (0, 0)
+        };
+        if loop_count > MAX_FOR_OF_LOOPS
+            || pattern_count > MAX_PENDING
+            || reference_count > MAX_PENDING
+            || (bytes.len() == ITERATOR_HEADER_BYTES && loop_count == 0)
+            || (patterns && pattern_count == 0 && reference_count == 0)
+        {
+            return Err(corrupt("invalid async frame iterator or binding counts"));
+        }
         let index = u64_record(&bytes[81..89])?;
         let owner = match bytes[80] {
             0 if index < super::promise::MAX_PROMISE_REACTIONS => {
@@ -176,14 +222,16 @@ impl SuspendedHeader {
             saved_completion_count: u32_record(&bytes[97..101])?,
             pending_count,
             loop_count,
+            pattern_count,
+            reference_count,
         };
         if header.function == 0
             || header.scope_count > MAX_SCOPES
             || header.operand_count > MAX_OPERANDS
             || header.saved_completion_count > MAX_COMPLETIONS
-            || header
-                .pending_count
-                .is_some_and(|count| count > MAX_PENDING || count + loop_count > MAX_PENDING)
+            || header.pending_count.is_some_and(|count| {
+                count > MAX_PENDING || count + loop_count + pattern_count > MAX_PENDING
+            })
         {
             return Err(corrupt("invalid async frame dimensions"));
         }
@@ -202,6 +250,8 @@ impl SuspendedHeader {
                 .map(|index| Change::Delete(pending_key(id, index))),
         );
         changes.extend((0..self.loop_count).map(|index| Change::Delete(for_of_key(id, index))));
+        changes.extend((0..self.pattern_count).map(|i| Change::Delete(pattern_key(id, i))));
+        changes.extend((0..self.reference_count).map(|i| Change::Delete(reference_key(id, i))));
         changes
     }
 }
@@ -216,7 +266,12 @@ impl Suspended {
             || self.saved_completions.len() != self.header.saved_completion_count as usize
             || self.pending.len() != self.header.pending_count.unwrap_or(0) as usize
             || self.loops.len() != self.header.loop_count as usize
-            || (self.header.loop_count != 0 && self.header.pending_count.is_none())
+            || self.patterns.len() != self.header.pattern_count as usize
+            || self.references.len() != self.header.reference_count as usize
+            || ((self.header.loop_count != 0
+                || self.header.pattern_count != 0
+                || self.header.reference_count != 0)
+                && self.header.pending_count.is_none())
         {
             return Err(corrupt("async frame slot counts differ from header"));
         }
@@ -249,6 +304,29 @@ impl Suspended {
         for (index, live) in (0..).zip(&self.loops) {
             changes.push(Change::Put(for_of_key(id, index), live.encode()?));
         }
+        for (index, live) in (0..).zip(&self.patterns) {
+            let bytes = match live {
+                SuspendedPattern::Open(record) => record.encode()?,
+                SuspendedPattern::Done { acquire_offset } => {
+                    let mut bytes = acquire_offset.to_be_bytes().to_vec();
+                    bytes.push(1);
+                    bytes
+                }
+            };
+            changes.push(Change::Put(pattern_key(id, index), bytes));
+        }
+        for (index, reference) in (0..).zip(&self.references) {
+            let mut bytes = reference.resolve_offset.to_be_bytes().to_vec();
+            match reference.base {
+                ReferenceBase::Scope(scope) => {
+                    bytes.push(0);
+                    bytes.extend(scope.to_bytes());
+                }
+                ReferenceBase::Global => bytes.push(1),
+                ReferenceBase::Unresolvable => bytes.push(2),
+            }
+            changes.push(Change::Put(reference_key(id, index), bytes));
+        }
         Ok(changes)
     }
 }
@@ -270,13 +348,15 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         let size = match self.group.checkpoint_format() {
+            BINDING_PATTERNS_FORMAT => PATTERN_HEADER_BYTES,
             ITERATORS_FORMAT | MAP_ITERATION_FORMAT => ITERATOR_HEADER_BYTES,
             EXCEPTION_FORMAT | BINDINGS_FORMAT => PROTECTED_HEADER_BYTES,
             _ => HEADER_BYTES,
         };
         let record = self.required_frame_record(frame_key(id), size)?;
         if record.len() != size
-            && !(size == ITERATOR_HEADER_BYTES && record.len() == PROTECTED_HEADER_BYTES)
+            && !(size >= ITERATOR_HEADER_BYTES && record.len() == PROTECTED_HEADER_BYTES)
+            && !(size == PATTERN_HEADER_BYTES && record.len() == ITERATOR_HEADER_BYTES)
         {
             return Err(corrupt(
                 "async frame header does not match checkpoint format",
@@ -389,6 +469,13 @@ impl<G: StoreGroup> Heap<'_, G> {
             for_of_key(id, index),
             FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
         )?;
+        Self::decode_open_iterator(record, acquire_offset)
+    }
+
+    fn decode_open_iterator(
+        record: Vec<u8>,
+        acquire_offset: u32,
+    ) -> Result<EncodedLoop, StoreError> {
         if record.len() < FOR_OF_PREFIX_BYTES
             || u32_record(&record[..4])? != acquire_offset
             || record[4] != 0
@@ -404,6 +491,49 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("invalid async for-of next value length"));
         }
         Ok(EncodedLoop { record, next_start })
+    }
+
+    /// A completed pattern owns no iterator or next-method edge.
+    pub(crate) fn continuation_pattern(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+        offset: u32,
+    ) -> Result<Option<EncodedLoop>, StoreError> {
+        if !self.script_profile().has_patterns() || index >= MAX_PENDING {
+            return Err(corrupt("invalid async pattern slot"));
+        }
+        let record = self.required_frame_record(
+            pattern_key(id, index),
+            FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
+        )?;
+        if let [offset_bytes @ .., 1] = record.as_slice() {
+            if offset_bytes.len() == 4 && u32_record(offset_bytes)? == offset {
+                return Ok(None);
+            }
+        }
+        Self::decode_open_iterator(record, offset).map(Some)
+    }
+
+    pub(crate) fn continuation_reference(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+        offset: u32,
+    ) -> Result<ReferenceBase, StoreError> {
+        if !self.script_profile().has_patterns() || index >= MAX_PENDING {
+            return Err(corrupt("invalid async binding reference slot"));
+        }
+        let record = self.required_frame_record(reference_key(id, index), 13)?;
+        if record.get(..4) != Some(offset.to_be_bytes().as_slice()) {
+            return Err(corrupt("invalid binding reference offset"));
+        }
+        match &record[4..] {
+            [0, bytes @ ..] => ObjectId::read(bytes).map(ReferenceBase::Scope),
+            [1] => Ok(ReferenceBase::Global),
+            [2] => Ok(ReferenceBase::Unresolvable),
+            _ => Err(corrupt("invalid binding reference record")),
+        }
     }
 
     pub(crate) fn continuation_iterator_value(
@@ -435,7 +565,11 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Change, StoreError> {
         let mut header = if matches!(
             self.group.checkpoint_format(),
-            EXCEPTION_FORMAT | BINDINGS_FORMAT | ITERATORS_FORMAT | MAP_ITERATION_FORMAT
+            EXCEPTION_FORMAT
+                | BINDINGS_FORMAT
+                | ITERATORS_FORMAT
+                | MAP_ITERATION_FORMAT
+                | BINDING_PATTERNS_FORMAT
         ) {
             require_continuation_id(id)?;
             self.read_continuation_header(id)?
@@ -646,6 +780,14 @@ fn pending_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-pending/", id, index)
 }
 
+fn pattern_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-binding-iterator/", id, index)
+}
+
+fn reference_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-binding-reference/", id, index)
+}
+
 fn for_of_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-for-of/", id, index)
 }
@@ -673,6 +815,8 @@ mod tests {
                 saved_completion_count: 2,
                 pending_count: None,
                 loop_count: 0,
+                pattern_count: 0,
+                reference_count: 0,
             },
             receiver: Value::Object(global),
             scopes: vec![Some(global), None],
@@ -681,6 +825,8 @@ mod tests {
             saved_completions: vec![Some(Value::Undefined), Some(Value::Object(global))],
             pending: vec![],
             loops: vec![],
+            patterns: vec![],
+            references: vec![],
         }
     }
 

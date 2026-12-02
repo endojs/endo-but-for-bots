@@ -125,18 +125,17 @@ million distinct mapped objects in fresh processes.
 Guest scripts look up numeric or object identity keys and stage an observable syscall.
 The checks count adapter reads, bytes, and SQLite statement work through publication.
 They detect enumeration and unrelated value reads.
-The [SQLite page probe](tests/support/README.md) counted 10 page acquisitions in the direct
-Map lookup and metadata statements at 1,024 numeric keys and 20 at one million.
-Other heap lookups also compared Map keys in SQLite's shared B-tree.
-Including those acquisitions, numeric hits took 81–83 visits at 1,024 and 118–124 at one
-million, exceeding the respective provisional ceilings of 48 and 84.
-Repeated point lookups over the full million instead incurred eight million acquisitions.
-Separate format 6 and format 7 fixtures with one million object keys each used 32 direct
-Map page acquisitions for a cold hit or miss. Including mixed comparisons, format 7 used
-273 acquisitions for a hit and 170 for a miss. These point lookups read no order records,
-index masks or unrelated object bodies.
-Accounting for repeated processing of retained pages and attributing remaining SQLite
-work are still needed to certify the full wake budget.
+The [SQLite page probe](tests/support/README.md) counts page acquisitions and attributes
+comparisons with Map keys throughout the cold delivery, including publication.
+On newly created stores, numeric hits used 10–11 acquisitions at 1,024 entries and 20–21
+at one million, within the respective provisional ceilings of 48 and 84.
+With one million object identity keys, format 7 used 59 acquisitions for a hit and
+53 for a miss. The hit read the selected object. Neither case read unrelated object
+bodies, order records or index masks.
+Historical databases reopen in their original shared-table layout. On that layout,
+format 7 used 273 acquisitions for the same hit and 170 for the miss.
+The repeated-lookup negative control took eight million acquisitions.
+Full attribution of WAL frames and repeated processing of retained pages remains open.
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
 before embedding this adapter.
 
@@ -185,6 +184,14 @@ a captured native method, and a suspended Map loop awaiting `Promise.all`.
 The next delivery clears the Map, reinserts the same object key, and resolves the Promise.
 Fresh Chrome processes and both transfer directions preserved key identity, cursor order,
 and the outbound batch. With 445 credits the delivery rolled back. With 446 it quiesced.
+The [format 8 fixture](browser/pattern-fixture.rs) suspends destructuring while a default
+waits on a Promise, with both open and exhausted iterators and selected binding references.
+The test tracks which bindings are initialized, which iterator method runs, and which
+outbound calls survive rollback. Native and Chrome spent exactly 4,954 credits to set up
+the fixture and 2,424 to settle it. Each one-credit-short attempt rolled back.
+Both transfer directions resumed from the original bytecode without recompiling.
+The [native checkpoint tests](tests/binding_pattern_restart.rs) also reject malformed
+private iterator, key and reference records.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

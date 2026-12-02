@@ -1,5 +1,7 @@
 //! Portable AOT compiler output, structural verification and persistent compartment grants.
 //! See spec/registries/script-wire.md.
+#[cfg(test)]
+mod binding_pattern_tests;
 mod flow;
 mod instructions;
 mod protected_flow;
@@ -8,13 +10,13 @@ mod protection;
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
 use crate::compiler::{
-    compile_script_for_profile, strict_binding_name, strict_reference_name, CompileError, Function,
-    Op, ScriptProgram,
+    compile_script_for_profile, strict_binding_name, strict_reference_name, BindingMode,
+    CompileError, FormalLayout, Function, Op, ScriptProgram,
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, PROMISE_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -30,6 +32,10 @@ const EXCEPTION_HEADER: [u8; 12] = [1, 0, 4, 0, 1, 0, 0, 0, 15, 0, 0, 0];
 const BINDINGS_HEADER: [u8; 12] = [1, 0, 5, 0, 1, 0, 0, 0, 31, 0, 0, 0];
 const ITERATORS_HEADER: [u8; 12] = [1, 0, 6, 0, 1, 0, 0, 0, 63, 0, 0, 0];
 const MAP_ITERATION_HEADER: [u8; 12] = [1, 0, 7, 0, 1, 0, 0, 0, 127, 0, 0, 0];
+const BINDING_PATTERNS_HEADER: [u8; 12] = [1, 0, 8, 0, 1, 0, 0, 0, 255, 0, 0, 0];
+const FORMALS_FLAG: u16 = 8;
+const EXPRESSIONS_FLAG: u16 = 16;
+const REST_FLAG: u16 = 32;
 const ASYNC_FLAG: u16 = 1;
 const SELF_FLAG: u16 = 2;
 const ARROW_FLAG: u16 = 4;
@@ -52,6 +58,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         BINDINGS_FORMAT => ScriptProfile::Bindings,
         ITERATORS_FORMAT => ScriptProfile::Iterators,
         MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
+        BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
 }
@@ -71,6 +78,9 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Bindings) => group.enable_bindings_format(),
         (ScriptProfile::Core, ScriptProfile::Iterators) => group.enable_iterators_format(),
         (ScriptProfile::Core, ScriptProfile::MapIteration) => group.enable_map_iteration_format(),
+        (ScriptProfile::Core, ScriptProfile::BindingPatterns) => {
+            group.enable_binding_patterns_format()
+        }
         _ => Err(incompatible_format()),
     }
 }
@@ -84,6 +94,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Bindings => &BINDINGS_HEADER,
         ScriptProfile::Iterators => &ITERATORS_HEADER,
         ScriptProfile::MapIteration => &MAP_ITERATION_HEADER,
+        ScriptProfile::BindingPatterns => &BINDING_PATTERNS_HEADER,
     }
 }
 
@@ -218,8 +229,9 @@ fn verify_body_bindings(
     is_async: bool,
     functions: &[Function],
     selected: &mut std::collections::BTreeSet<u32>,
+    body: usize,
 ) -> Result<(), WireError> {
-    let Some(Op::InstantiateBody(bindings, hoisted, vars)) = ops.first() else {
+    let Some(Op::InstantiateBody(bindings, hoisted, vars)) = ops.get(body) else {
         return Err(WireError::ControlFlow);
     };
     if bindings.len() + hoisted.len() + vars.len() > 1024 {
@@ -239,6 +251,7 @@ fn verify_body_bindings(
             return Err(WireError::Format);
         }
     }
+    let mut var_names = std::collections::BTreeSet::new();
     for (name, id) in hoisted {
         let function = id
             .checked_sub(1)
@@ -253,22 +266,34 @@ fn verify_body_bindings(
         {
             return Err(WireError::Format);
         }
+        var_names.insert(name);
     }
     for name in vars {
         if !strict(name) || !names.insert(name) {
             return Err(WireError::Format);
         }
+        var_names.insert(name);
     }
-    for op in &ops[1..] {
+    for (pc, op) in ops.iter().enumerate() {
         match op {
-            Op::InstantiateBody(..) => return Err(WireError::ControlFlow),
+            Op::InstantiateBody(..) if pc != body => return Err(WireError::ControlFlow),
+            Op::PatternResolve(BindingMode::Assign, name) if !var_names.contains(name) => {
+                // Var writes may resolve through an intervening scope, but every
+                // pattern assignment originates in this activation's var declarations.
+                return Err(WireError::ControlFlow);
+            }
             Op::ForOfHeadName(name) if !strict_reference_name(name, is_async) => {
                 return Err(WireError::Format);
             }
             Op::EnterScope(bindings) if bindings.iter().any(|binding| !strict(&binding.name)) => {
                 return Err(WireError::Format);
             }
-            Op::UpdateName(_, name) | Op::Store(name) | Op::Initialize(name) if !strict(name) => {
+            Op::UpdateName(_, name)
+            | Op::Store(name)
+            | Op::Initialize(name)
+            | Op::PatternResolve(_, name)
+                if !strict(name) =>
+            {
                 return Err(WireError::Format);
             }
             _ => {}
@@ -277,9 +302,31 @@ fn verify_body_bindings(
     Ok(())
 }
 
+fn validate_formals(layout: FormalLayout) -> Result<(), WireError> {
+    if layout.fixed > 1024 - usize::from(layout.has_rest) {
+        return Err(WireError::Bounds);
+    }
+    if layout.arity > layout.fixed {
+        return Err(WireError::Format);
+    }
+    Ok(())
+}
+
+fn body_index(ops: &[Op], formals: Option<FormalLayout>) -> Result<usize, WireError> {
+    if formals.is_some() {
+        let finish = ops
+            .iter()
+            .position(|op| matches!(op, Op::FinishFormals))
+            .ok_or(WireError::ControlFlow)?;
+        Ok(finish + 1)
+    } else {
+        Ok(0)
+    }
+}
+
 fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireError> {
-    let bodies = std::iter::once((&[][..], program.ops(), false, false, false, &[][..])).chain(
-        program.functions().iter().map(|f| {
+    let bodies = std::iter::once((&[][..], program.ops(), false, false, false, &[][..], None))
+        .chain(program.functions().iter().map(|f| {
             (
                 f.parameters.as_slice(),
                 f.ops.as_slice(),
@@ -287,9 +334,9 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                 f.has_self_binding,
                 f.is_arrow,
                 f.name.as_slice(),
+                f.formals,
             )
-        }),
-    );
+        }));
     let entries = 1 + program.functions().len();
     if entries > 1024 {
         return Err(WireError::Bounds);
@@ -297,17 +344,31 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     let mut keys = std::collections::BTreeSet::new();
     let mut op_total = 0;
     let mut selected = std::collections::BTreeSet::new();
-    for (index, (params, ops, is_async, has_self_binding, is_arrow, name)) in
+    for (index, (params, ops, is_async, has_self_binding, is_arrow, name, formals)) in
         bodies.clone().enumerate()
     {
         if params.len() > 1024 {
             return Err(WireError::Bounds);
         }
+        if let Some(layout) = formals {
+            if !program.profile().has_patterns() || index == 0 {
+                return Err(WireError::Incompatible);
+            }
+            validate_formals(layout)?;
+        }
         if program.profile().has_bindings() {
             if has_self_binding && (is_async || is_arrow || !valid_self_name(name)) {
                 return Err(WireError::Format);
             }
-            verify_body_bindings(ops, params, is_async, program.functions(), &mut selected)?;
+            let body = body_index(ops, formals)?;
+            verify_body_bindings(
+                ops,
+                params,
+                is_async,
+                program.functions(),
+                &mut selected,
+                body,
+            )?;
         }
         keys.extend(
             params
@@ -339,7 +400,9 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     count(&mut functions, entries);
     let mut code = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
-    for (index, (params, ops, is_async, has_self_binding, is_arrow, name)) in bodies.enumerate() {
+    for (index, (params, ops, is_async, has_self_binding, is_arrow, name, formals)) in
+        bodies.enumerate()
+    {
         if (is_async || !name.is_empty()) && !program.profile().has_async() {
             return Err(WireError::Incompatible);
         }
@@ -356,6 +419,9 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     index,
                     functions: entries - 1,
                     is_async,
+                    has_patterns: program.profile().has_patterns(),
+                    formals,
+                    parameters: params,
                 },
                 None,
                 &mut budget,
@@ -366,7 +432,8 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         };
         count(&mut functions, code.len());
         count(&mut functions, body.len());
-        functions.extend_from_slice(&(params.len() as u16).to_le_bytes());
+        let arity = formals.map_or(params.len(), |layout| layout.arity);
+        functions.extend_from_slice(&(arity as u16).to_le_bytes());
         let name = if name.is_empty() {
             0
         } else {
@@ -377,8 +444,17 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         functions.extend_from_slice(&[0; 2]);
         let flags = (u16::from(is_async) * ASYNC_FLAG)
             | (u16::from(has_self_binding) * SELF_FLAG)
-            | (u16::from(is_arrow) * ARROW_FLAG);
+            | (u16::from(is_arrow) * ARROW_FLAG)
+            | formals.map_or(0, |layout| {
+                FORMALS_FLAG
+                    | (u16::from(layout.contains_expression) * EXPRESSIONS_FLAG)
+                    | (u16::from(layout.has_rest) * REST_FLAG)
+            });
         functions.extend_from_slice(&flags.to_le_bytes());
+        if let Some(layout) = formals {
+            count(&mut functions, layout.fixed);
+            count(&mut functions, params.len());
+        }
         for p in params {
             functions.extend_from_slice(
                 &indexes[&instructions::text_key(p.encode_utf16())].to_le_bytes(),
@@ -427,6 +503,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
         header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
         header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
+        header if header == BINDING_PATTERNS_HEADER => ScriptProfile::BindingPatterns,
         _ => return Err(WireError::Incompatible),
     };
     let body = r.u32()? as usize;
@@ -486,7 +563,9 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             return Err(WireError::Format);
         }
         let flags = f.u16()?;
-        let allowed_flags = if profile.has_bindings() {
+        let allowed_flags = if profile.has_patterns() {
+            ASYNC_FLAG | SELF_FLAG | ARROW_FLAG | FORMALS_FLAG | EXPRESSIONS_FLAG | REST_FLAG
+        } else if profile.has_bindings() {
             ASYNC_FLAG | SELF_FLAG | ARROW_FLAG
         } else {
             ASYNC_FLAG
@@ -500,9 +579,28 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if has_self_binding && (is_async || is_arrow || !valid_self_name(&name)) {
             return Err(WireError::Format);
         }
+        let (formals, parameter_count) = if flags & FORMALS_FLAG != 0 {
+            let layout = FormalLayout {
+                arity,
+                fixed: f.u32()? as usize,
+                has_rest: flags & REST_FLAG != 0,
+                contains_expression: flags & EXPRESSIONS_FLAG != 0,
+            };
+            validate_formals(layout)?;
+            let count = f.u32()? as usize;
+            if count > 1024 {
+                return Err(WireError::Bounds);
+            }
+            (Some(layout), count)
+        } else {
+            if flags & (REST_FLAG | EXPRESSIONS_FLAG) != 0 {
+                return Err(WireError::Format);
+            }
+            (None, arity)
+        };
         let mut parameters = Vec::new();
         let mut names = std::collections::BTreeSet::new();
-        for _ in 0..arity {
+        for _ in 0..parameter_count {
             let key = table.get(f.u32()? as usize).ok_or(WireError::Format)?;
             let name = instructions::read_name(key, &mut remaining)?;
             if !names.insert(name.clone()) {
@@ -523,6 +621,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             has_self_binding,
             is_arrow,
             name,
+            formals,
             protected,
         ));
         offset = end;
@@ -544,7 +643,17 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     let mut budget = protected_flow::MAX_STATES;
     for (
         index,
-        (range, parameters, depth, is_async, has_self_binding, is_arrow, name, wire_tables),
+        (
+            range,
+            parameters,
+            depth,
+            is_async,
+            has_self_binding,
+            is_arrow,
+            name,
+            formals,
+            wire_tables,
+        ),
     ) in ranges.into_iter().enumerate()
     {
         let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
@@ -553,7 +662,13 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             return Err(WireError::Bounds);
         }
         let (actual_depth, sites) = if profile.has_protected() {
-            let mut tables = wire_tables.decode(&offsets, &table, &mut remaining, is_async)?;
+            let mut tables = wire_tables.decode(
+                &offsets,
+                &table,
+                &mut remaining,
+                is_async,
+                profile.has_patterns(),
+            )?;
             let verified = protected_flow::verify(
                 &ops,
                 &tables.regions,
@@ -562,6 +677,9 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                     index,
                     functions: entries - 1,
                     is_async,
+                    has_patterns: profile.has_patterns(),
+                    formals,
+                    parameters: &parameters,
                 },
                 Some(&offsets),
                 &mut budget,
@@ -585,6 +703,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             functions.push(Function {
                 name,
                 parameters,
+                formals,
                 ops,
                 is_async,
                 has_self_binding,
@@ -592,8 +711,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             });
         }
     }
-    let program =
-        ScriptProgram::from_verified_parts(script, functions, profile, suspensions, protected);
+    let program = ScriptProgram::from_parts(script, functions, profile, suspensions, protected);
     if encode(&program, source)? != bytes {
         return Err(WireError::Noncanonical);
     }
