@@ -201,3 +201,165 @@ The baseline shard replay added the generated IDs to a temporary copy of the cur
 selector. The stable full report predates that shard entry.
 Repeat the candidate comparison with the immediate predecessor and identical selector
 bytes for both runs.
+
+## Frozen native results
+
+Profile 32's official native qualification remains blocked by the original Test262
+harness and unsupported language or intrinsic dependencies.
+The release adapter was built from frozen source
+`1e47a108579f8adee82a94948711145815cc3f3a` with the locked Cargo dependencies.
+The baseline uses the historical profile 31 release adapter from the
+[Uint8Array iterator qualification](uint8array-iteration-test262.md#frozen-native-results).
+Both ran on Darwin ARM64 with Node 22.23.4 and the same runner, selector, case
+inventory and pinned corpus bytes.
+Each case had a 5,000 ms timeout.
+The runner verified the corpus tree before execution.
+
+### Full official inventory
+
+| Profile | Attempted | Passed | Harness error | Unimplemented | Failed | Timed out |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 31 | 38,163 | 589 | 21,173 | 16,401 | 0 | 0 |
+| 32 | 38,163 | 945 | 23,369 | 13,849 | 0 | 0 |
+
+All 103,719 matched inventory rows agree with the historical report when replayed
+with the profile 31 binary.
+The frozen profile 32 binary run explicitly as profile 31 also produces those same
+103,719 rows.
+The selection, 64,942 exclusions and 614 unclassified records remain identical
+across profiles.
+Each official shard result matches its corresponding full row, including outcome,
+phase, type, detail and adapter reply.
+Both full runs, both official shards, both diagnostics and the profile 31 replay on
+the new binary exited with status 1.
+
+All 2,552 official changes start from an unimplemented row.
+The 356 new passes certify the expected parse SyntaxError with no harness evaluation.
+The other 2,196 newly compiled bodies still fail at runtime in the original
+`sta.js` after evaluating `assert.js`.
+The 44 source-limit and two artifact-limit harness errors are identical in both
+profiles.
+The [results ledger](base-classes-test262-results.tsv) includes the exact official
+and diagnostic replies for all 2,466 shard IDs, all 104 changed full-run IDs outside
+the shard and 26 deferred-field controls.
+
+| Outside-shard transition from unimplemented | Count | Cause |
+| --- | ---: | --- |
+| Passed | 20 | Parse SyntaxError for invalid field grammar, including same-line field separation and escaped modifier forms without a line break. |
+| Passed | 12 | Parse SyntaxError for two invalid class names and ten illegal class declarations in single-statement positions. |
+| Harness error | 45 | A test body with a class now compiles, then stops in the original `sta.js`. These include Array, Iterator, Promise, Set, super and staging fixtures. |
+| Harness error | 2 | A global lexical-declaration fixture with a class now compiles, then stops in the original `sta.js`. Its multi-Script dependency is still recorded. |
+| Harness error | 25 | The profile 32 parser also admits logical assignment to identifiers, used by class name inference. These test bodies then stop in the original `sta.js`. |
+
+The 26 deferred-field controls are valid public-field bodies with escaped
+`get`, `set` or `static` followed by a line break.
+They span both class roots and include line breaks before comments, computed
+elements, fields, methods and generators.
+An exploratory pre-freeze adapter mistakenly reported parse SyntaxError for each
+of these positive cases.
+The frozen profile 32 adapter returns unimplemented for all 26, including in a
+direct parse-only request, matching their official profile 31 outcome.
+
+### Official class shard and own-method diagnostic
+
+| Run | Profile | Passed | Harness error | Unimplemented | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Official class shard | 31 | 0 | 0 | 2,466 | 0 |
+| Official class shard | 32 | 324 | 2,124 | 18 | 0 |
+| Own-method diagnostic | 31 | 0 | 0 | 2,466 | 0 |
+| Own-method diagnostic | 32 | 2,318 | 77 | 36 | 35 |
+
+All 324 official shard passes certify parse-phase SyntaxError with zero harness scripts
+evaluated.
+All 2,124 official class shard harness errors have the same first failure.
+The adapter compiles the body, evaluates the original `assert.js`, then reports
+runtime TypeError in the original `sta.js` script at index 1.
+Its assignment to `Test262Error.prototype.toString` encounters the inherited frozen
+property.
+The 18 unimplemented bodies stop before harness execution.
+
+The own-method diagnostic preserves every upstream case body and additional include.
+It replaces the inherited assignment in `sta.js` with a definition of an own property.
+This permits 1,993 ordinary completions and the expected runtime ReferenceError
+in `test/language/statements/switch/scope-lex-class.js#strict`.
+The 1,993 ordinary completions include 52 async cases that signaled completion.
+The other 324 diagnostic passes are the same parse negatives.
+
+| Remaining diagnostic disposition | Count | First failure |
+| --- | ---: | --- |
+| Unimplemented body compilation | 18 | Three destructuring assignment defaults, three for-of assignment defaults, nine for-await-of cases, and three bodies with RegExp literals. |
+| Unimplemented helper compilation | 18 | Seventeen includes of `nativeFunctionMatcher.js` and one of `deepEqual.js` contain RegExp literals. Standalone parse-only requests return unimplemented for both helpers. |
+| Harness runtime ReferenceError | 77 | The additional `propertyHelper.js` include reads the absent `Function` global during initialization. The adapter confirms two completed scripts and reports the failure at index 2. |
+| Body runtime TypeError | 32 | The case attempts to delete or replace the frozen `Array.prototype[Symbol.iterator]`. |
+| Body runtime ReferenceError | 2 | `class/definition/basics.js` and `sm/class/staticMethods.js` read the absent `Function` global. |
+| Body runtime TypeError | 1 | `sm/class/methodsPrototype.js` reads the absent legacy `__proto__` accessor before an own-property descriptor lookup. |
+
+The direct control report includes an ordinary function that constructs successfully,
+an ordinary method that rejects construction, and a class method that rejects
+construction.
+It checks parse-phase duplicate constructors, base SuperCall and named static
+`prototype`, then checks runtime TypeError for computed static `prototype` and
+runtime ReferenceError for a computed key that reads the class name in its TDZ.
+Calling a class with an implicit constructor throws TypeError, and the explicit
+constructor control checks that neither its body nor its default parameter runs.
+The direct adapter controls use warm compartments.
+The repository's native class and SQLite gate independently exercises cold restore and
+continuation.
+
+### Replay
+
+The reports, adapter build log, comparison program and direct controls are in
+`/private/tmp/pigiron-classes32-native-final.ycBZleD5`.
+The frozen source and native release adapter are in
+`/private/tmp/pigiron-class32-final.l4_3s543`.
+Both use the corpus from the historical profile 31 qualification.
+Build the profile 32 adapter in the frozen source root with
+`cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --offline --locked`.
+
+```sh
+run=/private/tmp/pigiron-classes32-native-final.ycBZleD5
+frozen=/private/tmp/pigiron-class32-final.l4_3s543
+baseline=/private/tmp/pigiron-uint8iter31-final.E7jBWI7y
+corpus="$baseline/test262-380d42b73e4b386bdd4364655ca130b03c3ba735"
+registry="$frozen/source/rust/pigiron/spec/registries"
+runner="$frozen/source/rust/pigiron/conformance/test262.mjs"
+replay=$(mktemp -d)
+
+cp "$run/replay.sh" "$run/deferred-field-control-ids.txt" "$replay/"
+for profile in 31 32; do
+  bash "$replay/replay.sh" "$frozen/source" "$corpus" "$baseline/pigiron-test262" \
+    "$frozen/pigiron-test262" "$profile"
+done
+node "$runner" --target native --corpus "$corpus" --engine "$frozen/pigiron-test262" \
+  --script-profile 31 --report "$replay/retained-31.json" || test "$?" -eq 1
+python3 "$run/controls.py" "$replay" "$corpus" \
+  "$baseline/pigiron-test262" "$frozen/pigiron-test262"
+python3 "$run/compare.py" "$replay" "$registry/base-classes-test262-cases.tsv" \
+  "$baseline/full-31.json" "$replay/base-classes-test262-results.tsv"
+```
+
+The selector SHA-256 covers the runner and selector profile bytes concatenated in
+that order.
+The runner checks the separate digest of the class shard's IDs before either
+shard run.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Combined selector | `326c31056b2b7c16d1551bf2c3d93e29183b9e134f5b0fa26b98bdf4eb09b63a` |
+| Runner | `89fa976400f48b0088b4850141680a2022167d31c62be394493dc7bb492d571b` |
+| Selector profile | `a9933c571ba915b668cbe024c6ac3528358d52f6a2f95cf40247d1bfedb92470` |
+| Original class case inventory | `0ecdf4093365d1419cde4e694505c8bacdb53fed6745f1a4a6d0af88c8b69162` |
+| Historical profile 31 release adapter | `9fc1b167aa4e0802540e51d7db1f05fe972e7578669bea256a547b417b98cc57` |
+| Frozen profile 32 release adapter | `36f9bf75a5a4ec2ab2a1d936d2f10812b43feaee018349da084be835367ccfe9` |
+| Shared manifest crate source (v15) | `fb9e6957768cdfe0655c8d198c952579f017616c22d0453ba539b9fb5e140b51` |
+| Historical `full-31.json` | `0aa3e7881204a185d668db4ce3afc02320a05861ff09218299cbf6cc1d37a637` |
+| Replayed `full-31.json` | `6754cb7a7677b2aa66e122a9ad3c1b7153620b6c4f5ee1529c076b45d9afe2ea` |
+| Profile 31 replay on profile 32 adapter | `4579cf2e6a26797c1db65b69eed714fe5bc14b842f35dfc442087e0fac86e547` |
+| `full-32.json` | `cbfae72286e971adce23e9004d1936827af207324c80a9e8ec9a250130e1bca3` |
+| `shard-31.json` | `9ee876418468d379e0ef6d4397e03fed0dfe5da3c7f7b028f299970d6a2e6f67` |
+| `shard-32.json` | `b6ac97901687c22a73ac217ca0617d3ca701dbfe82924fd593b82918f5bf0552` |
+| `diagnostic-31.json` | `289c84f6a07c32c3a187b1f2cacf0a2d58715ae3360e927556748eaee6387bc5` |
+| `diagnostic-32.json` | `b7503d19cbb11e1d3d17799abed1cdde59f0a92853d4a3c45af05d1eb5d0950f` |
+| `controls.json` | `a9e3d84b2b4989577bd5a24e81e393daee30a326955bd66f06af7c6668e58ec8` |
+| Deferred-field control IDs | `4058a5e988909ddbde3c7200d7a1087d755d9b66b3a0020e23b8c0ae8b5f7139` |
+| Results ledger | `1da33bcedb5304d88cc7aa97cbdb2ebf2f6a579eedf3f60f0e4863e54b95652c` |

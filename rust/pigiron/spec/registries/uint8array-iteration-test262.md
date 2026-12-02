@@ -214,6 +214,20 @@ view at byte offset 4,095 of a 4,097-byte backing.
 It observes live writes through an alias on both sides of the page boundary, ignores
 the throwing ordinary `length` getter, and exhausts normally in both profiles.
 
+### Native Rust suite and checkpoint handoff
+
+The all-features native Rust suite at `89657f49c` completed with 678 passed, zero
+failed and 16 ignored. It includes cold SQLite iterator checks and the million-entry
+object-key Map lookup. The Cargo log SHA-256 is
+`db117037e828be07b40ef908f123ea3ca88c0923cef6b2c17a9d2d579e14d3ce`.
+In a separate native SQLite handoff, the pending iterator settled at 130 credits,
+rolled back at 129, and used 187 credits for the later verification. A retained
+consumer reply consumed 1,202 credits. The native control SHA-256 is
+`a0706894ffd8ed26f1b6407fdc518da62a6316d80b88b91a2eb6df5c2d9b4811`.
+After the native suite passed, Chrome 158.0.8127.37 and SQLite exchanged the ordinary
+and consumer checkpoints in both directions. The same outputs, fuel and stored
+revision were observed on both targets.
+
 ### Replay
 
 The reports, read-only binary, source snapshot, file digest list, comparison script and
