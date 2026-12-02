@@ -27,12 +27,15 @@ fn harness_error(detail: impl std::fmt::Display) -> Value {
 }
 
 fn compile(source: &str) -> Result<CompiledArtifact, Value> {
+    let early_error =
+        || json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
     compile_artifact_for_profile(source, PROFILE).map_err(|error| match error {
+        ProgramError::Compile(CompileError::ArrowSyntax) => early_error(),
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
-            // The lowering parser can reject grammar beyond its slice. Only the
-            // strict-delete classifier establishes an ECMAScript early error here.
+            // General lowering failures include unsupported grammar. The strict-delete
+            // classifier can establish an early error independently of the lowering.
             if classify_script(source) == ParseStatus::SyntaxError {
-                json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0})
+                early_error()
             } else {
                 json!({"status":"unimplemented"})
             }
@@ -377,6 +380,30 @@ mod tests {
                 "harness":harness,"source":"const { x } = { x: 1 };","negativePhase":"parse"
             })),
             Err(json!({"status":"unimplemented"}))
+        );
+    }
+
+    #[test]
+    fn arrow_early_errors_require_a_recognized_arrow_head() {
+        for source in ["(x, x) => x;", "async (eval) => 1;"] {
+            assert_eq!(
+                run(
+                    &json!({"harness":["mustNotExecute()"],"source":source,"negativePhase":"parse"})
+                ),
+                Err(
+                    json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0})
+                )
+            );
+        }
+        for source in ["(x = 2) => x;", "({x}) => x;"] {
+            assert_eq!(
+                run(&json!({"harness":[],"source":source,"negativePhase":"parse"})),
+                Err(json!({"status":"unimplemented"}))
+            );
+        }
+        assert_eq!(
+            run(&json!({"harness":[],"source":"async(x, x);","negativePhase":"parse"})),
+            Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0}))
         );
     }
 

@@ -21,7 +21,7 @@ use super::{
     compartment_global, invalid_code,
     promises::promise_object,
     protected::{pending_signature, with_scope_prefix, ProtectedFrame},
-    scoped_key, Frame, Stop, Vm, VmResult,
+    read_point, scoped_key, Frame, Stop, Vm, VmResult,
 };
 
 #[derive(Clone, Copy)]
@@ -316,6 +316,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         let receiver = self.heap.continuation_receiver(id)?;
         self.check_restored_value(Some(&receiver))?;
+        if function.is_arrow {
+            let captured = self.read_arrow_this(header.callee)?;
+            let matches = match (&receiver, &captured) {
+                (Value::String(left), Value::String(right)) => {
+                    self.charge_units(left.len().min(right.len()))?;
+                    left == right
+                }
+                (Value::Number(left), Value::Number(right)) => {
+                    pigiron_object_descriptors::same_number(*left, *right)
+                }
+                _ => receiver == captured,
+            };
+            if !matches {
+                return Err(invalid_code("continuation arrow receiver mismatch"));
+            }
+        }
         let mut scopes = Vec::with_capacity(header.scope_count as usize);
         let mut scope_identities = BTreeSet::new();
         for scope_index in 0..header.scope_count {
@@ -338,7 +354,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 for name in &function.parameters {
                     self.check_scope_binding(scope, name, true, true)?;
                 }
-                self.check_scope_binding(scope, "arguments", true, true)?;
+                if function.is_arrow {
+                    self.charge(1)?;
+                    // A presence check needs no cell payload.
+                    if read_point(self.heap.group(), scoped_key(scope, "arguments"), 0)?.is_some() {
+                        return Err(invalid_code("unexpected continuation arrow arguments cell"));
+                    }
+                } else {
+                    self.check_scope_binding(scope, "arguments", true, true)?;
+                }
                 if let Some(Op::InstantiateBody(_, functions, vars)) = function.ops.first() {
                     let parameters: BTreeSet<_> = function.parameters.iter().collect();
                     for name in functions.iter().map(|(name, _)| name).chain(vars) {
@@ -488,7 +512,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    fn check_value_reference(&mut self, value: &Value) -> VmResult<()> {
+    pub(super) fn check_value_reference(&mut self, value: &Value) -> VmResult<()> {
         match value {
             Value::Object(id) => {
                 self.checked_kind(*id)?;

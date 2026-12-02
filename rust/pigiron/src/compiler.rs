@@ -57,6 +57,8 @@ impl ScriptProfile {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CompileError {
     Syntax,
+    /// A syntax error proved by the recognized arrow production.
+    ArrowSyntax,
     Unsupported,
     SourceLimit,
 }
@@ -165,6 +167,8 @@ pub struct Function {
     pub name: Vec<u16>,
     pub parameters: Vec<String>,
     pub is_async: bool,
+    /// Whether calls use the lexical receiver and omit an implicit arguments binding.
+    pub is_arrow: bool,
     /// Whether the name creates an immutable binding in the closure's capture.
     pub has_self_binding: bool,
     pub ops: Vec<Op>,

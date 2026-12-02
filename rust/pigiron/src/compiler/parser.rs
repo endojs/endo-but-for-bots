@@ -6,9 +6,9 @@ use std::{
 use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 
 use super::{
-    lexer::{Lexeme, Token},
+    lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding,
-    CompileError::{self, SourceLimit, Syntax, Unsupported},
+    CompileError::{self, ArrowSyntax, SourceLimit, Syntax, Unsupported},
     Destination, Function, Op, Protection, Region, ScriptProfile, TransferKind, Unary, UpdateMode,
 };
 
@@ -71,7 +71,20 @@ enum Scope<'a> {
     Script,
     Block,
     Catch(&'a str),
-    Function(&'a BTreeSet<String>),
+    Function(&'a BTreeSet<String>, FunctionKind),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FunctionKind {
+    Ordinary,
+    Arrow,
+    NonSimpleArrow,
+}
+
+impl FunctionKind {
+    fn is_arrow(self) -> bool {
+        self != Self::Ordinary
+    }
 }
 
 #[derive(Default)]
@@ -109,12 +122,15 @@ struct ProtectionLowering {
 
 pub(super) struct Parser {
     tokens: Vec<Lexeme>,
+    closing_parens: Vec<Option<usize>>,
     profile: ScriptProfile,
     offset: usize,
     nesting: usize,
     ops: Vec<Op>,
     functions: Vec<Function>,
     function_depth: usize,
+    new_target_allowed: bool,
+    formal_await_forbidden: bool,
     await_allowed: bool,
     in_allowed: bool,
     vars: Vec<String>,
@@ -127,14 +143,32 @@ pub(super) struct Parser {
 
 impl Parser {
     pub fn new(tokens: Vec<Lexeme>, profile: ScriptProfile) -> Self {
+        let mut closing_parens = vec![None; tokens.len()];
+        if profile.has_bindings() {
+            let mut open = Vec::new();
+            for (index, lexeme) in tokens.iter().enumerate() {
+                match lexeme.token {
+                    Token::Punct("(") => open.push(index),
+                    Token::Punct(")") => {
+                        if let Some(start) = open.pop() {
+                            closing_parens[start] = Some(index);
+                        }
+                    }
+                    _ => (),
+                }
+            }
+        }
         Self {
             tokens,
+            closing_parens,
             profile,
             offset: 0,
             nesting: 0,
             ops: Vec::new(),
             functions: Vec::new(),
             function_depth: 0,
+            new_target_allowed: false,
+            formal_await_forbidden: false,
             await_allowed: false,
             in_allowed: true,
             vars: Vec::new(),
@@ -236,9 +270,9 @@ impl Parser {
         if !declarations.lexicals.is_disjoint(&declarations.functions) {
             return Err(Syntax);
         }
-        if let Scope::Function(parameters) = scope {
+        if let Scope::Function(parameters, kind) = scope {
             if !parameters.is_disjoint(&declarations.lexicals) {
-                return Err(Syntax);
+                return Err(if kind.is_arrow() { ArrowSyntax } else { Syntax });
             }
             if !self.profile.has_bindings() && !parameters.is_disjoint(&declarations.functions) {
                 return Err(Unsupported);
@@ -253,7 +287,7 @@ impl Parser {
         }
         self.check_var_conflicts(&declarations, var_start)?;
         self.set_scope_bindings(enter_at, declarations.bindings);
-        if self.profile.has_bindings() && matches!(scope, Scope::Script | Scope::Function(_)) {
+        if self.profile.has_bindings() && matches!(scope, Scope::Script | Scope::Function(..)) {
             let mut seen = declarations.functions;
             let vars = self
                 .vars
@@ -274,7 +308,7 @@ impl Parser {
             Scope::Script => (),
             _ => self.expect("}")?,
         }
-        self.leave_scope(!matches!(scope, Scope::Script | Scope::Function(_)) && reachable);
+        self.leave_scope(!matches!(scope, Scope::Script | Scope::Function(..)) && reachable);
         Ok(reachable)
     }
 
@@ -285,12 +319,14 @@ impl Parser {
         declarations: &mut ListDeclarations,
         in_clause: bool,
     ) -> Parsed<bool> {
+        let mut directives = matches!(scope, Scope::Function(_, FunctionKind::NonSimpleArrow));
         let mut reachable = true;
         while !(matches!(self.token(), Token::End)
             || self.is("}")
             || in_clause && (self.is("case") || self.is("default")))
         {
             let start = self.ops.len();
+            let first_token = self.offset;
             let falls_through = if self.is("let") || self.is("const") {
                 self.declarations(&mut declarations.bindings, &mut declarations.lexicals)?;
                 self.semicolon()?;
@@ -306,7 +342,7 @@ impl Parser {
                     return Err(Syntax);
                 }
                 let body_function = self.profile.has_bindings()
-                    && matches!(scope, Scope::Script | Scope::Function(_));
+                    && matches!(scope, Scope::Script | Scope::Function(..));
                 if !declarations.functions.insert(name.clone()) && !body_function {
                     return Err(if matches!(scope, Scope::Block | Scope::Catch(_)) {
                         Syntax
@@ -334,6 +370,22 @@ impl Parser {
             } else {
                 self.nested(Self::statement)?
             };
+            if directives {
+                let statement_end = self.offset;
+                // Consumed lexemes no longer hold their tokens. A directive has
+                // exactly one expression token, optionally followed by a semicolon.
+                let directive = self.tokens[first_token].directive_token;
+                directives = matches!(
+                    directive,
+                    DirectiveToken::String | DirectiveToken::UseStrict
+                ) && (statement_end == first_token + 1
+                    || statement_end == first_token + 2
+                        && self.tokens[first_token + 1].directive_token
+                            == DirectiveToken::Semicolon);
+                if directives && directive == DirectiveToken::UseStrict {
+                    return Err(ArrowSyntax);
+                }
+            }
             if !reachable && !self.protected_profile() {
                 self.ops.truncate(start);
             }
@@ -806,18 +858,8 @@ impl Parser {
     }
 
     fn function(&mut self, is_async: bool) -> Parsed<u32> {
-        let index = self.functions.len();
-        self.tables.push(Protection::default());
-        self.functions.push(Function {
-            name: Vec::new(),
-            parameters: Vec::new(),
-            ops: Vec::new(),
-            is_async,
-            has_self_binding: false,
-        });
-        let enclosing_in = mem::replace(&mut self.in_allowed, true);
-        let enclosing_vars = mem::take(&mut self.vars);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
+        let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
         self.expect("(")?;
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
@@ -835,15 +877,52 @@ impl Parser {
                 break;
             }
         }
+        self.await_allowed = enclosing_await;
+        self.formal_await_forbidden = enclosing_formal_await;
         self.expect("{")?;
+        self.function_body(parameters, names, is_async, FunctionKind::Ordinary, false)
+    }
+
+    fn function_body(
+        &mut self,
+        parameters: Vec<String>,
+        names: BTreeSet<String>,
+        is_async: bool,
+        kind: FunctionKind,
+        concise: bool,
+    ) -> Parsed<u32> {
+        let is_arrow = kind.is_arrow();
+        let index = self.functions.len();
+        self.tables.push(Protection::default());
+        self.functions.push(Function {
+            name: Vec::new(),
+            parameters: Vec::new(),
+            ops: Vec::new(),
+            is_async,
+            is_arrow,
+            has_self_binding: false,
+        });
+        let enclosing_in = self.in_allowed;
+        self.in_allowed = !concise || enclosing_in;
+        let enclosing_vars = mem::take(&mut self.vars);
+        let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
+        let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
+        let enclosing_new_target = self.new_target_allowed;
+        self.new_target_allowed |= !is_arrow;
         let enclosing_ops = mem::take(&mut self.ops);
         let enclosing_protected = mem::take(&mut self.protected);
         let enclosing_loop_depth = mem::take(&mut self.loop_depth);
         let enclosing_block_depth = mem::take(&mut self.block_depth);
         let enclosing_break_depth = self.break_depth.take();
         self.function_depth += 1;
-        let reachable = self.statement_list(Scope::Function(&names));
+        let reachable = if concise {
+            self.concise_arrow_body()
+        } else {
+            self.statement_list(Scope::Function(&names, kind))
+        };
         self.function_depth -= 1;
+        self.new_target_allowed = enclosing_new_target;
+        self.formal_await_forbidden = enclosing_formal_await;
         self.await_allowed = enclosing_await;
         self.in_allowed = enclosing_in;
         self.vars = enclosing_vars;
@@ -851,7 +930,7 @@ impl Parser {
         self.block_depth = enclosing_block_depth;
         self.break_depth = enclosing_break_depth;
         let reachable = reachable?;
-        if reachable || self.protected_profile() {
+        if !concise && (reachable || self.protected_profile()) {
             self.ops.push(Op::Undefined);
             self.ops.push(Op::ReturnFunction);
         }
@@ -862,9 +941,23 @@ impl Parser {
             parameters,
             ops: mem::replace(&mut self.ops, enclosing_ops),
             is_async,
+            is_arrow,
             has_self_binding: false,
         };
         Ok(index as u32 + 1)
+    }
+
+    fn concise_arrow_body(&mut self) -> Parsed<bool> {
+        let enter_at = self.enter_scope(Vec::new());
+        let Op::EnterScope(bindings) = &mut self.ops[enter_at] else {
+            unreachable!()
+        };
+        self.ops[enter_at] = Op::InstantiateBody(mem::take(bindings), Vec::new(), Vec::new());
+        let expression = self.expression(2)?;
+        self.lower(expression);
+        self.ops.push(Op::ReturnFunction);
+        self.leave_scope(false);
+        Ok(false)
     }
 
     fn name_function(&mut self, index: u32, name: impl Iterator<Item = u16>) {
@@ -1178,20 +1271,195 @@ impl Parser {
         Expr::new(Form::Update(mode, Box::new(target)), depth)
     }
 
-    fn pratt(&mut self, minimum: u8) -> Parsed<Expr> {
-        let prefix_update = self.is("++") || self.is("--");
-        let left = self.prefix()?;
-        let mut left = if prefix_update {
-            left
-        } else {
-            self.suffix(left, true)?
+    /// Use the arrow token to resolve the cover grammar before consuming a head.
+    /// Parenthesized expressions and async calls without that token stay on the
+    /// ordinary expression path.
+    fn arrow_head(&self) -> Parsed<Option<bool>> {
+        let followed_by_arrow = |start: usize| {
+            let end = match self.tokens.get(start)?.token {
+                Token::Name(..) => start,
+                Token::Punct("(") => self.closing_parens[start]?,
+                _ => return None,
+            };
+            self.tokens
+                .get(end + 1)
+                .filter(|token| matches!(token.token, Token::Punct("=>")))
         };
-        if self.profile.has_bindings() && !self.tokens[self.offset].line_break {
-            if self.eat("++") {
-                left = self.update_expression(UpdateMode::PostfixIncrement, left)?;
-            } else if self.eat("--") {
-                left = self.update_expression(UpdateMode::PostfixDecrement, left)?;
+        if let Some(arrow) = followed_by_arrow(self.offset) {
+            if arrow.line_break {
+                return Err(Syntax);
             }
+            return Ok(Some(false));
+        }
+        if self.is("async") {
+            let start = self.offset + 1;
+            let parameters = &self.tokens[start];
+            if let Some(arrow) = followed_by_arrow(start) {
+                if parameters.line_break {
+                    // A bare identifier can start a separate arrow after ASI.
+                    // Parentheses would continue the original expression as a call.
+                    if matches!(parameters.token, Token::Punct("(")) {
+                        return Err(Syntax);
+                    }
+                } else if arrow.line_break {
+                    return Err(Syntax);
+                } else {
+                    return Ok(Some(true));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn arrow(&mut self, is_async: bool) -> Parsed<Expr> {
+        if is_async {
+            self.expect("async")?;
+        }
+        let enclosing_await = self.await_allowed;
+        let enclosing_formal_await = self.formal_await_forbidden;
+        self.await_allowed |= is_async;
+        self.formal_await_forbidden |= self.await_allowed;
+        let mut parameters = Vec::new();
+        let mut names = BTreeSet::new();
+        let mut simple = true;
+        if self.eat("(") {
+            while !self.eat(")") {
+                let rest = self.eat("...");
+                simple &= !rest && !matches!(self.token(), Token::Punct("{" | "["));
+                self.formal_binding(&mut parameters, &mut names)?;
+                if rest {
+                    self.expect(")")?;
+                    break;
+                }
+                if self.eat("=") {
+                    simple = false;
+                    self.expression_with_in(2)?;
+                }
+                if !self.eat(",") {
+                    self.expect(")")?;
+                    break;
+                }
+            }
+        } else {
+            self.formal_identifier(&mut parameters, &mut names)?;
+        }
+        self.expect("=>")?;
+        self.await_allowed = enclosing_await;
+        self.formal_await_forbidden = enclosing_formal_await;
+        let concise = !self.eat("{");
+        let kind = if simple {
+            FunctionKind::Arrow
+        } else {
+            FunctionKind::NonSimpleArrow
+        };
+        let index =
+            self.nested(|parser| parser.function_body(parameters, names, is_async, kind, concise))?;
+        if !simple {
+            return Err(Unsupported);
+        }
+        Expr::new(Form::Literal(Op::MakeFunction(index)), 0)
+    }
+
+    fn formal_identifier(
+        &mut self,
+        parameters: &mut Vec<String>,
+        names: &mut BTreeSet<String>,
+    ) -> Parsed<()> {
+        let Token::Name(name, _) = self.next() else {
+            return Err(Syntax);
+        };
+        if !strict_binding_name(&name, self.await_allowed) || !names.insert(name.clone()) {
+            return Err(ArrowSyntax);
+        }
+        parameters.push(name);
+        Ok(())
+    }
+
+    // Check the shape and early binding errors of unsupported non-simple heads.
+    fn formal_binding(
+        &mut self,
+        parameters: &mut Vec<String>,
+        names: &mut BTreeSet<String>,
+    ) -> Parsed<()> {
+        let object = self.eat("{");
+        if !object && !self.eat("[") {
+            return self.formal_identifier(parameters, names);
+        }
+        let end = if object { "}" } else { "]" };
+        while !self.eat(end) {
+            if !object && self.eat(",") {
+                continue;
+            }
+            let rest = self.eat("...");
+            if object && !rest {
+                match self.token() {
+                    Token::Name(..)
+                        if !matches!(self.tokens[self.offset + 1].token, Token::Punct(":")) =>
+                    {
+                        self.formal_identifier(parameters, names)?
+                    }
+                    Token::Name(..) | Token::String(..) | Token::Number(..) | Token::Punct("[") => {
+                        if self.eat("[") {
+                            self.expression_with_in(2)?;
+                            self.expect("]")?;
+                        } else {
+                            self.next();
+                        }
+                        self.expect(":")?;
+                        self.nested(|parser| parser.formal_binding(parameters, names))?;
+                    }
+                    _ => return Err(Syntax),
+                }
+            } else if object {
+                self.formal_identifier(parameters, names)?;
+            } else {
+                self.nested(|parser| parser.formal_binding(parameters, names))?;
+            }
+            if rest {
+                return self.expect(end);
+            }
+            if self.eat("=") {
+                self.expression_with_in(2)?;
+            }
+            if !self.eat(",") {
+                return self.expect(end);
+            }
+        }
+        Ok(())
+    }
+
+    fn pratt(&mut self, minimum: u8) -> Parsed<Expr> {
+        let arrow = if minimum <= 2 && self.profile.has_bindings() {
+            self.arrow_head()?
+        } else {
+            None
+        };
+        let mut left = if let Some(is_async) = arrow {
+            self.arrow(is_async)?
+        } else {
+            let prefix_update = self.is("++") || self.is("--");
+            let left = self.prefix()?;
+            let left = if prefix_update {
+                left
+            } else {
+                self.suffix(left, true)?
+            };
+            if self.profile.has_bindings() && !self.tokens[self.offset].line_break {
+                if self.eat("++") {
+                    self.update_expression(UpdateMode::PostfixIncrement, left)?
+                } else if self.eat("--") {
+                    self.update_expression(UpdateMode::PostfixDecrement, left)?
+                } else {
+                    left
+                }
+            } else {
+                left
+            }
+        };
+        // An ungrouped arrow participates in a sequence, but is not an operand
+        // of a higher-precedence operator. Its concise body parses those itself.
+        if arrow.is_some() && (!self.is(",") || minimum > 1) {
+            return Ok(left);
         }
         loop {
             if minimum <= 3 && self.eat("?") {
@@ -1206,6 +1474,9 @@ impl Parser {
                 continue;
             }
             let Some((operator, precedence)) = self.infix() else {
+                if self.profile.has_bindings() && self.is("=>") {
+                    return Err(Syntax);
+                }
                 if minimum <= 2 && self.unsupported_infix() {
                     return Err(Unsupported);
                 }
@@ -1242,7 +1513,10 @@ impl Parser {
 
     fn unsupported_infix(&self) -> bool {
         match self.token() {
-            Token::Punct("=>" | "++" | "--") => !self.tokens[self.offset].line_break,
+            Token::Punct("=>") => {
+                !self.profile.has_bindings() && !self.tokens[self.offset].line_break
+            }
+            Token::Punct("++" | "--") => !self.tokens[self.offset].line_break,
             Token::Punct(
                 "**" | "??" | "?." | "&" | "|" | "^" | "<<" | ">>" | ">>>" | "**=" | "??=" | "&&="
                 | "||=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=",
@@ -1350,6 +1624,7 @@ impl Parser {
                         }
                         Op::MakeFunction(self.nested(|parser| parser.function(true))?)
                     }
+                    "await" if self.formal_await_forbidden => return Err(ArrowSyntax),
                     "await" if self.await_allowed => {
                         if escaped {
                             return Err(Syntax);
@@ -1364,7 +1639,8 @@ impl Parser {
                         if !escaped
                             && !self.tokens[self.offset].line_break
                             && (self.is("function")
-                                || (matches!(self.token(), Token::Name(..))
+                                || (!self.profile.has_bindings()
+                                    && matches!(self.token(), Token::Name(..))
                                     && self.tokens.get(self.offset + 1).is_some_and(|next| {
                                         matches!(next.token, Token::Punct("=>")) && !next.line_break
                                     }))) =>
@@ -1393,7 +1669,11 @@ impl Parser {
             Token::Punct("!") => self.unary(Unary::Not),
             Token::Punct("(") => {
                 if self.eat(")") {
-                    return Err(if self.is("=>") { Unsupported } else { Syntax });
+                    return Err(if self.is("=>") && !self.profile.has_bindings() {
+                        Unsupported
+                    } else {
+                        Syntax
+                    });
                 }
                 let expression = self.expression_with_in(1)?;
                 self.expect(")")?;
@@ -1413,6 +1693,14 @@ impl Parser {
     }
 
     fn construct(&mut self) -> Parsed<Expr> {
+        if self.profile.has_bindings() && self.eat(".") {
+            self.expect("target")?;
+            return Err(if self.new_target_allowed {
+                Unsupported
+            } else {
+                Syntax
+            });
+        }
         if matches!(
             self.token(),
             Token::Punct("." | "+" | "-" | "!" | "~" | "++" | "--")
@@ -1511,7 +1799,12 @@ impl Parser {
                     && matches!(self.token(), Token::Name(..))
             {
                 return Err(Unsupported);
-            } else if let Some(name) = shorthand.filter(|name| !reserved(name)) {
+            } else if let Some(name) = shorthand.filter(|name| {
+                !reserved(name)
+                    && (!self.profile.has_bindings()
+                        || !(self.await_allowed || self.formal_await_forbidden)
+                        || name != "await")
+            }) {
                 Expr::new(Form::Name(name), 0)?
             } else {
                 return Err(Syntax);

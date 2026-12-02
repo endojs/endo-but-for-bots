@@ -162,7 +162,7 @@ fn verifier_rejects_invalid_profile_five_operands() {
         (update_mode, &[4]),
         (conditional + 1, &0u32.to_le_bytes()), // Branch to the prologue.
         (self_function + 10, &0u32.to_le_bytes()),
-        (self_function + 18, &[4]),
+        (self_function + 18, &[8]),
     ] {
         let mut mutated = bytes.to_vec();
         mutated[offset..offset + replacement.len()].copy_from_slice(replacement);

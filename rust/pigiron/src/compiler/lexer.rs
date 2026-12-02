@@ -13,10 +13,19 @@ pub(super) enum Token {
     Punct(&'static str),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DirectiveToken {
+    Other,
+    Semicolon,
+    String,
+    UseStrict,
+}
+
 #[derive(Debug)]
 pub(super) struct Lexeme {
     pub token: Token,
     pub line_break: bool,
+    pub directive_token: DirectiveToken,
 }
 
 pub(super) struct Lexer<'a> {
@@ -32,9 +41,27 @@ impl<'a> Lexer<'a> {
         let mut tokens = Vec::new();
         loop {
             let line_break = self.trivia()?;
+            let start = self.rest;
             let token = self.token()?;
+            let directive_token = match token {
+                Token::String(_)
+                    if matches!(
+                        &start[..start.len() - self.rest.len()],
+                        r#""use strict""# | "'use strict'"
+                    ) =>
+                {
+                    DirectiveToken::UseStrict
+                }
+                Token::String(_) => DirectiveToken::String,
+                Token::Punct(";") => DirectiveToken::Semicolon,
+                _ => DirectiveToken::Other,
+            };
             let done = matches!(token, Token::End);
-            tokens.push(Lexeme { token, line_break });
+            tokens.push(Lexeme {
+                token,
+                line_break,
+                directive_token,
+            });
             if done {
                 return Ok(tokens);
             }

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use crate::{
-    heap::{ObjectId, ObjectKind, Value},
+    heap::{decode_value, encode_value, ObjectId, ObjectKind, Value, MAX_STRING_UNITS},
     program_wire::{resolve_identity_for_profile, ProgramError},
     store::{Change, PointKey, Space, StoreError, StoreGroup},
 };
@@ -12,6 +12,7 @@ use super::{
 };
 
 const MAX_CAPTURE_SCOPES: usize = 256;
+const MAX_ARROW_THIS_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
 const CLOSURE_HEADER_BYTES: usize = 52;
 pub(crate) const MAX_CLOSURE_BYTES: usize = CLOSURE_HEADER_BYTES + 8 * MAX_CAPTURE_SCOPES;
 
@@ -68,6 +69,13 @@ fn closure_key(id: ObjectId) -> PointKey {
     }
 }
 
+fn arrow_this_key(id: ObjectId) -> PointKey {
+    PointKey {
+        space: Space::Execution,
+        key: [b"script-arrow-this/".as_slice(), &id.to_bytes()].concat(),
+    }
+}
+
 pub(super) fn global_function_key(compartment: u64, name: &str) -> PointKey {
     PointKey {
         space: Space::Execution,
@@ -107,22 +115,21 @@ impl<G: StoreGroup> Vm<'_, G> {
             .frame
             .code
             .ok_or_else(|| invalid_code("closure requires installed code"))?;
-        let entry = if self.profile.has_async() {
-            let program = self.load_closure_program(code)?;
-            let entry = program
-                .functions()
-                .get((function - 1) as usize)
-                .ok_or_else(|| invalid_code("missing function body"))?;
-            Some((
-                entry.name.clone(),
-                entry.parameters.len() as u16,
-                entry.is_async,
-                entry.has_self_binding,
-            ))
+        let program = if self.profile.has_async() {
+            Some(self.load_closure_program(code)?)
         } else {
             None
         };
-        let has_self = entry.as_ref().is_some_and(|(_, _, _, has_self)| *has_self);
+        let entry = program
+            .as_ref()
+            .map(|program| {
+                program
+                    .functions()
+                    .get((function - 1) as usize)
+                    .ok_or_else(|| invalid_code("missing function body"))
+            })
+            .transpose()?;
+        let has_self = entry.is_some_and(|entry| entry.has_self_binding);
         let count = self.frame.scopes.iter().flatten().count() + usize::from(has_self);
         if count > MAX_CAPTURE_SCOPES {
             return Err(Stop::Resource("capture-scopes"));
@@ -135,16 +142,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             global: self.frame.global,
             scopes: self.frame.scopes.iter().flatten().copied().collect(),
         };
-        if let Some((name, _, _, _)) = &entry {
-            self.charge_units(name.len())?;
+        if let Some(entry) = entry {
+            self.charge_units(entry.name.len())?;
         }
         if self.profile.has_bindings() {
             self.charge(1)?;
         }
         let id = self.heap.allocate(ObjectKind::Function)?;
-        if let Some((name, arity, is_async, has_self)) = entry {
+        let mut changes = Vec::with_capacity(2);
+        if let Some(entry) = entry {
             if has_self {
-                let self_name = String::from_utf16(&name)
+                let self_name = String::from_utf16(&entry.name)
                     .map_err(|_| invalid_code("invalid self binding name"))?;
                 self.charge(1)?;
                 let scope = self.heap.allocate(ObjectKind::Ordinary)?;
@@ -155,8 +163,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 )?;
                 record.scopes.push(scope);
             }
-            self.heap.define_function_metadata(id, name, arity)?;
-            if self.profile.has_bindings() && !is_async {
+            self.heap.define_function_metadata(
+                id,
+                entry.name.clone(),
+                entry.parameters.len() as u16,
+            )?;
+            if self.profile.has_bindings() && !entry.is_async && !entry.is_arrow {
                 self.charge(1)?;
                 let prototype = self.heap.allocate(ObjectKind::Ordinary)?;
                 self.charge(1)?;
@@ -186,10 +198,23 @@ impl<G: StoreGroup> Vm<'_, G> {
                     ));
                 }
             }
+            if entry.is_arrow {
+                self.charge(1)?;
+                if let Value::String(units) = &self.frame.receiver {
+                    let length = units.len();
+                    if length > MAX_STRING_UNITS {
+                        return Err(Stop::Resource("string-code-units"));
+                    }
+                    self.charge_units(length)?;
+                }
+                changes.push(Change::Put(
+                    arrow_this_key(id),
+                    encode_value(&self.frame.receiver),
+                ));
+            }
         }
-        self.heap
-            .group()
-            .stage(&[Change::Put(closure_key(id), record.encode())], &[])?;
+        changes.push(Change::Put(closure_key(id), record.encode()));
+        self.heap.group().stage(&changes, &[])?;
         Ok(Value::Object(id))
     }
 
@@ -219,6 +244,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(closure.scopes.len() as u64)?;
             self.validate_closure_scopes(id, &closure, function)?;
         }
+        let captured_receiver = if function.is_arrow {
+            Some(self.read_arrow_this(id)?)
+        } else {
+            None
+        };
         let asynchronous = if function.is_async {
             Some(self.start_async(id, closure.function, closure.compartment)?)
         } else {
@@ -246,17 +276,19 @@ impl<G: StoreGroup> Vm<'_, G> {
                 cell.encode(),
             ));
         }
-        if self.profile.has_bindings() {
-            self.charge(1)?; // The implicit arguments cell.
+        if !function.is_arrow {
+            if self.profile.has_bindings() {
+                self.charge(1)?; // The implicit arguments cell.
+            }
+            changes.push(self.create_arguments(parameter_scope, args)?);
         }
-        changes.push(self.create_arguments(parameter_scope, args)?);
         self.heap.group().stage(&changes, &[])?;
         let mut scopes = closure.scopes;
         scopes.push(parameter_scope);
         let mut frame = Frame::new(
             closure.compartment,
             closure.global,
-            receiver.clone(),
+            captured_receiver.unwrap_or_else(|| receiver.clone()),
             Some(closure.code),
             scopes,
         );
@@ -309,7 +341,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .functions()
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing constructor body"))?;
-        if function.is_async {
+        if function.is_async || function.is_arrow {
             return Err(Stop::TYPE_ERROR);
         }
         if self.call_depth == MAX_CALL_DEPTH {
@@ -337,6 +369,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         } else {
             receiver
         })
+    }
+
+    pub(super) fn read_arrow_this(&mut self, id: ObjectId) -> VmResult<Value> {
+        self.charge(1)?;
+        let record = read_point(self.heap.group(), arrow_this_key(id), MAX_ARROW_THIS_BYTES)?
+            .ok_or_else(|| invalid_code("missing arrow receiver"))?;
+        // Meter the UTF-16 copy using the encoded length before decoding.
+        if let [5, units @ ..] = record.as_slice() {
+            if units.len() % 2 != 0 {
+                return Err(invalid_code("invalid arrow receiver string"));
+            }
+            self.charge_units(units.len() / 2)?;
+        }
+        let value = decode_value(&record)?;
+        self.check_value_reference(&value)?;
+        Ok(value)
     }
 
     pub(super) fn read_closure(&mut self, id: ObjectId) -> VmResult<Closure> {

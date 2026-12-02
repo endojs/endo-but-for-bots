@@ -158,14 +158,17 @@ There were zero unexpected completions or timeouts in the full native run.
 
 The profile 5 adapter compiled the unmodified upstream `assert.js`, `sta.js` and
 `doneprintHandle.js`. It executed `assert.js` and its `assert.sameValue` check.
-The full native run on this profile produced 2 passes, 23,594 unimplemented results,
-and 14,701 harness errors across the same 38,297 selected variants.
-Of the harness errors, 14,655 stopped in `sta.js` at its assignment to an inherited
+With ordinary and async arrow lowering and verified early-error diagnostics, the full
+native run produced 88 passes, 22,747 unimplemented results, and 15,462 harness errors
+across the same 38,297 selected variants. All 88 passes were parse-negative cases.
+Of the harness errors, 15,416 stopped in `sta.js` at its assignment to an inherited
 frozen `toString`. The rest reached a source limit (44) or artifact limit (2).
 The [open lockdown decision](../spec/decisions/prototype-overrides.md) records this
 compatibility choice.
-Native and Chrome agreed on every case in the 18-variant profile 5 development shard:
-2 passed, 5 were unimplemented and 11 stopped during harness initialization.
+Native and Chrome agreed on every case in the eight-variant `arrow-development` shard.
+Four parse negatives passed. The four executable cases stopped during harness initialization.
+The earlier profile 5 run of the 18-variant `language-development` shard yielded 2 passes,
+5 unimplemented results, and 11 harness errors on each target.
 Focused adapter tests exercise state shared by harness and test scripts, isolation between
 cases, parse-only handling, runtime throw classification, Promise-job drain, and fuel exhaustion.
 The focused Chrome probe observed the Promise reaction's effect through the subsequent harness

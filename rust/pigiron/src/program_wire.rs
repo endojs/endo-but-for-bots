@@ -28,6 +28,7 @@ const EXCEPTION_HEADER: [u8; 12] = [1, 0, 4, 0, 1, 0, 0, 0, 15, 0, 0, 0];
 const BINDINGS_HEADER: [u8; 12] = [1, 0, 5, 0, 1, 0, 0, 0, 31, 0, 0, 0];
 const ASYNC_FLAG: u16 = 1;
 const SELF_FLAG: u16 = 2;
+const ARROW_FLAG: u16 = 4;
 
 pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
     match group.checkpoint_format() {
@@ -231,6 +232,7 @@ fn verify_body_bindings(
             || !names.insert(name)
             || !selected.insert(*id)
             || function.has_self_binding
+            || function.is_arrow
             || !function.name.iter().copied().eq(name.encode_utf16())
         {
             return Err(WireError::Format);
@@ -257,13 +259,14 @@ fn verify_body_bindings(
 }
 
 fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireError> {
-    let bodies = std::iter::once((&[][..], program.ops(), false, false, &[][..])).chain(
+    let bodies = std::iter::once((&[][..], program.ops(), false, false, false, &[][..])).chain(
         program.functions().iter().map(|f| {
             (
                 f.parameters.as_slice(),
                 f.ops.as_slice(),
                 f.is_async,
                 f.has_self_binding,
+                f.is_arrow,
                 f.name.as_slice(),
             )
         }),
@@ -275,12 +278,14 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     let mut keys = std::collections::BTreeSet::new();
     let mut op_total = 0;
     let mut selected = std::collections::BTreeSet::new();
-    for (index, (params, ops, is_async, has_self_binding, name)) in bodies.clone().enumerate() {
+    for (index, (params, ops, is_async, has_self_binding, is_arrow, name)) in
+        bodies.clone().enumerate()
+    {
         if params.len() > 1024 {
             return Err(WireError::Bounds);
         }
         if program.profile().has_bindings() {
-            if has_self_binding && (is_async || !valid_self_name(name)) {
+            if has_self_binding && (is_async || is_arrow || !valid_self_name(name)) {
                 return Err(WireError::Format);
             }
             verify_body_bindings(ops, params, is_async, program.functions(), &mut selected)?;
@@ -315,8 +320,11 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
     count(&mut functions, entries);
     let mut code = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
-    for (index, (params, ops, is_async, has_self_binding, name)) in bodies.enumerate() {
+    for (index, (params, ops, is_async, has_self_binding, is_arrow, name)) in bodies.enumerate() {
         if (is_async || !name.is_empty()) && !program.profile().has_async() {
+            return Err(WireError::Incompatible);
+        }
+        if is_arrow && !program.profile().has_bindings() {
             return Err(WireError::Incompatible);
         }
         let (body, offsets) = encode_code(ops, &indexes)?;
@@ -348,7 +356,9 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
         functions.extend_from_slice(&name.to_le_bytes());
         functions.extend_from_slice(&depth.to_le_bytes());
         functions.extend_from_slice(&[0; 2]);
-        let flags = (u16::from(is_async) * ASYNC_FLAG) | (u16::from(has_self_binding) * SELF_FLAG);
+        let flags = (u16::from(is_async) * ASYNC_FLAG)
+            | (u16::from(has_self_binding) * SELF_FLAG)
+            | (u16::from(is_arrow) * ARROW_FLAG);
         functions.extend_from_slice(&flags.to_le_bytes());
         for p in params {
             functions.extend_from_slice(
@@ -456,7 +466,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         }
         let flags = f.u16()?;
         let allowed_flags = if profile.has_bindings() {
-            ASYNC_FLAG | SELF_FLAG
+            ASYNC_FLAG | SELF_FLAG | ARROW_FLAG
         } else {
             ASYNC_FLAG
         };
@@ -465,7 +475,8 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         }
         let is_async = flags & ASYNC_FLAG != 0;
         let has_self_binding = flags & SELF_FLAG != 0;
-        if has_self_binding && (is_async || !valid_self_name(&name)) {
+        let is_arrow = flags & ARROW_FLAG != 0;
+        if has_self_binding && (is_async || is_arrow || !valid_self_name(&name)) {
             return Err(WireError::Format);
         }
         let mut parameters = Vec::new();
@@ -489,6 +500,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             depth,
             is_async,
             has_self_binding,
+            is_arrow,
             name,
             protected,
         ));
@@ -509,8 +521,10 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     let mut total = 0;
     let mut protected = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
-    for (index, (range, parameters, depth, is_async, has_self_binding, name, wire_tables)) in
-        ranges.into_iter().enumerate()
+    for (
+        index,
+        (range, parameters, depth, is_async, has_self_binding, is_arrow, name, wire_tables),
+    ) in ranges.into_iter().enumerate()
     {
         let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
         total += ops.len();
@@ -552,6 +566,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                 ops,
                 is_async,
                 has_self_binding,
+                is_arrow,
             });
         }
     }

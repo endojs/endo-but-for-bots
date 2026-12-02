@@ -1,6 +1,6 @@
 macro_rules! child_body {
     () => {
-        "let held = 19; globalThis.seen = this; (function () { return ++held; });"
+        "let held = 19; globalThis.seen = this; (() => this === globalThis ? ++held : 99);"
     };
 }
 
@@ -33,6 +33,16 @@ pub(super) const SETUP: &str = "
     sparse[1] = 7;
     var child = new Compartment();
     var sibling = new Compartment();
+    var settleArrow;
+    var signal = new Promise(resolve => { settleArrow = resolve; });
+    var sender = {value: 22, start: function (argument) {
+        var finish = async () => {
+            await signal;
+            out(this.value === 22 && arguments[0] === 3 ? 22 : 99);
+        };
+        finish();
+    }};
+    sender.start(3);
     out(first.value === 11 && first.identity === Counter &&
         first instanceof Counter &&
         globalThis.Counter === Counter ? 13 : 99);
@@ -66,7 +76,8 @@ pub(super) const SETTLE: &str = concat!(
     try { run.call(child, '\\n' + body); } catch (e) { if (e instanceof SyntaxError) ++refused; }
     out(refused === 2 && child.globalThis.seen === child.globalThis &&
         child.globalThis.Object === Object && !('held' in child.globalThis) &&
-        childCounter() === 20 ? 20 : 99);
+        childCounter.call(globalThis) === 20 ? 20 : 99);
+    settleArrow(1);
 "
 );
 

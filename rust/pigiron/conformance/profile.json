@@ -101,6 +101,16 @@
     }
   },
   "shards": {
+    "arrow-development": [
+      "test/language/expressions/arrow-function/params-duplicate.js#strict",
+      "test/language/expressions/arrow-function/syntax/early-errors/arrowparameters-cover-no-duplicates.js#strict",
+      "test/language/expressions/arrow-function/cannot-override-this-with-thisArg.js#strict",
+      "test/language/expressions/arrow-function/lexical-arguments.js#strict",
+      "test/language/expressions/arrow-function/expression-body-implicit-return.js#strict",
+      "test/language/expressions/async-arrow-function/early-errors-arrow-duplicate-parameters.js#strict",
+      "test/language/expressions/async-arrow-function/early-errors-arrow-formals-body-duplicate.js#strict",
+      "test/language/expressions/async-arrow-function/name.js#strict"
+    ],
     "language-development": [
       "test/language/expressions/arrow-function/expression-body-implicit-return.js#strict",
       "test/language/expressions/arrow-function/strict.js#strict",
