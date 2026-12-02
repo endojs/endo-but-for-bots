@@ -102,6 +102,7 @@ function checkNativeForInTransferFailures(image) {
 }
 
 const expectedOutputs = {
+  'exact-math': [[170], [8, 171, 172, 173, 174], [175]],
   'object-methods': [
     [160, 161],
     [8, 162, 163, 164, 164, 165],
@@ -154,6 +155,7 @@ const profiles = [
   'spread',
   'object-rest-spread',
   'object-methods',
+  'exact-math',
 ];
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (selection !== undefined && !profiles.includes(selection)) {
@@ -176,6 +178,7 @@ const fixtures = new Map(
         'spread',
         'object-rest-spread',
         'object-methods',
+        'exact-math',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -292,6 +295,7 @@ try {
       'spread',
       'object-rest-spread',
       'object-methods',
+      'exact-math',
     ].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {

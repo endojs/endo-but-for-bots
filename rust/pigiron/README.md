@@ -287,6 +287,17 @@ The [cross-store fixture](browser/object-methods-fixture.rs) reproduced the same
 in both directions between native MemoryStore and browser IndexedDB.
 It rolled settlement back at 357 credits and published at 358.
 
+The [exact Math profile](spec/registries/script-math.md) provides eight frozen constants
+and thirteen deterministic methods, including directly rounded `f16round` and `sqrt`.
+The built-ins are shared engine intrinsics. A saved guest alias retains its identity
+across reopen without storing a copy of the intrinsic object.
+The [native SQLite test](tests/math_checkpoint.rs) restored a captured closure and bound
+Math method and checked ordered output, signed zeros, and the exact budget for replay.
+Adding 1,600 unrelated guest objects left the delivery at 964 record reads, 41,763 bytes,
+and 883 guest credits. An 882-credit delivery staged three outputs and rolled back all three.
+The [cross-store fixture](browser/exact-math-fixture.rs) verified the same numeric results
+and coercion order when moving an image between native MemoryStore and browser IndexedDB.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
