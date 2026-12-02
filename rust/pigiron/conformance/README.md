@@ -40,6 +40,8 @@ Function.prototype.bind cases.
 Use `--shard reflection-keys-development --script-profile 12` for the two Object
 methods and the selected ordinary property descriptor case.
 Use `--shard for-in-development --script-profile 11` for synchronous `for-in`.
+Use `--shard guest-symbols-development --script-profile 19` for Symbol builtins,
+primitive and wrapper behavior, dynamic keys and names, and collection interactions.
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
@@ -126,6 +128,7 @@ The adapter creates a fresh PigIron Realm and uses that target's compiler, verif
 runtime with Script execution profile 8 (binding patterns) by default.
 Use `--script-profile 9` for String iterators, `10` for Promise methods, or `11` for
 synchronous `for-in`.
+Use `--script-profile 19` for guest Symbols.
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -139,7 +142,7 @@ Parse negatives send only test source because they must stop before evaluation.
 
 The request is one JSON object on stdin with `harness` (array of source strings),
 `source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
-`scriptProfile` (8, 9, 10, or 11).
+`scriptProfile` (8 through 19).
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
@@ -249,6 +252,77 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 19 guest Symbols
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 272 | 18,670 | 19,422 | 129.56 s | 1 |
+| `guest-symbols-development` | 478 | 0 | 143 | 335 | 4.23 s | 1 |
+
+All 103,719 full case rows and adapter replies match profile 18.
+The 272 full passes remain parse-negative SyntaxError cases.
+Every attempted shard row matches its full profile 19 row.
+The shard covers the admitted strict Symbol builtin and SpiderMonkey Symbol directories,
+plus strict language, conversion, reflection, Array and Map cases selected by Symbol API call patterns.
+There are no changes to the full selection or exclusion rules.
+The existing strict `realms.js` and `well-known.js` staging cases keep their respective
+`compartment-source-fixture` and `compartment-fixture` selection reasons.
+Both stop during harness setup.
+The strict `toPrimitive.js` staging case remains excluded under
+`lockdown-frozen-primordial`.
+
+The pinned `assert.js` completed and the pinned `sta.js` threw TypeError before the
+test body or any prescribed include in 335 shard cases.
+Separate source-only probes confirmed that all 143 remaining shard scripts stop during
+source compilation.
+The native release conformance gate remains unsatisfied.
+
+Separate diagnostic runs sent the unchanged body and pinned `assert.js` for 254
+synchronous shard cases with no prescribed includes or negative expectation, omitting
+`sta.js` in both profiles.
+154 bodies completed normally on profile 19 after returning `unimplemented` on profile 18.
+These include Symbol uniqueness, registry hits, wrapper descriptions, computed accessors,
+own-symbol reflection, and Map lookups with different key types.
+Seven completed normally on both profiles.
+The remaining 93 returned a throw or `unimplemented` on profile 19.
+The diagnostics contribute zero official passes.
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-symbols-native.hnToFe` contains the archived build
+inputs based on `782d3ba10a1360db2523eb7305250429ca1bd346`, input file digests,
+read-only executable, both reports, the exact row comparison, and diagnostic replies.
+Both reports used selector SHA-256
+`6f4b34a7cd6cc6d3509b9e6b2769b8e46d9d2565a7e68181f0fdcf2e052f378c`
+and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `63f22a44e1e82530d6382a8ebe6a09e95d7fb6edffba5d6b2f2289118ab2ffab` |
+| `source.sha256` | `44545662a93a19a342c75d936267429f59e4c7a5c4403402b7e2396b9a472549` |
+| `native` | `02be6805e91f353e45b6d3c4be7860eb310a407114374adf0806617e037dd497` |
+| `full-native.json` | `03b61324f9a8c3ebdd84e8a7a40f421d6999b7cadbc1577060edb98a6a49f7da` |
+| `shard-native.json` | `d6a8997702b3be86d9d9b45cb3e4d692c6d238c6b6d956fed4a23640928b2477` |
+| `profile18-to-19.json` | `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570` |
+| `assert-only-diagnostics.jsonl` | `54648de9c1b4702dc9e9eefe47acd595411ce1882b7a68ccb369c75fcd439f3f` |
+| `source-only-diagnostics.jsonl` | `848c77962ce482d98b2fce6bdaf5341315062342847b88385013a00852979f70` |
+
+From the extracted archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-symbols-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile19-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 19 \
+  --shard guest-symbols-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 19 \
+  --report "$run/full-native.json"
+```
 
 ### Profile 18 Array methods
 
