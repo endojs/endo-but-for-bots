@@ -23,5 +23,10 @@
     "url": "https://github.com/tc39/test262.git",
     "commit": "380d42b73e4b386bdd4364655ca130b03c3ba735",
     "use": "Official strict ECMAScript conformance cases and runner interpretation."
+  },
+  "endo-ses": {
+    "url": "https://github.com/endojs/endo.git",
+    "commit": "24125376b2410dac113299dc4d45efd3ce5fa131",
+    "use": "Use the SES documentation for shared frozen intrinsics and separate compartment authority."
   }
 }

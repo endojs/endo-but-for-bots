@@ -63,3 +63,5 @@ Compare guest-observable identity, descriptors and continuation state by executi
 
 The embedding selects its storage implementation.
 Its crash guarantees and the fixture used to demonstrate them must be recorded with the evidence.
+The [browser checkpoint registry](../registries/browser-checkpoint.md) specifies the
+IndexedDB prototype and its ordinary wake, delayed read, publication and transfer fixtures.

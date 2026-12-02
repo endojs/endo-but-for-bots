@@ -42,9 +42,22 @@ top-level await have separate admission requirements.
 Function records use bit zero of the little-endian u16 at offset 18 for Async.
 All other bits are zero and entry zero has a zero word.
 Earlier profiles require an all-zero word in every record.
+The little-endian u32 at offset 10 is zero for an empty function name and otherwise
+holds one plus the index of a nonempty UTF-16 string constant.
+The Script entry and all records in earlier profiles require zero at this offset.
+The compiler stores declaration names and applies NamedEvaluation for anonymous
+expressions used as lexical initializers, right-hand sides of identifier assignments,
+and values of supported object literal properties.
+The supported simple parameter list gives the function length from the arity field.
 The closure retains its existing function index and authority fields and obtains its kind
 from its verified entry. Async functions are callable and nonconstructible.
 Bind parameters and the receiver with ordinary strict function semantics.
+On closure creation, materialize own `name` and `length` properties from the verified
+entry in the existing heap property key space.
+Each record contains tag `09` followed by one canonical heap Value, a String for `name`
+or a nonnegative integral Number bounded by the function arity limit for `length`.
+These properties are non-writable, non-enumerable, and configurable.
+The profile charges the usual string surcharge for storing the name at closure creation.
 The release realm must use the approved shared async-function prototype graph and inert
 constructor link and preserve supported observations of names, lengths and descriptors.
 

@@ -38,6 +38,7 @@ struct ResolverSlots {
     gate: ResolverGateId,
     kind: ResolverKind,
     home: CompartmentId,
+    deleted_metadata: u8,
 }
 struct IntrinsicCapability {
     promise: PromiseId,
@@ -114,11 +115,17 @@ indicated identity to the literal prefix with no separator after its trailing sl
 | --- | --- |
 | Heap object key for an instance | Kind byte `07`. The instance's identity is its `PromiseId`. |
 | Heap object key for a resolver | Existing Function kind `04`. Its function body is supplied by the resolver record. |
-| Execution `script-resolver/` + function identity | Promise identity, gate identity, one direction byte (`00` resolve, `01` reject), home compartment identity. |
+| Execution `script-resolver/` + function identity | Promise identity, gate identity, one flags byte (bit 0: `0` resolve, `1` reject, bit 1: own name deleted, bit 2: own length deleted, bits 3–7 reserved as zero), home compartment identity. |
 | Execution `script-promise-capability/` + `CapabilityId` | Promise, resolve function and reject function identities, in that order. |
 | Execution `script-promise-value/` + `ValueId` or `CallableId` | One complete canonical heap Value. A callable identity must resolve to a callable Value. |
 | Execution `script-job-script/` + `ScriptId` | Code content address (32 bytes) then compartment identity. |
 | Allocation `script-promise` | Last assigned auxiliary identity. Absence means zero. |
+
+Each resolver has configurable, nonenumerable, nonwritable own `name` and `length`
+descriptors with default values `''` and `1`. A stored own descriptor takes precedence.
+Deleting either property records its deletion and exposes the corresponding frozen
+Function prototype metadata (`''` and `0`). A resolver with both deletion bits clear
+reconstructs both own defaults, including when loaded from an older checkpoint.
 
 Value records refer to original heap identities or shared native identities. A value record
 neither clones the referenced object nor changes its identity. Allocate one new value record per captured slot even when guest values alias. Heap object

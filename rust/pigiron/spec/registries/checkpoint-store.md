@@ -136,3 +136,14 @@ After a simulated crash, reopen before examining retained state.
 
 There is no durable delivery receipt table. The frontier and retained batches are sufficient
 for these crash and replay vectors.
+
+## Bounded structural point reads
+
+When the VM knows a record's largest legal encoded length, it can request one point with
+that byte bound. The adapter checks the actual length before copying a value into VM memory.
+An absent point returns absence. An oversized present point reports corrupt storage and
+invalidates the attempted group. It never returns a partial value.
+The bound is inclusive, including zero for a point that may hold an empty value.
+Read from the current private overlay, or from the group's expected revision on a miss,
+so the length and returned bytes always refer to the same value.
+The VM uses this operation when restoring captured code, Promise records and suspended frames.
