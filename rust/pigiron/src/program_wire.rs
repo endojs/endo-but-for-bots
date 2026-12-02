@@ -6,6 +6,8 @@ mod flow;
 #[cfg(test)]
 mod for_in_tests;
 mod instructions;
+#[cfg(test)]
+mod object_literal_tests;
 mod protected_flow;
 mod protection;
 #[cfg(test)]
@@ -21,8 +23,8 @@ use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT,
     EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
-    STRING_ITERATORS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
+    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -43,6 +45,7 @@ const STRING_ITERATORS_HEADER: [u8; 12] = [1, 0, 9, 0, 1, 0, 0, 0, 255, 1, 0, 0]
 const PROMISE_METHODS_HEADER: [u8; 12] = [1, 0, 10, 0, 1, 0, 0, 0, 255, 3, 0, 0];
 const BOUND_FUNCTIONS_HEADER: [u8; 12] = [1, 0, 13, 0, 1, 0, 0, 0, 255, 31, 0, 0];
 const SPREAD_HEADER: [u8; 12] = [1, 0, 14, 0, 1, 0, 0, 0, 255, 63, 0, 0];
+const OBJECT_REST_SPREAD_HEADER: [u8; 12] = [1, 0, 15, 0, 1, 0, 0, 0, 255, 127, 0, 0];
 const REFLECTION_KEYS_HEADER: [u8; 12] = [1, 0, 12, 0, 1, 0, 0, 0, 255, 15, 0, 0];
 const FOR_IN_HEADER: [u8; 12] = [1, 0, 11, 0, 1, 0, 0, 0, 255, 7, 0, 0];
 const FORMALS_FLAG: u16 = 8;
@@ -73,6 +76,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         FOR_IN_FORMAT => ScriptProfile::ForIn,
         BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
         SPREAD_FORMAT => ScriptProfile::IterableSpread,
+        OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
         REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
         PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
@@ -100,6 +104,9 @@ pub(crate) fn initialize_profile(
             group.enable_bound_functions_format()
         }
         (ScriptProfile::Core, ScriptProfile::IterableSpread) => group.enable_spread_format(),
+        (ScriptProfile::Core, ScriptProfile::ObjectRestSpread) => {
+            group.enable_object_rest_spread_format()
+        }
         (ScriptProfile::Core, ScriptProfile::ReflectionKeys) => {
             group.enable_reflection_keys_format()
         }
@@ -133,6 +140,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
         ScriptProfile::BoundFunctions => &BOUND_FUNCTIONS_HEADER,
         ScriptProfile::IterableSpread => &SPREAD_HEADER,
+        ScriptProfile::ObjectRestSpread => &OBJECT_REST_SPREAD_HEADER,
     }
 }
 
@@ -459,6 +467,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     is_async,
                     has_patterns: program.profile().has_patterns(),
                     has_spread: program.profile().has_spread(),
+                    has_object_rest_spread: program.profile().has_object_rest_spread(),
                     formals,
                     parameters: params,
                 },
@@ -544,6 +553,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
         header if header == BOUND_FUNCTIONS_HEADER => ScriptProfile::BoundFunctions,
         header if header == SPREAD_HEADER => ScriptProfile::IterableSpread,
+        header if header == OBJECT_REST_SPREAD_HEADER => ScriptProfile::ObjectRestSpread,
         header if header == REFLECTION_KEYS_HEADER => ScriptProfile::ReflectionKeys,
         header if header == FOR_IN_HEADER => ScriptProfile::ForIn,
         header if header == PROMISE_METHODS_HEADER => ScriptProfile::PromiseMethods,
@@ -724,6 +734,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                     is_async,
                     has_patterns: profile.has_patterns(),
                     has_spread: profile.has_spread(),
+                    has_object_rest_spread: profile.has_object_rest_spread(),
                     formals,
                     parameters: &parameters,
                 },
@@ -733,6 +744,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
             tables.destination_depths = verified.destination_depths;
             tables.loops = verified.loops;
             tables.spread_offsets = verified.spread_offsets;
+            tables.object_literal_offsets = verified.object_literal_offsets;
             protected.push(tables);
             (verified.max_operands, verified.suspensions)
         } else {

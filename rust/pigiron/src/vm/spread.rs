@@ -35,6 +35,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             + self.frame.loops.len()
             + self.frame.patterns.len()
             + self.frame.protected.active.len()
+            + self.frame.object_literals.len()
             >= 256
         {
             return Err(Stop::Resource("private-regions"));

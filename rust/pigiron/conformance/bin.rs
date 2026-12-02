@@ -12,9 +12,10 @@ use pigiron::{
     syntax::{classify_script, ParseStatus},
     vm::{
         compartment_global, create_binding_pattern_compartment, create_bound_functions_compartment,
-        create_for_in_compartment, create_promise_methods_compartment,
-        create_reflection_keys_compartment, create_spread_compartment,
-        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
+        create_for_in_compartment, create_object_rest_spread_compartment,
+        create_promise_methods_compartment, create_reflection_keys_compartment,
+        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
+        Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -34,7 +35,8 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
         ProgramError::Compile(
             CompileError::ArrowSyntax
             | CompileError::BindingSyntax
-            | CompileError::ForInSyntax { .. },
+            | CompileError::ForInSyntax { .. }
+            | CompileError::DuplicateProtoSetter { .. },
         ) => early_error(),
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
             // General lowering failures include unsupported grammar. The strict-delete
@@ -200,6 +202,9 @@ fn create_compartment(
         }
         ScriptProfile::ForIn => create_for_in_compartment(group, compartment, &[]),
         ScriptProfile::IterableSpread => create_spread_compartment(group, compartment, &[]),
+        ScriptProfile::ObjectRestSpread => {
+            create_object_rest_spread_compartment(group, compartment, &[])
+        }
         ScriptProfile::BoundFunctions => {
             create_bound_functions_compartment(group, compartment, &[])
         }
@@ -225,6 +230,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(12) => ScriptProfile::ReflectionKeys,
         Some(value) if value.as_u64() == Some(13) => ScriptProfile::BoundFunctions,
         Some(value) if value.as_u64() == Some(14) => ScriptProfile::IterableSpread,
+        Some(value) if value.as_u64() == Some(15) => ScriptProfile::ObjectRestSpread,
         Some(_) => return Err(harness_error("unsupported Script profile")),
     };
 
@@ -357,6 +363,33 @@ mod tests {
         assert_eq!(
             run(&request),
             Err(harness_error("unsupported Script profile"))
+        );
+    }
+
+    #[test]
+    fn rest_binding_get_follows_the_primitive_wrapper_prototype() {
+        let source = "for (const v of [42, true, Symbol.iterator]) {
+            const {hasOwnProperty: f, ...rest} = v;
+            if (f !== Object.prototype.hasOwnProperty || Object.getOwnPropertyNames(rest).length) throw 1;
+        }";
+        let request = json!({"scriptProfile":15,"harness":[],"source":source});
+        assert_eq!(run(&request).unwrap()["status"], "normal");
+        let previous = json!({"scriptProfile":14,"harness":[],"source":source});
+        assert_eq!(run(&previous).unwrap()["status"], "throw");
+    }
+
+    #[test]
+    fn duplicate_object_prototype_setter_fails_before_harness() {
+        let request = json!({
+            "scriptProfile": 15,
+            "harness": ["throw 42;"],
+            "source": "if (false) { ({__proto__: null, ...{}, '__proto__': {}}); }"
+        });
+        assert_eq!(
+            run(&request),
+            Err(
+                json!({"status":"throw", "phase":"parse", "type":"SyntaxError", "harnessEvaluated":0})
+            )
         );
     }
 

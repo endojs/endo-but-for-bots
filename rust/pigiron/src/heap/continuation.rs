@@ -21,6 +21,9 @@ const ITERATOR_HEADER_BYTES: usize = PROTECTED_HEADER_BYTES + 4;
 const PATTERN_HEADER_BYTES: usize = ITERATOR_HEADER_BYTES + 8;
 const FOR_IN_HEADER_BYTES: usize = PATTERN_HEADER_BYTES + 4;
 const SPREAD_HEADER_BYTES: usize = FOR_IN_HEADER_BYTES + 4;
+const OBJECT_LITERAL_HEADER_BYTES: usize = SPREAD_HEADER_BYTES + 4;
+const OBJECT_LITERAL_SLOT_BYTES: usize = 16;
+const OBJECT_LITERAL_OWNER_BYTES: usize = 12;
 const SPREAD_SLOT_BYTES: usize = 12;
 const FOR_IN_SLOT_BYTES: usize = 12;
 const FOR_OF_PREFIX_BYTES: usize = 9;
@@ -59,6 +62,7 @@ pub(crate) struct SuspendedHeader {
     pub pattern_count: u32,
     pub reference_count: u32,
     pub spread_count: u32,
+    pub literal_count: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -148,6 +152,67 @@ impl SuspendedSpread {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SuspendedObjectLiteral {
+    pub begin_offset: u32,
+    pub operand: u32,
+    pub target: ObjectId,
+}
+
+impl SuspendedObjectLiteral {
+    fn encode(self) -> Vec<u8> {
+        let mut record = Vec::with_capacity(OBJECT_LITERAL_SLOT_BYTES);
+        record.extend(self.begin_offset.to_be_bytes());
+        record.extend(self.operand.to_be_bytes());
+        record.extend(self.target.to_bytes());
+        record
+    }
+
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != OBJECT_LITERAL_SLOT_BYTES {
+            return Err(corrupt("invalid continuation object literal slot length"));
+        }
+        let operand = u32_record(&record[4..8])?;
+        if operand >= MAX_OPERANDS {
+            return Err(corrupt("invalid continuation object literal operand"));
+        }
+        Ok(Self {
+            begin_offset: u32_record(&record[..4])?,
+            operand,
+            target: ObjectId::read(&record[8..])?,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ObjectLiteralOwner {
+    pub frame: ContinuationId,
+    pub slot: u32,
+}
+
+impl ObjectLiteralOwner {
+    fn encode(self) -> Vec<u8> {
+        let mut record = Vec::with_capacity(OBJECT_LITERAL_OWNER_BYTES);
+        record.extend(self.frame.0.to_be_bytes());
+        record.extend(self.slot.to_be_bytes());
+        record
+    }
+
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != OBJECT_LITERAL_OWNER_BYTES {
+            return Err(corrupt("invalid object literal owner record length"));
+        }
+        let slot = u32_record(&record[8..])?;
+        if slot >= MAX_PENDING {
+            return Err(corrupt("invalid object literal owner slot"));
+        }
+        Ok(Self {
+            frame: ContinuationId(nonzero_word(&record[..8])?),
+            slot,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SuspendedReference {
     pub resolve_offset: u32,
     pub base: ReferenceBase,
@@ -181,6 +246,7 @@ pub(crate) struct Suspended {
     pub loops: Vec<SuspendedLoop>,
     pub for_in: Vec<SuspendedForIn>,
     pub spreads: Vec<SuspendedSpread>,
+    pub object_literals: Vec<SuspendedObjectLiteral>,
     pub patterns: Vec<SuspendedPattern>,
     pub references: Vec<SuspendedReference>,
 }
@@ -188,9 +254,12 @@ pub(crate) struct Suspended {
 impl SuspendedHeader {
     fn encode(self) -> Vec<u8> {
         let patterns = self.pattern_count != 0 || self.reference_count != 0;
-        let spreads = self.spread_count != 0;
+        let literals = self.literal_count != 0;
+        let spreads = self.spread_count != 0 || literals;
         let has_for_in = self.for_in_count != 0 || spreads;
-        let mut record = Vec::with_capacity(if spreads {
+        let mut record = Vec::with_capacity(if literals {
+            OBJECT_LITERAL_HEADER_BYTES
+        } else if spreads {
             SPREAD_HEADER_BYTES
         } else if has_for_in {
             FOR_IN_HEADER_BYTES
@@ -236,6 +305,9 @@ impl SuspendedHeader {
         if spreads {
             record.extend(self.spread_count.to_be_bytes());
         }
+        if literals {
+            record.extend(self.literal_count.to_be_bytes());
+        }
         record
     }
 
@@ -247,8 +319,10 @@ impl SuspendedHeader {
                 | PATTERN_HEADER_BYTES
                 | FOR_IN_HEADER_BYTES
                 | SPREAD_HEADER_BYTES
+                | OBJECT_LITERAL_HEADER_BYTES
         );
-        let spreads = bytes.len() == SPREAD_HEADER_BYTES;
+        let literals = bytes.len() == OBJECT_LITERAL_HEADER_BYTES;
+        let spreads = bytes.len() == SPREAD_HEADER_BYTES || literals;
         let has_for_in = bytes.len() == FOR_IN_HEADER_BYTES || spreads;
         let has_loops = matches!(
             bytes.len(),
@@ -256,6 +330,7 @@ impl SuspendedHeader {
                 | PATTERN_HEADER_BYTES
                 | FOR_IN_HEADER_BYTES
                 | SPREAD_HEADER_BYTES
+                | OBJECT_LITERAL_HEADER_BYTES
         );
         let patterns = bytes.len() == PATTERN_HEADER_BYTES || has_for_in;
         if !protected && bytes.len() != HEADER_BYTES {
@@ -286,8 +361,15 @@ impl SuspendedHeader {
         } else {
             0
         };
+        let literal_count = if literals {
+            u32_record(&bytes[125..129])?
+        } else {
+            0
+        };
         if loop_count > MAX_FOR_OF_LOOPS
-            || (spreads && !(1..=MAX_PENDING).contains(&spread_count))
+            || spread_count > MAX_PENDING
+            || (bytes.len() == SPREAD_HEADER_BYTES && spread_count == 0)
+            || (literals && !(1..=MAX_PENDING).contains(&literal_count))
             || for_in_count > MAX_FOR_OF_LOOPS
             || (bytes.len() == FOR_IN_HEADER_BYTES && for_in_count == 0)
             || pattern_count > MAX_PENDING
@@ -324,14 +406,21 @@ impl SuspendedHeader {
             pattern_count,
             reference_count,
             spread_count,
+            literal_count,
         };
         if header.function == 0
             || header.scope_count > MAX_SCOPES
             || header.operand_count > MAX_OPERANDS
+            || literal_count > header.operand_count
             || header.saved_completion_count > MAX_COMPLETIONS
             || header.pending_count.is_some_and(|count| {
                 count > MAX_PENDING
-                    || count + loop_count + pattern_count + for_in_count + spread_count
+                    || count
+                        + loop_count
+                        + pattern_count
+                        + for_in_count
+                        + spread_count
+                        + literal_count
                         > MAX_PENDING
             })
         {
@@ -374,11 +463,13 @@ impl Suspended {
             || self.patterns.len() != self.header.pattern_count as usize
             || self.references.len() != self.header.reference_count as usize
             || self.spreads.len() != self.header.spread_count as usize
+            || self.object_literals.len() != self.header.literal_count as usize
             || ((self.header.for_in_count != 0
                 || self.header.loop_count != 0
                 || self.header.pattern_count != 0
                 || self.header.reference_count != 0
-                || self.header.spread_count != 0)
+                || self.header.spread_count != 0
+                || self.header.literal_count != 0)
                 && self.header.pending_count.is_none())
         {
             return Err(corrupt("async frame slot counts differ from header"));
@@ -441,6 +532,13 @@ impl Suspended {
         for (index, live) in (0..).zip(&self.for_in) {
             changes.push(Change::Put(for_in_key(id, index), live.encode()?));
         }
+        for (slot, literal) in (0..).zip(&self.object_literals) {
+            changes.push(Change::Put(object_literal_key(id, slot), literal.encode()));
+            changes.push(Change::Put(
+                object_literal_owner_key(literal.target),
+                ObjectLiteralOwner { frame: id, slot }.encode(),
+            ));
+        }
         Ok(changes)
     }
 }
@@ -462,7 +560,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         let profile = self.script_profile();
-        let size = if profile.has_spread() {
+        let size = if profile.has_object_rest_spread() {
+            OBJECT_LITERAL_HEADER_BYTES
+        } else if profile.has_spread() {
             SPREAD_HEADER_BYTES
         } else if profile.has_for_in() {
             FOR_IN_HEADER_BYTES
@@ -480,7 +580,8 @@ impl<G: StoreGroup> Heap<'_, G> {
             && !(size >= ITERATOR_HEADER_BYTES && record.len() == PROTECTED_HEADER_BYTES)
             && !(size >= PATTERN_HEADER_BYTES && record.len() == ITERATOR_HEADER_BYTES)
             && !(size >= FOR_IN_HEADER_BYTES && record.len() == PATTERN_HEADER_BYTES)
-            && !(size == SPREAD_HEADER_BYTES && record.len() == FOR_IN_HEADER_BYTES)
+            && !(size >= SPREAD_HEADER_BYTES && record.len() == FOR_IN_HEADER_BYTES)
+            && !(size == OBJECT_LITERAL_HEADER_BYTES && record.len() == SPREAD_HEADER_BYTES)
         {
             return Err(corrupt(
                 "async frame header does not match checkpoint format",
@@ -520,7 +621,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         if index >= MAX_OPERANDS {
             return Err(corrupt("invalid async frame operand index"));
         }
-        let bytes = self.required_frame_record(value_key(id, 2 + index), MAX_VALUE_BYTES)?;
+        let bytes = self.required_frame_record(operand_key(id, index), MAX_VALUE_BYTES)?;
         self.required_frame_value(&bytes)
     }
 
@@ -594,6 +695,34 @@ impl<G: StoreGroup> Heap<'_, G> {
             FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
         )?;
         Self::decode_open_iterator(record, acquire_offset)
+    }
+
+    pub(crate) fn continuation_object_literal(
+        &mut self,
+        id: ContinuationId,
+        slot: u32,
+    ) -> Result<SuspendedObjectLiteral, StoreError> {
+        require_continuation_id(id)?;
+        if !self.script_profile().has_object_rest_spread() || slot >= MAX_PENDING {
+            return Err(corrupt("invalid continuation object literal slot"));
+        }
+        let record =
+            self.required_frame_record(object_literal_key(id, slot), OBJECT_LITERAL_SLOT_BYTES)?;
+        SuspendedObjectLiteral::decode(&record)
+    }
+
+    pub(crate) fn object_literal_owner(
+        &mut self,
+        target: ObjectId,
+    ) -> Result<Option<ObjectLiteralOwner>, StoreError> {
+        self.group
+            .read_bounded(
+                &object_literal_owner_key(target),
+                OBJECT_LITERAL_OWNER_BYTES,
+            )?
+            .as_deref()
+            .map(ObjectLiteralOwner::decode)
+            .transpose()
     }
 
     pub(crate) fn continuation_spread(
@@ -924,6 +1053,10 @@ fn frame_key(id: ContinuationId) -> PointKey {
     frame_point(Space::Execution, b"script-async-frame/", id)
 }
 
+pub(super) fn operand_key(id: ContinuationId, index: u32) -> PointKey {
+    value_key(id, 2 + index)
+}
+
 fn value_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-value/", id, index)
 }
@@ -942,6 +1075,19 @@ fn pattern_key(id: ContinuationId, index: u32) -> PointKey {
 
 fn reference_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-binding-reference/", id, index)
+}
+
+pub(crate) fn object_literal_key(id: ContinuationId, slot: u32) -> PointKey {
+    slot_point(b"script-async-object-literal/", id, slot)
+}
+
+pub(crate) fn object_literal_owner_key(target: ObjectId) -> PointKey {
+    let mut key = b"script-object-literal-owner/".to_vec();
+    key.extend(target.to_bytes());
+    PointKey {
+        space: Space::Execution,
+        key,
+    }
 }
 
 pub(crate) fn spread_key(id: ContinuationId, index: u32) -> PointKey {
@@ -983,6 +1129,7 @@ mod tests {
                 pattern_count: 0,
                 reference_count: 0,
                 spread_count: 0,
+                literal_count: 0,
             },
             receiver: Value::Object(global),
             scopes: vec![Some(global), None],
@@ -993,6 +1140,7 @@ mod tests {
             loops: vec![],
             for_in: vec![],
             spreads: vec![],
+            object_literals: vec![],
             patterns: vec![],
             references: vec![],
         }

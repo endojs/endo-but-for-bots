@@ -225,6 +225,36 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
+    pub(super) fn copy_own_enumerable(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+    ) -> VmResult<bool> {
+        match (receiver, key) {
+            (Value::String(units), PropertyKey::String(name)) => {
+                Ok(crate::heap::string_index(name, units.len() as u32).is_some())
+            }
+            (Value::Object(id), PropertyKey::Symbol(symbol)) => {
+                Ok(self.heap.own_symbol_enumerable(*id, *symbol)?)
+            }
+            (Value::Native(native), PropertyKey::Symbol(symbol)) => {
+                let Some(id) = manifest_identity(*native) else {
+                    return Ok(false);
+                };
+                self.manifest_descriptor(id)?;
+                Ok(self
+                    .profile
+                    .manifest()
+                    .own_symbol(id, *symbol)
+                    .is_some_and(|descriptor| descriptor.enumerable))
+            }
+            (Value::Object(_) | Value::Native(_), PropertyKey::String(name)) => {
+                Ok(self.heap.own_string_enumerable(receiver, name, index_key)? == Some(true))
+            }
+            _ => Ok(false),
+        }
+    }
+
     pub(super) fn binding_own_property(
         &mut self,
         receiver: &Value,
@@ -323,11 +353,24 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
             current = Cow::Owned(match current.as_ref() {
-                Value::String(_) => {
+                primitive
+                    if matches!(primitive, Value::String(_))
+                        || self.profile.has_object_rest_spread()
+                            && matches!(
+                                primitive,
+                                Value::Number(_) | Value::Bool(_) | Value::Symbol(_)
+                            ) =>
+                {
                     if meter_edges {
                         self.charge(1)?;
                     }
-                    let prototype = self.realm_intrinsic("String.prototype");
+                    // These are the prototypes of the wrappers admitted by this manifest.
+                    // GetV invokes any inherited getter with the original primitive receiver.
+                    let prototype = self.realm_intrinsic(match primitive {
+                        Value::String(_) => "String.prototype",
+                        Value::Symbol(_) => "Symbol.prototype",
+                        _ => "Object.prototype",
+                    });
                     if matches!(prototype, Value::Undefined) {
                         return Ok(None);
                     }

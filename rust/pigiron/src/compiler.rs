@@ -31,6 +31,7 @@ pub enum ScriptProfile {
     ReflectionKeys = 12,
     BoundFunctions = 13,
     IterableSpread = 14,
+    ObjectRestSpread = 15,
 }
 
 impl ScriptProfile {
@@ -91,6 +92,10 @@ impl ScriptProfile {
         self.includes(Self::IterableSpread)
     }
 
+    pub const fn has_object_rest_spread(self) -> bool {
+        self.includes(Self::ObjectRestSpread)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_reflection_keys() {
             crate::realm_manifest::RealmManifest::V6
@@ -123,6 +128,7 @@ impl ScriptProfile {
             Self::ReflectionKeys => "pigiron-script-work-12",
             Self::BoundFunctions => "pigiron-script-work-13",
             Self::IterableSpread => "pigiron-script-work-14",
+            Self::ObjectRestSpread => "pigiron-script-work-15",
         }
     }
 }
@@ -137,6 +143,11 @@ pub enum CompileError {
     /// A strict early error in a recognized production and its half-open source byte span.
     ForInSyntax {
         rule: ForInError,
+        start: usize,
+        end: usize,
+    },
+    /// The second ProtoSetter key in a recognized object initializer.
+    DuplicateProtoSetter {
         start: usize,
         end: usize,
     },
@@ -298,6 +309,12 @@ pub enum Op {
     SpreadIterate,
     SpreadHoles(u32),
     SpreadEnd,
+    /// Open a private object literal with the matching End instruction index.
+    ObjectLiteralBegin(u32),
+    ObjectLiteralDefine(Vec<u16>),
+    ObjectLiteralSpread,
+    ObjectLiteralSetPrototype,
+    ObjectLiteralEnd,
     Nop,
 }
 
@@ -331,6 +348,7 @@ pub struct AwaitSite {
     pub active_loops: Vec<ActiveLoop>,
     pub active_patterns: Vec<ActivePattern>,
     pub active_spreads: Vec<ActiveSpread>,
+    pub active_object_literals: Vec<ActiveObjectLiteral>,
     /// Outstanding private resolves in oldest-first order.
     pub binding_references: Vec<BindingReference>,
     /// Refined operand kinds indexed from the bottom of the ordinary operand stack.
@@ -354,6 +372,7 @@ pub(crate) struct SuspensionMap {
     pub(crate) phase_layouts: Vec<Option<(Option<usize>, ActiveRegion)>>,
     pub(crate) loop_paths: BTreeMap<usize, usize>,
     pub(crate) loop_layouts: BTreeMap<usize, (Option<usize>, ActiveLoop)>,
+    pub(crate) object_literal_layouts: BTreeMap<usize, Vec<ActiveObjectLiteral>>,
     pub(crate) spread_layouts: BTreeMap<usize, Vec<ActiveSpread>>,
     pub(crate) binding_layouts: BTreeMap<usize, BindingSuspension>,
     pub(crate) scope_parents: BTreeMap<usize, Option<usize>>,
@@ -395,6 +414,11 @@ impl SuspensionMap {
             scope_entries,
             active_regions,
             active_loops,
+            active_object_literals: self
+                .object_literal_layouts
+                .get(&site.op_index)
+                .cloned()
+                .unwrap_or_default(),
             active_spreads: self
                 .spread_layouts
                 .get(&site.op_index)
@@ -484,6 +508,14 @@ impl ScriptProgram {
     pub fn for_of_loop(&self, function: usize, acquire: usize) -> Option<&ForOfLoop> {
         self.loop_interval(function, acquire)
             .filter(|interval| interval.kind == LoopKind::ForOf)
+    }
+
+    pub fn object_literal_begin_offset(&self, function: usize, begin: usize) -> Option<u32> {
+        self.protected
+            .get(function)?
+            .object_literal_offsets
+            .get(&begin)
+            .copied()
     }
 
     pub fn spread_begin_offset(&self, function: usize, begin: usize) -> Option<u32> {

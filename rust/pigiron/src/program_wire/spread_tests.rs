@@ -2,7 +2,13 @@ use super::*;
 use crate::compiler::SpreadKind;
 
 fn fixture(source: &str) -> (Vec<u8>, usize, Vec<(u32, Op)>) {
-    let profile = ScriptProfile::IterableSpread;
+    fixture_for_profile(source, ScriptProfile::IterableSpread)
+}
+
+pub(super) fn fixture_for_profile(
+    source: &str,
+    profile: ScriptProfile,
+) -> (Vec<u8>, usize, Vec<(u32, Op)>) {
     let artifact = compile_artifact_for_profile(source, profile).unwrap();
     let bytes = artifact.bytes().to_vec();
     let mut reader = Reader(&bytes[56..]);
@@ -35,11 +41,12 @@ fn fixture(source: &str) -> (Vec<u8>, usize, Vec<(u32, Op)>) {
     (bytes, code_offset, offsets.into_iter().zip(ops).collect())
 }
 
-fn offset(ops: &[(u32, Op)], predicate: impl Fn(&Op) -> bool) -> usize {
+pub(super) fn offset(ops: &[(u32, Op)], predicate: impl Fn(&Op) -> bool) -> usize {
     ops.iter().find(|(_, op)| predicate(op)).unwrap().0 as usize
 }
 
-fn rejects(bytes: &[u8]) {
+#[track_caller]
+pub(super) fn rejects(bytes: &[u8]) {
     assert!(matches!(load_artifact(bytes), Err(WireError::ControlFlow)));
 }
 
@@ -151,6 +158,7 @@ fn spread_floor_counts_peeks_and_nested_opening_groups() {
                 is_async: false,
                 has_patterns: true,
                 has_spread: true,
+                has_object_rest_spread: false,
                 formals: None,
                 parameters: &[],
             },
@@ -235,6 +243,7 @@ fn exceptional_edge_retires_inner_builder_and_preserves_outer_prefix() {
         is_async: false,
         has_patterns: true,
         has_spread: true,
+        has_object_rest_spread: false,
         formals: None,
         parameters: &[],
     };

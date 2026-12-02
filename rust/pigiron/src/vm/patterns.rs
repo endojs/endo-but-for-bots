@@ -123,6 +123,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         let source = self.pop()?;
         self.charge(1)?;
         let result = self.heap.allocate(ObjectKind::Ordinary)?;
+        if self.profile.has_object_rest_spread() {
+            self.copy_data_properties(result, &source, &excluded)?;
+            return Ok(Value::Object(result));
+        }
         let source = match source {
             Value::String(units) => self.box_string(&units)?,
             // Other primitives have no own properties in their wrappers.

@@ -5,6 +5,8 @@ pub(crate) mod bound_function;
 mod bytes;
 mod compartment;
 pub(crate) mod continuation;
+#[cfg(feature = "browser-cli")]
+mod expression_transfer;
 pub(crate) mod for_in;
 mod indexed_map;
 mod map;
@@ -15,8 +17,6 @@ pub(crate) mod promise_finally;
 mod property;
 mod property_index;
 pub(crate) mod spread;
-#[cfg(feature = "browser-cli")]
-mod spread_transfer;
 mod string_iterator;
 mod string_object;
 #[cfg(test)]

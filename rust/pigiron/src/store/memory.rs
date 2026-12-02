@@ -13,8 +13,8 @@ use super::{
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     BOUND_FUNCTIONS_FORMAT, EXCEPTION_FORMAT, FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
-    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -328,6 +328,10 @@ impl StoreGroup for MemoryGroup<'_> {
 
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
         self.select_format(SPREAD_FORMAT)
+    }
+
+    fn enable_object_rest_spread_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(OBJECT_REST_SPREAD_FORMAT)
     }
 
     fn enable_reflection_keys_format(&mut self) -> Result<(), StoreError> {

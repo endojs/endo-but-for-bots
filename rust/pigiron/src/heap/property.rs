@@ -28,7 +28,7 @@ const ENUMERABLE_PREFIX: u8 = 22;
 const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
 const PROTOTYPE_PREFIX: u8 = 7;
 const SYMBOL_PREFIX: u8 = 8;
-const EXTENSIBILITY_PREFIX: u8 = 9;
+pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 const ARRAY_LENGTH_PREFIX: u8 = 13;
 
 pub(crate) enum OwnProperty {
@@ -104,6 +104,27 @@ impl OwnProperty {
             configurable,
             kind,
         }
+    }
+
+    /// A packed String can occupy the whole point. Every UTF-16 code unit is valid,
+    /// so the metadata probe needs only the attributes and the encoded length.
+    fn probe_enumerable(record: &[u8], profile: ScriptProfile) -> Result<bool, StoreError> {
+        let (units, enumerable) = match record {
+            [5, units @ ..] => (units, true),
+            [FUNCTION_METADATA_TAG, 5, units @ ..] => (units, false),
+            [DATA_DESCRIPTOR_TAG, flags, 5, units @ ..] => {
+                if !profile.has_bindings() || *flags >= 7 {
+                    return Err(corrupt("invalid data descriptor attributes"));
+                }
+                (units, flags & 2 != 0)
+            }
+            // Other valid encodings contain a fixed-size primitive or bounded references.
+            _ => return Self::decode(record, profile).map(|property| property.enumerable()),
+        };
+        if units.len() % 2 != 0 || units.len() > MAX_VALUE_BYTES - 1 {
+            return Err(corrupt("invalid String width in property descriptor"));
+        }
+        Ok(enumerable)
     }
 
     fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
@@ -509,6 +530,20 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Option<OwnProperty>, StoreError> {
         self.kind(id)?;
         self.checked_own_property(symbol_key(id, symbol))
+    }
+
+    pub(crate) fn own_symbol_enumerable(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolId,
+    ) -> Result<bool, StoreError> {
+        self.kind(id)?;
+        let record = self
+            .group
+            .read_bounded(&symbol_key(id, symbol), MAX_PROPERTY_BYTES)?;
+        record.as_deref().map_or(Ok(false), |bytes| {
+            OwnProperty::probe_enumerable(bytes, self.script_profile())
+        })
     }
 
     fn checked_own_property(&mut self, key: PointKey) -> Result<Option<OwnProperty>, StoreError> {
@@ -992,6 +1027,30 @@ fn same_value(left: &Value, right: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn enumerable_probe_validates_packed_strings_without_decoding_units() {
+        let profile = crate::compiler::ScriptProfile::ObjectRestSpread;
+        for (prefix, expected) in [
+            (&[5][..], true),
+            (&[super::FUNCTION_METADATA_TAG, 5][..], false),
+            (&[super::DATA_DESCRIPTOR_TAG, 0, 5][..], false),
+            (&[super::DATA_DESCRIPTOR_TAG, 2, 5][..], true),
+        ] {
+            let mut bytes = prefix.to_vec();
+            bytes.resize(bytes.len() + super::MAX_VALUE_BYTES - 1, 0xdc);
+            assert_eq!(
+                super::OwnProperty::probe_enumerable(&bytes, profile).unwrap(),
+                expected
+            );
+            bytes.pop();
+            assert!(super::OwnProperty::probe_enumerable(&bytes, profile).is_err());
+        }
+        assert!(
+            super::OwnProperty::probe_enumerable(&[super::DATA_DESCRIPTOR_TAG, 7, 5], profile)
+                .is_err()
+        );
+    }
     use super::*;
     use crate::{
         heap::Native,

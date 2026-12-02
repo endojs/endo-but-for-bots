@@ -29,8 +29,18 @@ pub(crate) struct Protection {
     pub(crate) regions: Vec<Region>,
     pub(crate) destinations: Vec<Destination>,
     pub(crate) loops: BTreeMap<usize, LoopInterval>,
+    pub(crate) object_literal_offsets: BTreeMap<usize, u32>,
     pub(crate) spread_offsets: BTreeMap<usize, u32>,
     pub(crate) destination_depths: Vec<Option<usize>>,
+}
+
+/// Verified role and operand position of a private literal target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActiveObjectLiteral {
+    pub begin: usize,
+    pub end: usize,
+    pub byte_offset: u32,
+    pub operand: usize,
 }
 
 /// Verified private spread builder retained at a suspension site.

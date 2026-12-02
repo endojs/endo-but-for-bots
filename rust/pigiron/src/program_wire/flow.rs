@@ -126,7 +126,12 @@ pub(super) fn verify(
             | SpreadAppend
             | SpreadIterate
             | SpreadHoles(_)
-            | SpreadEnd => return Err(WireError::Incompatible),
+            | SpreadEnd
+            | ObjectLiteralBegin(_)
+            | ObjectLiteralDefine(_)
+            | ObjectLiteralSpread
+            | ObjectLiteralSetPrototype
+            | ObjectLiteralEnd => return Err(WireError::Incompatible),
             _ => (),
         }
         let (take, give) = operand_effect(op)?;
@@ -197,7 +202,9 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         ),
         SpreadAppend | SpreadIterate => (1, 0),
         SpreadHoles(_) => (0, 0),
-        SpreadEnd => (0, 1),
+        SpreadEnd | ObjectLiteralBegin(_) => (0, 1),
+        ObjectLiteralDefine(_) | ObjectLiteralSpread | ObjectLiteralSetPrototype => (1, 0),
+        ObjectLiteralEnd => (0, 0),
         PatternEnd | PatternResolve(..) | FinishFormals => (0, 0),
         EnterScope(_)
         | InstantiateBody(..)

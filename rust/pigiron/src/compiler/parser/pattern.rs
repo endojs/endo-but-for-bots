@@ -111,6 +111,12 @@ impl Parser {
         }
     }
 
+    pub(super) fn starts_assignment_pattern(&self) -> bool {
+        self.cover_pattern_end(self.offset)
+            .and_then(|end| self.tokens.get(end + 1))
+            .is_some_and(|token| matches!(token.token, Token::Punct("=")))
+    }
+
     fn cover_pattern_end(&self, start: usize) -> Option<usize> {
         let Lexeme {
             token: Token::Punct("[" | "{"),
@@ -272,7 +278,17 @@ impl Parser {
         let mut rest = None;
         while !self.eat("}") {
             if self.eat("...") {
-                rest = Some(self.pattern_identifier(arrow)?);
+                rest = Some(match self.pattern_identifier(arrow) {
+                    Err(Syntax) if self.profile.has_object_rest_spread() => {
+                        return Err(BindingSyntax);
+                    }
+                    result => result?,
+                });
+                if self.profile.has_object_rest_spread()
+                    && matches!(self.token(), Token::Punct("=" | "," | "." | "[" | "?."))
+                {
+                    return Err(BindingSyntax);
+                }
                 self.expect("}")?;
                 break;
             }

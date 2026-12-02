@@ -7,16 +7,34 @@ const MAX_STORED_SLOTS: usize = 65_537;
 const MAX_RESULT_KEYS: usize = 65_537;
 const MAX_RESULT_UNITS: usize = 1_048_576;
 
+#[derive(Clone, Copy)]
+enum KeySelection {
+    Names,
+    Symbols,
+    All,
+}
+
+impl KeySelection {
+    fn names(self) -> bool {
+        !matches!(self, Self::Symbols)
+    }
+
+    fn symbols(self) -> bool {
+        !matches!(self, Self::Names)
+    }
+}
+
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum KeyOrder {
     Index(u32),
     VirtualLength,
     Ordinal(u64),
+    Symbol(u64),
 }
 
 #[derive(Default)]
 struct KeySnapshot {
-    entries: Vec<(KeyOrder, Value)>,
+    entries: Vec<(KeyOrder, PropertyKey)>,
     units: usize,
 }
 
@@ -54,14 +72,14 @@ impl KeySnapshot {
             charge(width.div_ceil(64) as u64)?;
         }
         self.units = units;
-        self.entries.push((order, Value::String(name())));
+        self.entries.push((order, PropertyKey::String(name())));
         Ok(())
     }
 
     fn retain_symbol(&mut self, ordinal: u64, symbol: SymbolId) -> VmResult<()> {
         self.check_additional_keys(1)?;
         self.entries
-            .push((KeyOrder::Ordinal(ordinal), Value::Symbol(symbol)));
+            .push((KeyOrder::Symbol(ordinal), PropertyKey::Symbol(symbol)));
         Ok(())
     }
 
@@ -90,8 +108,14 @@ impl KeySnapshot {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
+    fn own_key_snapshot(
+        &mut self,
+        target: &Value,
+        selection: KeySelection,
+    ) -> VmResult<KeySnapshot> {
         let mut snapshot = KeySnapshot::default();
+        let names = selection.names();
+        let symbols = selection.symbols();
         match target {
             Value::Null | Value::Undefined => return Err(Stop::TYPE_ERROR),
             Value::String(units) if names => {
@@ -125,7 +149,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 .map_or(KeyOrder::Ordinal(ordinal), KeyOrder::Index);
                             snapshot.retain_name(order, name.len(), false, charge, || name)
                         }
-                        OwnKey::Symbol(symbol) if !names => snapshot.retain_symbol(ordinal, symbol),
+                        OwnKey::Symbol(symbol) if symbols => {
+                            snapshot.retain_symbol(ordinal, symbol)
+                        }
                         _ => Ok(()),
                     },
                 )? {
@@ -151,7 +177,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 |work| self.charge(work),
                                 || key_units(name),
                             )?,
-                            manifest::Key::Symbol(symbol) if !names => {
+                            manifest::Key::Symbol(symbol) if symbols => {
                                 snapshot.retain_symbol(ordinal as u64, symbol)?;
                             }
                             _ => {}
@@ -165,10 +191,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         snapshot
             .entries
             .sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+        Ok(snapshot)
+    }
+
+    pub(in crate::vm) fn copy_key_snapshot(
+        &mut self,
+        source: &Value,
+    ) -> VmResult<Vec<PropertyKey>> {
+        let snapshot = self.own_key_snapshot(source, KeySelection::All)?;
+        Ok(snapshot.entries.into_iter().map(|(_, key)| key).collect())
+    }
+
+    pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
+        let selection = if names {
+            KeySelection::Names
+        } else {
+            KeySelection::Symbols
+        };
+        let snapshot = self.own_key_snapshot(target, selection)?;
         self.charge(1)?;
         let result = self.heap.allocate_array(snapshot.entries.len() as u32)?;
         for (index, (_, key)) in snapshot.entries.into_iter().enumerate() {
             self.charge(1)?;
+            let key = match key {
+                PropertyKey::String(units) => Value::String(units),
+                PropertyKey::Symbol(symbol) => Value::Symbol(symbol),
+            };
             self.heap
                 .set_property(result, &key_units(&index.to_string()), &key)?;
         }

@@ -24,16 +24,17 @@ use crate::{
 
 const SLOT: &[u8] = b"script-async-spread/";
 
-pub(super) struct SpreadTransfer<'a> {
+pub(super) struct ExpressionTransfer<'a> {
     points: &'a BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
     last: u64,
     owners: BTreeSet<u64>,
+    literal_targets: BTreeSet<super::ObjectId>,
     private_points: usize,
     visited: usize,
 }
 
-impl<'a> SpreadTransfer<'a> {
+impl<'a> ExpressionTransfer<'a> {
     pub(super) fn new(
         points: &'a BTreeMap<PointKey, Vec<u8>>,
         profile: ScriptProfile,
@@ -41,6 +42,14 @@ impl<'a> SpreadTransfer<'a> {
         let mut last = 0;
         let mut private_points = 0;
         for (key, data) in points {
+            if key.key.starts_with(b"script-async-object-literal/")
+                || key.key.starts_with(b"script-object-literal-owner/")
+            {
+                if key.space != Space::Execution || !profile.has_object_rest_spread() {
+                    return Err(corrupt("unavailable object literal point in transfer"));
+                }
+                private_points += 1;
+            }
             if key.space == Space::Allocation && key.key == SPREAD_COUNTER_KEY {
                 last = u64_record(data)?;
                 if !profile.has_spread() || last == 0 {
@@ -68,6 +77,7 @@ impl<'a> SpreadTransfer<'a> {
             profile,
             last,
             owners: BTreeSet::new(),
+            literal_targets: BTreeSet::new(),
             private_points,
             visited: 0,
         })
@@ -143,10 +153,14 @@ impl<'a> SpreadTransfer<'a> {
         if site.active_spreads.len() != header.spread_count as usize {
             return Err(corrupt("incorrect spread slot count in transfer"));
         }
-        if site.active_spreads.is_empty() {
+        if site.active_object_literals.len() != header.literal_count as usize {
+            return Err(corrupt("incorrect object literal slot count in transfer"));
+        }
+        if site.active_spreads.is_empty() && site.active_object_literals.is_empty() {
             return Ok(());
         }
         self.frame_owner(frame, header)?;
+        self.check_literal_roles(ContinuationId(frame), &site.active_object_literals)?;
         let mut entries = 0u32;
         let mut bytes = 0u32;
         for (slot, layout) in (0u32..).zip(&site.active_spreads) {
@@ -178,6 +192,48 @@ impl<'a> SpreadTransfer<'a> {
                 .ok_or_else(|| corrupt("spread activation byte limit in transfer"))?;
             self.visited += 2;
             self.check_values(id, h)?;
+        }
+        Ok(())
+    }
+
+    fn check_literal_roles(
+        &mut self,
+        frame: ContinuationId,
+        layouts: &[crate::compiler::ActiveObjectLiteral],
+    ) -> Result<(), StoreError> {
+        use super::{
+            continuation::{ObjectLiteralOwner, SuspendedObjectLiteral},
+            object_key,
+            property::EXTENSIBILITY_PREFIX,
+        };
+        for (slot, layout) in (0u32..).zip(layouts) {
+            let role = SuspendedObjectLiteral::decode(
+                self.read(continuation::object_literal_key(frame, slot))?,
+            )?;
+            if role.begin_offset != layout.byte_offset
+                || role.operand as usize != layout.operand
+                || !self.literal_targets.insert(role.target)
+            {
+                return Err(corrupt(
+                    "invalid object literal path or duplicate target in transfer",
+                ));
+            }
+            let saved = self.read(continuation::operand_key(frame, role.operand))?;
+            let owner = ObjectLiteralOwner::decode(
+                self.read(continuation::object_literal_owner_key(role.target))?,
+            )?;
+            if saved.strip_prefix(&[6]) != Some(role.target.to_bytes().as_slice())
+                || owner != (ObjectLiteralOwner { frame, slot })
+                || self.read(object_key(role.target, 1))? != [1]
+                || self
+                    .points
+                    .contains_key(&object_key(role.target, EXTENSIBILITY_PREFIX))
+            {
+                return Err(corrupt(
+                    "inconsistent private object literal target in transfer",
+                ));
+            }
+            self.visited += 2;
         }
         Ok(())
     }
@@ -231,7 +287,7 @@ impl<'a> SpreadTransfer<'a> {
 
     pub(super) fn finish(self) -> Result<(), StoreError> {
         if self.private_points != self.visited {
-            return Err(corrupt("orphan spread records in transfer"));
+            return Err(corrupt("orphan private expression records in transfer"));
         }
         Ok(())
     }

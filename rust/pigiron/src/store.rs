@@ -133,11 +133,14 @@ pub const REFLECTION_KEYS_FORMAT: &str = "12";
 pub const BOUND_FUNCTIONS_FORMAT: &str = "13";
 /// Checkpoint format for synchronous iterable spread and suspended builders.
 pub const SPREAD_FORMAT: &str = "14";
+/// Checkpoint format for object spread and object-rest bindings.
+pub const OBJECT_REST_SPREAD_FORMAT: &str = "15";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
         Some(BOUND_FUNCTIONS_FORMAT) => BOUND_FUNCTIONS_FORMAT,
         Some(SPREAD_FORMAT) => SPREAD_FORMAT,
+        Some(OBJECT_REST_SPREAD_FORMAT) => OBJECT_REST_SPREAD_FORMAT,
         Some(REFLECTION_KEYS_FORMAT) => REFLECTION_KEYS_FORMAT,
         Some(FOR_IN_FORMAT) => FOR_IN_FORMAT,
         Some(PROMISE_METHODS_FORMAT) => PROMISE_METHODS_FORMAT,
@@ -310,6 +313,11 @@ pub trait StoreGroup {
 
     /// Select iterable spread at a fresh administrative safe point.
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select object rest and spread at a fresh administrative safe point.
+    fn enable_object_rest_spread_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

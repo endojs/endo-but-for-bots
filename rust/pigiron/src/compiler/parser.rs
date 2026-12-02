@@ -43,8 +43,22 @@ enum Form {
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign(Option<Binary>, Box<Expr>, Box<Expr>),
     Sequence(Box<Expr>, Box<Expr>),
-    Object(Vec<(Vec<u16>, Expr)>),
+    Object(Vec<ObjectProperty>),
     Array(Vec<ListItem>),
+}
+
+enum ObjectProperty {
+    Data(Vec<u16>, Expr),
+    Spread(Expr),
+    Prototype(Expr),
+}
+
+impl ObjectProperty {
+    fn value(&self) -> &Expr {
+        match self {
+            Self::Data(_, value) | Self::Spread(value) | Self::Prototype(value) => value,
+        }
+    }
 }
 
 enum ListItem {
@@ -511,7 +525,8 @@ impl Parser {
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)
-            | Op::SpreadBegin(_, target) = op
+            | Op::SpreadBegin(_, target)
+            | Op::ObjectLiteralBegin(target) = op
             {
                 if *target != BREAK_TARGET && (*target as usize) >= offset {
                     *target += count;
@@ -949,25 +964,33 @@ impl Parser {
                 } else {
                     let starts_async = self.is("async");
                     let start = self.offset;
-                    if self.profile.has_for_in()
-                        && self.pattern_delimiter(self.offset) == Some(PatternLoop::In)
-                    {
+                    let pattern_loop = self
+                        .profile
+                        .has_for_in()
+                        .then(|| self.pattern_delimiter(self.offset))
+                        .flatten();
+                    if let Some(delimiter) = pattern_loop.filter(|kind| {
+                        *kind == PatternLoop::In || self.profile.has_object_rest_spread()
+                    }) {
                         let enclosing_target = mem::replace(&mut self.for_target, true);
                         let mut invalid_target = None;
                         let pattern = self.assignment_pattern(&mut invalid_target);
                         self.for_target = enclosing_target;
                         pattern?;
-                        if !self.is("in") {
+                        if !self.is(match delimiter {
+                            PatternLoop::In => "in",
+                            PatternLoop::Of => "of",
+                        }) {
                             return Err(Syntax);
                         }
                         if let Some((start, end)) = invalid_target {
-                            return Err(self.for_in_error(
-                                ForInError::InvalidAssignmentTarget,
-                                start,
-                                end,
-                            ));
+                            return Err(if delimiter == PatternLoop::In {
+                                self.for_in_error(ForInError::InvalidAssignmentTarget, start, end)
+                            } else {
+                                Syntax
+                            });
                         }
-                        if asynchronous {
+                        if asynchronous && delimiter == PatternLoop::In {
                             return Err(self.for_in_error(
                                 ForInError::InvalidAwait,
                                 start,
@@ -978,7 +1001,7 @@ impl Parser {
                         return self.property_or_iterator_loop(
                             IterationTarget::Discard,
                             loop_ids,
-                            PatternLoop::In,
+                            delimiter,
                         );
                     }
                     let enclosing_target =
@@ -2123,6 +2146,19 @@ impl Parser {
         };
         let mut left = if let Some(is_async) = arrow {
             self.arrow(is_async)?
+        } else if minimum <= 2
+            && self.profile.has_object_rest_spread()
+            && self.starts_assignment_pattern()
+        {
+            let mut invalid_target = None;
+            self.assignment_pattern(&mut invalid_target)?;
+            if invalid_target.is_some() {
+                return Err(Syntax);
+            }
+            self.expect("=")?;
+            self.expression(2)?;
+            self.unsupported_pattern = true;
+            Expr::new(Form::Literal(Op::Undefined), 0)?
         } else {
             let prefix_update = self.is("++") || self.is("--");
             let left = self.prefix()?;
@@ -2488,45 +2524,67 @@ impl Parser {
 
     fn object(&mut self) -> Parsed<Expr> {
         let mut properties = Vec::new();
+        let mut seen_proto_setter = false;
+        let has_object_rest_spread = self.profile.has_object_rest_spread();
         while !self.eat("}") {
-            let (key, shorthand) = match self.next() {
-                Token::Name(name, _) => (name.encode_utf16().collect(), Some(name)),
-                Token::String(key) => (key, None),
-                Token::Number(_) | Token::Punct("[" | "...") => return Err(Unsupported),
-                _ => return Err(Syntax),
-            };
-            let value = if self.eat(":") {
-                if key.iter().copied().eq("__proto__".encode_utf16()) {
-                    return Err(Unsupported);
+            let property = if has_object_rest_spread && self.eat("...") {
+                if self.is("...") {
+                    return Err(Syntax);
                 }
-                let value = self.expression_with_in(2)?;
-                self.infer_function_name(&value, key.iter().copied());
-                value
-            } else if self.is("(")
-                || self.is("[")
-                || shorthand
-                    .as_deref()
-                    .is_some_and(|name| matches!(name, "get" | "set" | "async"))
-                    && matches!(self.token(), Token::Name(..))
-            {
-                return Err(Unsupported);
-            } else if let Some(name) = shorthand.filter(|name| {
-                !reserved(name)
-                    && (!self.profile.has_bindings()
-                        || !(self.await_allowed || self.formal_await_forbidden)
-                        || name != "await")
-            }) {
-                Expr::new(Form::Name(name), 0)?
+                ObjectProperty::Spread(self.expression_with_in(2)?)
             } else {
-                return Err(Syntax);
+                let key_token = self.offset;
+                let (key, shorthand) = match self.next() {
+                    Token::Name(name, _) => (name.encode_utf16().collect(), Some(name)),
+                    Token::String(key) => (key, None),
+                    Token::Number(_) | Token::Punct("[" | "...") => return Err(Unsupported),
+                    _ => return Err(Syntax),
+                };
+                if self.eat(":") {
+                    if key.iter().copied().eq("__proto__".encode_utf16()) {
+                        if !has_object_rest_spread {
+                            return Err(Unsupported);
+                        }
+                        if seen_proto_setter {
+                            let token = &self.tokens[key_token];
+                            return Err(CompileError::DuplicateProtoSetter {
+                                start: token.start,
+                                end: token.end,
+                            });
+                        }
+                        seen_proto_setter = true;
+                        ObjectProperty::Prototype(self.expression_with_in(2)?)
+                    } else {
+                        let value = self.expression_with_in(2)?;
+                        self.infer_function_name(&value, key.iter().copied());
+                        ObjectProperty::Data(key, value)
+                    }
+                } else if self.is("(")
+                    || self.is("[")
+                    || shorthand
+                        .as_deref()
+                        .is_some_and(|name| matches!(name, "get" | "set" | "async"))
+                        && matches!(self.token(), Token::Name(..))
+                {
+                    return Err(Unsupported);
+                } else if let Some(name) = shorthand.filter(|name| {
+                    !reserved(name)
+                        && (!self.profile.has_bindings()
+                            || !(self.await_allowed || self.formal_await_forbidden)
+                            || name != "await")
+                }) {
+                    ObjectProperty::Data(key, Expr::new(Form::Name(name), 0)?)
+                } else {
+                    return Err(Syntax);
+                }
             };
-            properties.push((key, value));
+            properties.push(property);
             if !self.eat(",") {
                 self.expect("}")?;
                 break;
             }
         }
-        let depth = max_depth(properties.iter().map(|(_, value)| value));
+        let depth = max_depth(properties.iter().map(ObjectProperty::value));
         Expr::new(Form::Object(properties), depth)
     }
 
@@ -2545,7 +2603,8 @@ impl Parser {
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)
-            | Op::SpreadBegin(_, target) => *target = next,
+            | Op::SpreadBegin(_, target)
+            | Op::ObjectLiteralBegin(target) => *target = next,
             _ => unreachable!("only branches have targets"),
         }
     }
@@ -2658,14 +2717,40 @@ impl Parser {
                 self.ops.push(Op::Pop);
                 self.lower(*right);
             }
-            Form::Object(properties) => {
-                self.ops.push(Op::Object);
-                for (key, value) in properties {
-                    self.lower(value);
-                    self.ops.push(Op::Define(key));
-                }
-            }
+            Form::Object(properties) => self.lower_object(properties),
             Form::Array(elements) => self.lower_list(SpreadKind::Array, elements),
+        }
+    }
+
+    fn lower_object(&mut self, properties: Vec<ObjectProperty>) {
+        let uses_private_target = properties
+            .iter()
+            .any(|property| !matches!(property, ObjectProperty::Data(..)));
+        let begin = if uses_private_target {
+            Some(self.jump(Op::ObjectLiteralBegin(0)))
+        } else {
+            self.ops.push(Op::Object);
+            None
+        };
+        for property in properties {
+            let (value, define) = match property {
+                ObjectProperty::Data(key, value) => (
+                    value,
+                    if uses_private_target {
+                        Op::ObjectLiteralDefine(key)
+                    } else {
+                        Op::Define(key)
+                    },
+                ),
+                ObjectProperty::Spread(value) => (value, Op::ObjectLiteralSpread),
+                ObjectProperty::Prototype(value) => (value, Op::ObjectLiteralSetPrototype),
+            };
+            self.lower(value);
+            self.ops.push(define);
+        }
+        if let Some(begin) = begin {
+            self.patch(begin);
+            self.ops.push(Op::ObjectLiteralEnd);
         }
     }
 

@@ -12,6 +12,7 @@ mod for_in;
 mod for_of;
 mod iterators;
 mod native;
+mod object_literal;
 mod patterns;
 mod promise_aggregate;
 mod promise_methods;
@@ -234,6 +235,20 @@ pub fn create_spread_compartment(
         compartment,
         endowments,
         ScriptProfile::IterableSpread,
+    )
+}
+
+/// Provision a compartment with object spread and object-rest bindings.
+pub fn create_object_rest_spread_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::ObjectRestSpread,
     )
 }
 
@@ -538,6 +553,7 @@ struct Frame {
     protected: protected::ProtectedFrame,
     loops: Vec<for_of::LiveLoop>,
     spreads: Vec<spread::ActiveSpread>,
+    object_literals: Vec<crate::compiler::ActiveObjectLiteral>,
     patterns: Vec<patterns::LivePattern>,
     references: Vec<patterns::LiveReference>,
     formal_arguments: Option<patterns::FormalArguments>,
@@ -565,6 +581,7 @@ impl Frame {
             protected,
             loops: Vec::new(),
             spreads: Vec::new(),
+            object_literals: Vec::new(),
             patterns: Vec::new(),
             references: Vec::new(),
             formal_arguments: None,
@@ -1056,6 +1073,29 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let callee = self.pop()?;
                 self.construct(&callee, &args)?
             }
+            Op::ObjectLiteralBegin(end) => {
+                let offset = program
+                    .object_literal_begin_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified object literal begin"))?;
+                self.object_literal_begin(index, offset, *end as usize)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralDefine(key) => {
+                self.object_literal_define(key)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralSpread => {
+                self.object_literal_spread()?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralSetPrototype => {
+                self.object_literal_set_prototype()?;
+                return Ok(Instruction::Next);
+            }
+            Op::ObjectLiteralEnd => {
+                self.object_literal_end(index)?;
+                return Ok(Instruction::Next);
+            }
             Op::SpreadBegin(kind, end) => {
                 let offset = program
                     .spread_begin_offset(function, index)
@@ -1169,6 +1209,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     || !self.frame.scopes.is_empty()
                     || !self.frame.loops.is_empty()
                     || !self.frame.spreads.is_empty()
+                    || !self.frame.object_literals.is_empty()
                     || !self.frame.patterns.is_empty()
                     || !self.frame.references.is_empty()
                 {

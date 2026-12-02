@@ -65,7 +65,7 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             Number(n) => {
                 keys.insert(number_key(*n));
             }
-            Define(s) | String(s) => {
+            Define(s) | ObjectLiteralDefine(s) | String(s) => {
                 keys.insert(text_key(s.iter().copied()));
             }
             Load(n)
@@ -175,6 +175,11 @@ pub(super) fn encode_code(
             SpreadIterate => 0x58,
             SpreadHoles(_) => 0x59,
             SpreadEnd => 0x5a,
+            ObjectLiteralBegin(_) => 0x5b,
+            ObjectLiteralDefine(_) => 0x5c,
+            ObjectLiteralSpread => 0x5d,
+            ObjectLiteralSetPrototype => 0x5e,
+            ObjectLiteralEnd => 0x5f,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -192,7 +197,7 @@ pub(super) fn encode_code(
         bytes.push(tag);
         match op {
             Number(x) => bytes.extend_from_slice(&table[&number_key(*x)].to_le_bytes()),
-            String(s) | Define(s) => {
+            String(s) | Define(s) | ObjectLiteralDefine(s) => {
                 bytes.extend_from_slice(&table[&text_key(s.iter().copied())].to_le_bytes())
             }
             Load(n)
@@ -254,7 +259,8 @@ pub(super) fn encode_code(
             | JumpIfFalse(target)
             | ForInAcquire(target)
             | ForOfAcquire(target)
-            | PatternAcquire(target) => {
+            | PatternAcquire(target)
+            | ObjectLiteralBegin(target) => {
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
             }
@@ -513,7 +519,14 @@ pub(super) fn decode_code(
                 Op::SpreadHoles(holes)
             }
             0x5a if profile.has_spread() => Op::SpreadEnd,
-            0x32..=0x5a => return Err(WireError::Incompatible),
+            0x5b if profile.has_object_rest_spread() => Op::ObjectLiteralBegin(r.u32()?),
+            0x5c if profile.has_object_rest_spread() => {
+                Op::ObjectLiteralDefine(read_string(constant(&mut r)?, remaining)?)
+            }
+            0x5d if profile.has_object_rest_spread() => Op::ObjectLiteralSpread,
+            0x5e if profile.has_object_rest_spread() => Op::ObjectLiteralSetPrototype,
+            0x5f if profile.has_object_rest_spread() => Op::ObjectLiteralEnd,
+            0x32..=0x5f => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -525,7 +538,8 @@ pub(super) fn decode_code(
         | Op::ForInAcquire(target)
         | Op::ForOfAcquire(target)
         | Op::PatternAcquire(target)
-        | Op::SpreadBegin(_, target) = op
+        | Op::SpreadBegin(_, target)
+        | Op::ObjectLiteralBegin(target) = op
         {
             *target = offsets
                 .binary_search(target)
@@ -538,6 +552,40 @@ pub(super) fn decode_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_literal_layout_and_immediates() {
+        let name = "x".encode_utf16().collect::<Vec<_>>();
+        let ops = [
+            Op::ObjectLiteralBegin(7),
+            Op::Undefined,
+            Op::ObjectLiteralDefine(name.clone()),
+            Op::Null,
+            Op::ObjectLiteralSpread,
+            Op::Null,
+            Op::ObjectLiteralSetPrototype,
+            Op::ObjectLiteralEnd,
+        ];
+        let key = text_key(name.iter().copied());
+        let table = BTreeMap::from([(key.clone(), 0)]);
+        let (bytes, offsets) = encode_code(&ops, &table).unwrap();
+        assert_eq!(
+            bytes,
+            [0x5b, 15, 0, 0, 0, 0x10, 0x5c, 0, 0, 0, 0, 0x11, 0x5d, 0x11, 0x5e, 0x5f]
+        );
+        let profile = ScriptProfile::ObjectRestSpread;
+        let decode = |bytes: &[u8]| decode_code(bytes, &[&key], &mut 32, profile);
+        assert_eq!(decode(&bytes), Ok((ops.to_vec(), offsets)));
+        assert_eq!(
+            decode_code(&bytes, &[&key], &mut 32, ScriptProfile::IterableSpread),
+            Err(WireError::Incompatible)
+        );
+        for (at, byte, error) in [(1, 7, WireError::ControlFlow), (7, 1, WireError::Format)] {
+            let mut changed = bytes.clone();
+            changed[at] = byte;
+            assert_eq!(decode(&changed), Err(error));
+        }
+    }
 
     #[test]
     fn spread_instruction_layout_and_immediates() {

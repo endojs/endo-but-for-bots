@@ -486,7 +486,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             charge(1)?;
             let units: Vec<_> = name_units(&name).collect();
             if let Some(enumerable) =
-                self.for_in_own_enumerable(&cursor.object, &units, integer_index)?
+                self.own_string_enumerable(&cursor.object, &units, integer_index)?
             {
                 if cursor.visited_count == MAX_KEYS {
                     return Err(EnumerationLimit("for-in-visited-names").into());
@@ -513,7 +513,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(result)
     }
 
-    fn for_in_own_enumerable(
+    pub(crate) fn own_string_enumerable(
         &mut self,
         object: &Value,
         name: &[u16],
@@ -655,7 +655,7 @@ pub(crate) fn validate_transfer(
 
     super::property::validate_enumerable_transfer(points, profile)?;
 
-    let mut spreads = super::spread_transfer::SpreadTransfer::new(points, profile)?;
+    let mut expressions = super::expression_transfer::ExpressionTransfer::new(points, profile)?;
     let enabled = profile.has_for_in();
     let last = points
         .get(&allocation_key())
@@ -685,6 +685,9 @@ pub(crate) fn validate_transfer(
         };
         if key.space != Space::Execution {
             continue;
+        }
+        if record.len() == 129 && !profile.has_object_rest_spread() {
+            return Err(corrupt("literal frame requires checkpoint format 15"));
         }
         if record.len() == 125 && !profile.has_spread() {
             return Err(corrupt("spread frame requires checkpoint format 14"));
@@ -721,7 +724,7 @@ pub(crate) fn validate_transfer(
         let site = program
             .await_site_at_offset(header.function as usize, header.await_offset)
             .ok_or_else(|| corrupt("missing verified Await for for-in frame in transfer"))?;
-        spreads.validate_frame(frame, &header, &site)?;
+        expressions.validate_frame(frame, &header, &site)?;
         let layouts: Vec<_> = site
             .active_loops
             .iter()
@@ -785,7 +788,7 @@ pub(crate) fn validate_transfer(
     if private_points != validated_points {
         return Err(corrupt("orphaned for-in records in transfer"));
     }
-    spreads.finish()
+    expressions.finish()
 }
 
 #[cfg(feature = "browser-cli")]

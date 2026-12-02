@@ -10,10 +10,11 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::{ActiveLoop, LoopKind, Op, Phase},
+    compiler::{ActiveLoop, ActiveObjectLiteral, LoopKind, Op, Phase},
     heap::{
         continuation::{
-            ResumeOwner, Suspended, SuspendedForIn, SuspendedHeader, SuspendedLoop,
+            object_literal_key, object_literal_owner_key, ObjectLiteralOwner, ResumeOwner,
+            Suspended, SuspendedForIn, SuspendedHeader, SuspendedLoop, SuspendedObjectLiteral,
             SuspendedSpread, MAX_FOR_OF_LOOPS,
         },
         for_in::{ForInOwner, MAX_ACTIVATION_NAME_BYTES},
@@ -187,6 +188,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || self.frame.scopes.len() != scope_prefix + site.scope_entries.len()
             || self.frame.loops.len() != site.active_loops.len()
             || self.frame.spreads.len() != site.active_spreads.len()
+            || self.frame.object_literals != site.active_object_literals
             || self.frame.loops.len() > MAX_FOR_OF_LOOPS as usize
             || self
                 .frame
@@ -249,6 +251,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             pattern_count: site.active_patterns.len() as u32,
             reference_count: site.binding_references.len() as u32,
             spread_count: site.active_spreads.len() as u32,
+            literal_count: site.active_object_literals.len() as u32,
         };
         self.charge_capture_slots()?;
         let (patterns, references) = self.capture_patterns(&site)?;
@@ -311,6 +314,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 builder: live.id,
             });
         }
+        let object_literals = self.capture_object_literals()?;
         let frame = Suspended {
             patterns,
             references,
@@ -324,6 +328,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             loops,
             for_in,
             spreads,
+            object_literals,
         };
         let mut changes = frame.changes(id)?;
         changes.extend(ownership);
@@ -337,6 +342,75 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .stage_promise_enqueue_with(queue, write, None, &changes)?;
             }
             _ => return Err(invalid_code("async registration changed during capture")),
+        }
+        Ok(())
+    }
+
+    fn capture_object_literals(&mut self) -> VmResult<Vec<SuspendedObjectLiteral>> {
+        let mut slots = Vec::with_capacity(self.frame.object_literals.len());
+        let mut seen = BTreeSet::new();
+        for role in std::mem::take(&mut self.frame.object_literals) {
+            let Some(Value::Object(target)) = self.frame.operands.get(role.operand) else {
+                return Err(invalid_code("active object literal has no target operand"));
+            };
+            let target = *target;
+            if !seen.insert(target) {
+                return Err(invalid_code("aliased active object literals"));
+            }
+            self.charge(1)?;
+            if self.heap.object_literal_owner(target)?.is_some() {
+                return Err(invalid_code(
+                    "active object literal already has a suspended owner",
+                ));
+            }
+            self.charge(1)?; // Forward slot.
+            self.charge(1)?; // Backlink.
+            slots.push(SuspendedObjectLiteral {
+                begin_offset: role.byte_offset,
+                operand: role.operand as u32,
+                target,
+            });
+        }
+        Ok(slots)
+    }
+
+    fn restore_object_literals(
+        &mut self,
+        id: ContinuationId,
+        roles: &[ActiveObjectLiteral],
+        operands: &[Value],
+        ownership: &mut Vec<Change>,
+    ) -> VmResult<()> {
+        let mut targets = Vec::with_capacity(roles.len());
+        let mut seen = BTreeSet::new();
+        for (slot, role) in (0..).zip(roles) {
+            self.charge(1)?;
+            let stored = self.heap.continuation_object_literal(id, slot)?;
+            if stored.begin_offset != role.byte_offset
+                || stored.operand as usize != role.operand
+                || operands.get(role.operand) != Some(&Value::Object(stored.target))
+                || !seen.insert(stored.target)
+            {
+                return Err(invalid_code("invalid continuation object literal slot"));
+            }
+            self.charge(1)?;
+            let owner = ObjectLiteralOwner { frame: id, slot };
+            if self.heap.object_literal_owner(stored.target)? != Some(owner) {
+                return Err(invalid_code("invalid continuation object literal owner"));
+            }
+            self.charge(1)?;
+            if self.heap.kind(stored.target)? != ObjectKind::Ordinary
+                || !self.heap.is_extensible(stored.target)?
+            {
+                return Err(invalid_code("invalid continuation object literal target"));
+            }
+            targets.push(stored.target);
+        }
+        for (slot, target) in (0..).zip(targets) {
+            self.charge(1)?;
+            ownership.push(Change::Delete(object_literal_key(id, slot)));
+            self.charge(1)?;
+            ownership.push(Change::Delete(object_literal_owner_key(target)));
         }
         Ok(())
     }
@@ -492,6 +566,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || header.pattern_count as usize != site.active_patterns.len()
             || header.reference_count as usize != site.binding_references.len()
             || header.spread_count as usize != site.active_spreads.len()
+            || header.literal_count as usize != site.active_object_literals.len()
         {
             return Err(invalid_code(
                 "continuation dimensions do not match verified Await",
@@ -720,6 +795,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             })
             .collect();
         let spreads = self.restore_spreads(id, &site.active_spreads, &mut ownership)?;
+        self.restore_object_literals(id, &site.active_object_literals, &operands, &mut ownership)?;
         let (value, fulfilled) = match completion {
             Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
             Completion::Reject(id) => (self.heap.promise_value(id)?, false),
@@ -742,6 +818,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             protected,
             loops,
             spreads,
+            object_literals: site.active_object_literals,
             patterns,
             references,
             formal_arguments: None,
