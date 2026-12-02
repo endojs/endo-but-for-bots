@@ -1,0 +1,55 @@
+id	location	outcome	class	killed_by	note
+S01	src/lib.rs:164	survived	gap		"INTRINSIC-V10-ID-1: intrinsic(""Boolean "") resolves Boolean; exact byte lookup rejects the trailing space."
+S02	src/lib.rs:164	survived	gap		"INTRINSIC-V10-ID-1: intrinsic(""::Boolean"") resolves Boolean; the namespace prefix is not part of the canonical byte name."
+S03	src/lib.rs:164	survived	gap		"INTRINSIC-V10-ID-1 and SHAPE-1: intrinsic(""Number.parseInt"") incorrectly resolves Number; parser aliases are unadmitted."
+S04	src/lib.rs:164	survived	gap		"INTRINSIC-V10-ID-1: intrinsic(""BOolean"") and intrinsic(""NUmber"") return canonical IDs for mixed-case misspellings."
+S05	src/lib.rs:365	killed		symbols_and_all_metadata_edges_resolve	Symbol spelling accepts the bare iterator key
+S06	src/lib.rs:365	survived	gap		"INTRINSIC-V10-GLOBALS-1: symbol(""iterator."") resolves the canonical bare iterator symbol, unlike v9 exact lookup."
+S07	src/lib.rs:365	survived	equivalent		INTRINSIC-V10-GLOBALS-1: all predecessor symbol names are bare keys, so the rewritten Symbol.* spelling is always missing, just like the original @@ spelling.
+S08	src/lib.rs:406	survived	gap		"INTRINSIC-V10-GLOBALS-1: is_protected on UTF-16 for ""Number "" returns true; only the exact name is newly protected."
+S09	src/lib.rs:409	survived	gap		"INTRINSIC-V10-GLOBALS-1: is_protected on UTF-16 for ""Number.parseInt"" returns true even though it is neither a predecessor protected name nor either canonical constructor."
+S10	src/lib.rs:345	survived	gap		INTRINSIC-V10-SHAPE-1: own_string on Number accepts MAX_VALUE followed by U+0009; exact UTF-16 lookup must reject it.
+S11	src/lib.rs:342	survived	gap		INTRINSIC-V10-SHAPE-1: own_string on Number accepts U+DFFF followed by MAX_VALUE; the leading unpaired surrogate changes the exact key. Also affects INTRINSIC-V10-GLOBALS-1 via the shared matcher.
+S12	src/lib.rs:345	survived	gap		INTRINSIC-V10-SHAPE-1: own_string on Number resolves unadmitted MAX_DOUBLE to MAX_VALUE.
+S13	src/lib.rs:12	survived	gap		INTRINSIC-V10-ID-1: equal Ids reached by lookup and enumeration hash differently at different addresses; v9 identity semantics require equal references to compare and hash alike.
+S14	src/lib.rs:329	survived	equivalent		INTRINSIC-V10-SHAPE-1: repeated object(Number) calls can have different Rust addresses and use more memory, but they return equal immutable rows for the same Id. The closed node defines canonical Id identity, with no Rust pointer identity or query allocation guarantee.
+S15	src/lib.rs:348	survived	equivalent		INTRINSIC-V10-SHAPE-1: own_string(Number, MAX_VALUE) can return an equal copied descriptor at a new address. Exact key matching and descriptor metadata are identical. The closed node has no Rust pointer identity or query allocation guarantee.
+S16	src/lib.rs:12	survived	equivalent		INTRINSIC-V10-ID-1: hashing canonical byte names may change the hash feed, but equal Ids still have equal hashes. The inherited v9 query semantics specify consistency, with no fixed hash value or algorithm.
+S17	src/lib.rs:12	killed		boxed_methods_have_the_contract_rows	Identity comparison uses only the base owner name
+S18	src/lib.rs:71	invalid		mutant produced no valid test verdict	Bridge sends all predecessor objects to a generic fallback
+S19	src/lib.rs:77	killed		sorted_identity_union_and_v9_bridge	Bridge incorrectly projects Number as predecessor Object
+S20	src/lib.rs:158	invalid		mutant produced no valid test verdict	Sort concatenates scalar objects after the predecessor table
+S21	src/lib.rs:158	invalid		mutant produced no valid test verdict	Sort uses ASCII-insensitive names
+S22	src/lib.rs:49	killed		sorted_identity_union_and_v9_bridge, boxed_objects_have_the_contract_rows	Constructor and prototype identities use uppercase Number suffix
+S23	src/lib.rs:168	invalid		mutant produced no valid test verdict	Binary search reverses comparison order
+S24	src/lib.rs:164	killed		identity_lookup_requires_exact_bytes	Name lookup returns nearest canonical id for short failed searches
+S25	src/lib.rs:175	killed		predecessor_object_rows_lift_without_changes	Predecessor string values are all replaced by an empty string
+S26	src/lib.rs:174	killed		predecessor_object_rows_lift_without_changes	Predecessor numeric descriptors drop the lower bit during lift
+S27	src/lib.rs:196	killed		predecessor_object_rows_lift_without_changes	Predecessor accessors drop the getter during lift
+S28	src/lib.rs:203	killed		predecessor_object_rows_lift_without_changes	Predecessor prototype null is replaced by Object.prototype
+S29	src/lib.rs:205	killed		predecessor_object_rows_lift_without_changes	Predecessor dispatch uses call slot for construct
+S30	src/lib.rs:186	killed		predecessor_object_rows_lift_without_changes	Predecessor descriptors are lifted in reverse insertion order
+S31	src/lib.rs:336	killed		boxed_objects_have_the_contract_rows	Number prototype slot contains negative zero
+S32	src/lib.rs:335	killed		boxed_objects_have_the_contract_rows	Boolean.prototype is initialized as true
+S33	src/lib.rs:336	killed		boxed_objects_have_the_contract_rows	Number constructor acquires an ordinary wrapper slot
+S34	src/lib.rs:275	killed		boxed_objects_have_the_contract_rows	Canonical NaN payload is replaced by another quiet NaN
+S35	src/lib.rs:274	killed		boxed_objects_have_the_contract_rows	MIN_VALUE confuses minimum positive normal and subnormal
+S36	src/lib.rs:268	killed		boxed_objects_have_the_contract_rows	Number.isInteger links to the finite predicate identity
+S37	src/lib.rs:290	killed		boxed_objects_have_the_contract_rows	Prototype toString methods accidentally share an identity
+S38	src/lib.rs:295	killed		boxed_methods_have_the_contract_rows	Number.prototype.toString records zero arity despite its radix argument
+S39	src/lib.rs:290	killed		boxed_objects_have_the_contract_rows	One extra own Number formatting alias is exposed
+S40	src/lib.rs:303	killed		boxed_methods_have_the_contract_rows	Methods mistakenly use Object.prototype
+S41	src/lib.rs:301	killed		boxed_objects_have_the_contract_rows	Prototype constructor behavior is inherited from constructor recipe
+S42	src/lib.rs:216	killed		boxed_objects_have_the_contract_rows, boxed_methods_have_the_contract_rows	Frozen data properties use an absent getter instead of a data descriptor
+S43	src/lib.rs:356	survived	equivalent		"INTRINSIC-V10-SHAPE-1: symbol(""Symbol.iterator"") returns None because the canonical symbol name is ""iterator"". Therefore unwrap_or(key) always uses the supplied SymbolId and preserves exact lookup."
+S44	src/lib.rs:361	killed		symbols_and_all_metadata_edges_resolve	Symbols are erroneously suppressed in v10
+S45	src/lib.rs:385	killed		globals_preserve_recipes_and_canonical_constructor_aliases	Boolean inserted before Number rather than before Compartment
+S46	src/lib.rs:371	killed		globals_preserve_recipes_and_canonical_constructor_aliases	Global constructor references the prototype of its scalar
+S47	src/lib.rs:391	killed		globals_preserve_recipes_and_canonical_constructor_aliases	Predecessor compartment special default falls back to undefined
+S48	src/lib.rs:399	survived	equivalent		INTRINSIC-V10-GLOBALS-1: all v9 global recipes have both configurable and writable false. Substituting the equal writable bit leaves the frozen v9 recipes unchanged.
+S49	src/lib.rs:409	killed		protected_lookup_adds_only_exact_constructor_names	Protection is derived from recipe presence instead of protected set
+S50	src/lib.rs:314	survived	gap		INTRINSIC-V10-GLOBALS-1: querying object(Number) invokes WASI clock_time_get. A wasm32-wasip1 consumer with clock calls denied runs the original but traps on this mutant.
+S51	src/lib.rs:163	survived	gap		"INTRINSIC-V10-GLOBALS-1: the first intrinsic(""Number.prototype"") lookup invokes WASI random_get. A wasm32-wasip1 consumer with entropy denied runs the original but traps on this mutant."
+S52	src/lib.rs:336	survived	gap		INTRINSIC-V10-SHAPE-1 and INTRINSIC-V10-GLOBALS-1 Wasm query vector: wasm32-wasip1 scalar_slot(Number.prototype) is None instead of NumberData(+0), although the native build behaves correctly.
+S53	src/lib.rs:365	survived	gap		"INTRINSIC-V10-GLOBALS-1: symbol(""Symbol.iterator"") incorrectly resolves the bare iterator symbol; v9 accepts only ""iterator""."
+S54	src/lib.rs:365	survived	gap		"INTRINSIC-V10-GLOBALS-1: symbol(""@@iterator"") incorrectly resolves the bare iterator symbol; v9 accepts only ""iterator""."

@@ -1,0 +1,380 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "note": "Lookup strips trailing ASCII spaces",
+    "find": "    object_index(name).ok().map(|index| objects()[index])",
+    "replace": "    object_index(name.trim_end_matches(' ')).ok().map(|index| objects()[index])"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "note": "Name parser strips a leading double-colon namespace separator",
+    "find": "    object_index(name).ok().map(|index| objects()[index])",
+    "replace": "    object_index(name.strip_prefix(\"::\").unwrap_or(name)).ok().map(|index| objects()[index])"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "note": "Lookup accepts a Number parsing alias from the larger JavaScript profile",
+    "find": "    object_index(name).ok().map(|index| objects()[index])",
+    "replace": "    let name = if name == \"Number.parseInt\" { \"Number\" } else { name };\n    object_index(name).ok().map(|index| objects()[index])"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "note": "Name lookup accepts a mixed-case scalar constructor through first-character-only canonicalization",
+    "find": "    object_index(name).ok().map(|index| objects()[index])",
+    "replace": "    let name = match name { \"BOolean\" => \"Boolean\", \"NUmber\" => \"Number\", _ => name };\n    object_index(name).ok().map(|index| objects()[index])"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "note": "Symbol spelling accepts the bare iterator key",
+    "find": "    v9::symbol(name)\n",
+    "replace": "    v9::symbol(if name == \"iterator\" { \"Symbol.iterator\" } else { name })\n"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "note": "Symbol spelling accepts a final dot separator",
+    "find": "    v9::symbol(name)\n",
+    "replace": "    v9::symbol(name.trim_end_matches('.'))\n"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "note": "Symbol spelling accepts @@ aliases",
+    "find": "    v9::symbol(name)\n",
+    "replace": "    if let Some(key) = name.strip_prefix(\"@@\") {\n        return v9::symbol(&format!(\"Symbol.{key}\"));\n    }\n    v9::symbol(name)\n"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "note": "Protection strips trailing ASCII spaces before checking the manifest",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {\n",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_suffix(&[0x20]).unwrap_or(name);\n"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "note": "Protection bans Number namespace and all qualified names",
+    "find": "        || v9::is_protected(name)",
+    "replace": "        || matches_utf16(\"Number.parseInt\", name)\n        || v9::is_protected(name)"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "note": "Own-string lookup strips trailing tab during key validation",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[9]).unwrap_or(key);\n"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "note": "UTF-16 matcher strips a leading unpaired low surrogate before comparison",
+    "find": "    name.encode_utf16().eq(input.iter().copied())",
+    "replace": "    name.encode_utf16().eq(input.strip_prefix(&[0xdfff]).unwrap_or(input).iter().copied())"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "note": "Own-string lookup admits a historical alias for Number.MAX_VALUE",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    if id == Number.id() && matches_utf16(\"MAX_DOUBLE\", key) {\n        return object(id).own.iter().find(|entry| entry.key == Key::String(\"MAX_VALUE\"));\n    }\n"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "note": "Id hashing uses reference identity instead of canonical object identity",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);\n\nimpl std::hash::Hash for Id {\n    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {\n        state.write_usize(self as *const Self as usize);\n    }\n}"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "note": "Object lookup returns a fresh allocation for an immutable payload",
+    "find": "    &table[object_index(id.name()).expect(\"enumerated intrinsic\")]",
+    "replace": "    Box::leak(Box::new(table[object_index(id.name()).expect(\"enumerated intrinsic\")]))"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "note": "Own descriptor lookup returns equal copied metadata rather than the storage entry",
+    "find": "        Key::Symbol(_) => false,\n    })",
+    "replace": "        Key::Symbol(_) => false,\n    }).map(|entry| &*Box::leak(Box::new(*entry)))"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "note": "Hashing by predecessor and scalar public names instead of internal discriminants",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);\n\nimpl std::hash::Hash for Id {\n    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {\n        std::hash::Hash::hash(self.name(), state);\n    }\n}"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "note": "Identity comparison uses only the base owner name",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, Hash)]\npub struct Id(Identity);\n\nimpl PartialEq for Id {\n    fn eq(&self, other: &Self) -> bool {\n        self.name().split('.').next() == other.name().split('.').next()\n    }\n}"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "note": "Bridge sends all predecessor objects to a generic fallback",
+    "find": "        Self(Identity::Predecessor(id))",
+    "replace": "        Self(Identity::Predecessor(v9::intrinsic(\"Object\").unwrap_or(id)))"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "note": "Bridge incorrectly projects Number as predecessor Object",
+    "find": "            Identity::Scalar(_) => None,",
+    "replace": "            Identity::Scalar(Number) => v9::intrinsic(\"Object\"),\n            Identity::Scalar(_) => None,"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "note": "Sort concatenates scalar objects after the predecessor table",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "        let _ = &ids;"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "note": "Sort uses ASCII-insensitive names",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "note": "Constructor and prototype identities use uppercase Number suffix",
+    "find": "Self::NumberPrototype => \"Number.prototype\"",
+    "replace": "Self::NumberPrototype => \"Number.Prototype\""
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "note": "Binary search reverses comparison order",
+    "find": "id.name().cmp(name)",
+    "replace": "name.cmp(id.name())"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "note": "Name lookup returns nearest canonical id for short failed searches",
+    "find": "    object_index(name).ok().map(|index| objects()[index])",
+    "replace": "    object_index(name).or_else(|index| if name.len() < 3 && index < objects().len() { Ok(index) } else { Err(index) }).ok().map(|index| objects()[index])"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "note": "Predecessor string values are all replaced by an empty string",
+    "find": "v9::Value::String(string) => Value::String(string),",
+    "replace": "v9::Value::String(_) => Value::String(\"\"),"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "note": "Predecessor numeric descriptors drop the lower bit during lift",
+    "find": "v9::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v9::Value::NumberBits(bits) => Value::NumberBits(bits & !1),"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "note": "Predecessor accessors drop the getter during lift",
+    "find": "                    get: get.map(Id::from_v9),",
+    "replace": "                    get: get.and(None),"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "note": "Predecessor prototype null is replaced by Object.prototype",
+    "find": "        prototype: old.prototype.map(Id::from_v9),",
+    "replace": "        prototype: old.prototype.map(Id::from_v9).or_else(|| intrinsic(\"Object.prototype\")),"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "note": "Predecessor dispatch uses call slot for construct",
+    "find": "        construct: old.construct,",
+    "replace": "        construct: old.call,"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "note": "Predecessor descriptors are lifted in reverse insertion order",
+    "find": "        .map(|entry| OwnProperty {",
+    "replace": "        .rev()\n        .map(|entry| OwnProperty {"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "note": "Number prototype slot contains negative zero",
+    "find": "Some(ScalarSlot::NumberData(0))",
+    "replace": "Some(ScalarSlot::NumberData(0x8000_0000_0000_0000))"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "note": "Boolean.prototype is initialized as true",
+    "find": "Some(ScalarSlot::BooleanData(false))",
+    "replace": "Some(ScalarSlot::BooleanData(true))"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "note": "Number constructor acquires an ordinary wrapper slot",
+    "find": "        Identity::Scalar(NumberPrototype) => Some(ScalarSlot::NumberData(0)),",
+    "replace": "        Identity::Scalar(NumberPrototype | Number) => Some(ScalarSlot::NumberData(0)),"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "note": "Canonical NaN payload is replaced by another quiet NaN",
+    "find": "bits(\"NaN\", 0x7ff8_0000_0000_0000)",
+    "replace": "bits(\"NaN\", 0x7ff8_0000_0000_0001)"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "note": "MIN_VALUE confuses minimum positive normal and subnormal",
+    "find": "bits(\"MIN_VALUE\", 0x0000_0000_0000_0001)",
+    "replace": "bits(\"MIN_VALUE\", 0x0010_0000_0000_0000)"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "note": "Number.isInteger links to the finite predicate identity",
+    "find": "edge(\"isInteger\", NumberIsInteger)",
+    "replace": "edge(\"isInteger\", NumberIsFinite)"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "note": "Prototype toString methods accidentally share an identity",
+    "find": "edge(\"toString\", NumberToString)",
+    "replace": "edge(\"toString\", BooleanToString)"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "note": "Number.prototype.toString records zero arity despite its radix argument",
+    "find": "NumberToString => const { &[LENGTH_ONE, name(\"toString\")] }",
+    "replace": "NumberToString => const { &[LENGTH_ZERO, name(\"toString\")] }"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "note": "One extra own Number formatting alias is exposed",
+    "find": "edge(\"toString\", NumberToString),",
+    "replace": "edge(\"toString\", NumberToString),\n                    edge(\"toLocaleString\", NumberToString),"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "note": "Methods mistakenly use Object.prototype",
+    "find": "_ => (function_prototype, Dispatch::Native, Dispatch::Absent),",
+    "replace": "_ => (object_prototype, Dispatch::Native, Dispatch::Absent),"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "note": "Prototype constructor behavior is inherited from constructor recipe",
+    "find": "(object_prototype, Dispatch::Absent, Dispatch::Absent)",
+    "replace": "(object_prototype, Dispatch::Absent, Dispatch::Native)"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "note": "Frozen data properties use an absent getter instead of a data descriptor",
+    "find": "        property: Property::Data {\n            value,\n            writable: false,\n        },",
+    "replace": "        property: Property::Accessor {\n            get: match value { Value::Object(id) => Some(id), _ => None },\n            set: None,\n        },"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "note": "Own-symbol lookup compares against the well-known iterator regardless of key",
+    "find": "        .find(|entry| entry.key == Key::Symbol(key))",
+    "replace": "        .find(|entry| entry.key == Key::Symbol(symbol(\"Symbol.iterator\").unwrap_or(key)))"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "note": "Symbols are erroneously suppressed in v10",
+    "find": "    v9::symbols()",
+    "replace": "    &[]"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "note": "Boolean inserted before Number rather than before Compartment",
+    "find": "                \"Compartment\" => globals.push(scalar_global(Boolean)),",
+    "replace": "                \"Math\" => globals.push(scalar_global(Boolean)),"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "note": "Global constructor references the prototype of its scalar",
+    "find": "        value: GlobalValue::Static(Value::Object(scalar.id())),",
+    "replace": "        value: GlobalValue::Static(Value::Object(match scalar { Boolean => BooleanPrototype, _ => NumberPrototype }.id())),"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "note": "Predecessor compartment special default falls back to undefined",
+    "find": "v9::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v9::GlobalValue::CompartmentGlobal => GlobalValue::Static(Value::Undefined),"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "note": "Global configurable flag mistakenly follows its writable flag",
+    "find": "                configurable: entry.configurable,",
+    "replace": "                configurable: entry.writable,"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "note": "Protection is derived from recipe presence instead of protected set",
+    "find": "        || v9::is_protected(name)",
+    "replace": "        || v9::initial_globals().iter().any(|entry| matches_utf16(entry.name, name))"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "note": "A host timestamp is consulted in each object query before metadata lookup",
+    "find": "pub fn object(id: Id) -> &'static Object {\n",
+    "replace": "pub fn object(id: Id) -> &'static Object {\n    std::hint::black_box(std::time::SystemTime::now());\n"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "note": "An entropy-seeded hasher is initialized for each intrinsic query",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {\n",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    std::hint::black_box(std::collections::hash_map::RandomState::new());\n"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "note": "A Wasm port accidentally omits the Number prototype scalar slot",
+    "find": "        Identity::Scalar(NumberPrototype) => Some(ScalarSlot::NumberData(0)),",
+    "replace": "        #[cfg(not(target_arch = \"wasm32\"))]\n        Identity::Scalar(NumberPrototype) => Some(ScalarSlot::NumberData(0)),"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "note": "Symbol spelling accepts the qualified Symbol name",
+    "find": "    v9::symbol(name)\n",
+    "replace": "    v9::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n"
+  },
+  {
+    "id": "S54",
+    "file": "src/lib.rs",
+    "note": "Symbol spelling accepts @@ aliases used in printed descriptor keys",
+    "find": "    v9::symbol(name)\n",
+    "replace": "    v9::symbol(name.strip_prefix(\"@@\").unwrap_or(name))\n"
+  }
+]

@@ -1,0 +1,1051 @@
+{
+  "implHash": "61c58cd2e53932dba0436334e98f488d1bcf79d115544a9c770144f3a149126d",
+  "checkHash": "9d18dd2fa7346bb40270ba3d2d0411c9fb05e1ae5dd5ba38317f163464742f28",
+  "baselineMs": 2648,
+  "operators": {
+    "comparison": 3,
+    "assignment": 6,
+    "boolean": 0
+  },
+  "generated": 9,
+  "mutants": [
+    {
+      "id": "RDX052",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "const LIMBS: usize = 40;",
+      "replacement": "const LIMBS: usize = 33;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-BOUND-1: D is at most max(2^1075,x) in scaled units, below 2^2099. Normalization uses at most 36D, including its high probe; midpoint radii remain smaller than the normalized magnitude. After each failed grid both distances were below D (each was below an in-grid candidate distance less than D), so the next scaled radii and residual stay below 36D. 2^2105 fits in 33 64-bit limbs. The node gives a domain bound, not exact scratch size."
+    },
+    {
+      "id": "RDX053",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "const LIMBS: usize = 40;",
+      "replacement": "const LIMBS: usize = 34;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-BOUND-1: D is at most max(2^1075,x) in scaled units, below 2^2099. Normalization uses at most 36D, including its high probe; midpoint radii remain smaller than the normalized magnitude. After each failed grid both distances were below D (each was below an in-grid candidate distance less than D), so the next scaled radii and residual stay below 36D. 2^2105 fits in 33 64-bit limbs. The node gives a domain bound, not exact scratch size."
+    },
+    {
+      "id": "baa631f5f62e9913",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX059",
+      "file": "src/lib.rs",
+      "line": 25,
+      "op": "extra",
+      "original": "limbs[index + 1] = value >> (64 - offset);",
+      "replacement": "limbs[index + 1] = value >> (63 - offset);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers"
+      ],
+      "class": null,
+      "note": "Shift one too little into high limb"
+    },
+    {
+      "id": "RDX060",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "u128::from(*limb) * u128::from(factor) + carry",
+      "replacement": "u128::from(*limb) * u128::from(factor)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds"
+      ],
+      "class": null,
+      "note": "Drop carry in multiply"
+    },
+    {
+      "id": "0c7fdb3ffcdf0869",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "timeout",
+      "killedBy": [],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX057",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "borrow = first_borrow || second_borrow;",
+      "replacement": "borrow = first_borrow;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand"
+      ],
+      "class": null,
+      "note": "Drop propagated borrow"
+    },
+    {
+      "id": "RDX058",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "borrow = first_borrow || second_borrow;",
+      "replacement": "borrow = first_borrow ^ second_borrow;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: the two limb borrow flags cannot both be true. Overflow of the first subtraction gives its wrapped result in 1..2^64-1; subtracting the incoming bit then cannot overflow. Thus xor and or have identical arithmetic."
+    },
+    {
+      "id": "RDX029",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "(1 << 52) | fraction",
+      "replacement": "(1 << 51) | fraction",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers"
+      ],
+      "class": null,
+      "note": "Restore incorrect hidden bit"
+    },
+    {
+      "id": "RDX028",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "let shift = exponent.max(1);",
+      "replacement": "let shift = exponent;",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Treat subnormal exponent field as true exponent"
+    },
+    {
+      "id": "RDX030",
+      "file": "src/lib.rs",
+      "line": 79,
+      "op": "extra",
+      "original": "exponent > 1 && fraction == 0",
+      "replacement": "exponent > 0 && fraction == 0",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Assume min normal interval asymmetric"
+    },
+    {
+      "id": "RDX031",
+      "file": "src/lib.rs",
+      "line": 79,
+      "op": "extra",
+      "original": "exponent > 1 && fraction == 0",
+      "replacement": "false",
+      "outcome": "killed",
+      "killedBy": [
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Discard asymmetry"
+    },
+    {
+      "id": "RDX032",
+      "file": "src/lib.rs",
+      "line": 79,
+      "op": "extra",
+      "original": "exponent > 1 && fraction == 0",
+      "replacement": "exponent > 1 && fraction <= 1",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power"
+      ],
+      "class": null,
+      "note": "Apply asymmetry just above exact powers"
+    },
+    {
+      "id": "RDX033",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "let mut upper = Wide::shifted(1, shift - 1);",
+      "replacement": "let mut upper = Wide::shifted(1, shift - 1 - usize::from(exponent > 1 && fraction == 0));",
+      "outcome": "killed",
+      "killedBy": [
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Apply lower asymmetry to upper side"
+    },
+    {
+      "id": "RDX034",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "let mut upper = Wide::shifted(1, shift - 1);",
+      "replacement": "let mut upper = Wide::shifted(1, shift - 1 - usize::from(exponent == 2046 && fraction == (1 << 52) - 1));",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Narrow overflow midpoint interval"
+    },
+    {
+      "id": "RDX035",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "let mut upper = Wide::shifted(1, shift - 1);",
+      "replacement": "let mut upper = Wide::shifted(1, shift - 1 + usize::from(exponent == 2046 && fraction == (1 << 52) - 1));",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Widen overflow midpoint interval"
+    },
+    {
+      "id": "RDX036",
+      "file": "src/lib.rs",
+      "line": 81,
+      "op": "extra",
+      "original": "significand % 2 == 0",
+      "replacement": "significand % 2 != 0",
+      "outcome": "killed",
+      "killedBy": [
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Invert midpoint parity"
+    },
+    {
+      "id": "RDX056",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "while remainder.cmp(&denominator) == Ordering::Less {",
+      "replacement": "while remainder.cmp(&denominator) != Ordering::Greater {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: changing strict low normalization affects exact equality only and causes one extra multiply of remainder and both radii by r, with power decremented. The following high normalization multiplies D by r and increments power once, leaving the same power and all four integers scaled uniformly. All later comparisons and digits coincide."
+    },
+    {
+      "id": "8fd6707821440938",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX055",
+      "file": "src/lib.rs",
+      "line": 93,
+      "op": "extra",
+      "original": "if remainder.cmp(&next) == Ordering::Less {",
+      "replacement": "if remainder.cmp(&next) != Ordering::Greater {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: if the high probe equals x, the deliberately lower bucket yields first-grid floor r. Its distance is exactly zero, and normalization emits the same single digit and bumped exponent as the original grid."
+    },
+    {
+      "id": "8cbf056b1722dc63",
+      "file": "src/lib.rs",
+      "line": 97,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX050",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "for _ in 0..57 {",
+      "replacement": "for _ in 0..53 {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-BOUND-1 and ROUND-1: binary64 has an exact radix-two expansion with at most 53 significant digits. For r>=3 the 36-digit bucket grid has step <= x/3^35 < x/2^54, strictly smaller than the lower radius; its floor is admissible. Thus no search or digit scratch needs more than 53 positions. The node specifies an upper bound, not exact scratch size or loop ceiling."
+    },
+    {
+      "id": "RDX051",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "for _ in 0..57 {",
+      "replacement": "for _ in 0..54 {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-BOUND-1 and ROUND-1: binary64 has an exact radix-two expansion with at most 53 significant digits. For r>=3 the 36-digit bucket grid has step <= x/3^35 < x/2^54, strictly smaller than the lower radius; its floor is admissible. Thus no search or digit scratch needs more than 53 positions. The node specifies an upper bound, not exact scratch size or loop ceiling."
+    },
+    {
+      "id": "511ff8885b5c00c9",
+      "file": "src/lib.rs",
+      "line": 110,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX037",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "Ordering::Equal => inclusive,",
+      "replacement": "Ordering::Equal => true,",
+      "outcome": "killed",
+      "killedBy": [
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Always admit exact midpoint"
+    },
+    {
+      "id": "RDX038",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "Ordering::Equal => inclusive,",
+      "replacement": "Ordering::Equal => false,",
+      "outcome": "killed",
+      "killedBy": [
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Always exclude exact midpoint"
+    },
+    {
+      "id": "RDX039",
+      "file": "src/lib.rs",
+      "line": 120,
+      "op": "extra",
+      "original": "let below_ok = admissible(&remainder, &lower);",
+      "replacement": "let below_ok = admissible(&remainder, &upper);",
+      "outcome": "killed",
+      "killedBy": [
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Use upper half-interval below"
+    },
+    {
+      "id": "RDX040",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": "let above_ok = admissible(&above_distance, &upper);",
+      "replacement": "let above_ok = admissible(&above_distance, &lower);",
+      "outcome": "killed",
+      "killedBy": [
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Use lower half-interval above"
+    },
+    {
+      "id": "RDX048",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "if below_ok || above_ok {",
+      "replacement": "if below_ok && above_ok {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers"
+      ],
+      "class": null,
+      "note": "Search until both neighbors valid"
+    },
+    {
+      "id": "RDX049",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "if below_ok || above_ok {",
+      "replacement": "if below_ok || (above_ok && floor + 1 != base) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power"
+      ],
+      "class": null,
+      "note": "Refuse a one-digit carry to the next radix bucket"
+    },
+    {
+      "id": "RDX047",
+      "file": "src/lib.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "normalize(floor, power, base)",
+      "replacement": "(floor, power)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: when floor is admissible and divisible by r after the first grid, the identical candidate was admissible on the prior grid, which would already have terminated. On the first grid the floor is in 1..r-1. Dropping floor normalization never changes a winning candidate."
+    },
+    {
+      "id": "RDX046",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "normalize(floor + 1, power, base)",
+      "replacement": "(floor + 1, power)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Leave ceiling unnormalized"
+    },
+    {
+      "id": "RDX041",
+      "file": "src/lib.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "Ordering::Greater => return above_candidate,",
+      "replacement": "Ordering::Less => return above_candidate,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Pick farthest when both round-trip"
+    },
+    {
+      "id": "RDX042",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "below % 2 != 0 && above % 2 == 0",
+      "replacement": "below % 2 == 0 && above % 2 != 0",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Prefer odd significand on exact tie"
+    },
+    {
+      "id": "RDX043",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "below % 2 != 0 && above % 2 == 0",
+      "replacement": "floor % 2 != 0",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: the first admissible grid has no divisible floor (it would have worked on the prior grid). Without ceiling carry the two coefficients are consecutive and have opposite parity. An admissible carry must be on the first grid or it would have won at one digit. On that grid an exact tie would be x=(2r-1)*r^p/2. For normals its distance x/(2r-1) exceeds the rounding radius. For subnormals both candidates require r^p <= 2^-1074, while dyadic x requires dyadic r^p (2r-1 is coprime to r). This makes x a noninteger multiple of the subnormal unit, a contradiction."
+    },
+    {
+      "id": "RDX044",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "below % 2 != 0 && above % 2 == 0",
+      "replacement": "above % 2 == 0",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: the first admissible grid has no divisible floor (it would have worked on the prior grid). Without ceiling carry the two coefficients are consecutive and have opposite parity. An admissible carry must be on the first grid or it would have won at one digit. On that grid an exact tie would be x=(2r-1)*r^p/2. For normals its distance x/(2r-1) exceeds the rounding radius. For subnormals both candidates require r^p <= 2^-1074, while dyadic x requires dyadic r^p (2r-1 is coprime to r). This makes x a noninteger multiple of the subnormal unit, a contradiction."
+    },
+    {
+      "id": "RDX045",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "below % 2 != 0 && above % 2 == 0",
+      "replacement": "below % 2 != 0",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-ROUND-1: the first admissible grid has no divisible floor (it would have worked on the prior grid). Without ceiling carry the two coefficients are consecutive and have opposite parity. An admissible carry must be on the first grid or it would have won at one digit. On that grid an exact tie would be x=(2r-1)*r^p/2. For normals its distance x/(2r-1) exceeds the rounding radius. For subnormals both candidates require r^p <= 2^-1074, while dyadic x requires dyadic r^p (2r-1 is coprime to r). This makes x a noninteger multiple of the subnormal unit, a contradiction."
+    },
+    {
+      "id": "3f68a427c5920fec",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "8c1babe24daaa90b",
+      "file": "src/lib.rs",
+      "line": 153,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX001",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "2..=36",
+      "replacement": "2..36",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_special_values_in_every_radix",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints",
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Reject maximum radix"
+    },
+    {
+      "id": "RDX002",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "2..=36",
+      "replacement": "3..=36",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_special_values_in_every_radix",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints",
+        "spells_finite_extrema_within_the_bound_in_every_radix",
+        "matches_seeded_binary64_samples_in_every_radix"
+      ],
+      "class": null,
+      "note": "Reject minimum radix"
+    },
+    {
+      "id": "RDX003",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "2..=36",
+      "replacement": "1..=36",
+      "outcome": "killed",
+      "killedBy": [
+        "rejects_every_invalid_radix_even_for_special_values"
+      ],
+      "class": null,
+      "note": "Permit unary radix"
+    },
+    {
+      "id": "RDX004",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "2..=36",
+      "replacement": "2..=37",
+      "outcome": "killed",
+      "killedBy": [
+        "rejects_every_invalid_radix_even_for_special_values"
+      ],
+      "class": null,
+      "note": "Permit radix above alphabet"
+    },
+    {
+      "id": "ffe15911ba2ea48e",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "adv-reject-nan-payload::rejects_signaling_nan_with_an_isolated_payload_bit",
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "spells_special_values_in_every_radix"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX009",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "Some(String::from(\"-Infinity\"))",
+      "replacement": "Some(String::from(\"Infinity\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_special_values_in_every_radix"
+      ],
+      "class": null,
+      "note": "Lose negative infinity sign"
+    },
+    {
+      "id": "RDX005",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "bits == 0x7ff8_0000_0000_0000",
+      "replacement": "bits & 0x7fff_ffff_ffff_ffff == 0x7ff8_0000_0000_0000",
+      "outcome": "killed",
+      "killedBy": [
+        "rejects_noncanonical_nan_encodings"
+      ],
+      "class": null,
+      "note": "Accept signed version of canonical NaN"
+    },
+    {
+      "id": "RDX006",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "bits == 0x7ff8_0000_0000_0000",
+      "replacement": "fraction & (1 << 51) != 0",
+      "outcome": "killed",
+      "killedBy": [
+        "rejects_noncanonical_nan_encodings"
+      ],
+      "class": null,
+      "note": "Accept quiet NaN payloads"
+    },
+    {
+      "id": "RDX007",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "bits == 0x7ff8_0000_0000_0000",
+      "replacement": "bits == 0x7ff8_0000_0000_0000 || bits == 0x7ff0_0000_0008_0000",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-reject-nan-payload::rejects_signaling_nan_with_an_isolated_payload_bit"
+      ],
+      "class": null,
+      "note": "Treat a second payload as canonical"
+    },
+    {
+      "id": "RDX010",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "Some(String::from(\"NaN\"))",
+      "replacement": "Some(String::from(\"nan\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_special_values_in_every_radix"
+      ],
+      "class": null,
+      "note": "Wrong special value casing"
+    },
+    {
+      "id": "RDX008",
+      "file": "src/lib.rs",
+      "line": 176,
+      "op": "extra",
+      "original": "Some(String::from(\"0\"))",
+      "replacement": "Some(String::from(if negative { \"-0\" } else { \"0\" }))",
+      "outcome": "killed",
+      "killedBy": [
+        "spells_special_values_in_every_radix"
+      ],
+      "class": null,
+      "note": "Preserve negative zero sign"
+    },
+    {
+      "id": "RDX026",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "0123456789abcdefghijklmnopqrstuvwxyz",
+      "replacement": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Use uppercase alphabet"
+    },
+    {
+      "id": "RDX027",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "0123456789abcdefghijklmnopqrstuvwxyz",
+      "replacement": "0123456789abcdefghijklmnopqrstuvwxzy",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints",
+        "spells_finite_extrema_within_the_bound_in_every_radix",
+        "matches_seeded_binary64_samples_in_every_radix"
+      ],
+      "class": null,
+      "note": "Transpose last two digit glyphs"
+    },
+    {
+      "id": "RDX054",
+      "file": "src/lib.rs",
+      "line": 182,
+      "op": "extra",
+      "original": "let mut storage = [0; 57];",
+      "replacement": "let mut storage = [0; 53];",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "RADIX-TEXT-BOUND-1 and ROUND-1: binary64 has an exact radix-two expansion with at most 53 significant digits. For r>=3 the 36-digit bucket grid has step <= x/3^35 < x/2^54, strictly smaller than the lower radius; its floor is admissible. Thus no search or digit scratch needs more than 53 positions. The node specifies an upper bound, not exact scratch size or loop ceiling."
+    },
+    {
+      "id": "279d5d94fbddc84f",
+      "file": "src/lib.rs",
+      "line": 185,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "RDX011",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "if negative {\n        result.push",
+      "replacement": "if negative && exponent != 0 {\n        result.push",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Lose subnormal negative sign"
+    },
+    {
+      "id": "RDX012",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "if negative {\n        result.push",
+      "replacement": "if negative && radix == 10 {\n        result.push",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints",
+        "spells_finite_extrema_within_the_bound_in_every_radix",
+        "matches_seeded_binary64_samples_in_every_radix"
+      ],
+      "class": null,
+      "note": "Omit positional negative signs"
+    },
+    {
+      "id": "RDX013",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "!(-5..=21).contains",
+      "replacement": "!(-6..=21).contains",
+      "outcome": "killed",
+      "killedBy": [
+        "switches_decimal_notation_at_the_two_thresholds"
+      ],
+      "class": null,
+      "note": "Expand lower decimal fixed threshold"
+    },
+    {
+      "id": "RDX014",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "!(-5..=21).contains",
+      "replacement": "!(-4..=21).contains",
+      "outcome": "killed",
+      "killedBy": [
+        "switches_decimal_notation_at_the_two_thresholds"
+      ],
+      "class": null,
+      "note": "Shrink lower decimal fixed threshold"
+    },
+    {
+      "id": "RDX015",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "!(-5..=21).contains",
+      "replacement": "!(-5..=22).contains",
+      "outcome": "killed",
+      "killedBy": [
+        "switches_decimal_notation_at_the_two_thresholds"
+      ],
+      "class": null,
+      "note": "Expand upper decimal fixed threshold"
+    },
+    {
+      "id": "RDX016",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "!(-5..=21).contains",
+      "replacement": "!(-5..=20).contains",
+      "outcome": "killed",
+      "killedBy": [
+        "switches_decimal_notation_at_the_two_thresholds"
+      ],
+      "class": null,
+      "note": "Shrink upper decimal fixed threshold"
+    },
+    {
+      "id": "RDX017",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "if radix == 10 && !",
+      "replacement": "if (radix == 10 || radix == 16) && !",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "normalizes_across_radix_powers",
+        "spells_finite_extrema_within_the_bound_in_every_radix",
+        "matches_seeded_binary64_samples_in_every_radix"
+      ],
+      "class": null,
+      "note": "Apply exponent notation in hex"
+    },
+    {
+      "id": "RDX022",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "if digits.len() > 1 {",
+      "replacement": "if !digits.is_empty() {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Add point after sole scientific digit"
+    },
+    {
+      "id": "RDX018",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "result.push('e');",
+      "replacement": "result.push('E');",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Use uppercase e"
+    },
+    {
+      "id": "RDX020",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "let exponent = n - 1;",
+      "replacement": "let exponent = n;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-subnormal-radix-carry::minimizes_digits_before_distance_across_a_subnormal_radix_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "spells_finite_extrema_within_the_bound_in_every_radix"
+      ],
+      "class": null,
+      "note": "Use point position for decimal exponent"
+    },
+    {
+      "id": "RDX019",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "result.push(if exponent < 0 { '-' } else { '+' });",
+      "replacement": "if exponent < 0 { result.push('-'); }",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "spells_finite_extrema_within_the_bound_in_every_radix",
+        "matches_seeded_binary64_samples_in_every_radix"
+      ],
+      "class": null,
+      "note": "Omit explicit positive exponent sign"
+    },
+    {
+      "id": "RDX021",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "result.push_str(&exponent.unsigned_abs().to_string());",
+      "replacement": "result.push_str(&format!(\"{:02}\", exponent.unsigned_abs()));",
+      "outcome": "killed",
+      "killedBy": [
+        "switches_decimal_notation_at_the_two_thresholds"
+      ],
+      "class": null,
+      "note": "Zero-pad scientific exponent"
+    },
+    {
+      "id": "RDX023",
+      "file": "src/lib.rs",
+      "line": 207,
+      "op": "extra",
+      "original": "repeat_n('0', n.unsigned_abs() as usize)",
+      "replacement": "repeat_n('0', n.unsigned_abs() as usize + 1)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-above-binary-power::keeps_the_symmetric_interval_just_above_a_binary_power",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Add one leading fractional zero"
+    },
+    {
+      "id": "RDX025",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "if split >= digits.len() {",
+      "replacement": "if split > digits.len() {",
+      "outcome": "killed",
+      "killedBy": [
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals"
+      ],
+      "class": null,
+      "note": "Add point to exact-length integer"
+    },
+    {
+      "id": "RDX024",
+      "file": "src/lib.rs",
+      "line": 213,
+      "op": "extra",
+      "original": "repeat_n('0', split - digits.len())",
+      "replacement": "repeat_n('0', split - digits.len() + 1)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-borrow-chain::selects_the_exact_shortest_radix_fourteen_significand",
+        "handles_subnormal_transitions_and_asymmetric_binary_intervals",
+        "switches_decimal_notation_at_the_two_thresholds",
+        "normalizes_across_radix_powers",
+        "minimizes_digits_and_resolves_exact_ties_and_midpoints"
+      ],
+      "class": null,
+      "note": "Add one integer zero"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

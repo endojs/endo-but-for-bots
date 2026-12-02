@@ -1,0 +1,422 @@
+[
+  {
+    "id": "RDX001",
+    "file": "src/lib.rs",
+    "find": "2..=36",
+    "replace": "2..36",
+    "note": "Reject maximum radix"
+  },
+  {
+    "id": "RDX002",
+    "file": "src/lib.rs",
+    "find": "2..=36",
+    "replace": "3..=36",
+    "note": "Reject minimum radix"
+  },
+  {
+    "id": "RDX003",
+    "file": "src/lib.rs",
+    "find": "2..=36",
+    "replace": "1..=36",
+    "note": "Permit unary radix"
+  },
+  {
+    "id": "RDX004",
+    "file": "src/lib.rs",
+    "find": "2..=36",
+    "replace": "2..=37",
+    "note": "Permit radix above alphabet"
+  },
+  {
+    "id": "RDX005",
+    "file": "src/lib.rs",
+    "find": "bits == 0x7ff8_0000_0000_0000",
+    "replace": "bits & 0x7fff_ffff_ffff_ffff == 0x7ff8_0000_0000_0000",
+    "note": "Accept signed version of canonical NaN"
+  },
+  {
+    "id": "RDX006",
+    "file": "src/lib.rs",
+    "find": "bits == 0x7ff8_0000_0000_0000",
+    "replace": "fraction & (1 << 51) != 0",
+    "note": "Accept quiet NaN payloads"
+  },
+  {
+    "id": "RDX007",
+    "file": "src/lib.rs",
+    "find": "bits == 0x7ff8_0000_0000_0000",
+    "replace": "bits == 0x7ff8_0000_0000_0000 || bits == 0x7ff0_0000_0008_0000",
+    "note": "Treat a second payload as canonical"
+  },
+  {
+    "id": "RDX008",
+    "file": "src/lib.rs",
+    "find": "Some(String::from(\"0\"))",
+    "replace": "Some(String::from(if negative { \"-0\" } else { \"0\" }))",
+    "note": "Preserve negative zero sign"
+  },
+  {
+    "id": "RDX009",
+    "file": "src/lib.rs",
+    "find": "Some(String::from(\"-Infinity\"))",
+    "replace": "Some(String::from(\"Infinity\"))",
+    "note": "Lose negative infinity sign"
+  },
+  {
+    "id": "RDX010",
+    "file": "src/lib.rs",
+    "find": "Some(String::from(\"NaN\"))",
+    "replace": "Some(String::from(\"nan\"))",
+    "note": "Wrong special value casing"
+  },
+  {
+    "id": "RDX011",
+    "file": "src/lib.rs",
+    "find": "if negative {\n        result.push",
+    "replace": "if negative && exponent != 0 {\n        result.push",
+    "note": "Lose subnormal negative sign"
+  },
+  {
+    "id": "RDX012",
+    "file": "src/lib.rs",
+    "find": "if negative {\n        result.push",
+    "replace": "if negative && radix == 10 {\n        result.push",
+    "note": "Omit positional negative signs"
+  },
+  {
+    "id": "RDX013",
+    "file": "src/lib.rs",
+    "find": "!(-5..=21).contains",
+    "replace": "!(-6..=21).contains",
+    "note": "Expand lower decimal fixed threshold"
+  },
+  {
+    "id": "RDX014",
+    "file": "src/lib.rs",
+    "find": "!(-5..=21).contains",
+    "replace": "!(-4..=21).contains",
+    "note": "Shrink lower decimal fixed threshold"
+  },
+  {
+    "id": "RDX015",
+    "file": "src/lib.rs",
+    "find": "!(-5..=21).contains",
+    "replace": "!(-5..=22).contains",
+    "note": "Expand upper decimal fixed threshold"
+  },
+  {
+    "id": "RDX016",
+    "file": "src/lib.rs",
+    "find": "!(-5..=21).contains",
+    "replace": "!(-5..=20).contains",
+    "note": "Shrink upper decimal fixed threshold"
+  },
+  {
+    "id": "RDX017",
+    "file": "src/lib.rs",
+    "find": "if radix == 10 && !",
+    "replace": "if (radix == 10 || radix == 16) && !",
+    "note": "Apply exponent notation in hex"
+  },
+  {
+    "id": "RDX018",
+    "file": "src/lib.rs",
+    "find": "result.push('e');",
+    "replace": "result.push('E');",
+    "note": "Use uppercase e"
+  },
+  {
+    "id": "RDX019",
+    "file": "src/lib.rs",
+    "find": "result.push(if exponent < 0 { '-' } else { '+' });",
+    "replace": "if exponent < 0 { result.push('-'); }",
+    "note": "Omit explicit positive exponent sign"
+  },
+  {
+    "id": "RDX020",
+    "file": "src/lib.rs",
+    "find": "let exponent = n - 1;",
+    "replace": "let exponent = n;",
+    "note": "Use point position for decimal exponent"
+  },
+  {
+    "id": "RDX021",
+    "file": "src/lib.rs",
+    "find": "result.push_str(&exponent.unsigned_abs().to_string());",
+    "replace": "result.push_str(&format!(\"{:02}\", exponent.unsigned_abs()));",
+    "note": "Zero-pad scientific exponent"
+  },
+  {
+    "id": "RDX022",
+    "file": "src/lib.rs",
+    "find": "if digits.len() > 1 {",
+    "replace": "if !digits.is_empty() {",
+    "note": "Add point after sole scientific digit"
+  },
+  {
+    "id": "RDX023",
+    "file": "src/lib.rs",
+    "find": "repeat_n('0', n.unsigned_abs() as usize)",
+    "replace": "repeat_n('0', n.unsigned_abs() as usize + 1)",
+    "note": "Add one leading fractional zero"
+  },
+  {
+    "id": "RDX024",
+    "file": "src/lib.rs",
+    "find": "repeat_n('0', split - digits.len())",
+    "replace": "repeat_n('0', split - digits.len() + 1)",
+    "note": "Add one integer zero"
+  },
+  {
+    "id": "RDX025",
+    "file": "src/lib.rs",
+    "find": "if split >= digits.len() {",
+    "replace": "if split > digits.len() {",
+    "note": "Add point to exact-length integer"
+  },
+  {
+    "id": "RDX026",
+    "file": "src/lib.rs",
+    "find": "0123456789abcdefghijklmnopqrstuvwxyz",
+    "replace": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "note": "Use uppercase alphabet"
+  },
+  {
+    "id": "RDX027",
+    "file": "src/lib.rs",
+    "find": "0123456789abcdefghijklmnopqrstuvwxyz",
+    "replace": "0123456789abcdefghijklmnopqrstuvwxzy",
+    "note": "Transpose last two digit glyphs"
+  },
+  {
+    "id": "RDX028",
+    "file": "src/lib.rs",
+    "find": "let shift = exponent.max(1);",
+    "replace": "let shift = exponent;",
+    "note": "Treat subnormal exponent field as true exponent"
+  },
+  {
+    "id": "RDX029",
+    "file": "src/lib.rs",
+    "find": "(1 << 52) | fraction",
+    "replace": "(1 << 51) | fraction",
+    "note": "Restore incorrect hidden bit"
+  },
+  {
+    "id": "RDX030",
+    "file": "src/lib.rs",
+    "find": "exponent > 1 && fraction == 0",
+    "replace": "exponent > 0 && fraction == 0",
+    "note": "Assume min normal interval asymmetric"
+  },
+  {
+    "id": "RDX031",
+    "file": "src/lib.rs",
+    "find": "exponent > 1 && fraction == 0",
+    "replace": "false",
+    "note": "Discard asymmetry"
+  },
+  {
+    "id": "RDX032",
+    "file": "src/lib.rs",
+    "find": "exponent > 1 && fraction == 0",
+    "replace": "exponent > 1 && fraction <= 1",
+    "note": "Apply asymmetry just above exact powers"
+  },
+  {
+    "id": "RDX033",
+    "file": "src/lib.rs",
+    "find": "let mut upper = Wide::shifted(1, shift - 1);",
+    "replace": "let mut upper = Wide::shifted(1, shift - 1 - usize::from(exponent > 1 && fraction == 0));",
+    "note": "Apply lower asymmetry to upper side"
+  },
+  {
+    "id": "RDX034",
+    "file": "src/lib.rs",
+    "find": "let mut upper = Wide::shifted(1, shift - 1);",
+    "replace": "let mut upper = Wide::shifted(1, shift - 1 - usize::from(exponent == 2046 && fraction == (1 << 52) - 1));",
+    "note": "Narrow overflow midpoint interval"
+  },
+  {
+    "id": "RDX035",
+    "file": "src/lib.rs",
+    "find": "let mut upper = Wide::shifted(1, shift - 1);",
+    "replace": "let mut upper = Wide::shifted(1, shift - 1 + usize::from(exponent == 2046 && fraction == (1 << 52) - 1));",
+    "note": "Widen overflow midpoint interval"
+  },
+  {
+    "id": "RDX036",
+    "file": "src/lib.rs",
+    "find": "significand % 2 == 0",
+    "replace": "significand % 2 != 0",
+    "note": "Invert midpoint parity"
+  },
+  {
+    "id": "RDX037",
+    "file": "src/lib.rs",
+    "find": "Ordering::Equal => inclusive,",
+    "replace": "Ordering::Equal => true,",
+    "note": "Always admit exact midpoint"
+  },
+  {
+    "id": "RDX038",
+    "file": "src/lib.rs",
+    "find": "Ordering::Equal => inclusive,",
+    "replace": "Ordering::Equal => false,",
+    "note": "Always exclude exact midpoint"
+  },
+  {
+    "id": "RDX039",
+    "file": "src/lib.rs",
+    "find": "let below_ok = admissible(&remainder, &lower);",
+    "replace": "let below_ok = admissible(&remainder, &upper);",
+    "note": "Use upper half-interval below"
+  },
+  {
+    "id": "RDX040",
+    "file": "src/lib.rs",
+    "find": "let above_ok = admissible(&above_distance, &upper);",
+    "replace": "let above_ok = admissible(&above_distance, &lower);",
+    "note": "Use lower half-interval above"
+  },
+  {
+    "id": "RDX041",
+    "file": "src/lib.rs",
+    "find": "Ordering::Greater => return above_candidate,",
+    "replace": "Ordering::Less => return above_candidate,",
+    "note": "Pick farthest when both round-trip"
+  },
+  {
+    "id": "RDX042",
+    "file": "src/lib.rs",
+    "find": "below % 2 != 0 && above % 2 == 0",
+    "replace": "below % 2 == 0 && above % 2 != 0",
+    "note": "Prefer odd significand on exact tie"
+  },
+  {
+    "id": "RDX043",
+    "file": "src/lib.rs",
+    "find": "below % 2 != 0 && above % 2 == 0",
+    "replace": "floor % 2 != 0",
+    "note": "Test parity before normalizing"
+  },
+  {
+    "id": "RDX044",
+    "file": "src/lib.rs",
+    "find": "below % 2 != 0 && above % 2 == 0",
+    "replace": "above % 2 == 0",
+    "note": "Prefer larger if both tie even"
+  },
+  {
+    "id": "RDX045",
+    "file": "src/lib.rs",
+    "find": "below % 2 != 0 && above % 2 == 0",
+    "replace": "below % 2 != 0",
+    "note": "Prefer larger if both tie odd"
+  },
+  {
+    "id": "RDX046",
+    "file": "src/lib.rs",
+    "find": "normalize(floor + 1, power, base)",
+    "replace": "(floor + 1, power)",
+    "note": "Leave ceiling unnormalized"
+  },
+  {
+    "id": "RDX047",
+    "file": "src/lib.rs",
+    "find": "normalize(floor, power, base)",
+    "replace": "(floor, power)",
+    "note": "Leave floor unnormalized"
+  },
+  {
+    "id": "RDX048",
+    "file": "src/lib.rs",
+    "find": "if below_ok || above_ok {",
+    "replace": "if below_ok && above_ok {",
+    "note": "Search until both neighbors valid"
+  },
+  {
+    "id": "RDX049",
+    "file": "src/lib.rs",
+    "find": "if below_ok || above_ok {",
+    "replace": "if below_ok || (above_ok && floor + 1 != base) {",
+    "note": "Refuse a one-digit carry to the next radix bucket"
+  },
+  {
+    "id": "RDX050",
+    "file": "src/lib.rs",
+    "find": "for _ in 0..57 {",
+    "replace": "for _ in 0..53 {",
+    "note": "Use precision-bit count as digit cap"
+  },
+  {
+    "id": "RDX051",
+    "file": "src/lib.rs",
+    "find": "for _ in 0..57 {",
+    "replace": "for _ in 0..54 {",
+    "note": "Cap search at 54 digits"
+  },
+  {
+    "id": "RDX052",
+    "file": "src/lib.rs",
+    "find": "const LIMBS: usize = 40;",
+    "replace": "const LIMBS: usize = 33;",
+    "note": "Size storage to exact binary64 scaling without search intermediates"
+  },
+  {
+    "id": "RDX053",
+    "file": "src/lib.rs",
+    "find": "const LIMBS: usize = 40;",
+    "replace": "const LIMBS: usize = 34;",
+    "note": "Size storage with one spare limb"
+  },
+  {
+    "id": "RDX054",
+    "file": "src/lib.rs",
+    "find": "let mut storage = [0; 57];",
+    "replace": "let mut storage = [0; 53];",
+    "note": "Use binary precision for output digit scratch"
+  },
+  {
+    "id": "RDX055",
+    "file": "src/lib.rs",
+    "find": "if remainder.cmp(&next) == Ordering::Less {",
+    "replace": "if remainder.cmp(&next) != Ordering::Greater {",
+    "note": "Keep exact powers in previous bucket"
+  },
+  {
+    "id": "RDX056",
+    "file": "src/lib.rs",
+    "find": "while remainder.cmp(&denominator) == Ordering::Less {",
+    "replace": "while remainder.cmp(&denominator) != Ordering::Greater {",
+    "note": "Move exact unit ratio to lower bucket"
+  },
+  {
+    "id": "RDX057",
+    "file": "src/lib.rs",
+    "find": "borrow = first_borrow || second_borrow;",
+    "replace": "borrow = first_borrow;",
+    "note": "Drop propagated borrow"
+  },
+  {
+    "id": "RDX058",
+    "file": "src/lib.rs",
+    "find": "borrow = first_borrow || second_borrow;",
+    "replace": "borrow = first_borrow ^ second_borrow;",
+    "note": "Combine mutually exclusive borrow flags with xor"
+  },
+  {
+    "id": "RDX059",
+    "file": "src/lib.rs",
+    "find": "limbs[index + 1] = value >> (64 - offset);",
+    "replace": "limbs[index + 1] = value >> (63 - offset);",
+    "note": "Shift one too little into high limb"
+  },
+  {
+    "id": "RDX060",
+    "file": "src/lib.rs",
+    "find": "u128::from(*limb) * u128::from(factor) + carry",
+    "replace": "u128::from(*limb) * u128::from(factor)",
+    "note": "Drop carry in multiply"
+  }
+]

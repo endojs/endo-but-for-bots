@@ -1,0 +1,756 @@
+{
+  "implHash": "7f5b69c78a25450f9c4c8177f64a4e509c4274964f15410da27f71e4a3fef5c4",
+  "checkHash": "876344932934913151bbce2a2c98703ce360ad4da85311c79fc929431098240b",
+  "baselineMs": 5504,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 12,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);\n\nimpl std::hash::Hash for Id {\n    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {\n        state.write_usize(self as *const Self as usize);\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-id-hash::same_identity_hashes_the_same_from_lookup_and_enumeration"
+      ],
+      "class": null,
+      "note": "Id hashing uses reference identity instead of canonical object identity"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 12,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);\n\nimpl std::hash::Hash for Id {\n    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {\n        std::hash::Hash::hash(self.name(), state);\n    }\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V10-ID-1: hashing canonical byte names may change the hash feed, but equal Ids still have equal hashes. The inherited v9 query semantics specify consistency, with no fixed hash value or algorithm."
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 12,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, Hash)]\npub struct Id(Identity);\n\nimpl PartialEq for Id {\n    fn eq(&self, other: &Self) -> bool {\n        self.name().split('.').next() == other.name().split('.').next()\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_methods_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Identity comparison uses only the base owner name"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 49,
+      "op": "extra",
+      "original": "Self::NumberPrototype => \"Number.prototype\"",
+      "replacement": "Self::NumberPrototype => \"Number.Prototype\"",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identity_union_and_v9_bridge",
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Constructor and prototype identities use uppercase Number suffix"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 71,
+      "op": "extra",
+      "original": "        Self(Identity::Predecessor(id))",
+      "replacement": "        Self(Identity::Predecessor(v9::intrinsic(\"Object\").unwrap_or(id)))",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Bridge sends all predecessor objects to a generic fallback"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 77,
+      "op": "extra",
+      "original": "            Identity::Scalar(_) => None,",
+      "replacement": "            Identity::Scalar(Number) => v9::intrinsic(\"Object\"),\n            Identity::Scalar(_) => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identity_union_and_v9_bridge"
+      ],
+      "class": null,
+      "note": "Bridge incorrectly projects Number as predecessor Object"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "        ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "        let _ = &ids;",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Sort concatenates scalar objects after the predecessor table"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "        ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Sort uses ASCII-insensitive names"
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 163,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {\n",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    std::hint::black_box(std::collections::hash_map::RandomState::new());\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V10-GLOBALS-1: the first intrinsic(\"Number.prototype\") lookup invokes WASI random_get. A wasm32-wasip1 consumer with entropy denied runs the original but traps on this mutant."
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "    object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "    object_index(name.trim_end_matches(' ')).ok().map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-inputs::identity_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Lookup strips trailing ASCII spaces"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "    object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "    object_index(name.strip_prefix(\"::\").unwrap_or(name)).ok().map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-inputs::identity_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Name parser strips a leading double-colon namespace separator"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "    object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "    let name = if name == \"Number.parseInt\" { \"Number\" } else { name };\n    object_index(name).ok().map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-inputs::identity_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Lookup accepts a Number parsing alias from the larger JavaScript profile"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "    object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "    let name = match name { \"BOolean\" => \"Boolean\", \"NUmber\" => \"Number\", _ => name };\n    object_index(name).ok().map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-inputs::identity_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Name lookup accepts a mixed-case scalar constructor through first-character-only canonicalization"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "    object_index(name).ok().map(|index| objects()[index])",
+      "replacement": "    object_index(name).or_else(|index| if name.len() < 3 && index < objects().len() { Ok(index) } else { Err(index) }).ok().map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-inputs::identity_lookup_rejects_noncanonical_names",
+        "identity_lookup_requires_exact_bytes"
+      ],
+      "class": null,
+      "note": "Name lookup returns nearest canonical id for short failed searches"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "id.name().cmp(name)",
+      "replacement": "name.cmp(id.name())",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Binary search reverses comparison order"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "v9::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "v9::Value::NumberBits(bits) => Value::NumberBits(bits & !1),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_object_rows_lift_without_changes"
+      ],
+      "class": null,
+      "note": "Predecessor numeric descriptors drop the lower bit during lift"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "extra",
+      "original": "v9::Value::String(string) => Value::String(string),",
+      "replacement": "v9::Value::String(_) => Value::String(\"\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_object_rows_lift_without_changes"
+      ],
+      "class": null,
+      "note": "Predecessor string values are all replaced by an empty string"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 186,
+      "op": "extra",
+      "original": "        .map(|entry| OwnProperty {",
+      "replacement": "        .rev()\n        .map(|entry| OwnProperty {",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_object_rows_lift_without_changes"
+      ],
+      "class": null,
+      "note": "Predecessor descriptors are lifted in reverse insertion order"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "                    get: get.map(Id::from_v9),",
+      "replacement": "                    get: get.and(None),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_object_rows_lift_without_changes"
+      ],
+      "class": null,
+      "note": "Predecessor accessors drop the getter during lift"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "        prototype: old.prototype.map(Id::from_v9),",
+      "replacement": "        prototype: old.prototype.map(Id::from_v9).or_else(|| intrinsic(\"Object.prototype\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_object_rows_lift_without_changes"
+      ],
+      "class": null,
+      "note": "Predecessor prototype null is replaced by Object.prototype"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 205,
+      "op": "extra",
+      "original": "        construct: old.construct,",
+      "replacement": "        construct: old.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_object_rows_lift_without_changes"
+      ],
+      "class": null,
+      "note": "Predecessor dispatch uses call slot for construct"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "        property: Property::Data {\n            value,\n            writable: false,\n        },",
+      "replacement": "        property: Property::Accessor {\n            get: match value { Value::Object(id) => Some(id), _ => None },\n            set: None,\n        },",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows",
+        "boxed_methods_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Frozen data properties use an absent getter instead of a data descriptor"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 268,
+      "op": "extra",
+      "original": "edge(\"isInteger\", NumberIsInteger)",
+      "replacement": "edge(\"isInteger\", NumberIsFinite)",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Number.isInteger links to the finite predicate identity"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 274,
+      "op": "extra",
+      "original": "bits(\"MIN_VALUE\", 0x0000_0000_0000_0001)",
+      "replacement": "bits(\"MIN_VALUE\", 0x0010_0000_0000_0000)",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "MIN_VALUE confuses minimum positive normal and subnormal"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 275,
+      "op": "extra",
+      "original": "bits(\"NaN\", 0x7ff8_0000_0000_0000)",
+      "replacement": "bits(\"NaN\", 0x7ff8_0000_0000_0001)",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Canonical NaN payload is replaced by another quiet NaN"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 290,
+      "op": "extra",
+      "original": "edge(\"toString\", NumberToString)",
+      "replacement": "edge(\"toString\", BooleanToString)",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Prototype toString methods accidentally share an identity"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 290,
+      "op": "extra",
+      "original": "edge(\"toString\", NumberToString),",
+      "replacement": "edge(\"toString\", NumberToString),\n                    edge(\"toLocaleString\", NumberToString),",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "One extra own Number formatting alias is exposed"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 295,
+      "op": "extra",
+      "original": "NumberToString => const { &[LENGTH_ONE, name(\"toString\")] }",
+      "replacement": "NumberToString => const { &[LENGTH_ZERO, name(\"toString\")] }",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_methods_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Number.prototype.toString records zero arity despite its radix argument"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 301,
+      "op": "extra",
+      "original": "(object_prototype, Dispatch::Absent, Dispatch::Absent)",
+      "replacement": "(object_prototype, Dispatch::Absent, Dispatch::Native)",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Prototype constructor behavior is inherited from constructor recipe"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 303,
+      "op": "extra",
+      "original": "_ => (function_prototype, Dispatch::Native, Dispatch::Absent),",
+      "replacement": "_ => (object_prototype, Dispatch::Native, Dispatch::Absent),",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_methods_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Methods mistakenly use Object.prototype"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 314,
+      "op": "extra",
+      "original": "pub fn object(id: Id) -> &'static Object {\n",
+      "replacement": "pub fn object(id: Id) -> &'static Object {\n    std::hint::black_box(std::time::SystemTime::now());\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V10-GLOBALS-1: querying object(Number) invokes WASI clock_time_get. A wasm32-wasip1 consumer with clock calls denied runs the original but traps on this mutant."
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 329,
+      "op": "extra",
+      "original": "    &table[object_index(id.name()).expect(\"enumerated intrinsic\")]",
+      "replacement": "    Box::leak(Box::new(table[object_index(id.name()).expect(\"enumerated intrinsic\")]))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V10-SHAPE-1: repeated object(Number) calls can have different Rust addresses and use more memory, but they return equal immutable rows for the same Id. The closed node defines canonical Id identity, with no Rust pointer identity or query allocation guarantee."
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 335,
+      "op": "extra",
+      "original": "Some(ScalarSlot::BooleanData(false))",
+      "replacement": "Some(ScalarSlot::BooleanData(true))",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Boolean.prototype is initialized as true"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 336,
+      "op": "extra",
+      "original": "Some(ScalarSlot::NumberData(0))",
+      "replacement": "Some(ScalarSlot::NumberData(0x8000_0000_0000_0000))",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Number prototype slot contains negative zero"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 336,
+      "op": "extra",
+      "original": "        Identity::Scalar(NumberPrototype) => Some(ScalarSlot::NumberData(0)),",
+      "replacement": "        Identity::Scalar(NumberPrototype | Number) => Some(ScalarSlot::NumberData(0)),",
+      "outcome": "killed",
+      "killedBy": [
+        "boxed_objects_have_the_contract_rows"
+      ],
+      "class": null,
+      "note": "Number constructor acquires an ordinary wrapper slot"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 336,
+      "op": "extra",
+      "original": "        Identity::Scalar(NumberPrototype) => Some(ScalarSlot::NumberData(0)),",
+      "replacement": "        #[cfg(not(target_arch = \"wasm32\"))]\n        Identity::Scalar(NumberPrototype) => Some(ScalarSlot::NumberData(0)),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V10-SHAPE-1 and INTRINSIC-V10-GLOBALS-1 Wasm query vector: wasm32-wasip1 scalar_slot(Number.prototype) is None instead of NumberData(+0), although the native build behaves correctly."
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 342,
+      "op": "extra",
+      "original": "    name.encode_utf16().eq(input.iter().copied())",
+      "replacement": "    name.encode_utf16().eq(input.strip_prefix(&[0xdfff]).unwrap_or(input).iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-own-string-inputs::own_string_lookup_rejects_noncanonical_code_units_and_aliases"
+      ],
+      "class": null,
+      "note": "UTF-16 matcher strips a leading unpaired low surrogate before comparison"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 345,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[9]).unwrap_or(key);\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-own-string-inputs::own_string_lookup_rejects_noncanonical_code_units_and_aliases"
+      ],
+      "class": null,
+      "note": "Own-string lookup strips trailing tab during key validation"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 345,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    if id == Number.id() && matches_utf16(\"MAX_DOUBLE\", key) {\n        return object(id).own.iter().find(|entry| entry.key == Key::String(\"MAX_VALUE\"));\n    }\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-own-string-inputs::own_string_lookup_rejects_noncanonical_code_units_and_aliases"
+      ],
+      "class": null,
+      "note": "Own-string lookup admits a historical alias for Number.MAX_VALUE"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 348,
+      "op": "extra",
+      "original": "        Key::Symbol(_) => false,\n    })",
+      "replacement": "        Key::Symbol(_) => false,\n    }).map(|entry| &*Box::leak(Box::new(*entry)))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V10-SHAPE-1: own_string(Number, MAX_VALUE) can return an equal copied descriptor at a new address. Exact key matching and descriptor metadata are identical. The closed node has no Rust pointer identity or query allocation guarantee."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 356,
+      "op": "extra",
+      "original": "        .find(|entry| entry.key == Key::Symbol(key))",
+      "replacement": "        .find(|entry| entry.key == Key::Symbol(symbol(\"Symbol.iterator\").unwrap_or(key)))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V10-SHAPE-1: symbol(\"Symbol.iterator\") returns None because the canonical symbol name is \"iterator\". Therefore unwrap_or(key) always uses the supplied SymbolId and preserves exact lookup."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 361,
+      "op": "extra",
+      "original": "    v9::symbols()",
+      "replacement": "    &[]",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_and_all_metadata_edges_resolve"
+      ],
+      "class": null,
+      "note": "Symbols are erroneously suppressed in v10"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "    v9::symbol(name)\n",
+      "replacement": "    v9::symbol(if name == \"iterator\" { \"Symbol.iterator\" } else { name })\n",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_and_all_metadata_edges_resolve"
+      ],
+      "class": null,
+      "note": "Symbol spelling accepts the bare iterator key"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "    v9::symbol(name)\n",
+      "replacement": "    v9::symbol(name.trim_end_matches('.'))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-symbol-inputs::symbol_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Symbol spelling accepts a final dot separator"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "    v9::symbol(name)\n",
+      "replacement": "    if let Some(key) = name.strip_prefix(\"@@\") {\n        return v9::symbol(&format!(\"Symbol.{key}\"));\n    }\n    v9::symbol(name)\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V10-GLOBALS-1: all predecessor symbol names are bare keys, so the rewritten Symbol.* spelling is always missing, just like the original @@ spelling."
+    },
+    {
+      "id": "S53",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "    v9::symbol(name)\n",
+      "replacement": "    v9::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-symbol-inputs::symbol_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Symbol spelling accepts the qualified Symbol name"
+    },
+    {
+      "id": "S54",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "    v9::symbol(name)\n",
+      "replacement": "    v9::symbol(name.strip_prefix(\"@@\").unwrap_or(name))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-symbol-inputs::symbol_lookup_rejects_noncanonical_names"
+      ],
+      "class": null,
+      "note": "Symbol spelling accepts @@ aliases used in printed descriptor keys"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 371,
+      "op": "extra",
+      "original": "        value: GlobalValue::Static(Value::Object(scalar.id())),",
+      "replacement": "        value: GlobalValue::Static(Value::Object(match scalar { Boolean => BooleanPrototype, _ => NumberPrototype }.id())),",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_preserve_recipes_and_canonical_constructor_aliases"
+      ],
+      "class": null,
+      "note": "Global constructor references the prototype of its scalar"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 385,
+      "op": "extra",
+      "original": "                \"Compartment\" => globals.push(scalar_global(Boolean)),",
+      "replacement": "                \"Math\" => globals.push(scalar_global(Boolean)),",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_preserve_recipes_and_canonical_constructor_aliases"
+      ],
+      "class": null,
+      "note": "Boolean inserted before Number rather than before Compartment"
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 391,
+      "op": "extra",
+      "original": "v9::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v9::GlobalValue::CompartmentGlobal => GlobalValue::Static(Value::Undefined),",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_preserve_recipes_and_canonical_constructor_aliases"
+      ],
+      "class": null,
+      "note": "Predecessor compartment special default falls back to undefined"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 399,
+      "op": "extra",
+      "original": "                configurable: entry.configurable,",
+      "replacement": "                configurable: entry.writable,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V10-GLOBALS-1: all v9 global recipes have both configurable and writable false. Substituting the equal writable bit leaves the frozen v9 recipes unchanged."
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 406,
+      "op": "extra",
+      "original": "pub fn is_protected(name: &[u16]) -> bool {\n",
+      "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_suffix(&[0x20]).unwrap_or(name);\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-protected-inputs::protection_rejects_noncanonical_constructor_names"
+      ],
+      "class": null,
+      "note": "Protection strips trailing ASCII spaces before checking the manifest"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 409,
+      "op": "extra",
+      "original": "        || v9::is_protected(name)",
+      "replacement": "        || matches_utf16(\"Number.parseInt\", name)\n        || v9::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-protected-inputs::protection_rejects_noncanonical_constructor_names"
+      ],
+      "class": null,
+      "note": "Protection bans Number namespace and all qualified names"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 409,
+      "op": "extra",
+      "original": "        || v9::is_protected(name)",
+      "replacement": "        || v9::initial_globals().iter().any(|entry| matches_utf16(entry.name, name))",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_lookup_adds_only_exact_constructor_names"
+      ],
+      "class": null,
+      "note": "Protection is derived from recipe presence instead of protected set"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

@@ -1,0 +1,43 @@
+{
+  "id": "intrinsic-manifest-v10",
+  "nodeHash": "3aa9e7c5fc8644e6d876268e7a808c08c8fdbf9ffbba0bbebc4ba0a6e4d0267e",
+  "requirements": {
+    "INTRINSIC-V10-GLOBALS-1": "a0862e0973434f44cbee12af6c0efb9d6c3253e0305ad75673b5f17e86e801cf",
+    "INTRINSIC-V10-ID-1": "3a79b4631afb2642a8c4e913fc8c73a8541e8f3cb066a41d0e27dd4e95b2f7a3",
+    "INTRINSIC-V10-SHAPE-1": "0555858fa01c79c1395f4826c2448c3313be71ade140d0d487e5594428e4303a"
+  },
+  "sections": {
+    "contract": "19a9c94723dfde0232efad409a198a4a11e4abaa50a39969fd05e2bf096e9025",
+    "vectors": "89061e4f9c7a7d4d9b9caada90f4b213d30af16363239a320429babe774d827a",
+    "other": "e2b73171b042c9a4c8b64883b357505745e92b5232cc10219e927cd9036e18c8"
+  },
+  "deps": {
+    "intrinsic-manifest-v9": {
+      "contract": "93614bb46f3a318b9d3c7fa9105b7f0337d55662461d4fe35efbf1aff0f873a9",
+      "node": "88e602849036c3d44cc5db8c87aa98c3ee4e556048d70f485bef1f44ba26a1f8"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "99beeafe3db7d1649c4a55de43f06f008193fc75f801a0cecdddf26201d462a4",
+    "Cargo.toml": "e8837dee62eb91c1073a26cfb342b9c124c69ca84dd2d44dbbcfdff63325c7ac",
+    "check/adv-id-hash.rs": "70c275b06eb5153123bfb863ca038d3ce830112582cb5cd6d38291c912f8329e",
+    "check/adv-identity-inputs.rs": "09f52a097abcc957f046a39501415ffff02595af6f622c72b7ad4fb80d145f98",
+    "check/adv-own-string-inputs.rs": "77057f8cce641a9e0830b40f9d1b5624d1b65e383a0b0f8db257313bcdba0bfc",
+    "check/adv-protected-inputs.rs": "05b7bc91284def18577fdca7213d88855493449eeab14edcd8d9a30bdf2069f2",
+    "check/adv-symbol-inputs.rs": "902eada6144f0757e05bc2a90fab3fab29fe46f41456bf6cabe6b527cb372bd8",
+    "check/checks.rs": "32e5c4e047f173a92a30ee228a2eaa700b8cd70bccefb47918258622ad32b936",
+    "check/inputs.sha256": "c12b3e56a64ce8eb887b691b064e4923c1a1f285a6ab6a6865d61d9c52d768a2",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "184f7236973cc88d137b3333951fdc0d8293498c4ea97f2439abf6983a22c3d2"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

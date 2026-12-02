@@ -1,0 +1,37 @@
+wrote mutant S52 (extra at gen/intrinsic-manifest-v10/src/lib.rs:336) into /private/tmp/v10-checks-adversary.teCZap/m-S52
+Rust sources and checks are in "/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v10"
+     Locking 9 packages to latest Rust 1.91.1 compatible versions
+   Compiling pigiron-intrinsic-manifest v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest)
+   Compiling pigiron-intrinsic-manifest-v3 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v3)
+   Compiling pigiron-intrinsic-manifest-v4 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v4)
+   Compiling pigiron-intrinsic-manifest-v5 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v5)
+   Compiling pigiron-intrinsic-manifest-v6 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v6)
+   Compiling pigiron-intrinsic-manifest-v7 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v7)
+   Compiling pigiron-intrinsic-manifest-v8 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v8)
+   Compiling pigiron-intrinsic-manifest-v9 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v9)
+   Compiling pigiron-intrinsic-manifest-v10 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S52/gen/intrinsic-manifest-v10)
+   Compiling pigiron-v10-probe v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/probe-S52-wasm)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.87s
+
+thread 'main' (1) panicked at /private/tmp/v10-checks-adversary.teCZap/wasm-probe.rs:6:5:
+assertion `left == right` failed: INTRINSIC-V10-SHAPE-1
+  left: None
+ right: Some(NumberData(0))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+node:wasi:139
+        throw err;
+        ^
+
+RuntimeError: unreachable
+    at probe-9d3df75780a2b6d1.wasm.abort (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2270]:0x73f68)
+    at probe-9d3df75780a2b6d1.wasm._ZN3std3sys3pal6wasip17helpers14abort_internal17haed03ad0292827c2E (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2205]:0x6eeca)
+    at probe-9d3df75780a2b6d1.wasm._ZN3std7process5abort17h5fd9a59dd2adf101E (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2172]:0x6d754)
+    at probe-9d3df75780a2b6d1.wasm._RNvCskdKJRKLKjqM_7___rustc12___rust_abort (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2174]:0x6d7d0)
+    at probe-9d3df75780a2b6d1.wasm._RNvCskdKJRKLKjqM_7___rustc18___rust_start_panic (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2168]:0x6d512)
+    at probe-9d3df75780a2b6d1.wasm._RNvCskdKJRKLKjqM_7___rustc10rust_panic (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2169]:0x6d537)
+    at probe-9d3df75780a2b6d1.wasm._ZN3std9panicking15panic_with_hook17ha3e299af5b9f3ac9E (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2214]:0x6f885)
+    at probe-9d3df75780a2b6d1.wasm._ZN3std9panicking13panic_handler28_$u7b$$u7b$closure$u7d$$u7d$17h510503cd0df57349E (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2209]:0x6f1e2)
+    at probe-9d3df75780a2b6d1.wasm._ZN3std3sys9backtrace26__rust_end_short_backtrace17h92dce32a31169205E (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2178]:0x6d8e7)
+    at probe-9d3df75780a2b6d1.wasm._RNvCskdKJRKLKjqM_7___rustc17rust_begin_unwind (wasm://wasm/probe-9d3df75780a2b6d1.wasm-01c81d82:wasm-function[2177]:0x6d8db)
+
+Node.js v22.23.4

@@ -1,0 +1,31 @@
+wrote mutant S51 (extra at gen/intrinsic-manifest-v10/src/lib.rs:163) into /private/tmp/v10-checks-adversary.teCZap/m-S51
+Rust sources and checks are in "/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v10"
+     Locking 9 packages to latest Rust 1.91.1 compatible versions
+   Compiling pigiron-intrinsic-manifest v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest)
+   Compiling pigiron-intrinsic-manifest-v3 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v3)
+   Compiling pigiron-intrinsic-manifest-v4 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v4)
+   Compiling pigiron-intrinsic-manifest-v5 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v5)
+   Compiling pigiron-intrinsic-manifest-v6 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v6)
+   Compiling pigiron-intrinsic-manifest-v7 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v7)
+   Compiling pigiron-intrinsic-manifest-v8 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v8)
+   Compiling pigiron-intrinsic-manifest-v9 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v9)
+   Compiling pigiron-intrinsic-manifest-v10 v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/m-S51/gen/intrinsic-manifest-v10)
+   Compiling pigiron-v10-probe v0.0.0 (/private/tmp/v10-checks-adversary.teCZap/probe-S51-wasm)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.97s
+node:wasi:139
+        throw err;
+        ^
+
+Error: INTRINSIC-V10-GLOBALS-1: Wasm metadata invoked random_get
+    at imports.wasi_snapshot_preview1.<computed> (/private/tmp/v10-checks-adversary.teCZap/run-wasm.cjs:8:15)
+    at probe-95d24911a5692d4b.wasm._ZN4wasi13lib_generated10random_get17h397b9f5ec127c53fE (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[2269]:0x71aeb)
+    at probe-95d24911a5692d4b.wasm._ZN3std3sys6random19hashmap_random_keys17h3737c20538d77c28E (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[2220]:0x6f857)
+    at probe-95d24911a5692d4b.wasm._ZN3std4hash6random11RandomState3new4KEYS6__init17h5c9054325420aba4E (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[132]:0x6657)
+    at probe-95d24911a5692d4b.wasm._ZN4core3ops8function6FnOnce9call_once17hd5f889404af69c19E (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[50]:0x1d99)
+    at probe-95d24911a5692d4b.wasm._ZN3std3sys12thread_local10no_threads20LazyStorage$LT$T$GT$10initialize17h0dcf85d02a7200cbE (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[263]:0xcff1)
+    at probe-95d24911a5692d4b.wasm._ZN3std4hash6random11RandomState3new4KEYS28_$u7b$$u7b$closure$u7d$$u7d$17hd6b86a059e7f8571E (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[265]:0xd228)
+    at probe-95d24911a5692d4b.wasm._ZN4core3ops8function6FnOnce9call_once17h9ceeaa84ecff598cE (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[49]:0x1d69)
+    at probe-95d24911a5692d4b.wasm._ZN3std6thread5local17LocalKey$LT$T$GT$8try_with17h65cbf8293dfa79a2E (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[134]:0x6730)
+    at probe-95d24911a5692d4b.wasm._ZN3std6thread5local17LocalKey$LT$T$GT$4with17h96233b91af9ba4ddE (wasm://wasm/probe-95d24911a5692d4b.wasm-01ca9c1e:wasm-function[133]:0x66b8)
+
+Node.js v22.23.4
