@@ -224,6 +224,24 @@ checkSettledPromises(
 
 [prior-29]: script-promise-combinators.md#frozen-native-results
 
+### Native Rust, persistence and cross-target results
+
+At commit `9f35bebe9`, the native all-features Rust suite completed with 668 passed,
+zero failed and 15 ignored, including the fresh-process SQLite acceptance fixtures.
+The Cargo log SHA-256 is `de3243f9d8a8120e0a01ed764b09fcd5a7e6ee227872207e278f39b8f969acf5`.
+The additional native cold Map control at `f66d57f0d` looked up one distinct object
+key and value at 1,024 and 1,000,000 entries.
+Both runs used 68 guest credits, 134 logical read attempts and one Map entry.
+SQLite returned 116 records and 7,356 payload bytes in 3,838 VM steps with zero full scans.
+These counters describe the observed row work. SQLite page visits require independent
+instrumentation.
+
+After native qualification, Chrome 158 and native SQLite exchanged the template
+checkpoint in both directions. Settlement consumed 177 credits, the 176-credit attempt
+rolled back, and later verification consumed 146 credits with zero compilations on
+reopen. Both directions produced the same ordered output. The retained consumer reply
+consumed 1,269 credits in each direction and published one output containing byte 50.
+
 ### Replay
 
 Use the repository dependencies and pinned corpus described in the
