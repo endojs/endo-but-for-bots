@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 #![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
@@ -64,6 +65,20 @@ macro_rules! lookup {
     };
 }
 
+const UPDATE_ENTRY: &str = "{
+    const items = globalThis.items;
+    const key = globalThis.input;
+    const replacement = globalThis.replacement;
+    const result = items.set(key, replacement);
+    const value = items.get(key);
+    if (result === items && value === replacement) {
+        const m = value.marker;
+        emitMarker(new Uint8Array([m, m / 256, m / 65536, m / 16777216]));
+    } else {
+        emitMarker(new Uint8Array([0]));
+    }
+}";
+
 const LOOKUP: &str = lookup!("globalThis.input", "");
 const PIN: &str = lookup!("globalThis.input", "globalThis.pin = value;");
 const FRESH_KEY: &str = lookup!("{same: 7}", "");
@@ -104,9 +119,12 @@ impl Fixture {
         let probe = env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some();
         let seed = matches!(
             mode,
-            "seed" | "seed-objects" | "leave-wal" | "leave-collection-wal"
+            "seed" | "seed-objects" | "seed-update" | "leave-wal" | "leave-collection-wal"
         );
-        let measured = !seed && !mode.starts_with("prepare-");
+        let measured = !seed && mode != "update-warm" && !mode.starts_with("prepare-");
+        if mode == "update-warm" {
+            command.env_remove("PIGIRON_SQLITE_PAGE_PROBE");
+        }
         if probe && measured {
             let filename = mode.strip_prefix("step-").map_or_else(
                 || "probe-map-id".to_string(),
@@ -193,7 +211,7 @@ fn object(value: Value) -> ObjectId {
     }
 }
 
-fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
+fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) {
     if env::var_os("PIGIRON_SQLITE_HISTORICAL_LAYOUT").is_some() {
         let connection = rusqlite::Connection::open(path.join("vat.sqlite")).unwrap();
         connection
@@ -234,6 +252,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
+    if update {
+        let artifact = compile_artifact_for_profile(UPDATE_ENTRY, profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
+    }
     if format == BOUND_FUNCTIONS_FORMAT {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -251,6 +273,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
     }
     heap.set_property(global, &units("items"), &Value::Object(map))
         .unwrap();
+    if update {
+        heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
+            .unwrap();
+    }
     let mut records = BufWriter::new(File::create(path.join("expected")).unwrap());
     let marker_key = units("marker");
     let same_key = units("same");
@@ -276,6 +302,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str) {
             Value::Number(f64::from(index * 2))
         };
         heap.map_set(map, &key, &Value::Object(id)).unwrap();
+        if update && index == count / 2 + 1 {
+            heap.set_property(global, &units("replacement"), &Value::Object(id))
+                .unwrap();
+        }
         records.write_all(&id.to_bytes()).unwrap();
         records.write_all(&random.to_le_bytes()).unwrap();
     }
@@ -525,6 +555,7 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
                 );
             }
         }
+        "update" => check_update_pages(child, size, split),
         "giant-record" | "publish-traversal" | "size" => {}
         _ if mode.starts_with("step-") => {
             assert!(points > 0 && metadata > 0, "{child}");
@@ -570,6 +601,134 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
             );
         }
     }
+}
+
+fn check_update_pages(report: &str, size: u32, split: bool) {
+    let buckets = [
+        "map-point",
+        "map-metadata",
+        "other",
+        "range",
+        "record-other",
+    ];
+    let work = |operation| {
+        buckets
+            .iter()
+            .map(|bucket| work_bucket(report, bucket, operation))
+            .fold((0, 0), |(calls, bytes), (n, b)| (calls + n, bytes + b))
+    };
+    let visits: u64 = buckets
+        .iter()
+        .map(|bucket| page_bucket(report, bucket).0)
+        .sum();
+    let candidates = work("map-candidate");
+    let comparisons = work("index-compare");
+    let advances = work("cursor-advance");
+    let collection_pages = work("collection-page");
+    let mixed = work_bucket(report, "record-other", "mixed-acquisition");
+    let (points, _) = page_bucket(report, "map-point");
+    let (metadata, _) = page_bucket(report, "map-metadata");
+    let vfs_read = work("vfs-read");
+    let vfs_write = work("vfs-write");
+    let checkpoint = work("wal-checkpoint");
+    let collection_checkpoint = work("wal-checkpoint-collection");
+    // Statement counters alone miss repeated seeks on cache-resident pages and
+    // indexed range traversal. Bound both those paths across all buckets.
+    assert_eq!(page_bucket(report, "range"), (0, 0), "{report}");
+    assert!(points > 0 && metadata > 0, "{report}");
+    assert!(visits <= 1024, "{report}");
+    // Shared-layout metadata searches also compare against Map entry keys.
+    let candidate_limit = if split { 256 } else { 512 };
+    assert!(
+        candidates.0 > 0 && candidates.0 <= candidate_limit,
+        "{report}"
+    );
+    assert!(
+        comparisons.0 <= 4096 && comparisons.1 <= 262_144,
+        "{report}"
+    );
+    assert!(advances.0 <= 128, "{report}");
+    assert!(vfs_read.1 > 0 && vfs_read.1 <= 3 * 1024 * 1024, "{report}");
+    assert!(vfs_write.1 > 0 && vfs_write.1 <= 512 * 1024, "{report}");
+    assert_eq!(work("wal-recover"), (0, 0), "{report}");
+    assert!(checkpoint.0 > 0 && checkpoint.0 <= 64, "{report}");
+    assert_eq!(checkpoint.1, 2 * checkpoint.0 * PAGE_BYTES, "{report}");
+    assert!(work("wal-iterate").0 <= 128, "{report}");
+    assert!(work("wal-sort").0 <= 512, "{report}");
+    let mut acquired = points + metadata + mixed.0;
+    let mut charged =
+        acquired * PAGE_BYTES + work_bucket(report, "record-other", "map-candidate").1;
+    if split {
+        assert_eq!(
+            work_bucket(report, "map-point", "collection-page").0,
+            points
+        );
+        let owned_outside_points = collection_pages.0 - points;
+        acquired += owned_outside_points;
+        charged += owned_outside_points * PAGE_BYTES;
+        assert!(
+            collection_checkpoint.0 > 0 && collection_checkpoint.0 <= 3,
+            "{report}"
+        );
+        assert_eq!(
+            collection_checkpoint.1,
+            2 * collection_checkpoint.0 * PAGE_BYTES
+        );
+        let outside = work("wal-checkpoint-outside");
+        assert_eq!(
+            checkpoint,
+            (
+                collection_checkpoint.0 + outside.0,
+                collection_checkpoint.1 + outside.1
+            )
+        );
+    }
+    for bucket in ["map-point", "map-metadata"] {
+        for operation in [
+            "index-compare",
+            "btree-payload",
+            "vm-header",
+            "vm-column",
+            "wal-hash",
+        ] {
+            charged += work_bucket(report, bucket, operation).1;
+        }
+    }
+    if split {
+        let limit = if size == 1024 { 48 } else { 84 };
+        assert!(
+            acquired <= limit && charged <= limit * PAGE_BYTES,
+            "{report}"
+        );
+    }
+    if env::var_os("PIGIRON_SQLITE_PAGE_EVENTS").is_some() {
+        let (open, rest) = report.split_once("adapter open SqliteWork").unwrap();
+        let (_, execute) = rest.split_once("adapter execute start").unwrap();
+        let (execute, publish) = execute
+            .split_once("adapter publish before release")
+            .unwrap();
+        let (publish, close) = publish
+            .split_once("adapter publish released syscall")
+            .unwrap();
+        let (_, close) = close.split_once("adapter deferred start").unwrap();
+        let (deferred, _) = close.split_once("adapter deferred complete").unwrap();
+        assert!(open.contains("sqlite-unix db read "), "{report}");
+        assert!(execute.contains("sqlite-unix db read "), "{report}");
+        assert!(publish.contains("sqlite-unix wal sync "), "{report}");
+        assert!(deferred.contains("sqlite-unix wal read "), "{report}");
+        assert!(deferred.contains("sqlite-unix db write "), "{report}");
+        assert!(deferred.contains("sqlite-unix db sync "), "{report}");
+        if split {
+            assert!(
+                deferred.contains("sqlite-inspect other wal-checkpoint-collection "),
+                "{report}"
+            );
+        }
+    }
+    println!(
+        "sqlite-update {size} pages={visits} collection_scope={acquired} scoped_bytes={charged} candidates={candidates:?} comparisons={comparisons:?} advances={} vfs_read={vfs_read:?} vfs_write={vfs_write:?} checkpoint={checkpoint:?} collection_checkpoint={collection_checkpoint:?}",
+        advances.0,
+    );
 }
 
 fn check_output(child: &str, expected: &[u8]) {
@@ -625,6 +784,71 @@ fn cold_guest_map_at_two_scales() {
                 &fixture.child("recover-wal", size, 0, "recovered"),
                 &marker.to_le_bytes(),
             );
+        }
+    }
+}
+
+#[test]
+fn cold_guest_map_update_at_two_scales() {
+    let mut previous = None;
+    for size in [1_024, 1_000_000] {
+        let seed = Fixture::new();
+        seed.child("seed-update", size, 0, "seed");
+        let (replacement, marker) = seed.expected(size / 2 + 1);
+        let cold = Fixture::new();
+        for name in [
+            "vat.sqlite",
+            "expected",
+            "probe-map-id",
+            "probe-table-roots",
+            "probe-owners",
+        ] {
+            if seed.0.join(name).exists() {
+                fs::copy(seed.0.join(name), cold.0.join(name)).unwrap();
+            }
+        }
+        assert!(!seed.0.join("vat.sqlite-wal").exists());
+        assert!(!seed.0.join("vat.sqlite-shm").exists());
+        for (fixture, mode) in [(cold, "update"), (seed, "update-warm")] {
+            let report = fixture.child(mode, size, 0, "updated");
+            check_output(&report, &marker.to_le_bytes());
+            let logical = report
+                .lines()
+                .find_map(|line| line.strip_prefix("map update logical "))
+                .unwrap();
+            if let Some(first) = &previous {
+                assert_eq!(logical, first, "logical work and fuel for {mode} at {size}");
+            } else {
+                previous = Some(logical.to_string());
+            }
+            // Independently reopen the published checkpoint after last-close
+            // work has been measured in the child.
+            let store = SqliteStore::open(fixture.0.join("vat.sqlite")).unwrap();
+            let head = store.snapshot().unwrap().unwrap();
+            assert_eq!(head.revision, "updated");
+            let outputs = store.batch(&head, "updated").unwrap().unwrap();
+            assert_eq!(outputs.len(), 1);
+            assert_eq!(outputs[0].payload, marker.to_le_bytes());
+            let mut group = store.begin(Some(&head.revision)).unwrap();
+            let global = compartment_global(&mut group, COMPARTMENT)
+                .unwrap()
+                .unwrap();
+            let mut heap = Heap::for_initialization(&mut group);
+            let map = object(heap.get_property(global, &units("items")).unwrap());
+            assert_eq!(heap.map_size(map).unwrap(), u64::from(size));
+            assert_eq!(
+                object(heap.map_get(map, &Value::Number(f64::from(size))).unwrap()),
+                replacement
+            );
+            let (neighbor, _) = fixture.expected(size / 2 - 1);
+            assert_eq!(
+                object(
+                    heap.map_get(map, &Value::Number(f64::from(size - 2)))
+                        .unwrap()
+                ),
+                neighbor
+            );
+            group.discard().unwrap();
         }
     }
 }
@@ -912,6 +1136,8 @@ struct Trace {
     classes: std::collections::BTreeMap<&'static str, Counts>,
     events: Vec<String>,
     selected: Option<ObjectId>,
+    update: Option<UpdateTrace>,
+    rollback_finish: bool,
     unrelated_body_reads: u64,
     marker_reads: u64,
 }
@@ -965,6 +1191,13 @@ impl Trace {
     }
 }
 
+struct UpdateTrace {
+    replacement: ObjectId,
+    entry_reads: Vec<(PointKey, Vec<u8>)>,
+    entry_writes: Vec<Change>,
+    dirty: BTreeSet<PointKey>,
+}
+
 fn identity_in(key: &PointKey) -> ObjectId {
     ObjectId::from_bytes(key.key[1..9].try_into().unwrap())
 }
@@ -1007,11 +1240,19 @@ impl<G: StoreGroup> Observed<'_, G> {
             if let Some(entry) = result {
                 assert_eq!(entry.len(), 17, "ordinal and object reference");
                 self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
+                if let Some(update) = &mut self.trace.update {
+                    assert!(
+                        update.entry_reads.len() < 2,
+                        "extra Map entry read: {key:?}"
+                    );
+                    update.entry_reads.push((key.clone(), entry.clone()));
+                }
             }
         }
         if class == "retained" {
             let id = identity_in(key);
-            if Some(id) != self.trace.selected {
+            let allowed = self.trace.update.as_ref().map(|update| update.replacement);
+            if Some(id) != allowed.or(self.trace.selected) {
                 self.trace.unrelated_body_reads += 1;
             } else if key.key[0] == 2 {
                 assert_eq!(*key, property_key(id, "marker"));
@@ -1048,6 +1289,16 @@ impl<G: StoreGroup> Observed<'_, G> {
                 Change::Delete(key) => (key, 0),
             };
             let class = self.trace.class(key);
+            if let Some(update) = &mut self.trace.update {
+                update.dirty.insert(key.clone());
+                if class == "entry" {
+                    assert!(
+                        update.entry_writes.is_empty(),
+                        "extra Map entry write: {key:?}"
+                    );
+                    update.entry_writes.push(change.clone());
+                }
+            }
             assert!(
                 class != "retained",
                 "modified an existing value body: {key:?}"
@@ -1108,7 +1359,11 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
     }
 
     fn finish_delivery(&mut self) -> Result<(), StoreError> {
-        self.group.finish_delivery()
+        if self.trace.rollback_finish {
+            self.group.discard_delivery()
+        } else {
+            self.group.finish_delivery()
+        }
     }
 
     fn discard_delivery(&mut self) -> Result<(), StoreError> {
@@ -1193,6 +1448,160 @@ fn check_accounting(trace: &Trace, size: u32, search: bool, hit: bool) {
     println!("engine classes {:?}", trace.classes);
 }
 
+fn update_child(
+    store: &SqliteStore,
+    before: Head,
+    path: &Path,
+    size: u32,
+    revision: &str,
+    warm: bool,
+) {
+    let (original, _) = expected_at(path, size / 2);
+    let (replacement, marker) = expected_at(path, size / 2 + 1);
+    let mut raw = store.begin(Some(&before.revision)).unwrap();
+    let global = compartment_global(&mut raw, COMPARTMENT).unwrap().unwrap();
+    let map = object(
+        Heap::for_initialization(&mut raw)
+            .get_property(global, &units("items"))
+            .unwrap(),
+    );
+    let new_trace = || Trace {
+        phase: "execute",
+        format: "1",
+        global: Some(global),
+        map: Some(map),
+        update: Some(UpdateTrace {
+            replacement,
+            entry_reads: Vec::new(),
+            entry_writes: Vec::new(),
+            dirty: BTreeSet::new(),
+        }),
+        ..Trace::default()
+    };
+    let mut trace = new_trace();
+    let mut group = Observed {
+        group: raw,
+        trace: &mut trace,
+    };
+    let mut baseline = Default::default();
+    let mut warm_fuel = None;
+    if warm {
+        // Roll back the first successful delivery on the same connection so
+        // the writer pager is warm and the measured update starts from the
+        // same durable input. The rolled-back output must not be published.
+        group.trace.rollback_finish = true;
+        let DeliveryProgress::Quiescent { fuel } =
+            run_delivery(&mut group, COMPARTMENT, UPDATE_ENTRY, 20_000).unwrap()
+        else {
+            panic!("warmup did not quiesce");
+        };
+        warm_fuel = Some(fuel.consumed);
+        assert_eq!(group.trace.count("entry").writes, 1);
+        let mut heap = Heap::for_initialization(&mut group.group);
+        assert_eq!(
+            object(heap.map_get(map, &Value::Number(f64::from(size))).unwrap()),
+            original
+        );
+        *group.trace = new_trace();
+        baseline = store.work();
+    }
+
+    println!("adapter execute start");
+    let DeliveryProgress::Quiescent { fuel } =
+        run_delivery(&mut group, COMPARTMENT, UPDATE_ENTRY, 20_000).unwrap()
+    else {
+        panic!("Map.set did not quiesce");
+    };
+    if let Some(warm_fuel) = warm_fuel {
+        assert_eq!(fuel.consumed, warm_fuel);
+    }
+    println!("adapter execute {:?}", store.work());
+
+    // The public revision, entry and outputs remain unchanged before release.
+    println!("adapter publish before release");
+    let update = group.trace.update.as_ref().unwrap();
+    let [(key, old), (lookup, new)] = update.entry_reads.as_slice() else {
+        panic!("expected existing entry read and confirming lookup");
+    };
+    assert_eq!(key, lookup);
+    assert_eq!(object(decode_value(&old[8..]).unwrap()), original);
+    assert_eq!(object(decode_value(&new[8..]).unwrap()), replacement);
+    assert_eq!(
+        old[..8],
+        new[..8],
+        "existing ordinal must survive replacement"
+    );
+    assert_eq!(update.entry_writes, [Change::Put(key.clone(), new.clone())]);
+    assert_eq!(
+        store.read(&before, std::slice::from_ref(key)).unwrap(),
+        [Some(old.clone())]
+    );
+    assert_eq!(store.snapshot().unwrap().unwrap(), before);
+    assert!(store.batch(&before, revision).unwrap().is_none());
+
+    group.trace.phase = "publish";
+    assert!(matches!(
+        group.commit(next(revision, "1"), &[]),
+        Publication::Committed(_)
+    ));
+    let after = store.snapshot().unwrap().unwrap();
+    assert_eq!(after.revision, revision);
+    assert_eq!(
+        after.frontier.parse::<u64>().unwrap(),
+        before.frontier.parse::<u64>().unwrap() + 1
+    );
+    let batch = store.batch(&after, revision).unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].tag, OUTPUT_TAG);
+    assert_eq!(batch[0].ordinal, 0);
+    assert_eq!(batch[0].revision, revision);
+    assert_eq!(batch[0].payload, marker.to_le_bytes());
+    let work = store.work();
+    println!("adapter publish released syscall {work:?}");
+
+    let update = trace.update.as_ref().unwrap();
+    let entry = trace.count("entry");
+    assert_eq!((entry.attempts, entry.found, entry.writes), (2, 2, 1));
+    for class in ["order", "mask", "giant-record"] {
+        let count = trace.count(class);
+        assert_eq!((count.attempts, count.writes), (0, 0), "{class}");
+    }
+    for class in ["map", "global", "retained", "root", "code"] {
+        assert_eq!(trace.count(class).writes, 0, "{class}");
+    }
+    assert_eq!(trace.unrelated_body_reads, 0, "{:?}", trace.events);
+    assert!((1..=2).contains(&trace.marker_reads));
+    assert!(trace.count("retained").attempts <= 4);
+    assert!(trace.count("map").attempts <= 8);
+    assert!(update.dirty.len() <= 32, "{:?}", update.dirty);
+    // Charge across classes so disguising a packed Map as an unrelated
+    // bookkeeping value would still exhaust the fixed transfer budget.
+    let logical_read_bytes: u64 = trace.classes.values().map(|count| count.bytes).sum();
+    assert!(logical_read_bytes <= 10 * 1024, "{:?}", trace.classes);
+    assert_eq!(work.fullscan_steps - baseline.fullscan_steps, 0, "{work:?}");
+    assert!(work.vm_steps - baseline.vm_steps <= 16_384, "{work:?}");
+    assert!(work.read_records - baseline.read_records <= 512, "{work:?}");
+    assert!(work.read_bytes - baseline.read_bytes <= 262_144, "{work:?}");
+    assert!(
+        work.written_records - baseline.written_records <= 256,
+        "{work:?}"
+    );
+    assert!(
+        work.written_bytes - baseline.written_bytes <= 131_072,
+        "{work:?}"
+    );
+    println!(
+        "map update logical fuel={} dirty={} classes={:?}",
+        fuel.consumed,
+        update.dirty.len(),
+        trace.classes,
+    );
+    for event in &trace.events {
+        println!("{event}");
+    }
+    println!("payload {}", hex(&batch[0].payload));
+}
+
 #[test]
 #[ignore = "subprocess entry; run cold_guest_map_at_two_scales or cold_guest_map_object_identity_at_large_scale"]
 fn cold_guest_child() {
@@ -1208,8 +1617,14 @@ fn cold_guest_child() {
         .unwrap();
     let revision = env::var("PIGIRON_VAT_REVISION").unwrap();
     let format = env::var("PIGIRON_VAT_FORMAT").unwrap();
-    if matches!(mode.as_str(), "seed" | "seed-objects") {
-        seed(&path, size, mode == "seed-objects", &format);
+    if matches!(mode.as_str(), "seed" | "seed-objects" | "seed-update") {
+        seed(
+            &path,
+            size,
+            mode == "seed-objects",
+            &format,
+            mode == "seed-update",
+        );
         return;
     }
     if matches!(mode.as_str(), "leave-wal" | "leave-collection-wal") {
@@ -1269,6 +1684,20 @@ fn cold_guest_child() {
     let before = store.snapshot().unwrap().unwrap();
     assert_eq!(before.format_version, format);
     println!("adapter open {:?}", store.work());
+    if matches!(mode.as_str(), "update" | "update-warm") {
+        update_child(
+            &store,
+            before,
+            &path,
+            size,
+            &revision,
+            mode == "update-warm",
+        );
+        println!("adapter deferred start");
+        drop(store);
+        println!("adapter deferred complete");
+        return;
+    }
     if mode == "bound-hit" {
         let mut group = store.begin(Some(&before.revision)).unwrap();
         let DeliveryProgress::Quiescent { fuel } =

@@ -209,3 +209,63 @@ entries, and 158 frames and 650,960 bytes at one million.
 Its deferred checkpoints processed 160 frames and 1,310,720 bytes at 1,024
 entries, and 166 frames and 1,359,872 bytes at one million.
 These are whole-control observations, with collection content still unattributed.
+
+## One-entry Map update
+
+Run the format 1 update vector with physical tracing from the workspace root.
+
+```sh
+PIGIRON_SQLITE_PAGE_EVENTS=1 rust/pigiron/tests/support/sqlite-page-probe.py \
+  cold_guest_map_update_at_two_scales
+```
+
+For each scale the harness seeds a globally pinned Map and closes the writer cleanly.
+The cold process starts from a copy of that checkpoint with fresh SQLite and application caches.
+The guest replaces the middle entry with a different, already durable object using `Map.set`,
+checks the returned Map and the new value by identity, and publishes the value's marker.
+The observation checks the original ordinal, two reads and one write of the same entry key, and
+zero order, mask, or unrelated object-body accesses.
+Before release a separate reader still sees the original entry and no output.
+After last close the parent reopens the checkpoint and verifies the replacement identity, an
+unchanged neighboring identity, the collection size, and the outbound payload.
+The warm process starts from the same checkpoint, warms the writer by executing and rolling back
+the delivery savepoint, and verifies that the original identity is restored before retrying.
+Cold and warm runs at both scales agree on logical classes, distinct dirty keys and guest fuel.
+
+The split-layout run on macOS observed the following counters.
+The scoped charges include point and metadata acquisitions, dedicated collection pages acquired by
+other statements, and the annotated inspection bytes.
+The whole-process counters also include bookkeeping and last-close work.
+Adapter records and bytes include keys and record values.
+
+| Cold update counter | 1,024 keys | 1,000,000 keys |
+|---|---:|---:|
+| Map entry reads / writes | 2 / 1 | 2 / 1 |
+| Map entry read / write bytes | 70 / 35 | 70 / 35 |
+| Total engine read bytes | 7,488 | 7,488 |
+| Distinct engine dirty keys, including runtime and output staging | 18 | 18 |
+| Guest fuel | 134 | 134 |
+| Whole-process pager acquisitions | 352 | 605 |
+| Scoped collection acquisitions / charged bytes | 25 / 106,703 | 51 / 216,771 |
+| Map candidate comparisons / key and envelope bytes | 53 / 1,271 | 111 / 2,721 |
+| Whole-process B-tree cursor advances | 45 | 54 |
+| VFS read / write request bytes | 155,848 / 152,968 | 180,424 / 120,120 |
+| Deferred checkpoint frames / read-plus-write bytes | 13 / 106,496 | 10 / 81,920 |
+| Deferred checkpoint frames on seeded collection pages | 1 | 1 |
+| Adapter records read / written | 96 / 31 | 96 / 31 |
+| Adapter bytes read / written | 7,774 / 4,797 | 7,774 / 4,797 |
+| SQLite VM steps / adapter full-scan steps | 2,810 / 0 | 2,810 / 0 |
+
+There were no WAL recovery frames in either cold run.
+With individual events enabled, the fixture also checks database reads during open and execution,
+WAL sync before release, and WAL reads, database writes, and database sync during last close.
+An indexed range reconstruction would exceed the cursor advance limit, repeated point
+reconstruction would exceed the logical or candidate limits, and a serialized collection with
+one object identity per key would exceed the fixed engine transfer budget.
+The update uses a fixed-width value on an existing key.
+The collection checkpoint frame is attributed with the seed's ownership census, which covers
+preexisting collection pages.
+The measured scope is the annotated SQLite paths and VFS request bytes for a same-size
+replacement.
+Physical disk traffic, unannotated SQLite opcode accesses, and leaf splits fall outside that
+scope.
