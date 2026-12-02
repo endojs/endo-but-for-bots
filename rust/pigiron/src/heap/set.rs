@@ -10,6 +10,21 @@ use super::promise::MAX_VALUE_BYTES;
 use super::value::encode_map_key;
 use super::{corrupt, object_change, object_key, u64_record, Heap, Object, ObjectId, Value};
 
+mod builder;
+mod capture;
+
+pub(crate) use builder::SetBuilder;
+pub(super) use capture::{BeforePoints, CaptureJournal};
+pub(crate) use capture::{SetCapture, SetHeapError, SetScratch};
+
+fn check_composition_profile(profile: ScriptProfile) -> Result<(), StoreError> {
+    if profile.supports_set_composition() {
+        Ok(())
+    } else {
+        Err(corrupt("Set composition requires checkpoint format 25"))
+    }
+}
+
 pub(super) const SET_TAG: u8 = 0x14;
 pub(super) const ITERATOR_TAG: u8 = 0x15;
 const MEMBER: u8 = 0x18;
@@ -68,6 +83,7 @@ pub(crate) struct SetPosition {
     pub ordinal: u64,
     id: ObjectId,
     first: u64,
+    epoch: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -128,11 +144,23 @@ impl SetData {
     }
 }
 
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct SetValueKey(Vec<u8>);
 
 impl SetValueKey {
     pub(crate) fn encode(value: &Value) -> Self {
         Self(encode_map_key(value))
+    }
+
+    pub(crate) fn byte_len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn string_units(&self) -> usize {
+        match self.0.split_first() {
+            Some((5, units)) => units.len() / 2,
+            _ => 0,
+        }
     }
 }
 
@@ -157,7 +185,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         SetData { id, mut metadata }: SetData,
         SetValueKey(canonical): SetValueKey,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), SetHeapError> {
         let member = member_key(id, metadata.first, &canonical);
         if self.read_set_member(&member, metadata)?.is_some() {
             return Ok(());
@@ -167,7 +195,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         let next = ordinal
             .checked_add(1)
             .ok_or_else(|| problem(StoreErrorKind::Storage, "Set positions exhausted"))?;
-        let mut changes = self.set_index_changes(id, metadata, ordinal, Mutation::Insert)?;
+        let mut before = self.set_before_metadata(id, metadata);
+        if let Some(before) = &mut before {
+            before.insert(member.clone(), None);
+        }
+        let mut changes =
+            self.set_index_changes(id, metadata, ordinal, Mutation::Insert, &mut before)?;
         metadata.next = next;
         metadata.size += 1;
         changes.extend([
@@ -175,46 +208,58 @@ impl<G: StoreGroup> Heap<'_, G> {
             Change::Put(order_key(id, metadata.first, ordinal), canonical),
             object_change(id, Object::Set(metadata)),
         ]);
-        self.stage(&changes)
+        self.stage_with_set_before(&changes, before)
     }
 
     pub(crate) fn set_delete_data(
         &mut self,
         SetData { id, mut metadata }: SetData,
         canonical: &SetValueKey,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<bool, SetHeapError> {
         let member = member_key(id, metadata.first, &canonical.0);
         let Some(ordinal) = self.read_set_member(&member, metadata)? else {
             return Ok(false);
         };
         let order = order_key(id, metadata.first, ordinal);
-        if self.group.read_bounded(&order, MAX_VALUE_BYTES)?.as_deref()
-            != Some(canonical.0.as_slice())
-        {
-            return Err(corrupt("Set order record disagrees with membership"));
+        let order_record = self.group.read_bounded(&order, MAX_VALUE_BYTES)?;
+        if order_record.as_deref() != Some(canonical.0.as_slice()) {
+            return Err(corrupt("Set order record disagrees with membership").into());
         }
 
-        let mut changes = self.set_index_changes(id, metadata, ordinal, Mutation::Delete)?;
+        let mut before = self.set_before_metadata(id, metadata);
+        if let Some(before) = &mut before {
+            before.insert(member.clone(), Some(ordinal.to_be_bytes().to_vec()));
+            before.insert(order.clone(), order_record);
+        }
+        let mut changes =
+            self.set_index_changes(id, metadata, ordinal, Mutation::Delete, &mut before)?;
         metadata.size -= 1;
         changes.extend([
             Change::Delete(member),
             Change::Delete(order),
             object_change(id, Object::Set(metadata)),
         ]);
-        self.stage(&changes)?;
+        self.stage_with_set_before(&changes, before)?;
         Ok(true)
     }
 
     pub(crate) fn set_clear_data(
         &mut self,
         SetData { id, mut metadata }: SetData,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), SetHeapError> {
         if metadata.size == 0 {
             return Ok(());
         }
+        let before = self.set_before_metadata(id, metadata);
         metadata.size = 0;
         metadata.first = metadata.next;
-        self.stage(&[object_change(id, Object::Set(metadata))])
+        self.stage_with_set_before(&[object_change(id, Object::Set(metadata))], before)
+    }
+
+    fn set_before_metadata(&self, id: ObjectId, metadata: SetMetadata) -> Option<BeforePoints> {
+        self.set_captures
+            .covers(id)
+            .then(|| BeforePoints::from([(object_key(id, 1), Some(metadata.encode()))]))
     }
 
     pub(crate) fn set_successor(
@@ -223,6 +268,16 @@ impl<G: StoreGroup> Heap<'_, G> {
         next: u64,
     ) -> Result<Option<SetPosition>, StoreError> {
         let SetData { metadata, .. } = self.require_set_data(id)?;
+        self.set_view_successor(id, metadata, None, next)
+    }
+
+    fn set_view_successor(
+        &mut self,
+        id: ObjectId,
+        metadata: SetMetadata,
+        epoch: Option<u64>,
+        next: u64,
+    ) -> Result<Option<SetPosition>, StoreError> {
         if next > metadata.next {
             return Err(corrupt("Set cursor exceeds allocated positions"));
         }
@@ -230,7 +285,11 @@ impl<G: StoreGroup> Heap<'_, G> {
         // the lower bound without reading a retired generation.
         let after = next.max(metadata.first).checked_sub(1);
         let ordinal = order_index::successor(metadata.size != 0, after, |node| {
-            self.read_set_mask(id, metadata.first, node)
+            let point = mask_key(id, metadata.first, node);
+            self.set_point_read(&point, epoch, 2)?
+                .as_deref()
+                .map(decode_mask)
+                .transpose()
         })
         .map_err(order_error)?;
         let Some(ordinal) = ordinal else {
@@ -241,6 +300,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             ordinal,
             id,
             first: metadata.first,
+            epoch,
         }))
     }
 
@@ -250,8 +310,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<IndexedValueRecord, StoreError> {
         let key = order_key(position.id, position.first, position.ordinal);
         let record = self
-            .group
-            .read_bounded(&key, MAX_VALUE_BYTES)?
+            .set_point_read(&key, position.epoch, MAX_VALUE_BYTES)?
             .ok_or_else(|| corrupt("missing Set order record"))?;
         IndexedValueRecord::new(record, 0, self.script_profile())
     }
@@ -312,28 +371,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         key: &PointKey,
         metadata: SetMetadata,
     ) -> Result<Option<u64>, StoreError> {
-        self.group
-            .read_bounded(key, 8)?
-            .as_deref()
-            .map(|record| {
-                let ordinal = u64_record(record)?;
-                metadata.validate_position(ordinal)?;
-                Ok(ordinal)
-            })
-            .transpose()
-    }
-
-    fn read_set_mask(
-        &mut self,
-        id: ObjectId,
-        first: u64,
-        node: Node,
-    ) -> Result<Option<u16>, StoreError> {
-        self.group
-            .read_bounded(&mask_key(id, first, node), 2)?
-            .as_deref()
-            .map(decode_mask)
-            .transpose()
+        decode_member(self.group.read_bounded(key, 8)?.as_deref(), metadata)
     }
 
     fn set_index_changes(
@@ -342,9 +380,16 @@ impl<G: StoreGroup> Heap<'_, G> {
         metadata: SetMetadata,
         ordinal: u64,
         mutation: Mutation,
+        before: &mut Option<BeforePoints>,
     ) -> Result<Vec<Change>, StoreError> {
         let edits = order_index::update(metadata.size != 0, ordinal, mutation, |node| {
-            self.read_set_mask(id, metadata.first, node)
+            let point = mask_key(id, metadata.first, node);
+            let record = self.group.read_bounded(&point, 2)?;
+            let mask = record.as_deref().map(decode_mask).transpose()?;
+            if let Some(before) = before {
+                before.insert(point, record);
+            }
+            Ok(mask)
         })
         .map_err(order_error)?;
         if mutation == Mutation::Delete {
@@ -366,6 +411,16 @@ impl<G: StoreGroup> Heap<'_, G> {
             })
             .collect())
     }
+}
+
+fn decode_member(record: Option<&[u8]>, metadata: SetMetadata) -> Result<Option<u64>, StoreError> {
+    record
+        .map(|record| {
+            let ordinal = u64_record(record)?;
+            metadata.validate_position(ordinal)?;
+            Ok(ordinal)
+        })
+        .transpose()
 }
 
 fn decode_mask(record: &[u8]) -> Result<u16, StoreError> {
@@ -430,17 +485,17 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.set_has_data(set, &SetValueKey::encode(value))
     }
 
-    pub(crate) fn set_add(&mut self, id: ObjectId, value: &Value) -> Result<(), StoreError> {
+    pub(crate) fn set_add(&mut self, id: ObjectId, value: &Value) -> Result<(), SetHeapError> {
         let set = self.require_set_data(id)?;
         self.set_add_data(set, SetValueKey::encode(value))
     }
 
-    pub(crate) fn set_delete(&mut self, id: ObjectId, value: &Value) -> Result<bool, StoreError> {
+    pub(crate) fn set_delete(&mut self, id: ObjectId, value: &Value) -> Result<bool, SetHeapError> {
         let set = self.require_set_data(id)?;
         self.set_delete_data(set, &SetValueKey::encode(value))
     }
 
-    pub(crate) fn set_clear(&mut self, id: ObjectId) -> Result<(), StoreError> {
+    pub(crate) fn set_clear(&mut self, id: ObjectId) -> Result<(), SetHeapError> {
         let set = self.require_set_data(id)?;
         self.set_clear_data(set)
     }

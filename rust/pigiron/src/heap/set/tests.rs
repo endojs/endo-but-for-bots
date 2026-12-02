@@ -154,34 +154,45 @@ fn sparse_set_points_and_cursor_survive_reopen() {
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+struct SqliteSetFixture(std::path::PathBuf);
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+impl Drop for SqliteSetFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+impl SqliteSetFixture {
+    fn new() -> Self {
+        use std::{
+            fs,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+
+        static SERIAL: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "pigiron-indexed-set-{}-{}",
+                std::process::id(),
+                SERIAL.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create indexed Set fixture: {error}"),
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 #[test]
 fn sqlite_sparse_set_points_and_cursor_survive_reopen() {
     use crate::sqlite::SqliteStore;
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
 
-    struct Fixture(PathBuf);
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    static SERIAL: AtomicUsize = AtomicUsize::new(0);
-    let fixture = loop {
-        let path = std::env::temp_dir().join(format!(
-            "pigiron-indexed-set-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        match fs::create_dir(&path) {
-            Ok(()) => break Fixture(path),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => panic!("create indexed Set fixture: {error}"),
-        }
-    };
+    let fixture = SqliteSetFixture::new();
     let path = fixture.0.join("fixture.sqlite");
     let (set, member, cursor) = seed_sparse_fixture(&SqliteStore::open(&path).unwrap());
     check_reopen(&SqliteStore::open(&path).unwrap(), set, member, cursor);
@@ -234,7 +245,10 @@ fn accessed_set_corruption_fails_with_no_staging() {
             heap.set_successor(set, 0)
                 .and_then(|position| heap.set_order_value(position.unwrap())?.decode()),
         );
-        corruption(heap.set_delete(set, &zero));
+        assert!(matches!(
+            heap.set_delete(set, &zero),
+            Err(SetHeapError::Store(error)) if error.kind == StoreErrorKind::Corrupt
+        ));
         assert!(group.writes.is_empty());
         group.discard_delivery().unwrap();
     }
@@ -388,7 +402,7 @@ fn set_edit_paths_are_bounded_and_exhausted_frontier_stays_clean() {
     let mut heap = Heap::new(&mut group);
     assert!(matches!(
         heap.set_add(set, &Value::Undefined),
-        Err(error) if error.kind == StoreErrorKind::Storage
+        Err(SetHeapError::Store(error)) if error.kind == StoreErrorKind::Storage
     ));
     assert_eq!(group.reads.len(), 2);
     assert!(group.writes.is_empty());
@@ -499,4 +513,220 @@ fn transfer_checks_live_endowment_authority_and_rejects_intrinsic_aliases() {
     points.remove(&object_key(identity, 1));
     points.remove(&object_key(global, 1));
     assert!(transfer::validate_transfer(&points, profile).is_ok());
+}
+
+fn snapshot_values<G: StoreGroup>(heap: &mut Heap<'_, G>, capture: &SetCapture) -> Vec<Value> {
+    let mut next = 0;
+    let mut values = Vec::new();
+    while let Some(position) = heap.captured_set_successor(capture, next).unwrap() {
+        next = position.ordinal + 1;
+        values.push(heap.set_order_value(position).unwrap().decode().unwrap());
+    }
+    values
+}
+
+fn check_nested_capture<S: Store>(store: &S, spill: impl Fn(&mut S::Group<'_>, u8)) {
+    let mut group = store.begin(None).unwrap();
+    group.enable_set_composition_format().unwrap();
+    group.begin_delivery().unwrap();
+    let mut heap = Heap::new(&mut group);
+    let set = heap.allocate(ObjectKind::Set).unwrap();
+    let table = [1., 2., 3., 4., 5., 6.].map(Value::Number);
+    let [a, b, c, d, e, f] = &table;
+    for value in [a, b, c] {
+        heap.set_add(set, value).unwrap();
+    }
+    group.finish_delivery().unwrap();
+    group.begin_delivery().unwrap();
+    let mut group = Traced::new(group);
+    let mut heap = Heap::new(&mut group);
+    heap.set_add(set, d).unwrap();
+    let data = heap.require_set_data(set).unwrap();
+    heap.group().reset();
+    let outer = heap.capture_set(data).unwrap();
+    assert_eq!(outer.id(), set);
+    assert_eq!(outer.size(), 4);
+    assert!(heap.group().reads.is_empty());
+    assert!(heap.group().writes.is_empty());
+
+    assert!(heap.set_delete(set, b).unwrap());
+    heap.set_add(set, e).unwrap();
+    spill(&mut heap.group().group, 1);
+    let data = heap.require_set_data(set).unwrap();
+    heap.group().reset();
+    let inner = heap.capture_set(data).unwrap();
+    assert_eq!(inner.size(), 4);
+    assert!(heap.group().reads.is_empty());
+    assert!(heap.group().writes.is_empty());
+
+    assert!(heap.set_delete(set, e).unwrap());
+    heap.set_add(set, b).unwrap();
+    heap.set_clear(set).unwrap();
+    heap.set_add(set, f).unwrap();
+    spill(&mut heap.group().group, 2);
+
+    for (capture, expected) in [
+        (&outer, [true, true, true, true, false, false]),
+        (&inner, [true, false, true, true, true, false]),
+    ] {
+        for (value, present) in table.iter().zip(expected) {
+            assert_eq!(
+                heap.captured_set_has(capture, &SetValueKey::encode(value))
+                    .unwrap(),
+                present
+            );
+        }
+    }
+    assert_eq!(
+        snapshot_values(&mut heap, &inner),
+        [a.clone(), c.clone(), d.clone(), e.clone()]
+    );
+    heap.release_set_capture(inner);
+    assert_eq!(
+        snapshot_values(&mut heap, &outer),
+        [a.clone(), b.clone(), c.clone(), d.clone()]
+    );
+    heap.release_set_capture(outer);
+    assert!(!heap.set_captures.is_active());
+    assert_eq!(heap.set_size(set).unwrap(), 1);
+    assert!(heap.set_has(set, f).unwrap());
+    assert!(!heap.set_has(set, b).unwrap());
+
+    group.discard_delivery().unwrap();
+    group.begin_delivery().unwrap();
+    let mut heap = Heap::new(&mut group);
+    assert_eq!(heap.set_size(set).unwrap(), 3);
+    assert!(!heap.set_has(set, d).unwrap());
+    assert!(heap.set_has(set, b).unwrap());
+    group.discard_delivery().unwrap();
+}
+
+#[test]
+fn nested_set_capture_reads_saved_absence_and_retired_generations() {
+    check_nested_capture(&MemoryStore::new(), |_, _| {});
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+#[test]
+fn nested_set_capture_survives_two_sqlite_wal_spills() {
+    let fixture = SqliteSetFixture::new();
+    let wal = fixture.0.join("fixture.sqlite-wal");
+    let store = crate::sqlite::SqliteStore::open(fixture.0.join("fixture.sqlite")).unwrap();
+    check_nested_capture(&store, |group, wave| {
+        let before = std::fs::metadata(&wal).map_or(0, |info| info.len());
+        for i in 0_u8..64 {
+            // Dirty more than SQLite's default cache at both capture points.
+            group
+                .stage(
+                    &[Change::Put(
+                        PointKey {
+                            space: Space::Root,
+                            key: vec![wave, i],
+                        },
+                        vec![wave; MAX_VALUE_BYTES],
+                    )],
+                    &[],
+                )
+                .unwrap();
+        }
+        assert!(std::fs::metadata(&wal).unwrap().len() > before);
+    });
+}
+
+#[test]
+fn private_set_identity_survives_abrupt_drop_and_rolls_back_with_delivery() {
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    group.enable_set_composition_format().unwrap();
+    group.begin_delivery().unwrap();
+    let mut group = Traced::new(group);
+    let mut heap = Heap::new(&mut group);
+
+    let first = heap.allocate(ObjectKind::Ordinary).unwrap();
+    let mut builder = heap.allocate_set_builder().unwrap();
+    let key = SetValueKey::encode(&Value::Number(-0.));
+    assert!(!builder.has(&key));
+    builder.append(key).unwrap();
+    assert!(builder.has(&SetValueKey::encode(&Value::Number(0.))));
+    assert_eq!(heap.group().writes.len(), 2);
+    assert_eq!(heap.group().writes[1].len(), 1);
+    assert!(
+        matches!(&heap.group().writes[1][0], Change::Put(point, _) if point.space == Space::Allocation)
+    );
+    drop(builder); // A caught guest throw leaves the identity consumed.
+    let third = heap.allocate(ObjectKind::Ordinary).unwrap();
+    assert_eq!(
+        u64::from_be_bytes(third.to_bytes()),
+        u64::from_be_bytes(first.to_bytes()) + 2
+    );
+
+    group.finish_delivery().unwrap();
+    group.begin_delivery().unwrap();
+    let mut heap = Heap::new(&mut group);
+    let builder = heap.allocate_set_builder().unwrap();
+    let installed = heap.install_set_builder(builder).unwrap();
+    assert_eq!(heap.set_size(installed).unwrap(), 0);
+    group.discard_delivery().unwrap();
+    group.begin_delivery().unwrap();
+    let mut heap = Heap::new(&mut group);
+    assert_eq!(heap.allocate(ObjectKind::Ordinary).unwrap(), installed);
+}
+
+#[test]
+fn set_scratch_quota_precedes_journal_stage_and_identity_reservation() {
+    use super::super::spread::{MAX_SPREAD_TOTAL_BYTES, MAX_SPREAD_TOTAL_ENTRIES};
+
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    group.enable_set_composition_format().unwrap();
+    group.begin_delivery().unwrap();
+    let mut group = Traced::new(group);
+    let mut heap = Heap::new(&mut group);
+    let set = heap.allocate(ObjectKind::Set).unwrap();
+    let data = heap.require_set_data(set).unwrap();
+    let capture = heap.capture_set(data).unwrap();
+    let mut lease = heap.set_scratch();
+    lease
+        .grow(
+            MAX_SPREAD_TOTAL_ENTRIES as usize - 1,
+            MAX_SPREAD_TOTAL_BYTES as usize - 40,
+        )
+        .unwrap();
+    heap.group().reset();
+    assert!(matches!(
+        heap.allocate_set_builder(),
+        Err(SetHeapError::ScratchLimit)
+    ));
+    assert!(matches!(
+        heap.set_add(set, &Value::Undefined),
+        Err(SetHeapError::ScratchLimit)
+    ));
+    assert!(heap.group().writes.is_empty());
+    assert_eq!(heap.set_size(set).unwrap(), 0);
+    assert!(!heap
+        .captured_set_has(&capture, &SetValueKey::encode(&Value::Undefined))
+        .unwrap());
+    drop(lease);
+    heap.release_set_capture(capture);
+    let mut builder = heap.allocate_set_builder().unwrap();
+    for number in 0..100 {
+        builder
+            .append(SetValueKey::encode(&Value::Number(f64::from(number))))
+            .unwrap();
+    }
+    let result = heap.install_set_builder(builder).unwrap();
+    assert_eq!(
+        u64::from_be_bytes(result.to_bytes()),
+        u64::from_be_bytes(set.to_bytes()) + 1
+    );
+    assert_eq!(heap.set_size(result).unwrap(), 100);
+    let data = heap.require_set_data(result).unwrap();
+    let capture = heap.capture_set(data).unwrap();
+    assert_eq!(
+        snapshot_values(&mut heap, &capture),
+        (0..100)
+            .map(|number| Value::Number(f64::from(number)))
+            .collect::<Vec<_>>()
+    );
+    heap.release_set_capture(capture);
 }

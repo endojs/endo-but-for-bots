@@ -80,6 +80,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             .iterator_get_method(iterable, &self.well_known_key("iterator")?)?
             .ok_or(Stop::TYPE_ERROR)?;
         let iterator = self.call(iterable, &method, &[])?;
+        self.get_iterator_direct(iterator)
+    }
+
+    pub(super) fn get_iterator_direct(&mut self, iterator: Value) -> VmResult<IteratorRecord> {
         require_object(&iterator)?;
         let next = self.iterator_get(&iterator, &PropertyKey::from("next"))?;
         Ok(IteratorRecord {

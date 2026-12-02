@@ -160,7 +160,10 @@ fn resume(store: &SqliteStore, abort: bool) -> (Head, u64) {
 fn resume_child() {
     let path = env::var("PIGIRON_COMPARTMENT_RESTART_PATH").unwrap();
     let store = SqliteStore::open(Path::new(&path)).unwrap();
-    let (_, fuel) = resume(&store, env::var_os("PIGIRON_COMPARTMENT_RESTART_ABORT").is_some());
+    let (_, fuel) = resume(
+        &store,
+        env::var_os("PIGIRON_COMPARTMENT_RESTART_ABORT").is_some(),
+    );
     println!("RESUME_FUEL {fuel}");
 }
 

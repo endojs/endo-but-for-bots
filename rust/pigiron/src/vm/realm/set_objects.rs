@@ -49,7 +49,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn set_receiver(&mut self, receiver: &Value) -> VmResult<SetData> {
+    pub(super) fn set_receiver(&mut self, receiver: &Value) -> VmResult<SetData> {
         self.charge(1)?;
         let Value::Object(id) = receiver else {
             return Err(Stop::TYPE_ERROR);

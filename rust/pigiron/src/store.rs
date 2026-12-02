@@ -153,6 +153,8 @@ pub const BITWISE_FORMAT: &str = "22";
 pub const BOXED_SCALARS_FORMAT: &str = "23";
 /// Checkpoint format for durable Set.
 pub const DURABLE_SET_FORMAT: &str = "24";
+/// Checkpoint format for Set composition.
+pub const SET_COMPOSITION_FORMAT: &str = "25";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -161,6 +163,8 @@ pub const BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "22+consumer-invoke-1
 pub const BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "23+consumer-invoke-1";
 /// Durable Set with retained consumer invocation.
 pub const DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "24+consumer-invoke-1";
+/// Set composition with retained consumer invocation.
+pub const SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "25+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -169,6 +173,8 @@ pub(crate) const BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-23+consumer-invoke-1";
 pub(crate) const DURABLE_SET_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-24+consumer-invoke-1";
+pub(crate) const SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-25+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -197,6 +203,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             format: DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             base: DURABLE_SET_FORMAT,
             schedule: DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
+        },
+        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: SET_COMPOSITION_FORMAT,
+            schedule: SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
         },
         _ => return None,
     })
@@ -237,6 +248,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(BITWISE_FORMAT) => BITWISE_FORMAT,
         Some(BOXED_SCALARS_FORMAT) => BOXED_SCALARS_FORMAT,
         Some(DURABLE_SET_FORMAT) => DURABLE_SET_FORMAT,
+        Some(SET_COMPOSITION_FORMAT) => SET_COMPOSITION_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -444,6 +456,10 @@ pub trait StoreGroup {
     fn enable_durable_set_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select Set composition at a fresh administrative safe point.
+    fn enable_set_composition_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -458,14 +474,8 @@ pub trait StoreGroup {
     }
 
     /// Invalidate this group and discard all of its unpublished changes.
-    /// Only call this after checking [Self::supports_consumer_message_delivery].
-    /// Implementations must allow calls on an already invalidated group.
-    fn fail_group(&mut self) {
-        assert!(
-            !self.supports_consumer_message_delivery(),
-            "consumer message delivery store must implement group invalidation"
-        );
-    }
+    /// This operation is idempotent, including after an adapter has aborted itself.
+    fn fail_group(&mut self);
 
     /// The verified lineage for this open group, if it has been enrolled.
     fn consumer_lineage(&self) -> Option<[u8; 32]> {
@@ -493,6 +503,12 @@ pub trait StoreGroup {
     }
     /// Select durable Set and retained consumer invocation on a fresh group.
     fn enable_durable_set_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select Set composition and retained consumer invocation on a fresh group.
+    fn enable_set_composition_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 
@@ -555,6 +571,7 @@ pub trait StoreGroup {
     }
     fn finish_delivery(&mut self) -> Result<(), StoreError>;
     fn discard_delivery(&mut self) -> Result<(), StoreError>;
+    /// Consume the handle. Discard also succeeds when failure already closed the group.
     fn discard(self) -> Result<(), StoreError>;
     fn commit(self, next: NextHead, retire: &[String]) -> Publication;
 }

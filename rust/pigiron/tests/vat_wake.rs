@@ -1323,6 +1323,10 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
         self.group.checkpoint_format()
     }
 
+    fn fail_group(&mut self) {
+        self.group.fail_group();
+    }
+
     fn begin_delivery(&mut self) -> Result<(), StoreError> {
         self.group.begin_delivery()
     }

@@ -1,7 +1,7 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
-use super::set_objects::SetPointOperation;
 use super::*;
+use super::{set_composition::SetComposition, set_objects::SetPointOperation};
 use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
 use crate::vm::native::argument;
 
@@ -88,6 +88,23 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Set.prototype.forEach" => self.set_for_each(receiver, input, argument(args, 1)),
             "Set.prototype.values" => self.create_set_iterator(receiver, SetIterationKind::Value),
             "Set.prototype.entries" => self.create_set_iterator(receiver, SetIterationKind::Entry),
+            "Set.prototype.difference" => {
+                self.compose_set(receiver, input, SetComposition::Difference)
+            }
+            "Set.prototype.intersection" => {
+                self.compose_set(receiver, input, SetComposition::Intersection)
+            }
+            "Set.prototype.isDisjointFrom" => {
+                self.compose_set(receiver, input, SetComposition::Disjoint)
+            }
+            "Set.prototype.isSubsetOf" => self.compose_set(receiver, input, SetComposition::Subset),
+            "Set.prototype.isSupersetOf" => {
+                self.compose_set(receiver, input, SetComposition::Superset)
+            }
+            "Set.prototype.symmetricDifference" => {
+                self.compose_set(receiver, input, SetComposition::SymmetricDifference)
+            }
+            "Set.prototype.union" => self.compose_set(receiver, input, SetComposition::Union),
             "SetIteratorPrototype.next" => self.set_iterator_next(receiver),
             "Boolean.prototype.valueOf" | "Boolean.prototype.toString" => {
                 let boolean = self.this_boolean_value(receiver)?;

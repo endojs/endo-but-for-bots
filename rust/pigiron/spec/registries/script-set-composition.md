@@ -233,10 +233,40 @@ an append hit charge R and W, reusing encoded and validated key bytes from
 the delta. Append R costs one plus one per started 64 UTF-16 code units for a String,
 including when its encoded bytes are already resident. Empty append order still charges one S.
 These sequences specify logical events independently of physical paging or
-sharing. Count journal and private result memory and staged work against existing
-scratch-space and staged work quotas. Existing Set mutation debits also cover the bounded
+sharing. Count journal and private result records against the scratch limits below.
+Staging uses the ordinary store contract. Existing Set mutation debits also cover the bounded
 before-write point retention for that mutation. No charge or retention
 work scales with untouched members or copies whole captured views.
+
+Across all active Set compositions in one delivery, allow at most 131,072
+scratch entries and 16,777,216 canonical bytes, inclusive.
+These development limits reuse the two aggregate values in [iterable spread](script-spread.md)
+as a starting capacity, with separate counters for Set operations.
+They bound the amount of guest-controlled temporary state independently of allocator
+layout, page size and backend flushing. A lookup or size shortcut on a million-member Set
+charges only the scratch actually retained. A method materializing a sufficiently large
+new Set can exhaust scratch even when fuel remains.
+
+| Retained item | Entries | Canonical bytes |
+| --- | ---: | --- |
+| Capture | 1 | 40 (identity, generation, next ordinal, cardinality and epoch, eight each) |
+| First former value or absence of a point in an epoch | 1 | 10 (epoch, presence and space) + point key length + former value length, zero for absence |
+| Detached Set wrapper | 1 | 35 (space, nine-byte object key and 25-byte metadata) |
+| Detached member, order or mask point | 1 per distinct point | One space byte + point key length + payload length |
+| Excluded original position | 1 | Canonical member key length |
+| Pending append | 2 | Twice the sum of eight ordinal bytes and the canonical member key length, for the forward and reverse indexes |
+
+Reserve the complete growth before recording a mutation, allocating the wrapper
+identity or exposing any partial result. Rewriting an existing equal-width mask
+uses the same reservation. On removal of a pending append, release both indexes
+immediately. On transferring an append to the builder, hold both reservations until
+the builder has accepted it. Release exclusions at the end of the method, the
+builder's rows after install or abandonment, and former values as soon as the last
+capture needing them exits. End all remaining reservations on delivery rollback.
+Report `set-composition-scratch` through the uncatchable resource outcome.
+At the exact entry and byte bounds allow the reservation. Probe the first excess
+entry and byte separately, retry after a nested capture releases its last version,
+and verify that earlier sealed effects remain available after resource exhaustion.
 
 For native traces below, count only the additional debits, with no charge
 for inherited work or for guest calls' own effects.

@@ -219,6 +219,10 @@ impl<G: StoreGroup> StoreGroup for ObserveOutputs<G> {
         self.inner.checkpoint_format()
     }
 
+    fn fail_group(&mut self) {
+        self.inner.fail_group();
+    }
+
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         self.inner.stage_group(changes)
     }

@@ -41,6 +41,7 @@ pub enum ScriptProfile {
     Bitwise = 22,
     BoxedScalars = 23,
     DurableSet = 24,
+    SetComposition = 25,
 }
 
 impl ScriptProfile {
@@ -140,9 +141,14 @@ impl ScriptProfile {
     pub const fn supports_durable_set(self) -> bool {
         self.includes(Self::DurableSet)
     }
+    pub const fn supports_set_composition(self) -> bool {
+        self.includes(Self::SetComposition)
+    }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_durable_set() {
+        if self.supports_set_composition() {
+            crate::realm_manifest::RealmManifest::V12
+        } else if self.supports_durable_set() {
             crate::realm_manifest::RealmManifest::V11
         } else if self.has_boxed_scalars() {
             crate::realm_manifest::RealmManifest::V10
@@ -193,6 +199,7 @@ impl ScriptProfile {
             Self::Bitwise => "pigiron-script-work-22",
             Self::BoxedScalars => "pigiron-script-work-23",
             Self::DurableSet => "pigiron-script-work-24",
+            Self::SetComposition => "pigiron-script-work-25",
         }
     }
 }

@@ -1,7 +1,7 @@
 use crate::store::{Change, NextHead, Output, PointKey, Publication, StoreError, StoreGroup};
 
 pub(super) struct Traced<G> {
-    group: G,
+    pub(super) group: G,
     pub(super) reads: Vec<(PointKey, usize)>,
     pub(super) writes: Vec<Vec<Change>>,
 }
@@ -24,6 +24,10 @@ impl<G: StoreGroup> Traced<G> {
 impl<G: StoreGroup> StoreGroup for Traced<G> {
     fn checkpoint_format(&self) -> &str {
         self.group.checkpoint_format()
+    }
+
+    fn fail_group(&mut self) {
+        self.group.fail_group();
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {

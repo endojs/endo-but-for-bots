@@ -40,7 +40,10 @@ pub(crate) use property::{OwnProperty, SymbolKey};
 pub(crate) use property_index::OwnKey;
 #[cfg(feature = "browser-cli")]
 pub(crate) use set::validate_transfer as validate_set_transfer;
-pub(crate) use set::{SetData, SetIterationKind, SetIteratorCursor, SetValueKey};
+pub(crate) use set::{
+    SetBuilder, SetCapture, SetData, SetHeapError, SetIterationKind, SetIteratorCursor, SetScratch,
+    SetValueKey,
+};
 #[cfg(feature = "browser-cli")]
 pub(crate) use string_iterator::validate_transfer_point as validate_string_iterator_transfer_point;
 pub(crate) use string_object::{
@@ -291,6 +294,7 @@ pub struct Heap<'a, G> {
     group: &'a mut G,
     initialization: bool,
     last_allocated: Option<u64>,
+    set_captures: set::CaptureJournal,
 }
 
 impl<'a, G: StoreGroup> Heap<'a, G> {
@@ -299,6 +303,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             group,
             initialization: false,
             last_allocated: None,
+            set_captures: set::CaptureJournal::default(),
         }
     }
 
@@ -308,6 +313,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             group,
             initialization: true,
             last_allocated: None,
+            set_captures: set::CaptureJournal::default(),
         }
     }
 
@@ -498,6 +504,21 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         object: Object,
         extra: impl FnOnce(ObjectId) -> Vec<Change>,
     ) -> Result<ObjectId, StoreError> {
+        let (next, allocation) = self.next_object_allocation()?;
+        let id = ObjectId::from_bytes(next.to_be_bytes());
+        let header = [allocation, object_change(id, object)];
+        let mut extra = extra(id);
+        if extra.is_empty() {
+            self.stage(&header)?;
+        } else {
+            extra.extend(header);
+            self.stage(&extra)?;
+        }
+        self.last_allocated = Some(next);
+        Ok(id)
+    }
+
+    fn next_object_allocation(&mut self) -> Result<(u64, Change), StoreError> {
         let counter = PointKey {
             space: Space::Allocation,
             key: b"object".to_vec(),
@@ -514,20 +535,14 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         let next = last
             .checked_add(1)
             .ok_or_else(|| problem(StoreErrorKind::Storage, "object identity exhausted"))?;
-        let id = ObjectId::from_bytes(next.to_be_bytes());
-        let header = [
-            Change::Put(counter, next.to_be_bytes().to_vec()),
-            object_change(id, object),
-        ];
-        let mut extra = extra(id);
-        if extra.is_empty() {
-            self.stage(&header)?;
-        } else {
-            extra.extend(header);
-            self.stage(&extra)?;
-        }
+        Ok((next, Change::Put(counter, next.to_be_bytes().to_vec())))
+    }
+
+    fn reserve_object_identity(&mut self) -> Result<ObjectId, StoreError> {
+        let (next, allocation) = self.next_object_allocation()?;
+        self.stage(&[allocation])?;
         self.last_allocated = Some(next);
-        Ok(id)
+        Ok(ObjectId::from_bytes(next.to_be_bytes()))
     }
 
     fn object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
@@ -598,6 +613,25 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     fn stage(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+        debug_assert!(!self.set_captures.has_covered_change(changes));
+        self.stage_points(changes)
+    }
+
+    // All writes to existing Set points enter here. The optional hints are
+    // exact prior records that validation already read from this staging scope.
+    fn stage_with_set_before(
+        &mut self,
+        changes: &[Change],
+        before: Option<set::BeforePoints>,
+    ) -> Result<(), SetHeapError> {
+        if self.set_captures.is_active() {
+            self.set_captures
+                .retain_before(self.group, changes, before)?;
+        }
+        Ok(self.stage_points(changes)?)
+    }
+
+    fn stage_points(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         if self.initialization {
             self.group.stage_group(changes)
         } else {

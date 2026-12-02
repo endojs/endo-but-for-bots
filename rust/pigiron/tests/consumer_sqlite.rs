@@ -468,7 +468,7 @@ fn cold_child() {
         // Simulate loss of the issuance acknowledgement after the real COMMIT.
         process::exit(19);
     }
-    if matches!(mode.as_str(), "bitwise" | "boxed" | "set") {
+    if matches!(mode.as_str(), "bitwise" | "boxed" | "set" | "composition") {
         let store = SqliteStore::open(path).unwrap();
         println!("PROFILE_FUEL {}", publish_profile_reply(&store, &mode));
         return;
@@ -658,6 +658,33 @@ fn cold_set_reply_sees_insertions_after_clear_and_preserves_completed_iterators(
     cold_profile_reply(ScriptProfile::DurableSet, "set", SETUP, 42);
 }
 
+#[test]
+fn cold_composition_reply_preserves_result_order_member_identity_and_intrinsics() {
+    const SETUP: &str = "
+        const gate = new Promise(resolve => { globalThis.reply = resolve; });
+        (async function () {
+            const key = {};
+            const a = new Set([key, 2]);
+            const b = new Set([2, 1]);
+            const result = a.symmetricDifference(b);
+            const cursor = result.values();
+            const first = cursor.next();
+            const intersect = Set.prototype.intersection;
+            const value = await gate;
+            a.clear();
+            b.add(key);
+            const selected = intersect.call(result, b);
+            const next = cursor.next();
+            const ok = first.value === key && next.value === 1 && cursor.next().done
+                && selected.size === 2 && selected.has(key) && selected.has(1)
+                && !result.has(2) && intersect === Set.prototype.intersection
+                && Object.getPrototypeOf(result) === Set.prototype;
+            out(new Uint8Array([ok ? value + selected.size : 0]));
+        })();
+    ";
+    cold_profile_reply(ScriptProfile::SetComposition, "composition", SETUP, 44);
+}
+
 fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
     let warm_fixture = Fixture::new();
     let warm = SqliteStore::open(warm_fixture.path()).unwrap();
@@ -709,7 +736,10 @@ fn provision_profile_reply(
         BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     };
-    use pigiron::vm::{create_boxed_scalars_compartment, create_durable_set_compartment};
+    use pigiron::vm::{
+        create_boxed_scalars_compartment, create_durable_set_compartment,
+        create_set_composition_compartment,
+    };
 
     const CLEAR: &str = "globalThis.reply = undefined;";
     let mut group = store.begin(None).unwrap();
@@ -743,6 +773,13 @@ fn provision_profile_reply(
             (
                 DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
                 "pigiron-script-work-24",
+            )
+        }
+        ScriptProfile::SetComposition => {
+            create_set_composition_compartment(&mut group, 1, &globals).unwrap();
+            (
+                pigiron::store::SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-25",
             )
         }
         _ => panic!("unexpected fixture profile"),
@@ -805,6 +842,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
         "bitwise" => BITWISE_CONSUMER_INVOKE_SCHEDULE,
         "boxed" => "pigiron-script-work-23+consumer-invoke-1",
         "set" => "pigiron-script-work-24+consumer-invoke-1",
+        "composition" => "pigiron-script-work-25+consumer-invoke-1",
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);

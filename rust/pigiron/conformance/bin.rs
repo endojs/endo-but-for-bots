@@ -18,8 +18,9 @@ use pigiron::{
         create_exponentiation_compartment, create_for_in_compartment,
         create_guest_symbols_compartment, create_object_methods_compartment,
         create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_reflection_keys_compartment, create_spread_compartment,
-        create_string_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError,
+        create_reflection_keys_compartment, create_set_composition_compartment,
+        create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
+        Evaluation, GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -217,6 +218,9 @@ fn create_compartment(
         ScriptProfile::Bitwise => create_bitwise_compartment(group, compartment, &[]),
         ScriptProfile::BoxedScalars => create_boxed_scalars_compartment(group, compartment, &[]),
         ScriptProfile::DurableSet => create_durable_set_compartment(group, compartment, &[]),
+        ScriptProfile::SetComposition => {
+            create_set_composition_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -254,6 +258,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(22) => ScriptProfile::Bitwise,
         Some(value) if value.as_u64() == Some(23) => ScriptProfile::BoxedScalars,
         Some(value) if value.as_u64() == Some(24) => ScriptProfile::DurableSet,
+        Some(value) if value.as_u64() == Some(25) => ScriptProfile::SetComposition,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

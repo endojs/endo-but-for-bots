@@ -269,3 +269,43 @@ The measured scope is the annotated SQLite paths and VFS request bytes for a sam
 replacement.
 Physical disk traffic, unannotated SQLite opcode accesses, and leaf splits fall outside that
 scope.
+
+
+## Cold Set composition in native SQLite
+
+Run the same strict guest workloads in fresh processes at 1,024 and 1,000,000 live
+reference members. Each fixture also retains four older generations. The first
+`has` callback receives one member. A keys-based Boolean decision tests one
+membership point and closes the iterator. A throwing keys iterator exercises
+capture without reading the original members. One-result intersection exercises
+both the read and the durable writes for a new independent Set.
+
+```sh
+CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 \
+  python3 rust/pigiron/tests/support/sqlite-page-probe.py --set \
+  cold_guest_set_composition_at_two_scales --exact
+```
+
+The table records the pre-optimization physical layout 2 baseline on macOS.
+Scoped page visits include cache-served acquisitions; charged bytes include
+index inspection and attributable WAL checkpoint work. These figures use
+the original page-ownership census. Pages acquired by a newly growing collection
+tree require independent end-of-run attribution.
+
+| Guest workload | Fuel at either size | Visits, 1,024 / 1,000,000 | Charged bytes, 1,024 / 1,000,000 |
+| --- | ---: | ---: | ---: |
+| Subset size shortcut | 76 | 14 / 21 | 59,460 / 89,540 |
+| Superset size shortcut | 78 | 14 / 21 | 59,460 / 89,540 |
+| First has hit or miss | 117 | 67 / 92 | 285,877 / 395,445 |
+| First keys hit | 203 | 19 / 28 | 80,784 / 119,462 |
+| First keys miss | 203 | 19 / 28 | 80,760 / 119,438 |
+| First keys throw, difference / union | 153 / 152 | 14 / 21 | 59,460 / 89,540 |
+| Intersection returning one member | 205 | 88 / 110 | 419,395 / 541,538 |
+
+Each matched trace had identical logical reads, writes and guest fuel across scales,
+with zero full-scan steps and zero unrelated member-body reads.
+The first has decisions and one-result intersection **exceed** the inherited 48/84
+page and 196,608/344,064 byte limits at both scales.
+The native instrumented test enforces these limits for each fixed-prefix operation.
+A separate 1,024-member full union copy consumed 9,365 fuel and wrote 1,024 result
+members. Its result size requires linear work.

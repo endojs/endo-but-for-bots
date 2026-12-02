@@ -159,6 +159,10 @@ impl StoreGroup for TransferView<'_> {
         self.1
     }
 
+    fn fail_group(&mut self) {
+        // This read-only view has no writer or unpublished state.
+    }
+
     fn stage_group(&mut self, _: &[Change]) -> Result<(), StoreError> {
         Err(read_only())
     }

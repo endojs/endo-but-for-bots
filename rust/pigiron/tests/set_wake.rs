@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 #![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,10 +15,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use pigiron::heap::{encode_value, Heap, ObjectId, ObjectKind, Value};
 use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
-use pigiron::store::{StoreError, StoreGroup, DURABLE_SET_FORMAT};
+use pigiron::store::{StoreError, StoreGroup, DURABLE_SET_FORMAT, SET_COMPOSITION_FORMAT};
 use pigiron::vm::{
-    compartment_global, create_durable_set_compartment, run_delivery, DeliveryProgress, Endowment,
-    FuelAccounting,
+    compartment_global, create_durable_set_compartment, create_set_composition_compartment,
+    run_delivery, DeliveryProgress, Endowment, FuelAccounting,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -55,6 +55,18 @@ impl Fixture {
         }
     }
 
+    fn collection_pages(db: &rusqlite::Connection) -> impl Iterator<Item = usize> + '_ {
+        let mut statement = db
+            .prepare("SELECT pageno FROM dbstat WHERE schema='main' AND name='pigiron_collection'")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get::<_, usize>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .into_iter()
+    }
+
     fn preflight(&self) {
         if env::var_os("PIGIRON_SET_NATIVE_PAGE_PROBE").is_none() {
             return;
@@ -75,14 +87,7 @@ impl Fixture {
         assert_eq!(page_size, PAGE_BYTES);
         // This diagnostic census occurs outside any measured process.
         let mut owners = Vec::new();
-        let mut statement = db
-            .prepare("SELECT pageno FROM dbstat WHERE schema='main' AND name='pigiron_collection'")
-            .unwrap();
-        for page in statement
-            .query_map([], |row| row.get::<_, usize>(0))
-            .unwrap()
-        {
-            let page = page.unwrap();
+        for page in Self::collection_pages(&db) {
             if page >= owners.len() {
                 owners.resize(page + 1, 0);
             }
@@ -108,6 +113,12 @@ impl Fixture {
         let fixture = FixtureState::read(&self.0);
         let mut command = Command::new(env::current_exe().unwrap());
         let probe = !warm && env::var_os("PIGIRON_SET_NATIVE_PAGE_PROBE").is_some();
+        let composition = COMPOSITION_TRACES
+            .iter()
+            .find(|trace| trace.name == operation);
+        if probe && composition.is_some_and(|trace| trace.result) {
+            command.env("PIGIRON_SQLITE_PROBE_DYNAMIC_OWNER", "1");
+        }
         if probe {
             command
                 .env("PIGIRON_SQLITE_PAGE_PROBE", "1")
@@ -150,7 +161,22 @@ impl Fixture {
             println!("{label} {operation} warm={warm} {line}");
         }
         if probe {
-            check_pages(&report, label, operation, fixture.size);
+            if let Some(vector) = composition {
+                let mut added = AddedCollectionWork::default();
+                if vector.result {
+                    let db = rusqlite::Connection::open(self.0.join("vat.sqlite")).unwrap();
+                    let seed_owners = fs::read(self.0.join("owners")).unwrap();
+                    added = AddedCollectionWork::from_report(
+                        &report,
+                        &seed_owners,
+                        Self::collection_pages(&db),
+                    );
+                    println!("{label} {operation} added collection work {added:?}");
+                }
+                check_composition_pages(&report, label, vector, fixture.size, added);
+            } else {
+                check_pages(&report, label, operation, fixture.size);
+            }
             if env::var_os("PIGIRON_SQLITE_PAGE_EVENTS").is_some() {
                 for line in report.lines().filter(|line| line.starts_with("sqlite-")) {
                     println!("{label} {operation} {line}");
@@ -237,11 +263,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn commit(group: impl StoreGroup, revision: &str) {
+    let format_version = group.checkpoint_format().into();
     assert!(matches!(
         group.commit(
             NextHead {
                 revision: revision.into(),
-                format_version: DURABLE_SET_FORMAT.into(),
+                format_version,
                 consumer: vec![],
             },
             &[],
@@ -262,9 +289,18 @@ fn run_with_budget(group: &mut impl StoreGroup, source: &str, budget: u64) -> Fu
 }
 
 fn initialize(path: &Path) {
+    initialize_profile(path, ScriptProfile::DurableSet);
+}
+
+fn initialize_profile(path: &Path, profile: ScriptProfile) {
     let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
     let mut group = store.begin(None).unwrap();
-    create_durable_set_compartment(
+    let create = if profile == ScriptProfile::SetComposition {
+        create_set_composition_compartment
+    } else {
+        create_durable_set_compartment
+    };
+    create(
         &mut group,
         COMPARTMENT,
         &[Endowment {
@@ -273,15 +309,17 @@ fn initialize(path: &Path) {
         }],
     )
     .unwrap();
-    for script in [PREPARE, CLEAR, HIT, MISS, SIZE, STEP] {
-        let artifact = compile_artifact_for_profile(script, ScriptProfile::DurableSet).unwrap();
-        install_for_profile(
-            &mut group,
-            COMPARTMENT,
-            &artifact,
-            ScriptProfile::DurableSet,
-        )
-        .unwrap();
+    let scripts: Vec<&str> = if profile == ScriptProfile::SetComposition {
+        [PREPARE, CLEAR]
+            .into_iter()
+            .chain(COMPOSITION_TRACES.iter().map(|trace| trace.script))
+            .collect()
+    } else {
+        vec![PREPARE, CLEAR, HIT, MISS, SIZE, STEP]
+    };
+    for script in scripts {
+        let artifact = compile_artifact_for_profile(script, profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
     let global = compartment_global(&mut group, COMPARTMENT)
         .unwrap()
@@ -450,13 +488,13 @@ fn clear(path: &Path) {
     let head = store.snapshot().unwrap().unwrap();
     let mut group = store.begin(Some(&head.revision)).unwrap();
     let fuel = run_with_budget(&mut group, CLEAR, LARGE + 30_000);
-    assert!(fuel.consumed >= LARGE);
-    commit(group, "cleared");
-
     let fixture = FixtureState::read(path);
+    assert!(fuel.consumed >= fixture.size);
+    commit(group, &format!("cleared-{}", fixture.first_ordinal));
     let snapshot = store.snapshot().unwrap().unwrap();
     let mut empty = vec![0x14];
-    for field in [0, fixture.size, fixture.size] {
+    let frontier = fixture.first_ordinal + fixture.size;
+    for field in [0, frontier, frontier] {
         empty.extend(field.to_be_bytes());
     }
     assert_eq!(
@@ -534,7 +572,11 @@ impl<G> Observed<'_, G> {
             }
             _ => return "other",
         };
-        assert_eq!(id, numeric_id(self.fixture.set));
+        if id != numeric_id(self.fixture.set) {
+            assert!(id > self.fixture.last_object);
+            assert_eq!(u64::from_be_bytes(key.key[9..17].try_into().unwrap()), 0);
+            return "result-points";
+        }
         assert_eq!(key.key.len(), key_bytes);
         assert!(value.is_none_or(|value| value.len() == value_bytes));
         assert_eq!(
@@ -570,6 +612,10 @@ impl<G> Observed<'_, G> {
 impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
     fn checkpoint_format(&self) -> &str {
         self.group.checkpoint_format()
+    }
+
+    fn fail_group(&mut self) {
+        self.group.fail_group();
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
@@ -644,6 +690,13 @@ fn set_wake_child() {
     let path = PathBuf::from(env::var_os("PIGIRON_SET_DIR").unwrap());
     let fixture = FixtureState::read(&path);
     let operation = env::var("PIGIRON_VAT_MODE").unwrap();
+    if let Some(vector) = COMPOSITION_TRACES
+        .iter()
+        .find(|trace| trace.name == operation)
+    {
+        run_composition_child(&path, &fixture, vector);
+        return;
+    }
     let script = match operation.as_str() {
         "hit" => HIT,
         "miss" => MISS,
@@ -942,6 +995,374 @@ fn cold_guest_set_skips_deleted_ordinals() {
             assert_eq!(control, &fuel);
         } else {
             control = Some(fuel);
+        }
+    }
+}
+
+struct CompositionTrace {
+    name: &'static str,
+    script: &'static str,
+    members: u64,
+    found: u64,
+    selected: bool,
+    result: bool,
+    full_copy: bool,
+}
+
+const COMPOSITION_TRACES: &[CompositionTrace] = &[
+    CompositionTrace {
+        name: "subset-shortcut",
+        script: "{ const answer = items.isSubsetOf({size: 0, has() { throw 1; }, keys() { throw 2; }});
+            emitMarker(new Uint8Array([answer ? 0 : 1])); }",
+        members: 0, found: 0, selected: false, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "superset-shortcut",
+        script: "{ const answer = items.isSupersetOf({size: 1/0, has() { throw 1; }, keys() { throw 2; }});
+            emitMarker(new Uint8Array([answer ? 0 : 1])); }",
+        members: 0, found: 0, selected: false, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "has-first-hit",
+        script: "{ let tried = 0; const answer = items.isDisjointFrom({size: 1/0,
+            has(v) { tried += 1; return true; }, keys() { throw 1; }});
+            emitMarker(new Uint8Array([!answer && tried === 1 ? 1 : 0])); }",
+        members: 0, found: 0, selected: true, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "has-first-miss",
+        script: "{ let tried = 0; const answer = items.isSubsetOf({size: 1/0,
+            has(v) { tried += 1; return false; }, keys() { throw 1; }});
+            emitMarker(new Uint8Array([!answer && tried === 1 ? 1 : 0])); }",
+        members: 0, found: 0, selected: true, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "keys-first-hit",
+        script: "{ let steps = 0; let closed = 0; const answer = items.isDisjointFrom({
+            size: 0, has() { throw 1; }, keys() {
+            return { next() { steps += 1; return {done: false, value: hitArg}; },
+            return() { closed += 1; return {}; } }; }});
+            emitMarker(new Uint8Array([!answer && steps === 1 && closed === 1 ? 1 : 0])); }",
+        members: 1, found: 1, selected: false, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "keys-first-miss",
+        script: "{ let steps = 0; let closed = 0; const answer = items.isSupersetOf({
+            size: 0, has() { throw 1; }, keys() {
+            return { next() { steps += 1; return {done: false, value: badArg}; },
+            return() { closed += 1; return {}; } }; }});
+            emitMarker(new Uint8Array([!answer && steps === 1 && closed === 1 ? 1 : 0])); }",
+        members: 1, found: 0, selected: false, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "snapshot-difference-throw",
+        script: "{ let caught = 0; try { items.difference({size: 0, has() { throw 2; },
+            keys() { return {next() { throw 7; }, return() { throw 3; }}; }}); }
+            catch (e) { caught = e; } emitMarker(new Uint8Array([caught === 7 ? 1 : 0])); }",
+        members: 0, found: 0, selected: false, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "snapshot-union-throw",
+        script: "{ let caught = 0; try { items.union({size: 0, has() { throw 2; },
+            keys() { return {next() { throw 7; }, return() { throw 3; }}; }}); }
+            catch (e) { caught = e; } emitMarker(new Uint8Array([caught === 7 ? 1 : 0])); }",
+        members: 0, found: 0, selected: false, result: false, full_copy: false,
+    },
+    CompositionTrace {
+        name: "intersection-one",
+        script: "{ let first = true; const result = items.intersection({size: 0, has() { throw 1; },
+            keys() {return {next() { if (!first) return {done: true}; first = false;
+            return {done: false, value: hitArg}; }}; }});
+            emitMarker(new Uint8Array([result.size === 1 && result.has(hitArg) ? 1 : 0])); }",
+        members: 1, found: 1, selected: false, result: true, full_copy: false,
+    },
+    CompositionTrace {
+        name: "union-copy-control",
+        script: "{ const result = items.union({size: 0, has() { throw 1; },
+            keys() { return {next() { return {done: true}; }}; }});
+            emitMarker(new Uint8Array([result.size === 1024 && result.has(hitArg) ? 1 : 0])); }",
+        members: 0, found: 0, selected: false, result: true, full_copy: true,
+    },
+];
+
+fn run_composition_child(path: &Path, fixture: &FixtureState, vector: &CompositionTrace) {
+    let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
+    let before = store.snapshot().unwrap().unwrap();
+    assert_eq!(before.format_version, SET_COMPOSITION_FORMAT);
+    let mut trace = Trace::default();
+    let mut group = Observed {
+        group: store.begin(Some(&before.revision)).unwrap(),
+        fixture,
+        trace: &mut trace,
+        rollback_finish: false,
+    };
+    let fuel = run_with_budget(&mut group, vector.script, 100_000);
+    commit(group, vector.name);
+    let after = store.snapshot().unwrap().unwrap();
+    let batch = store.batch(&after, vector.name).unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].tag, TAG);
+    assert_eq!(batch[0].payload, [1]);
+    let work = store.work();
+    let orders = if vector.full_copy {
+        fixture.size
+    } else {
+        u64::from(vector.selected)
+    };
+    assert_eq!(trace.count("member").attempts, vector.members);
+    assert_eq!(trace.count("member").records, vector.found);
+    assert_eq!(trace.count("order").attempts, orders);
+    assert_eq!(trace.count("order").records, orders);
+    assert_eq!(trace.count("element-body"), Counts::default());
+    assert_eq!(trace.count("cursor"), Counts::default());
+    let masks = trace.count("mask").attempts;
+    assert!(if vector.full_copy {
+        (orders..=(orders + 1) * 31).contains(&masks)
+    } else if vector.selected {
+        (1..=31).contains(&masks)
+    } else {
+        masks == 0
+    });
+    assert!((1..=8).contains(&trace.count("wrapper").attempts));
+    for class in ["member", "order", "mask", "wrapper"] {
+        assert_eq!(trace.count(class).writes, 0, "{class}");
+    }
+    let result = trace.count("result-points");
+    assert_eq!(result.attempts, u64::from(vector.result));
+    assert_eq!(result.records, result.attempts);
+    if vector.full_copy {
+        assert!((orders * 2..=orders * 3).contains(&result.writes));
+    } else {
+        assert_eq!(result.writes, if vector.result { 18 } else { 0 });
+    }
+    let bound = if vector.full_copy { orders + 1 } else { 1 };
+    assert_eq!(work.fullscan_steps, 0);
+    assert!(work.read_records <= 512 * bound, "{work:?}");
+    assert!(work.read_bytes <= 262_144 * bound, "{work:?}");
+    assert!(work.written_records <= 512 * bound, "{work:?}");
+    assert!(work.written_bytes <= 262_144 * bound, "{work:?}");
+    assert!(work.vm_steps <= 16_384 * bound, "{work:?}");
+    println!("set-work adapter {work:?}");
+    println!("set-work engine {:?}", trace.0);
+    println!("set-wake {} {}", hex(&batch[0].payload), fuel.consumed);
+    drop(store);
+}
+
+#[derive(Debug, Default)]
+struct AddedCollectionWork {
+    visits: u64,
+    checkpoint_pages: u64,
+    checkpoint_bytes: u64,
+}
+
+impl AddedCollectionWork {
+    fn from_report(
+        report: &str,
+        seed_owners: &[u8],
+        final_pages: impl Iterator<Item = usize>,
+    ) -> Self {
+        // Union the seed and final B-trees with pages allocated by collection
+        // statements. The last set includes transient allocations and can
+        // conservatively include unrelated use of a reused page number.
+        let final_pages: BTreeSet<_> = final_pages.collect();
+        let allocated: BTreeSet<usize> = report
+            .lines()
+            .filter_map(|line| line.strip_prefix("sqlite-owner-allocation "))
+            .map(|page| page.parse().unwrap())
+            .collect();
+        let mut additional = Self::default();
+        for event in report
+            .lines()
+            .filter_map(|line| line.strip_prefix("sqlite-owner-event "))
+        {
+            let fields: Vec<_> = event.split_whitespace().collect();
+            let [operation, bucket, page, bytes] = fields[..] else {
+                panic!("malformed ownership event: {event}");
+            };
+            let page: usize = page.parse().unwrap();
+            let bytes: u64 = bytes.parse().unwrap();
+            assert_ne!(seed_owners.get(page), Some(&1), "{event}");
+            if !final_pages.contains(&page) && !allocated.contains(&page) {
+                continue;
+            }
+            match operation {
+                "acquire" => {
+                    assert_eq!(bytes, PAGE_BYTES);
+                    if !matches!(bucket, "map-point" | "map-metadata") {
+                        additional.visits += 1;
+                    }
+                }
+                "checkpoint" => {
+                    additional.checkpoint_pages += 1;
+                    additional.checkpoint_bytes += bytes;
+                }
+                "recovery" => panic!("recovery must be absent: {event}"),
+                _ => panic!("unknown ownership event: {event}"),
+            }
+        }
+        additional
+    }
+}
+
+fn check_composition_pages(
+    report: &str,
+    label: &str,
+    vector: &CompositionTrace,
+    size: u64,
+    added: AddedCollectionWork,
+) {
+    let buckets = [
+        "map-point",
+        "map-metadata",
+        "other",
+        "range",
+        "record-other",
+    ];
+    let work = |bucket: &str, op: &str| {
+        let fields = probe_fields(report, &format!("sqlite-work {bucket} {op} "));
+        (
+            fields.first().copied().unwrap_or(0),
+            fields.get(1).copied().unwrap_or(0),
+        )
+    };
+    let page = |bucket: &str| {
+        let counts = probe_fields(report, &format!("sqlite-pages {bucket} "));
+        let [get, lookup, direct, bytes] = counts[..] else {
+            panic!("missing pager bucket {bucket}: {report}");
+        };
+        let visits = get + lookup + direct;
+        assert_eq!(bytes, visits * PAGE_BYTES);
+        visits
+    };
+    assert_eq!(page("range"), 0, "{report}");
+    assert_eq!(
+        page("map-point") > 0,
+        vector.members != 0 || vector.selected || vector.full_copy,
+        "{report}"
+    );
+    let mixed = work("record-other", "mixed-acquisition").0;
+    let collection_visits = page("map-point")
+        + page("map-metadata")
+        + mixed
+        + added.visits
+        + buckets[1..]
+            .iter()
+            .map(|bucket| work(bucket, "collection-page").0)
+            .sum::<u64>();
+    let mut charged = collection_visits * PAGE_BYTES + work("record-other", "map-candidate").1;
+    for bucket in &buckets[..2] {
+        for operation in [
+            "index-compare",
+            "btree-payload",
+            "vm-header",
+            "vm-column",
+            "wal-hash",
+        ] {
+            charged += work(bucket, operation).1;
+        }
+    }
+    let collection_limit = if vector.full_copy {
+        96 * (size + 1)
+    } else if size <= SMALL {
+        48
+    } else {
+        84
+    };
+    let checkpoint_pages = buckets
+        .iter()
+        .map(|bucket| work(bucket, "wal-checkpoint-collection").0)
+        .sum::<u64>()
+        + added.checkpoint_pages;
+    let checkpoint_bytes = buckets
+        .iter()
+        .map(|bucket| work(bucket, "wal-checkpoint-collection").1)
+        .sum::<u64>()
+        + added.checkpoint_bytes;
+    let checkpoint_limit = if vector.full_copy {
+        size
+    } else if vector.result {
+        32
+    } else {
+        0
+    };
+    assert!(checkpoint_pages <= checkpoint_limit, "{report}");
+    assert!(
+        checkpoint_bytes <= checkpoint_pages * 2 * PAGE_BYTES,
+        "{report}"
+    );
+    charged += checkpoint_bytes;
+    assert!(charged <= collection_limit * PAGE_BYTES, "{report}");
+    for bucket in buckets {
+        assert_eq!(work(bucket, "wal-recover"), (0, 0), "{report}");
+    }
+    let total_visits = buckets.iter().map(|bucket| page(bucket)).sum::<u64>();
+    let vfs_read_bytes = buckets
+        .iter()
+        .map(|bucket| work(bucket, "vfs-read").1)
+        .sum::<u64>();
+    let vfs_write_bytes = buckets
+        .iter()
+        .map(|bucket| work(bucket, "vfs-write").1)
+        .sum::<u64>();
+    let end_to_end_limit = if vector.full_copy {
+        128 * (size + 1)
+    } else {
+        2048
+    };
+    assert!(total_visits <= end_to_end_limit, "{report}");
+    assert!(vfs_read_bytes <= end_to_end_limit * PAGE_BYTES, "{report}");
+    assert!(vfs_write_bytes <= end_to_end_limit * PAGE_BYTES, "{report}");
+    println!(
+        "set-pager {label} {} visits={collection_visits}/{collection_limit} charged={charged} total_visits={total_visits} checkpoint_pages={checkpoint_pages} vfs_read_bytes={vfs_read_bytes} vfs_write_bytes={vfs_write_bytes}",
+        vector.name,
+    );
+}
+
+#[test]
+fn cold_guest_set_composition_at_two_scales() {
+    let mut control = Vec::new();
+    for size in [SMALL, LARGE] {
+        let fixture = Fixture::new();
+        initialize_profile(&fixture.0, ScriptProfile::SetComposition);
+        // Both fixtures retain four on-disk generations across actual guest
+        // clear calls and begin their live generation at the same ordinal.
+        const RETIRED_GENERATIONS: u64 = 4;
+        for generation in 0..=RETIRED_GENERATIONS {
+            let first = generation * SMALL;
+            let live = generation == RETIRED_GENERATIONS;
+            let count = if live { size } else { SMALL };
+            populate(
+                &fixture.0,
+                View {
+                    size: count,
+                    first,
+                    selected: first + count - 1,
+                    frontier: first + count,
+                    cursor: SMALL - 1,
+                },
+                &format!("seed-composition-{generation}"),
+            );
+            if !live {
+                clear(&fixture.0);
+            }
+        }
+        fixture.preflight();
+        let mut fuel = Vec::new();
+        for vector in COMPOSITION_TRACES {
+            if vector.full_copy && size != SMALL {
+                continue;
+            }
+            let measured = fixture
+                .fork()
+                .child(&size.to_string(), vector.name, false, &[1]);
+            if !vector.full_copy {
+                fuel.push(measured);
+            }
+        }
+        if size == SMALL {
+            control = fuel;
+        } else {
+            assert_eq!(control, fuel);
         }
     }
 }

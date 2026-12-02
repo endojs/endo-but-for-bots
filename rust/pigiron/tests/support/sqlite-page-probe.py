@@ -50,7 +50,8 @@ static struct {
   unsigned char owned;
 } probeOwnerCache[256];
 static int probeInGet;
-static int probeEvents;
+static int probeEvents, probeDynamicOwnership;
+static unsigned probeRoot;
 static const char *const probeNames[] = {
   "other", "map-point", "map-metadata", "range", "record-other"
 };
@@ -104,6 +105,7 @@ static void probeInit(void){
   if( !probeEnabled ) return;
   if( atexit(probeReport)!=0 ) abort();
   probeEvents = getenv("PIGIRON_SQLITE_PAGE_EVENTS")!=0;
+  probeDynamicOwnership = getenv("PIGIRON_SQLITE_PROBE_DYNAMIC_OWNER")!=0;
   if( id ){
     if( !roots || sscanf(roots, "%u:%u", &probeRecordRoot, &probeCollectionRoot)!=2
       || !probeRecordRoot || probeRecordRoot==probeCollectionRoot ) abort();
@@ -186,15 +188,19 @@ static void probeUnixIo(
   errno = savedErrno;
 }
 
-/* The split fixture does not modify the collection tree. An existing page
-** outside that tree, or a newly allocated page, cannot be a collection frame.
-** Invalid/failed recovery reads have no trustworthy page identity. Their
-** attempts remain in the original unattributed WAL and Unix events. */
+/* Classify frames using the seed census. For mutating wakes also report any
+** other frame by page number for the endpoint and allocation owner checks.
+** Invalid recovery frames remain in unattributed WAL and Unix events. */
 static void probeWalPage(int recover, unsigned bytes, const char *path, unsigned page){
   int owned;
   if( probeEnabled<0 ) probeInit();
   if( !probeOwners || strcmp(probeFileRole(path), "wal")!=0 ) return;
   owned = probeOwnsPage(page, 1);
+  if( probeDynamicOwnership && !owned ){
+    printf("sqlite-owner-event %s %s %u %u\n",
+      recover ? "recovery" : "checkpoint", probeNames[probeBucket], page, bytes);
+    fflush(stdout);
+  }
   probeWork(recover
     ? (owned ? PROBE_WAL_RECOVER_COLLECTION : PROBE_WAL_RECOVER_OUTSIDE)
     : (owned ? PROBE_WAL_CHECKPOINT_COLLECTION : PROBE_WAL_CHECKPOINT_OUTSIDE),
@@ -210,6 +216,10 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   int mainDb = probeOwners && strcmp(sqlite3PagerFilename(pager, 0), probeDatabase)==0;
   int owned = mainDb && probeOwnsPage(page, 0);
   if( owned ) probeWork(PROBE_COLLECTION_PAGE, bytes, probeCollectionRoot, page);
+  if( probeDynamicOwnership && mainDb && !owned ){
+    printf("sqlite-owner-event acquire %s %u %d\n", probeNames[probeBucket], page, bytes);
+    fflush(stdout);
+  }
   if( mainDb && page==1 ) probeWork(PROBE_DATABASE_HEADER, bytes, 1, page);
   if( header ) header->probeNeedsAttribution = !owned && probeBucket==PROBE_RECORD;
   probeCounts[probeBucket].visits[method]++;
@@ -295,6 +305,7 @@ static int probeOriginalStep(Vdbe *p);
 
 static int sqlite3Step(Vdbe *p){
   int previous = probeBucket;
+  unsigned previousRoot = probeRoot;
   int result;
   unsigned root = 0;
   int i;
@@ -331,7 +342,9 @@ static int sqlite3Step(Vdbe *p){
       }
     }
   }
+  probeRoot = root;
   result = probeOriginalStep(p);
+  probeRoot = previousRoot;
   probeBucket = previous;
   return result;
 }
@@ -484,6 +497,14 @@ def instrument(source):
             "          rc = sqlite3OsRead(fd, aWrite, a+4, (i64)pBt->pageSize*(nextPage-1));\n"
             "          if( rc==SQLITE_OK ) probePage(2, pBt->pPager, nextPage, 0);",
         ),
+        ("  assert( rc!=SQLITE_OK || (*ppPage)->isInit==0 );",
+         "  assert( rc!=SQLITE_OK || (*ppPage)->isInit==0 );\n"
+         "  if( probeDynamicOwnership && rc==SQLITE_OK && probeRoot==probeCollectionRoot\n"
+         "    && probeCollectionRoot && probeOwners\n"
+         "    && strcmp(sqlite3PagerFilename(pBt->pPager, 0), probeDatabase)==0 ){\n"
+         "    printf(\"sqlite-owner-allocation %u\\n\", *pPgno);\n"
+         "    fflush(stdout);\n"
+         "  }"),
         ("static int sqlite3Step(Vdbe *p){", STEP_WRAPPER),
     ]
     for before, after, *multiplicity in edits:

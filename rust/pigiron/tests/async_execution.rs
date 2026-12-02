@@ -438,6 +438,10 @@ mod native {
             self.inner.checkpoint_format()
         }
 
+        fn fail_group(&mut self) {
+            self.inner.fail_group();
+        }
+
         fn enable_async_format(&mut self) -> Result<(), StoreError> {
             self.inner.enable_async_format()
         }

@@ -67,6 +67,15 @@ have published nothing. An unproven outcome is `indeterminate`. An adapter may r
 through that snapshot still uses its original visibility boundary. There is no requirement
 to enumerate all point records to run any operation.
 
+The VM can detect corrupt code or heap records even when the adapter has returned
+the requested bytes successfully. In that case it invalidates the unpublished group
+before returning the error, including any earlier sealed deliveries in that group.
+Invalidation is idempotent and releases the writer. Explicitly discarding the failed handle
+succeeds after this cleanup, even if a new writer is already active. Exercise this with a valid-sized
+artifact under the wrong digest after sealing an outbound call. Open another writer
+against the original head while the failed handle is still in scope, then replay.
+The previous call, staged record replacement and frontier advance must all be absent.
+
 ## Golden transaction and retry
 
 Start with a fresh lineage. The harness stages two ordered inputs. It models fuel

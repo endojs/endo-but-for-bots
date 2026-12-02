@@ -16,7 +16,7 @@ mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
-    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
+    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -305,6 +305,19 @@ pub fn create_durable_set_compartment(
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::DurableSet)
 }
+/// Provision a compartment with Set composition.
+pub fn create_set_composition_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::SetComposition,
+    )
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -467,8 +480,8 @@ pub fn compartment_global(
     Ok(global)
 }
 
-/// Run one Script input. The caller owns publication and must abandon the group
-/// after a storage or engine failure. JavaScript completion stays inside the VM.
+/// Run one Script input. A storage or engine failure closes the unpublished group.
+/// The caller owns publication. JavaScript completion stays inside the VM.
 pub fn run_delivery(
     group: &mut impl StoreGroup,
     compartment: u64,
@@ -524,13 +537,29 @@ fn evaluate_delivery(
     source: &str,
     budget: u64,
 ) -> Result<(DeliveryProgress, Option<Result<Value, GuestAbrupt>>), StoreError> {
+    // A caller may present an unenrolled consumer handle. Reject that at the
+    // API boundary, before the engine takes responsibility for the group.
+    let profile = execution_profile(group)?;
+    let result = execute_granted_delivery(group, compartment, source, budget, profile);
+    if result.is_err() {
+        group.fail_group();
+    }
+    result
+}
+
+fn execute_granted_delivery(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    source: &str,
+    budget: u64,
+    profile: ScriptProfile,
+) -> Result<(DeliveryProgress, Option<Result<Value, GuestAbrupt>>), StoreError> {
     let Some(global) = compartment_global(group, compartment)? else {
         return Ok((DeliveryProgress::Rejected, None));
     };
     if source.len() > crate::compiler::MAX_SOURCE_BYTES {
         return Ok((DeliveryProgress::Rejected, None));
     }
-    let profile = execution_profile(group)?;
     let program = match resolve_for_profile(group, compartment, source, profile) {
         Ok(program) => Rc::new(program),
         Err(ProgramError::Ungranted) => return Ok((DeliveryProgress::Rejected, None)),
@@ -649,6 +678,15 @@ impl Stop {
 impl From<StoreError> for Stop {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
+    }
+}
+
+impl From<crate::heap::SetHeapError> for Stop {
+    fn from(error: crate::heap::SetHeapError) -> Self {
+        match error {
+            crate::heap::SetHeapError::Store(error) => Self::Store(error),
+            crate::heap::SetHeapError::ScratchLimit => Self::Resource("set-composition-scratch"),
+        }
     }
 }
 

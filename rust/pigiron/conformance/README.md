@@ -261,6 +261,32 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 25 native Set composition
+
+The frozen release runs for profiles 24 and 25 match on all 103,719 case records.
+They also match the historical profile 24 release on each record. The full selected
+suite attempted 38,364 cases, with 380 passes, 19,874 harness errors and 18,110
+unimplemented. All 391 selected Set-shard cases agree with their full-run counterparts.
+The official shard has 316 harness errors and 75 unimplemented cases. Each harness
+error occurs at the assignment to the inherited frozen `toString` property in `sta.js`.
+
+A separate diagnostic ran the unchanged strict bodies with the official assertion
+library, declared includes and the original `Test262Error` constructor.
+All 205 core and iterator cases kept their earlier replies, including 145 normal
+completions. Of 186 composition cases, 73 completed normally, up from 14 on
+profile 24. The remaining 113 stopped at unsupported syntax (74), the property
+helper's lookup of the absent global Function (21), assertions expecting extensible
+intrinsic functions (7), assignment to inherited Array.prototype.keys (7), and
+assignment to frozen Set.prototype.add (4). Those results are diagnostic only.
+The [native guest fixtures](../tests/set_composition.rs) cover both traversal
+branches, observable callbacks, exact debit boundaries and rollback.
+
+The native evidence directory is `/private/tmp/pigiron-composition-native.yc9pixj5`.
+It contains the frozen candidate, historical comparison, unmodified release reports
+and separate body probes. The [shard registry](../spec/registries/set-composition-test262.md)
+provides the corpus revision and the sorted composition case-ID digest.
+Use the profile 24 reproduction command below with `--script-profile 25`.
+
 ### Profile 24 native Set
 
 The [Set shard](../spec/registries/durable-set-test262.md) retains 391 strict cases.

@@ -9,6 +9,7 @@ mod library;
 mod map_iterators;
 mod reflection_keys;
 mod scalar_objects;
+mod set_composition;
 mod set_objects;
 mod string_objects;
 

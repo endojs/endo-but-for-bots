@@ -346,6 +346,10 @@ mod native {
             self.group.checkpoint_format()
         }
 
+        fn fail_group(&mut self) {
+            self.group.fail_group();
+        }
+
         fn enable_async_format(&mut self) -> Result<(), StoreError> {
             self.group.enable_async_format()
         }

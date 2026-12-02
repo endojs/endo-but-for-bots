@@ -3779,6 +3779,7 @@ dependencies = [
  "pigiron-intrinsic-manifest",
  "pigiron-intrinsic-manifest-v10",
  "pigiron-intrinsic-manifest-v11",
+ "pigiron-intrinsic-manifest-v12",
  "pigiron-intrinsic-manifest-v3",
  "pigiron-intrinsic-manifest-v4",
  "pigiron-intrinsic-manifest-v5",
@@ -3821,6 +3822,13 @@ name = "pigiron-intrinsic-manifest-v11"
 version = "0.0.0"
 dependencies = [
  "pigiron-intrinsic-manifest-v10",
+]
+
+[[package]]
+name = "pigiron-intrinsic-manifest-v12"
+version = "0.0.0"
+dependencies = [
+ "pigiron-intrinsic-manifest-v11",
 ]
 
 [[package]]
