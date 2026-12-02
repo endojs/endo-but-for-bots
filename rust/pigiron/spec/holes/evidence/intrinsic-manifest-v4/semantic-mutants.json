@@ -1,0 +1,310 @@
+[
+  {
+    "id": "AV4S01",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+    "note": "ID-1: trim surrounding Unicode whitespace"
+  },
+  {
+    "id": "AV4S02",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_suffix(\"\\t\").unwrap_or(name);",
+    "note": "ID-1: trim trailing tab"
+  },
+  {
+    "id": "AV4S03",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_suffix(\"\\u{feff}\").unwrap_or(name);",
+    "note": "ID-1: trim trailing BOM"
+  },
+  {
+    "id": "AV4S04",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches(\"\\u{feff}\");",
+    "note": "ID-1: trim leading BOM"
+  },
+  {
+    "id": "AV4S05",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split('\\0').next().unwrap();",
+    "note": "ID-1: truncate at NUL"
+  },
+  {
+    "id": "AV4S06",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"stringIteratorPrototype\" { \"StringIteratorPrototype\" } else { name };",
+    "note": "ID-1: accept lowercased profile name"
+  },
+  {
+    "id": "AV4S07",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"%StringIteratorPrototype%\" { \"StringIteratorPrototype\" } else { name };",
+    "note": "ID-1: accept citation notation as an alias"
+  },
+  {
+    "id": "AV4S08",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let normalized = name.replace(\"\uff0e\", \".\"); let name = &normalized;",
+    "note": "ID-1: normalize fullwidth dot"
+  },
+  {
+    "id": "AV4S09",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"String.prototype[Symbol.iterator]\" { \"String.prototype[@@iterator]\" } else { name };",
+    "note": "ID-1: accept string symbol notation"
+  },
+  {
+    "id": "AV4S10",
+    "file": "src/lib.rs",
+    "find": "ordered_ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "ordered_ids.sort_unstable_by_key(|id| id.name()); ordered_ids.reverse();",
+    "note": "ID-1: reverse byte ordering"
+  },
+  {
+    "id": "AV4S11",
+    "file": "src/lib.rs",
+    "find": "Identity::Shared(id) => Some(id),\n            _ => None,",
+    "replace": "Identity::Shared(id) => Some(id),\n            _ => v3::intrinsic(\"String.prototype\"),",
+    "note": "ID-1: give introduced identity a projection"
+  },
+  {
+    "id": "AV4S12",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Shared(id))",
+    "replace": "Self(Identity::Shared(if id.name() == \"String\" { v3::intrinsic(\"Object\").unwrap() } else { id }))",
+    "note": "ID-1: bridge String as Object"
+  },
+  {
+    "id": "AV4S13",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);",
+    "note": "SHAPE-1: drop leading BOM from property keys"
+  },
+  {
+    "id": "AV4S14",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
+    "note": "SHAPE-1: drop trailing BOM from property keys"
+  },
+  {
+    "id": "AV4S15",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0]).unwrap_or(key);",
+    "note": "SHAPE-1: drop leading NUL from property keys"
+  },
+  {
+    "id": "AV4S16",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0]).unwrap_or(key);",
+    "note": "SHAPE-1: drop trailing NUL from property keys"
+  },
+  {
+    "id": "AV4S17",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0x20]).unwrap_or(key);",
+    "note": "SHAPE-1: trim trailing spaces from property keys"
+  },
+  {
+    "id": "AV4S18",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd800]).unwrap_or(key);",
+    "note": "SHAPE-1: discard leading lone high surrogate"
+  },
+  {
+    "id": "AV4S19",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let narrowed: Vec<u16> = key.iter().map(|unit| unit & 0xff).collect(); let key = &narrowed;",
+    "note": "SHAPE-1: truncate property key code units to eight bits"
+  },
+  {
+    "id": "AV4S20",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(_) => false,",
+    "replace": "Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+    "note": "SHAPE-1: treat symbol description as string key"
+  },
+  {
+    "id": "AV4S21",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => String::from_utf16_lossy(key).eq_ignore_ascii_case(name),",
+    "note": "SHAPE-1: ASCII-fold property lookup"
+  },
+  {
+    "id": "AV4S22",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(_) => false,\n        })",
+    "replace": "Key::Symbol(_) => false,\n        }).or_else(|| if id.name() == \"StringIteratorPrototype\" { None } else { object(id).prototype.and_then(|parent| own_string(parent, key)) })",
+    "note": "SHAPE-1: query inherited string descriptors except prototype known to require own-only"
+  },
+  {
+    "id": "AV4S23",
+    "file": "src/lib.rs",
+    "find": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
+    "replace": ".find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| if id.name() == \"StringIteratorPrototype\" { None } else { object(id).prototype.and_then(|parent| own_symbol(parent, key)) })",
+    "note": "SHAPE-1: query inherited symbol descriptors only for shared IDs (and native functions)"
+  },
+  {
+    "id": "AV4S24",
+    "file": "src/lib.rs",
+    "find": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
+    "replace": ".find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| if key.name() == \"species\" { object(id).own.iter().find(|descriptor| matches!(descriptor.key, Key::Symbol(_))) } else { None })",
+    "note": "SHAPE-1: fallback to first symbol row when species is missing"
+  },
+  {
+    "id": "AV4S25",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"String Iterator\")",
+    "replace": "Value::String(\"StringIterator\")",
+    "note": "SHAPE-1: omit the space in the brand tag"
+  },
+  {
+    "id": "AV4S26",
+    "file": "src/lib.rs",
+    "find": "Value::Object(factory),",
+    "replace": "Value::Object(iterator),",
+    "note": "SHAPE-1: factory descriptor points to prototype"
+  },
+  {
+    "id": "AV4S27",
+    "file": "src/lib.rs",
+    "find": "Value::Object(next)),",
+    "replace": "Value::Object(factory)),",
+    "note": "SHAPE-1: next descriptor points to factory"
+  },
+  {
+    "id": "AV4S28",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,\n        extensible: false,",
+    "replace": "construct: Dispatch::Native,\n        extensible: false,",
+    "note": "SHAPE-1: native methods constructible"
+  },
+  {
+    "id": "AV4S29",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(iterator_prototype),",
+    "replace": "prototype: Some(function_prototype),",
+    "note": "SHAPE-1: inherit function prototype"
+  },
+  {
+    "id": "AV4S30",
+    "file": "src/lib.rs",
+    "find": "own.push(locked_data(\n                        Key::Symbol(iterator_symbol),\n                        Value::Object(factory),\n                    ));",
+    "replace": "own.insert(0, locked_data(Key::Symbol(iterator_symbol), Value::Object(factory)));",
+    "note": "SHAPE-1: prepend String factory descriptor"
+  },
+  {
+    "id": "AV4S31",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v3),",
+    "replace": "get: set.map(Id::from_v3),",
+    "note": "CLOSED-1: use setter as lifted getter"
+  },
+  {
+    "id": "AV4S32",
+    "file": "src/lib.rs",
+    "find": "key: descriptor.key,",
+    "replace": "key: if matches!(descriptor.key, Key::Symbol(_)) { Key::String(\"symbol\") } else { descriptor.key },",
+    "note": "CLOSED-1: lift a symbol key as a string"
+  },
+  {
+    "id": "AV4S33",
+    "file": "src/lib.rs",
+    "find": "v3::Value::Object(id) => Value::Object(Id::from_v3(id)),",
+    "replace": "v3::Value::Object(_) => Value::Undefined,",
+    "note": "CLOSED-1: drop predecessor object references"
+  },
+  {
+    "id": "AV4S34",
+    "file": "src/lib.rs",
+    "find": "prototype: old.prototype.map(Id::from_v3),",
+    "replace": "prototype: None,",
+    "note": "CLOSED-1: drop predecessor prototypes"
+  },
+  {
+    "id": "AV4S35",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    if name == \"StringIterator\".encode_utf16().collect::<Vec<_>>() { return true; }",
+    "note": "GLOBALS-1: protect new constructor spelling"
+  },
+  {
+    "id": "AV4S36",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_suffix(&[0x20]).unwrap_or(name);",
+    "note": "GLOBALS-1: strip trailing spaces when checking protection"
+  },
+  {
+    "id": "AV4S37",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_prefix(&[0]).unwrap_or(name);",
+    "note": "GLOBALS-1: strip leading NUL when checking protection"
+  },
+  {
+    "id": "AV4S38",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let narrowed: Vec<u16> = name.iter().map(|unit| unit & 0xff).collect(); let name = &narrowed;",
+    "note": "GLOBALS-1: truncate protected-name UTF-16 units"
+  },
+  {
+    "id": "AV4S39",
+    "file": "src/lib.rs",
+    "find": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+    "replace": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim();",
+    "note": "GLOBALS-1: trim whitespace from symbol names"
+  },
+  {
+    "id": "AV4S40",
+    "file": "src/lib.rs",
+    "find": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+    "replace": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim_start_matches(\"\\u{feff}\");",
+    "note": "GLOBALS-1: trim BOM from symbol names"
+  },
+  {
+    "id": "AV4S41",
+    "file": "src/lib.rs",
+    "find": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+    "replace": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.split('\\0').next().unwrap();",
+    "note": "GLOBALS-1: truncate symbol names at NUL"
+  },
+  {
+    "id": "AV4S42",
+    "file": "src/lib.rs",
+    "find": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+    "replace": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.strip_prefix(\"@@\").unwrap_or(name);",
+    "note": "GLOBALS-1: accept @@-spelled symbol names"
+  },
+  {
+    "id": "AV4S43",
+    "file": "src/lib.rs",
+    "find": "GLOBALS.get_or_init(|| v3::initial_globals().iter().map(lift_global).collect())",
+    "replace": "GLOBALS.get_or_init(|| v3::initial_globals().iter().rev().map(lift_global).collect())",
+    "note": "GLOBALS-1: reverse global recipe order"
+  },
+  {
+    "id": "AV4S44",
+    "file": "src/lib.rs",
+    "find": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "GLOBALS-1: replace compartment global recipe with constructor"
+  }
+]

@@ -1,0 +1,615 @@
+{
+  "implHash": "61d916a4c65c35dfa2aedef472772262fceb51964041b9c69f3bea913ae77d52",
+  "checkHash": "335b5da4f1c6484d6f0a3f331c2c96ebbb46b0ff1c551d92930621dea0f83b09",
+  "baselineMs": 1366,
+  "operators": {
+    "comparison": 1,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "AV4S12",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "Self(Identity::Shared(id))",
+      "replacement": "Self(Identity::Shared(if id.name() == \"String\" { v3::intrinsic(\"Object\").unwrap() } else { id }))",
+      "outcome": "killed",
+      "killedBy": [
+        "enumerates_exact_added_and_shared_identities",
+        "exact_delta_preserves_every_shared_object_row",
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "ID-1: bridge String as Object"
+    },
+    {
+      "id": "AV4S11",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "Identity::Shared(id) => Some(id),\n            _ => None,",
+      "replacement": "Identity::Shared(id) => Some(id),\n            _ => v3::intrinsic(\"String.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "enumerates_exact_added_and_shared_identities"
+      ],
+      "class": null,
+      "note": "ID-1: give introduced identity a projection"
+    },
+    {
+      "id": "AV4S33",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "v3::Value::Object(id) => Value::Object(Id::from_v3(id)),",
+      "replacement": "v3::Value::Object(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row",
+        "string_factory_and_iterator_have_exact_locked_shape",
+        "ordered_all_global_and_protected_metadata_matches_v3"
+      ],
+      "class": null,
+      "note": "CLOSED-1: drop predecessor object references"
+    },
+    {
+      "id": "AV4S31",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v3),",
+      "replacement": "get: set.map(Id::from_v3),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row"
+      ],
+      "class": null,
+      "note": "CLOSED-1: use setter as lifted getter"
+    },
+    {
+      "id": "AV4S32",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": "key: descriptor.key,",
+      "replacement": "key: if matches!(descriptor.key, Key::Symbol(_)) { Key::String(\"symbol\") } else { descriptor.key },",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row",
+        "descriptors_are_closed_frozen_and_lookup_matches_exact_keys"
+      ],
+      "class": null,
+      "note": "CLOSED-1: lift a symbol key as a string"
+    },
+    {
+      "id": "AV4S44",
+      "file": "src/lib.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_all_global_and_protected_metadata_matches_v3"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: replace compartment global recipe with constructor"
+    },
+    {
+      "id": "AV4S28",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,\n        extensible: false,",
+      "replacement": "construct: Dispatch::Native,\n        extensible: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "SHAPE-1: native methods constructible"
+    },
+    {
+      "id": "89c1c9bd12962018",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row",
+        "string_factory_and_iterator_have_exact_locked_shape",
+        "descriptors_are_closed_frozen_and_lookup_matches_exact_keys"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "AV4S30",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "own.push(locked_data(\n                        Key::Symbol(iterator_symbol),\n                        Value::Object(factory),\n                    ));",
+      "replacement": "own.insert(0, locked_data(Key::Symbol(iterator_symbol), Value::Object(factory)));",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row",
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "SHAPE-1: prepend String factory descriptor"
+    },
+    {
+      "id": "AV4S26",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "Value::Object(factory),",
+      "replacement": "Value::Object(iterator),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row",
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "SHAPE-1: factory descriptor points to prototype"
+    },
+    {
+      "id": "AV4S34",
+      "file": "src/lib.rs",
+      "line": 207,
+      "op": "extra",
+      "original": "prototype: old.prototype.map(Id::from_v3),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_delta_preserves_every_shared_object_row"
+      ],
+      "class": null,
+      "note": "CLOSED-1: drop predecessor prototypes"
+    },
+    {
+      "id": "AV4S29",
+      "file": "src/lib.rs",
+      "line": 226,
+      "op": "extra",
+      "original": "prototype: Some(iterator_prototype),",
+      "replacement": "prototype: Some(function_prototype),",
+      "outcome": "killed",
+      "killedBy": [
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "SHAPE-1: inherit function prototype"
+    },
+    {
+      "id": "AV4S27",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "extra",
+      "original": "Value::Object(next)),",
+      "replacement": "Value::Object(factory)),",
+      "outcome": "killed",
+      "killedBy": [
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "SHAPE-1: next descriptor points to factory"
+    },
+    {
+      "id": "AV4S25",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": "Value::String(\"String Iterator\")",
+      "replacement": "Value::String(\"StringIterator\")",
+      "outcome": "killed",
+      "killedBy": [
+        "string_factory_and_iterator_have_exact_locked_shape"
+      ],
+      "class": null,
+      "note": "SHAPE-1: omit the space in the brand tag"
+    },
+    {
+      "id": "AV4S10",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "extra",
+      "original": "ordered_ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ordered_ids.sort_unstable_by_key(|id| id.name()); ordered_ids.reverse();",
+      "outcome": "killed",
+      "killedBy": [
+        "enumerates_exact_added_and_shared_identities",
+        "exact_delta_preserves_every_shared_object_row",
+        "string_factory_and_iterator_have_exact_locked_shape",
+        "descriptors_are_closed_frozen_and_lookup_matches_exact_keys"
+      ],
+      "class": null,
+      "note": "ID-1: reverse byte ordering"
+    },
+    {
+      "id": "AV4S01",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_lookup_uses_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: trim surrounding Unicode whitespace"
+    },
+    {
+      "id": "AV4S02",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_suffix(\"\\t\").unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-ID-1: trim trailing tab"
+    },
+    {
+      "id": "AV4S03",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_suffix(\"\\u{feff}\").unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-ID-1: trim trailing BOM"
+    },
+    {
+      "id": "AV4S04",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches(\"\\u{feff}\");",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_lookup_uses_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: trim leading BOM"
+    },
+    {
+      "id": "AV4S05",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split('\\0').next().unwrap();",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_lookup_uses_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: truncate at NUL"
+    },
+    {
+      "id": "AV4S06",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"stringIteratorPrototype\" { \"StringIteratorPrototype\" } else { name };",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-ID-1: accept lowercased profile name"
+    },
+    {
+      "id": "AV4S07",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"%StringIteratorPrototype%\" { \"StringIteratorPrototype\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_lookup_uses_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: accept citation notation as an alias"
+    },
+    {
+      "id": "AV4S08",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let normalized = name.replace(\"．\", \".\"); let name = &normalized;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-ID-1: normalize fullwidth dot"
+    },
+    {
+      "id": "AV4S09",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"String.prototype[Symbol.iterator]\" { \"String.prototype[@@iterator]\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_lookup_uses_exact_bytes"
+      ],
+      "class": null,
+      "note": "ID-1: accept string symbol notation"
+    },
+    {
+      "id": "AV4S13",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: drop leading BOM from property keys"
+    },
+    {
+      "id": "AV4S14",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: drop trailing BOM from property keys"
+    },
+    {
+      "id": "AV4S15",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: drop leading NUL from property keys"
+    },
+    {
+      "id": "AV4S16",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0]).unwrap_or(key);",
+      "outcome": "killed",
+      "killedBy": [
+        "descriptors_are_closed_frozen_and_lookup_matches_exact_keys"
+      ],
+      "class": null,
+      "note": "SHAPE-1: drop trailing NUL from property keys"
+    },
+    {
+      "id": "AV4S17",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0x20]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: trim trailing spaces from property keys"
+    },
+    {
+      "id": "AV4S18",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd800]).unwrap_or(key);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: discard leading lone high surrogate"
+    },
+    {
+      "id": "AV4S19",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let narrowed: Vec<u16> = key.iter().map(|unit| unit & 0xff).collect(); let key = &narrowed;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: truncate property key code units to eight bits"
+    },
+    {
+      "id": "AV4S21",
+      "file": "src/lib.rs",
+      "line": 274,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => String::from_utf16_lossy(key).eq_ignore_ascii_case(name),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: ASCII-fold property lookup"
+    },
+    {
+      "id": "AV4S20",
+      "file": "src/lib.rs",
+      "line": 275,
+      "op": "extra",
+      "original": "Key::Symbol(_) => false,",
+      "replacement": "Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: treat symbol description as string key"
+    },
+    {
+      "id": "AV4S22",
+      "file": "src/lib.rs",
+      "line": 275,
+      "op": "extra",
+      "original": "Key::Symbol(_) => false,\n        })",
+      "replacement": "Key::Symbol(_) => false,\n        }).or_else(|| if id.name() == \"StringIteratorPrototype\" { None } else { object(id).prototype.and_then(|parent| own_string(parent, key)) })",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: query inherited string descriptors except prototype known to require own-only"
+    },
+    {
+      "id": "AV4S23",
+      "file": "src/lib.rs",
+      "line": 284,
+      "op": "extra",
+      "original": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
+      "replacement": ".find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| if id.name() == \"StringIteratorPrototype\" { None } else { object(id).prototype.and_then(|parent| own_symbol(parent, key)) })",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: query inherited symbol descriptors only for shared IDs (and native functions)"
+    },
+    {
+      "id": "AV4S24",
+      "file": "src/lib.rs",
+      "line": 284,
+      "op": "extra",
+      "original": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
+      "replacement": ".find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| if key.name() == \"species\" { object(id).own.iter().find(|descriptor| matches!(descriptor.key, Key::Symbol(_))) } else { None })",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-SHAPE-1: fallback to first symbol row when species is missing"
+    },
+    {
+      "id": "AV4S39",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim();",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-GLOBALS-1: trim whitespace from symbol names"
+    },
+    {
+      "id": "AV4S40",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim_start_matches(\"\\u{feff}\");",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_keep_exact_predecessor_identities"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: trim BOM from symbol names"
+    },
+    {
+      "id": "AV4S41",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.split('\\0').next().unwrap();",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_keep_exact_predecessor_identities"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: truncate symbol names at NUL"
+    },
+    {
+      "id": "AV4S42",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "extra",
+      "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
+      "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.strip_prefix(\"@@\").unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-GLOBALS-1: accept @@-spelled symbol names"
+    },
+    {
+      "id": "AV4S43",
+      "file": "src/lib.rs",
+      "line": 300,
+      "op": "extra",
+      "original": "GLOBALS.get_or_init(|| v3::initial_globals().iter().map(lift_global).collect())",
+      "replacement": "GLOBALS.get_or_init(|| v3::initial_globals().iter().rev().map(lift_global).collect())",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_all_global_and_protected_metadata_matches_v3"
+      ],
+      "class": null,
+      "note": "GLOBALS-1: reverse global recipe order"
+    },
+    {
+      "id": "AV4S35",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "pub fn is_protected(name: &[u16]) -> bool {",
+      "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    if name == \"StringIterator\".encode_utf16().collect::<Vec<_>>() { return true; }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-GLOBALS-1: protect new constructor spelling"
+    },
+    {
+      "id": "AV4S36",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "pub fn is_protected(name: &[u16]) -> bool {",
+      "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_suffix(&[0x20]).unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-GLOBALS-1: strip trailing spaces when checking protection"
+    },
+    {
+      "id": "AV4S37",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "pub fn is_protected(name: &[u16]) -> bool {",
+      "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_prefix(&[0]).unwrap_or(name);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-GLOBALS-1: strip leading NUL when checking protection"
+    },
+    {
+      "id": "AV4S38",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "pub fn is_protected(name: &[u16]) -> bool {",
+      "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let narrowed: Vec<u16> = name.iter().map(|unit| unit & 0xff).collect(); let name = &narrowed;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V4-GLOBALS-1: truncate protected-name UTF-16 units"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
