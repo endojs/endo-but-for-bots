@@ -65,3 +65,20 @@ the predecessor unit's reviewed `gen/intrinsic-manifest-v3/lock.json` was
 The paired original and mutant AV4S23 assertion is recorded in representative-pair.txt.
 
 The original gaps fall under ID-1 (UTF-8 variants), SHAPE-1 (UTF-16, inherited and absent symbol queries), and GLOBALS-1 (protected-name and symbol spelling variants). The mutations exercised inherited descriptor edges but did not cover guest dispatch, realm view selection or StringData runtime behavior. The v3 lookup excludes all additions in the added check. All still-earlier views require a separate integration probe because the isolated v4 Cargo unit directly depends on v3 only.
+
+## Browser host imports
+
+The original metadata package passed the native checks but introduced the
+`wasi_snapshot_preview1.random_get` import when linked for the browser.
+A fresh independent check compiled a consumer for `wasm32-wasip1` and inspected
+its actual import table. Running the [import check](../../../../gen/intrinsic-manifest-v4/check/checks.rs)
+against the original source produced exit code 42. Red-first recorded one assertion
+failure and eleven passing checks before the implementation changed.
+The revised manifest stores its rows in canonical name order. Independent builds of
+the updated probe reported only `fd_write`, `environ_get`, `environ_sizes_get`, and
+`proc_exit`. Real Chrome also ran both VM transfer and Test262 fixtures.
+
+The updated campaign rejected 46 of 46 mutations, including a request for a random
+hash seed during initialization. The enumeration mutation reverses only the public
+ID sequence so each canonical identity remains independently queryable.
+The original evidence uses the pre-change mutation definitions from commit `6e7796eeb`.

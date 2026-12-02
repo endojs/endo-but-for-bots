@@ -52,7 +52,7 @@
     "id": "AV4S08",
     "file": "src/lib.rs",
     "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
-    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let normalized = name.replace(\"\uff0e\", \".\"); let name = &normalized;",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let normalized = name.replace(\"．\", \".\"); let name = &normalized;",
     "note": "ID-1: normalize fullwidth dot"
   },
   {
@@ -65,8 +65,8 @@
   {
     "id": "AV4S10",
     "file": "src/lib.rs",
-    "find": "ordered_ids.sort_unstable_by_key(|id| id.name());",
-    "replace": "ordered_ids.sort_unstable_by_key(|id| id.name()); ordered_ids.reverse();",
+    "find": "pub fn objects() -> &'static [Id] {\n    &manifest().ordered_ids\n}\n\n// req: INTRINSIC-V4-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    let ordered = objects();",
+    "replace": "pub fn objects() -> &'static [Id] {\n    static REVERSED: OnceLock<Vec<Id>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ordered_ids.iter().copied().rev().collect())\n}\n\n// req: INTRINSIC-V4-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    let ordered = &manifest().ordered_ids;",
     "note": "ID-1: reverse byte ordering"
   },
   {
@@ -306,5 +306,12 @@
     "find": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
     "replace": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
     "note": "GLOBALS-1: replace compartment global recipe with constructor"
+  },
+  {
+    "id": "V4HOST01",
+    "file": "src/lib.rs",
+    "find": "let (ordered_ids, objects) = objects.into_iter().unzip();",
+    "replace": "std::hint::black_box(std::collections::hash_map::RandomState::new()); let (ordered_ids, objects) = objects.into_iter().unzip();",
+    "note": "INTRINSIC-V4-HOST-1: requesting a random hash seed during initialization introduces a host dependency"
   }
 ]

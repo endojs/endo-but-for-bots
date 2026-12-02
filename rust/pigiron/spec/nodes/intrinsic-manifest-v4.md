@@ -132,6 +132,9 @@ pub fn is_protected(name: &[u16]) -> bool;
   Select the view before lookup, descriptor access or dispatch.
   Compare descriptor references to the same object as equal and hash them alike.
   Metadata queries invoke no guest code and require no VM or backing store.
+- **INTRINSIC-V4-HOST-1** — The browser embedding can initialize and query all intrinsic
+  metadata without supplying host entropy. Linking and using the manifest in a
+  `wasm32-wasip1` executable introduces no `wasi_snapshot_preview1.random_get` import.
 - **INTRINSIC-V4-GLOBALS-1** — Reuse v3's ordered global recipes, protected names
   and well-known symbol identities.
   Iterator instance creation and the String prototype link make all additions

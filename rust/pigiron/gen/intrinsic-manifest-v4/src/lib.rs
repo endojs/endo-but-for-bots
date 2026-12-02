@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use pigiron_intrinsic_manifest_v3 as v3;
@@ -168,9 +167,10 @@ fn native_function(prototype: Id, name: &'static str) -> Object {
     }
 }
 
+// req: INTRINSIC-V4-HOST-1
 struct Manifest {
     ordered_ids: Vec<Id>,
-    objects: HashMap<Id, Object>,
+    objects: Vec<Object>,
 }
 
 fn manifest() -> &'static Manifest {
@@ -190,7 +190,7 @@ fn manifest() -> &'static Manifest {
         let to_string_tag = v3::symbol("toStringTag").expect("v3 toStringTag symbol");
 
         // req: INTRINSIC-V4-CLOSED-1, INTRINSIC-V4-SHAPE-1
-        let mut objects: HashMap<_, _> = v3::objects()
+        let mut objects: Vec<_> = v3::objects()
             .iter()
             .map(|&id| {
                 let old = v3::object(id);
@@ -215,12 +215,12 @@ fn manifest() -> &'static Manifest {
             .collect();
 
         // req: INTRINSIC-V4-SHAPE-1, INTRINSIC-V4-GLOBALS-1
-        objects.insert(
+        objects.push((
             factory,
             native_function(function_prototype, "[Symbol.iterator]"),
-        );
+        ));
         // req: INTRINSIC-V4-SHAPE-1
-        objects.insert(
+        objects.push((
             iterator,
             Object {
                 prototype: Some(iterator_prototype),
@@ -232,13 +232,13 @@ fn manifest() -> &'static Manifest {
                     locked_data(Key::Symbol(to_string_tag), Value::String("String Iterator")),
                 ])),
             },
-        );
+        ));
         // req: INTRINSIC-V4-SHAPE-1
-        objects.insert(next, native_function(function_prototype, "next"));
+        objects.push((next, native_function(function_prototype, "next")));
 
-        // req: INTRINSIC-V4-ID-1
-        let mut ordered_ids: Vec<_> = objects.keys().copied().collect();
-        ordered_ids.sort_unstable_by_key(|id| id.name());
+        // req: INTRINSIC-V4-ID-1, INTRINSIC-V4-HOST-1
+        objects.sort_unstable_by_key(|(id, _)| id.name());
+        let (ordered_ids, objects) = objects.into_iter().unzip();
         Manifest {
             ordered_ids,
             objects,
@@ -260,9 +260,14 @@ pub fn intrinsic(name: &str) -> Option<Id> {
         .map(|index| ordered[index])
 }
 
-// req: INTRINSIC-V4-CLOSED-1
+// req: INTRINSIC-V4-CLOSED-1, INTRINSIC-V4-HOST-1
 pub fn object(id: Id) -> &'static Object {
-    &manifest().objects[&id]
+    let manifest = manifest();
+    let index = manifest
+        .ordered_ids
+        .binary_search_by_key(&id.name(), |candidate| candidate.name())
+        .expect("canonical v4 intrinsic ID");
+    &manifest.objects[index]
 }
 
 // req: INTRINSIC-V4-SHAPE-1, INTRINSIC-V4-CLOSED-1

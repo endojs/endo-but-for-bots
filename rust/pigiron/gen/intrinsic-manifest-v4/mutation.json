@@ -1,7 +1,7 @@
 {
-  "implHash": "61d916a4c65c35dfa2aedef472772262fceb51964041b9c69f3bea913ae77d52",
-  "checkHash": "34c9b8bfa7387f9d0ac0892ea5dbc0a1f370fb4c230dd27b7d176ea8e25f7d1a",
-  "baselineMs": 1729,
+  "implHash": "c6f6bece709688227a75fdde3c93342f3eda28a462075747d1d76f7b79616a43",
+  "checkHash": "d49e6c140a41122a635d1765272d95476df6d13fd759682e64a6ae2ec5a1e0c2",
+  "baselineMs": 2571,
   "operators": {
     "comparison": 1,
     "assignment": 0,
@@ -12,7 +12,7 @@
     {
       "id": "AV4S12",
       "file": "src/lib.rs",
-      "line": 38,
+      "line": 37,
       "op": "extra",
       "original": "Self(Identity::Shared(id))",
       "replacement": "Self(Identity::Shared(if id.name() == \"String\" { v3::intrinsic(\"Object\").unwrap() } else { id }))",
@@ -28,7 +28,7 @@
     {
       "id": "AV4S11",
       "file": "src/lib.rs",
-      "line": 43,
+      "line": 42,
       "op": "extra",
       "original": "Identity::Shared(id) => Some(id),\n            _ => None,",
       "replacement": "Identity::Shared(id) => Some(id),\n            _ => v3::intrinsic(\"String.prototype\"),",
@@ -42,7 +42,7 @@
     {
       "id": "AV4S33",
       "file": "src/lib.rs",
-      "line": 103,
+      "line": 102,
       "op": "extra",
       "original": "v3::Value::Object(id) => Value::Object(Id::from_v3(id)),",
       "replacement": "v3::Value::Object(_) => Value::Undefined,",
@@ -58,7 +58,7 @@
     {
       "id": "AV4S31",
       "file": "src/lib.rs",
-      "line": 116,
+      "line": 115,
       "op": "extra",
       "original": "get: get.map(Id::from_v3),",
       "replacement": "get: set.map(Id::from_v3),",
@@ -72,7 +72,7 @@
     {
       "id": "AV4S32",
       "file": "src/lib.rs",
-      "line": 121,
+      "line": 120,
       "op": "extra",
       "original": "key: descriptor.key,",
       "replacement": "key: if matches!(descriptor.key, Key::Symbol(_)) { Key::String(\"symbol\") } else { descriptor.key },",
@@ -87,7 +87,7 @@
     {
       "id": "AV4S44",
       "file": "src/lib.rs",
-      "line": 132,
+      "line": 131,
       "op": "extra",
       "original": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
       "replacement": "v3::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
@@ -101,7 +101,7 @@
     {
       "id": "AV4S28",
       "file": "src/lib.rs",
-      "line": 162,
+      "line": 161,
       "op": "extra",
       "original": "construct: Dispatch::Absent,\n        extensible: false,",
       "replacement": "construct: Dispatch::Native,\n        extensible: false,",
@@ -113,7 +113,7 @@
       "note": "SHAPE-1: native methods constructible"
     },
     {
-      "id": "89c1c9bd12962018",
+      "id": "0b51161c612c1c06",
       "file": "src/lib.rs",
       "line": 198,
       "op": "comparison",
@@ -215,19 +215,29 @@
       "note": "SHAPE-1: omit the space in the brand tag"
     },
     {
-      "id": "AV4S10",
+      "id": "V4HOST01",
       "file": "src/lib.rs",
       "line": 241,
       "op": "extra",
-      "original": "ordered_ids.sort_unstable_by_key(|id| id.name());",
-      "replacement": "ordered_ids.sort_unstable_by_key(|id| id.name()); ordered_ids.reverse();",
+      "original": "let (ordered_ids, objects) = objects.into_iter().unzip();",
+      "replacement": "std::hint::black_box(std::collections::hash_map::RandomState::new()); let (ordered_ids, objects) = objects.into_iter().unzip();",
       "outcome": "killed",
       "killedBy": [
-        "adv-exact-metadata-queries::intrinsic_metadata_rejects_noncanonical_utf8_names",
-        "enumerates_exact_added_and_shared_identities",
-        "exact_delta_preserves_every_shared_object_row",
-        "string_factory_and_iterator_have_exact_locked_shape",
-        "descriptors_are_closed_frozen_and_lookup_matches_exact_keys"
+        "wasm_metadata_consumer_has_no_wasi_random_get_import"
+      ],
+      "class": null,
+      "note": "INTRINSIC-V4-HOST-1: requesting a random hash seed during initialization introduces a host dependency"
+    },
+    {
+      "id": "AV4S10",
+      "file": "src/lib.rs",
+      "line": 250,
+      "op": "extra",
+      "original": "pub fn objects() -> &'static [Id] {\n    &manifest().ordered_ids\n}\n\n// req: INTRINSIC-V4-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    let ordered = objects();",
+      "replacement": "pub fn objects() -> &'static [Id] {\n    static REVERSED: OnceLock<Vec<Id>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ordered_ids.iter().copied().rev().collect())\n}\n\n// req: INTRINSIC-V4-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    let ordered = &manifest().ordered_ids;",
+      "outcome": "killed",
+      "killedBy": [
+        "enumerates_exact_added_and_shared_identities"
       ],
       "class": null,
       "note": "ID-1: reverse byte ordering"
@@ -362,7 +372,7 @@
     {
       "id": "AV4S13",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);",
@@ -376,7 +386,7 @@
     {
       "id": "AV4S14",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
@@ -390,7 +400,7 @@
     {
       "id": "AV4S15",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0]).unwrap_or(key);",
@@ -404,7 +414,7 @@
     {
       "id": "AV4S16",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0]).unwrap_or(key);",
@@ -419,7 +429,7 @@
     {
       "id": "AV4S17",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0x20]).unwrap_or(key);",
@@ -433,7 +443,7 @@
     {
       "id": "AV4S18",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd800]).unwrap_or(key);",
@@ -447,7 +457,7 @@
     {
       "id": "AV4S19",
       "file": "src/lib.rs",
-      "line": 269,
+      "line": 274,
       "op": "extra",
       "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
       "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let narrowed: Vec<u16> = key.iter().map(|unit| unit & 0xff).collect(); let key = &narrowed;",
@@ -461,7 +471,7 @@
     {
       "id": "AV4S21",
       "file": "src/lib.rs",
-      "line": 274,
+      "line": 279,
       "op": "extra",
       "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
       "replacement": "Key::String(name) => String::from_utf16_lossy(key).eq_ignore_ascii_case(name),",
@@ -475,7 +485,7 @@
     {
       "id": "AV4S20",
       "file": "src/lib.rs",
-      "line": 275,
+      "line": 280,
       "op": "extra",
       "original": "Key::Symbol(_) => false,",
       "replacement": "Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
@@ -489,7 +499,7 @@
     {
       "id": "AV4S22",
       "file": "src/lib.rs",
-      "line": 275,
+      "line": 280,
       "op": "extra",
       "original": "Key::Symbol(_) => false,\n        })",
       "replacement": "Key::Symbol(_) => false,\n        }).or_else(|| if id.name() == \"StringIteratorPrototype\" { None } else { object(id).prototype.and_then(|parent| own_string(parent, key)) })",
@@ -503,7 +513,7 @@
     {
       "id": "AV4S23",
       "file": "src/lib.rs",
-      "line": 284,
+      "line": 289,
       "op": "extra",
       "original": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
       "replacement": ".find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| if id.name() == \"StringIteratorPrototype\" { None } else { object(id).prototype.and_then(|parent| own_symbol(parent, key)) })",
@@ -517,7 +527,7 @@
     {
       "id": "AV4S24",
       "file": "src/lib.rs",
-      "line": 284,
+      "line": 289,
       "op": "extra",
       "original": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
       "replacement": ".find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| if key.name() == \"species\" { object(id).own.iter().find(|descriptor| matches!(descriptor.key, Key::Symbol(_))) } else { None })",
@@ -531,7 +541,7 @@
     {
       "id": "AV4S39",
       "file": "src/lib.rs",
-      "line": 293,
+      "line": 298,
       "op": "extra",
       "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
       "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim();",
@@ -545,7 +555,7 @@
     {
       "id": "AV4S40",
       "file": "src/lib.rs",
-      "line": 293,
+      "line": 298,
       "op": "extra",
       "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
       "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.trim_start_matches(\"\\u{feff}\");",
@@ -559,7 +569,7 @@
     {
       "id": "AV4S41",
       "file": "src/lib.rs",
-      "line": 293,
+      "line": 298,
       "op": "extra",
       "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
       "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.split('\\0').next().unwrap();",
@@ -573,7 +583,7 @@
     {
       "id": "AV4S42",
       "file": "src/lib.rs",
-      "line": 293,
+      "line": 298,
       "op": "extra",
       "original": "pub fn symbol(name: &str) -> Option<SymbolId> {",
       "replacement": "pub fn symbol(name: &str) -> Option<SymbolId> {\n    let name = name.strip_prefix(\"@@\").unwrap_or(name);",
@@ -587,7 +597,7 @@
     {
       "id": "AV4S43",
       "file": "src/lib.rs",
-      "line": 300,
+      "line": 305,
       "op": "extra",
       "original": "GLOBALS.get_or_init(|| v3::initial_globals().iter().map(lift_global).collect())",
       "replacement": "GLOBALS.get_or_init(|| v3::initial_globals().iter().rev().map(lift_global).collect())",
@@ -601,7 +611,7 @@
     {
       "id": "AV4S35",
       "file": "src/lib.rs",
-      "line": 304,
+      "line": 309,
       "op": "extra",
       "original": "pub fn is_protected(name: &[u16]) -> bool {",
       "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    if name == \"StringIterator\".encode_utf16().collect::<Vec<_>>() { return true; }",
@@ -615,7 +625,7 @@
     {
       "id": "AV4S36",
       "file": "src/lib.rs",
-      "line": 304,
+      "line": 309,
       "op": "extra",
       "original": "pub fn is_protected(name: &[u16]) -> bool {",
       "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_suffix(&[0x20]).unwrap_or(name);",
@@ -629,7 +639,7 @@
     {
       "id": "AV4S37",
       "file": "src/lib.rs",
-      "line": 304,
+      "line": 309,
       "op": "extra",
       "original": "pub fn is_protected(name: &[u16]) -> bool {",
       "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_prefix(&[0]).unwrap_or(name);",
@@ -643,7 +653,7 @@
     {
       "id": "AV4S38",
       "file": "src/lib.rs",
-      "line": 304,
+      "line": 309,
       "op": "extra",
       "original": "pub fn is_protected(name: &[u16]) -> bool {",
       "replacement": "pub fn is_protected(name: &[u16]) -> bool {\n    let narrowed: Vec<u16> = name.iter().map(|unit| unit & 0xff).collect(); let name = &narrowed;",
@@ -656,5 +666,57 @@
     }
   ],
   "retained": [],
-  "changed": null
+  "changed": {
+    "ref": "6e7796eeb",
+    "commit": "6e7796eeb3f4768ecadf9a26142fbf12f3c44209",
+    "ids": [],
+    "lines": {
+      "src/lib.rs": [
+        [
+          170,
+          170
+        ],
+        [
+          173,
+          173
+        ],
+        [
+          193,
+          193
+        ],
+        [
+          218,
+          218
+        ],
+        [
+          221,
+          221
+        ],
+        [
+          223,
+          223
+        ],
+        [
+          235,
+          235
+        ],
+        [
+          237,
+          237
+        ],
+        [
+          239,
+          241
+        ],
+        [
+          263,
+          263
+        ],
+        [
+          265,
+          270
+        ]
+      ]
+    }
+  }
 }

@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeSet, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
+    process::Command,
 };
 
 use pigiron_intrinsic_manifest_v3 as v3;
@@ -25,6 +26,93 @@ fn verdict(satisfied: bool) -> Result<(), &'static str> {
 
 fn units(value: &str) -> Vec<u16> {
     value.encode_utf16().collect()
+}
+
+// check: INTRINSIC-V4-HOST-1
+#[test]
+fn wasm_metadata_consumer_has_no_wasi_random_get_import() -> Result<(), &'static str> {
+    const CONSUMER: &str = r#"
+use pigiron_intrinsic_manifest_v4 as manifest;
+use std::hint::black_box;
+
+fn main() {
+    let name = black_box("String.prototype");
+    let id = manifest::intrinsic(name).unwrap();
+    let key = black_box([108, 101, 110, 103, 116, 104]); // length
+    let symbol = manifest::symbol(black_box("iterator")).unwrap();
+    black_box(manifest::objects());
+    black_box(manifest::object(id));
+    black_box(manifest::own_string(id, &key));
+    black_box(manifest::own_symbol(id, symbol));
+    black_box(manifest::symbols());
+    black_box(manifest::initial_globals());
+    black_box(manifest::is_protected(&key));
+}
+"#;
+    const INSPECT_IMPORTS: &str = r#"
+const { spawnSync } = require('node:child_process');
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const [cargo, manifestDir, source] = process.argv.slice(1);
+const work = mkdtempSync(join(tmpdir(), 'pigiron-metadata-wasm-'));
+try {
+  writeFileSync(join(work, 'main.rs'), source);
+  // A standalone workspace and a private target directory avoid nested Cargo locks.
+  writeFileSync(join(work, 'Cargo.toml'), [
+    '[workspace]',
+    '[package]',
+    'name = "metadata-probe"',
+    'version = "0.0.0"',
+    'edition = "2024"',
+    '[[bin]]',
+    'name = "metadata-probe"',
+    'path = "main.rs"',
+    '[dependencies]',
+    'pigiron-intrinsic-manifest-v4 = { path = ' + JSON.stringify(manifestDir) + ' }',
+  ].join('\n'));
+  const targetDir = join(work, 'target');
+  const env = { ...process.env };
+  delete env.CARGO_MAKEFLAGS;
+  delete env.MAKEFLAGS;
+  delete env.MFLAGS;
+  const built = spawnSync(cargo, [
+    'build', '--offline', '--release', '--target', 'wasm32-wasip1',
+    '--target-dir', targetDir,
+  ], { cwd: work, env, timeout: 120_000, stdio: 'inherit' });
+  if (built.error || built.status !== 0) {
+    throw built.error ?? new Error('building the wasm32-wasip1 metadata consumer failed');
+  }
+  const wasm = readFileSync(join(targetDir, 'wasm32-wasip1', 'release', 'metadata-probe.wasm'));
+  const imports = WebAssembly.Module.imports(new WebAssembly.Module(wasm));
+  if (imports.some(({ module, name }) =>
+    module === 'wasi_snapshot_preview1' && name === 'random_get')) {
+    console.error('metadata consumer imports wasi_snapshot_preview1.random_get');
+    process.exitCode = 42;
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+"#;
+    let mut inspect = Command::new("node");
+    inspect.args([
+        "-e",
+        INSPECT_IMPORTS,
+        env!("CARGO"),
+        env!("CARGO_MANIFEST_DIR"),
+        CONSUMER,
+    ]);
+    if let Some(toolchain) = option_env!("RUSTUP_TOOLCHAIN") {
+        inspect.env("RUSTUP_TOOLCHAIN", toolchain);
+    }
+    let status = inspect
+        .status()
+        .map_err(|_| "could not start WebAssembly import inspector")?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(42) => Err("specgraph assertion"),
+        _ => Err("WebAssembly import inspection failed"),
+    }
 }
 
 fn data(key: Key, value: Value) -> OwnProperty {
