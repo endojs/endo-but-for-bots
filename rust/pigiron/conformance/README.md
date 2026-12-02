@@ -250,6 +250,66 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 15 object rest and spread
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 221 | 20,479 | 17,664 | 120.42 s | 1 |
+| `object-rest-spread-development` | 126 | 1 | 41 | 84 | 5.29 s | 1 |
+
+Of the 103,719 rows compared with profile 14, 54 strict scripts now compile and reach
+the unchanged harness failure, and one strict parse negative now passes.
+The 54 newly compiled scripts include 42 object-spread companions, six dedicated
+`__proto__` cases, and six built-in or staging cases.
+Source-only native probes reproduced each transition.
+The unmodified `assert.js` completed and `sta.js` threw TypeError before the test body
+in all 54 cases and in all 84 shard harness failures.
+The 41 remaining shard cases stop in source compilation, including the six object-rest
+assignment-cover parse negatives.
+All attempted shard rows match their full profile 15 rows.
+
+The new pass is `test/language/expressions/object/__proto__-duplicate.js#strict`.
+The native compiler certified `DuplicateProtoSetter` at bytes 657–668 on the second
+quoted key after inserting the normal strict directive.
+The adapter reported a parse-phase SyntaxError with zero harness scripts evaluated.
+A separate compiler probe kept the corresponding assignment cover unsupported.
+All 221 full passes are parse negatives, and the native release conformance gate
+remains unsatisfied.
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-object-rest-native-final.q9NMF9` captures the
+working tree based on `24d44e9403bcabc4a553ee7ae69bd4260e367716`, the input hash
+manifest, the read-only native executable, both reports, and the exact changed rows.
+Both runs used selector SHA-256
+`100e4a0ba592a3f34d7ea6d58ee643fc84e085b3011e8a42c795fdbf536dd559`
+and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `f939b8a8a5b4f35404f6e2ea72e68493f129778aa230114079e1ab270f381bb4` |
+| `source.sha256` | `13240b5081e9eaac8aceec11a1e3bb57c352c20f39cead9533a46d958a64e883` |
+| `native` | `9035269f512f5e002d12e14813796da69131407e072d01a40ffa878fe4de31dd` |
+| `full-native.json` | `a76a8a21065e258bbbfe6ad8f2c6f96a582353019c6849aa0af2e058b0f48e38` |
+| `shard-native.json` | `de8a2caf3c1fbeac292c8902707d43cdc028db8a583777dc8d9e6c05cdc270bb` |
+| `profile14-to-15.json` | `b4b0cee32b61328161d72cfbe9274fec15b7b2aad8984e877406972c8a45fa83` |
+
+From the extracted source archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked
+run=$(mktemp -d /tmp/pigiron-profile15-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 15 \
+  --report "$run/full-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 15 \
+  --shard object-rest-spread-development --report "$run/shard-native.json"
+```
+
 ### Profile 14 iterable spread
 
 | Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |

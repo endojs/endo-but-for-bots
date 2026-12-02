@@ -485,7 +485,7 @@ const fileHash = async path => {
 };
 
 const main = async () => {
-  const scriptProfiles = ['8', '9', '10', '11', '12', '13', '14'];
+  const scriptProfiles = ['8', '9', '10', '11', '12', '13', '14', '15'];
   const { values } = parseArgs({
     options: {
       corpus: { type: 'string' },
