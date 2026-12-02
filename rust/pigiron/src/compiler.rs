@@ -194,6 +194,8 @@ pub enum CompileError {
     BitwiseSyntax,
     /// A syntax error proved by the recognized binding or formal grammar.
     BindingSyntax,
+    /// A grammar or declaration conflict proved in a recognized switch CaseBlock.
+    SwitchSyntax,
     /// A strict early error in a recognized production and its half-open source byte span.
     ForInSyntax {
         rule: ForInError,

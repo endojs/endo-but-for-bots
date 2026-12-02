@@ -35,6 +35,17 @@ conflict. A function declaration directly in a strict Block or switch is lexical
 statement list. Reject strict single-statement declaration placements that require Annex B.
 Destructured declarations and iterable loop heads require separate admission.
 
+The strict admission boundary reports a second default, duplicate case-block lexical names,
+and an overlap between case-block lexical and var-declared names as proved syntax errors.
+The case block shares lexical declarations across all clauses, including unreachable clauses.
+A nested block has its own lexical declarations, while its var declarations contribute to the
+case block unless they are inside a nested function.
+Repeated var declarations in the case block are legal.
+The Test262 adapter reports these proved errors as parse-phase `SyntaxError` before it
+evaluates any harness script.
+Unrelated errors within a selector or clause keep their own classification.
+[ECMAScript 2025 §14.12](https://262.ecma-international.org/16.0/#sec-switch-statement)
+
 Instantiate all bindings before evaluating a statement list. Direct Script/function-body
 functions with the same name select the last declaration. Among selected functions preserve
 the order of their last occurrences in source. For the remaining var names preserve first

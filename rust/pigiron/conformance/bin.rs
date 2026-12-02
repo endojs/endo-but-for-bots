@@ -38,6 +38,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
         ProgramError::Compile(
             CompileError::ArrowSyntax
             | CompileError::BindingSyntax
+            | CompileError::SwitchSyntax
             | CompileError::CoalescingSyntax
             | CompileError::BitwiseSyntax
             | CompileError::ExponentiationSyntax
@@ -410,6 +411,68 @@ mod tests {
             run(&request),
             Err(
                 json!({"status":"throw", "phase":"parse", "type":"SyntaxError", "harnessEvaluated":0})
+            )
+        );
+    }
+
+    #[test]
+    fn switch_case_block_early_errors_precede_harness() {
+        for source in [
+            "switch (0) { default: break; default: }",
+            "switch (0) { case 0: let x; break; default: const x = 1; }",
+            "switch (0) { case 0: let x; break; default: { var x; } }",
+        ] {
+            let request = json!({
+                "scriptProfile": 22,
+                "negativePhase": "parse",
+                "harness": ["throw 42;"],
+                "source": source,
+            });
+            assert_eq!(
+                run(&request),
+                Err(
+                    json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0})
+                ),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn switch_case_blocks_keep_separate_nested_scopes_and_runtime_errors() {
+        let source = "
+            let seen = 0;
+            switch (1) {
+                case 1:
+                    let x = 3;
+                    function inner() { var x = 4; return x; }
+                    { let x = 5; seen += x; }
+                    seen += x + inner();
+                    var y = 1;
+                default:
+                    var y;
+                    seen += y;
+            }
+            if (seen !== 13) throw 42;
+        ";
+        for profile in [8, 22] {
+            let request =
+                json!({"scriptProfile":profile,"harness":["let control = 1;"],"source":source});
+            assert_eq!(
+                run(&request),
+                Ok(json!({"status":"normal","harnessEvaluated":1,"asyncComplete":false}))
+            );
+        }
+
+        let request = json!({
+            "scriptProfile":22,
+            "harness":["let x = 1;"],
+            "source":"switch (x) { case x: break; default: let x; }"
+        });
+        assert_eq!(
+            run(&request),
+            Ok(
+                json!({"status":"throw","phase":"runtime","type":"ReferenceError","harnessEvaluated":1})
             )
         );
     }

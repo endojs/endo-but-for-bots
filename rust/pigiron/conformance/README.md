@@ -261,6 +261,29 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Strict switch early errors
+
+The native profile 22 adapter reports a second default clause and proved case-block
+declaration conflicts as parse-phase SyntaxError before harness execution.
+Within `test/language/statements/switch/`, the pinned strict examples include
+`S12.11_A2_T1.js`, `syntax/redeclaration/let-name-redeclaration-attempt-with-let.js`,
+and `syntax/redeclaration/var-name-redeclaration-attempt-with-let.js`.
+All three report `harnessEvaluated: 0`.
+
+The full native run used the same corpus, selector, profile 22 and 38,364 attempted variants
+as the bitwise baseline below.
+Exactly 25 strict switch parse negatives moved from unimplemented to passed,
+including one duplicate default and 24 declaration conflicts.
+The new run recorded 380 passes, 18,110 unimplemented cases and 19,874 harness errors.
+All other case rows matched the baseline.
+
+The official positive control `S12.11_A1_T1.js#strict` still stops in the original
+`sta.js` with TypeError after `assert.js`.
+A separate body diagnostic supplies the unchanged `assert.js` and the exact
+`Test262Error` constructor extracted from the pinned `sta.js`.
+The original switch body completes normally in that diagnostic on both adapters.
+The official positive outcome remains a harness error.
+
 ### Profile 22 Number bitwise operators
 
 | Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |

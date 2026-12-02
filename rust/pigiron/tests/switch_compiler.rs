@@ -1,21 +1,48 @@
 use pigiron::{
-    compiler::{compile_script, CompileError},
+    compiler::{compile_script, compile_script_for_profile, CompileError, ScriptProfile},
     program_wire::{compile_artifact, load_artifact},
 };
 
 #[test]
-fn switch_static_errors_include_all_clauses_and_respect_function_boundaries() {
+fn switch_case_block_errors_are_proved_by_the_compiler() {
     for source in [
         "switch (0) { default: break; default: }",
         "switch (0) { case 0: let x; break; case 1: const x = 1; }",
         "switch (0) { case 0: function f() {} case 1: let f; }",
         "switch (0) { case 0: let f; case 1: function f() {} }",
         "switch (0) { case 0: function f() {} case 1: function f() {} }",
+    ] {
+        for profile in [ScriptProfile::Core, ScriptProfile::Bitwise] {
+            assert_eq!(
+                compile_script_for_profile(source, profile),
+                Err(CompileError::SwitchSyntax),
+                "{profile:?}: {source}"
+            );
+        }
+    }
+
+    for source in [
+        "switch (0) { case 0: let x; break; default: { var x; } }",
+        "switch (0) { case 0: var f; default: function f() {} }",
+        "switch (0) { case 0: let [x] = []; default: const {x} = {}; }",
+    ] {
+        assert_eq!(
+            compile_script_for_profile(source, ScriptProfile::Bitwise),
+            Err(CompileError::SwitchSyntax),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn other_errors_keep_their_classification_inside_switch() {
+    for source in [
         "switch (0) { case 0: break; function f() { break; } }",
         "switch (0) { default: continue; }",
         "switch (0) { default: break missing; }",
         "switch (0) { case : }",
         "switch (0) { 1; }",
+        "switch (0) { default: { let x; let x; } }",
         "break;",
     ] {
         assert_eq!(
@@ -24,6 +51,12 @@ fn switch_static_errors_include_all_clauses_and_respect_function_boundaries() {
             "{source}"
         );
     }
+    let source = "switch (0) { case 0: class C {} default: let C; }";
+    assert_eq!(
+        compile_script_for_profile(source, ScriptProfile::Bitwise),
+        Err(CompileError::Unsupported),
+        "{source}"
+    );
 }
 
 #[test]

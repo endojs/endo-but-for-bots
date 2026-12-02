@@ -10,7 +10,7 @@ use super::{
     Binary, Binding, BindingMode,
     CompileError::{
         self, ArrowSyntax, BindingSyntax, BitwiseSyntax, CoalescingSyntax, ExponentiationSyntax,
-        ObjectMethodSyntax, SourceLimit, Syntax, Unsupported,
+        ObjectMethodSyntax, SourceLimit, SwitchSyntax, Syntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
@@ -415,7 +415,7 @@ impl Parser {
                 return Err(Syntax);
             }
         }
-        self.check_var_conflicts(&declarations, var_start)?;
+        self.check_var_conflicts(&declarations, var_start, Syntax)?;
         self.set_scope_bindings(enter_at, declarations.bindings);
         if self.profile.has_bindings() && matches!(scope, Scope::Script | Scope::Function(..)) {
             let mut seen = declarations.functions;
@@ -458,6 +458,7 @@ impl Parser {
                     | FunctionKind::NonSimpleMethod(_)
             )
         );
+        let duplicate_name_error = if in_clause { SwitchSyntax } else { Syntax };
         let mut reachable = true;
         while !(matches!(self.token(), Token::End)
             || self.is("}")
@@ -466,7 +467,11 @@ impl Parser {
             let start = self.ops.len();
             let first_token = self.offset;
             let falls_through = if self.is("let") || self.is("const") {
-                self.declarations(&mut declarations.bindings, &mut declarations.lexicals)?;
+                self.declarations(
+                    &mut declarations.bindings,
+                    &mut declarations.lexicals,
+                    duplicate_name_error.clone(),
+                )?;
                 self.semicolon()?;
                 true
             } else if self.is("function") || self.profile.has_async() && self.async_function() {
@@ -477,7 +482,7 @@ impl Parser {
                 }
                 let name = self.binding_name()?;
                 if declarations.lexicals.contains(&name) {
-                    return Err(Syntax);
+                    return Err(duplicate_name_error);
                 }
                 let body_function = self.profile.has_bindings()
                     && matches!(scope, Scope::Script | Scope::Function(..));
@@ -487,7 +492,7 @@ impl Parser {
                             scope,
                             Scope::Block | Scope::Catch(_) | Scope::PatternCatch(_)
                         ) {
-                            Syntax
+                            duplicate_name_error
                         } else {
                             Unsupported
                         },
@@ -548,13 +553,18 @@ impl Parser {
         Ok(reachable)
     }
 
-    fn check_var_conflicts(&self, declarations: &ListDeclarations, start: usize) -> Parsed<()> {
+    fn check_var_conflicts(
+        &self,
+        declarations: &ListDeclarations,
+        start: usize,
+        error: CompileError,
+    ) -> Parsed<()> {
         if self.vars[start..].iter().any(|name| {
             declarations.lexicals.contains(name)
                 || (declarations.functions.contains(name)
                     && !declarations.body_functions.contains_key(name))
         }) {
-            return Err(Syntax);
+            return Err(error);
         }
         Ok(())
     }
@@ -872,15 +882,15 @@ impl Parser {
             });
         }
         if !declarations.lexicals.is_disjoint(&declarations.functions) {
-            return Err(Syntax);
+            return Err(SwitchSyntax);
         }
-        self.check_var_conflicts(&declarations, var_start)?;
+        self.check_var_conflicts(&declarations, var_start, SwitchSyntax)?;
         self.ops = enclosing_ops;
         self.break_depth = enclosing_break_depth;
         self.protected.break_to = enclosing_break_to;
 
         let plan = plan_switch(&tags).map_err(|error| match error {
-            PlanError::DuplicateDefault { .. } => Syntax,
+            PlanError::DuplicateDefault { .. } => SwitchSyntax,
             PlanError::Capacity => SourceLimit,
         })?;
         let exit_step = plan.steps().len() - 1;
@@ -1029,7 +1039,7 @@ impl Parser {
             }
             if lexical {
                 let enter_at = self.enter_scope(Vec::new());
-                self.declarations(&mut bindings, &mut lexical_names)?;
+                self.declarations(&mut bindings, &mut lexical_names, Syntax)?;
                 self.set_scope_bindings(enter_at, bindings.clone());
             } else if !self.is(";") {
                 if self.is("var") {
@@ -1725,6 +1735,7 @@ impl Parser {
         &mut self,
         bindings: &mut Vec<Binding>,
         names: &mut BTreeSet<String>,
+        duplicate_name_error: CompileError,
     ) -> Parsed<()> {
         let mutable = self.eat("let");
         if !mutable {
@@ -1735,7 +1746,7 @@ impl Parser {
                 let pattern = self.binding_pattern()?;
                 for name in pattern.bound_names() {
                     if !names.insert(name.clone()) {
-                        return Err(Syntax);
+                        return Err(duplicate_name_error);
                     }
                     bindings.push(Binding { name, mutable });
                 }
@@ -1747,7 +1758,7 @@ impl Parser {
             }
             let name = self.binding_name()?;
             if !names.insert(name.clone()) {
-                return Err(Syntax);
+                return Err(duplicate_name_error);
             }
             if self.eat("=") {
                 let initializer = self.expression(2)?;

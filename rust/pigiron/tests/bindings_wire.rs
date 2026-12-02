@@ -56,7 +56,6 @@ fn declarations_and_targets_are_checked_even_after_an_abrupt_statement() {
         "{ let v; if (false) { var v; } }",
         "function f(x) { return; let x; }",
         "function f() { return; let x; switch (0) { case 0: var x; } }",
-        "switch (1) { case 0: function f() {} default: var f; }",
         "for (let v; ; ) { var v; }",
         "try {} catch (e) { let e; }",
         "if (false) function f() {}",
@@ -72,6 +71,13 @@ fn declarations_and_targets_are_checked_even_after_an_abrupt_statement() {
             "{source}"
         );
     }
+    assert!(matches!(
+        compile_artifact_for_profile(
+            "switch (1) { case 0: function f() {} default: var f; }",
+            PROFILE
+        ),
+        Err(ProgramError::Compile(CompileError::SwitchSyntax))
+    ));
     for source in [
         "{ f(); function f() {} }",
         "try {} catch (e) { var e; } finally { var v; }",
