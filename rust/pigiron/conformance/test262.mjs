@@ -22,6 +22,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  * @property {string} outcome
  * @property {string} [reason]
  * @property {string} [detail]
+ * @property {string} [applicabilityDetail]
  * @property {unknown} [reply]
  */
 /**
@@ -40,6 +41,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  * @property {Record<string, string[]>} excludedPrefixes
  * @property {Record<string, string[]>} excludedFeatures
  * @property {Record<string, {variant: string, reason: string, detail: string}>} caseExclusions
+ * @property {Record<string, {outcome: 'unexecuted' | 'excluded' | 'unclassified', reason: string, detail: string}>} hostCapabilityReviews
  * @property {Record<string, string[]>} shards
  */
 
@@ -204,10 +206,20 @@ const classify = (path, variant, metadata, proposed) => {
     return { outcome: 'unclassified', reason: 'locale-or-determinism-review' };
   }
   if (/\$262\s*(?:\[|\.(?!\s*global\b))/u.test(body)) {
-    return {
-      outcome: 'unclassified',
-      reason: 'test262-host-capability-review',
-    };
+    const review = profile.hostCapabilityReviews[`${path}#${variant}`];
+    if (review?.outcome === 'unexecuted') {
+      return {
+        outcome: review.outcome,
+        reason: review.reason,
+        applicabilityDetail: review.detail,
+      };
+    }
+    return (
+      review ?? {
+        outcome: 'unclassified',
+        reason: 'test262-host-capability-review',
+      }
+    );
   }
   if (/\b(?:eval|Function)\s*\(/u.test(body)) {
     return {

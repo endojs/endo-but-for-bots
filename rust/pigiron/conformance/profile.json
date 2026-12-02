@@ -100,6 +100,443 @@
       "detail": "Checks that Array.prototype.push.length remains configurable, contrary to the locked primordial descriptor."
     }
   },
+  "hostCapabilityReviews": {
+    "test/annexB/language/eval-code/direct/script-decl-lex-no-collision.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Invokes direct eval to create an Annex B block function and expects a subsequent lexical declaration to succeed."
+    },
+    "test/built-ins/Proxy/revocable/tco-fn-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Invokes a revoked proxy from a strict tail call and checks for the called function’s foreign Realm TypeError."
+    },
+    "test/built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/detached-buffer-throws-realm.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Defines numeric-index descriptors on a detached BigInt typed array from another global and checks that Object.defineProperty throws TypeError. A distinct error identity is unnecessary."
+    },
+    "test/built-ins/TypedArrayConstructors/internals/DefineOwnProperty/detached-buffer-throws-realm.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Defines numeric-index descriptors on a detached typed array from another global and checks that Object.defineProperty throws TypeError. A distinct error identity is unnecessary."
+    },
+    "test/harness/assert-throws-same-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Checks that assert.throws rejects a foreign TypeError constructor with the same name as the expected constructor."
+    },
+    "test/harness/asyncHelpers-throwsAsync-same-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Checks that assert.throwsAsync rejects a foreign TypeError constructor with the same name as the expected constructor."
+    },
+    "test/harness/detachArrayBuffer-host-detachArrayBuffer.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "test-local-host-mock",
+      "detail": "Defines its own $262.detachArrayBuffer and checks that the helper calls it and propagates the sentinel error."
+    },
+    "test/language/global-code/script-decl-func-dups.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Loads a second Script with duplicate function declarations and checks that the final declaration supplies the binding."
+    },
+    "test/language/global-code/script-decl-func-err-non-configurable.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Uses additional Scripts to test rejection of global functions colliding with restricted data and accessor descriptors. Earlier declarations in the rejected Scripts must not install bindings."
+    },
+    "test/language/global-code/script-decl-func-err-non-extensible.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks that a new global function declaration on a nonextensible global throws before the body sets its execution flag."
+    },
+    "test/language/global-code/script-decl-func.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks the property descriptors of new global functions and replacements of configurable or writable enumerable globals across Scripts."
+    },
+    "test/language/global-code/script-decl-lex-lex.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks that an existing global lexical declaration prevents later let, const and class declarations before any bindings are installed."
+    },
+    "test/language/global-code/script-decl-lex-restricted-global.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks that a lexical declaration may shadow a configurable global property and that a nonconfigurable property causes instantiation to fail."
+    },
+    "test/language/global-code/script-decl-lex-var-declared-via-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval creates var and function bindings whose interaction with later global lexical declarations is the oracle."
+    },
+    "test/language/global-code/script-decl-lex-var.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks that existing global var and function declarations prevent later lexical declarations and that failed instantiation installs no earlier bindings."
+    },
+    "test/language/global-code/script-decl-lex.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks that let, const and class bindings can be installed on a nonextensible global environment without installing object properties."
+    },
+    "test/language/global-code/script-decl-var-collision.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks repeated global var and function declarations and the rejection of declarations colliding with global let, const or class bindings."
+    },
+    "test/language/global-code/script-decl-var-err.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks that a new global var declaration on a nonextensible global throws before the Script body sets its execution flag."
+    },
+    "test/language/global-code/script-decl-var.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "multi-script-fixture",
+      "detail": "Checks global var property descriptors and redeclarations of existing properties on a nonextensible global."
+    },
+    "test/staging/sm/Array/change-array-by-copy-cross-compartment-create.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Checks that the returned array is an instance of the foreign Array and that its prototype differs from the local array prototype."
+    },
+    "test/staging/sm/Array/change-array-by-copy-errors-from-correct-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires foreign TypeError and RangeError constructors and their prototypes to differ from the local ones."
+    },
+    "test/staging/sm/Array/from_realms.js#strict": {
+      "outcome": "excluded",
+      "reason": "sloppy-semantics",
+      "detail": "The same file asserts that an unbound call to a sloppy mapper receives its own global as this."
+    },
+    "test/staging/sm/Array/isArray.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks Array.isArray on ordinary, nested and revoked proxies and arrays created through either global without distinguishing the intrinsic identities."
+    },
+    "test/staging/sm/Array/species.js#strict": {
+      "outcome": "unclassified",
+      "reason": "mixed-runtime-compilation-review",
+      "detail": "Checks Array species and proxy traps, including the foreign intrinsic fallback, then uses direct eval of generated subclass bodies that capture the caller’s local variables. The applicability of the whole variant is open."
+    },
+    "test/staging/sm/ArrayBuffer/slice-species.js#strict": {
+      "outcome": "unclassified",
+      "reason": "realm-eval-fixture-review",
+      "detail": "Mixes local and foreign ArrayBuffer species and byte-copy checks, including packaged source strings evaluated through the foreign global’s eval. Applicability of the exact setup needs review."
+    },
+    "test/staging/sm/Date/constructor-one-Date-argument.js#strict": {
+      "outcome": "excluded",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Assigns null to the foreign Date.prototype.toString and valueOf methods before checking that the Date copy constructor uses the internal time value."
+    },
+    "test/staging/sm/Date/defaultvalue.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Repeats Date default-hint coercion and instance override checks with a constructor fetched from another global. The results do not require different Date identities."
+    },
+    "test/staging/sm/Error/AggregateError.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks AggregateError’s standard shape, iterable and message handling, writable instance errors and prototype of the errors array."
+    },
+    "test/staging/sm/Iterator/from/wrap-functions-on-other-global.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Uses a non-Iterator source to make wrappers in both globals and checks that next and return work when methods are borrowed across wrappers."
+    },
+    "test/staging/sm/Iterator/from/wrap-new-global.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires Iterator.from to preserve a local Iterator instance but wrap that same instance when called through the other global."
+    },
+    "test/staging/sm/Iterator/prototype/every/error-from-correct-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires different TypeError constructor identities and checks that every throws an error from the method’s Realm."
+    },
+    "test/staging/sm/Iterator/prototype/find/error-from-correct-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires different TypeError constructor identities and checks that find throws an error from the method’s Realm."
+    },
+    "test/staging/sm/Iterator/prototype/forEach/error-from-correct-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires different TypeError constructor identities and checks that forEach throws an error from the method’s Realm."
+    },
+    "test/staging/sm/Iterator/prototype/iterator-helpers-from-other-global.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that borrowed helper next and return methods can drive helpers and close their iterators without requiring distinct prototypes."
+    },
+    "test/staging/sm/Iterator/prototype/lazy-methods-from-other-global.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Calls lazy helper methods through another global and verifies yielded values and completion without comparing intrinsic identities."
+    },
+    "test/staging/sm/Iterator/prototype/reduce/error-from-correct-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires different TypeError constructor identities and checks that reduce throws an error from the method’s Realm."
+    },
+    "test/staging/sm/Iterator/prototype/some/error-from-correct-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires different TypeError constructor identities and checks that some throws an error from the method’s Realm."
+    },
+    "test/staging/sm/Iterator/prototype/toArray/create-in-current-realm.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires each toArray result to be an instance of only the Array constructor for the method’s Realm."
+    },
+    "test/staging/sm/Promise/bug-1289040.js#strict": {
+      "outcome": "excluded",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Replaces Promise.prototype.then with the foreign intrinsic before exercising Promise resolution."
+    },
+    "test/staging/sm/Proxy/proxy-with-revoked-arguments.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks that new Proxy accepts revoked proxy targets and handlers. Source evaluated in another global sets up and revokes one of the proxies."
+    },
+    "test/staging/sm/Reflect/construct.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks Reflect.construct across built-ins, functions, classes, proxies and a constructor defined in another global. The foreign constructor only supplies a fixture."
+    },
+    "test/staging/sm/Reflect/ownKeys.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks Reflect.ownKeys ordering and proxy invariants, with Math obtained from another global as one input."
+    },
+    "test/staging/sm/Reflect/set.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks Reflect.set receivers, array and string indices and proxy traps. Source evaluated in the other global supplies a target and setter that check receiver forwarding."
+    },
+    "test/staging/sm/RegExp/constructor-constructor.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires RegExp called as a function to return a new object when the input’s constructor is the other Realm’s built-in RegExp, even with no flags argument."
+    },
+    "test/staging/sm/RegExp/constructor-regexp.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks RegExp source and flags getter access for RegExp-like versus genuine RegExp inputs. Another global supplies repeated setup and inspection."
+    },
+    "test/staging/sm/RegExp/cross-compartment-getter.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Calls RegExp getters on instances made through another global and checks actual flag and source values, including escaping."
+    },
+    "test/staging/sm/RegExp/prototype-different-global.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires local RegExp getters to throw on the other global’s RegExp.prototype. The shared intrinsic prototype takes the same-Realm special case."
+    },
+    "test/staging/sm/String/iterator_edge_cases.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks String iterator next receiver validation and advancement. The second iterator is sourced from another global without an identity distinction."
+    },
+    "test/staging/sm/String/matchAll.js#strict": {
+      "outcome": "excluded",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Replaces RegExp.prototype match and exec properties to observe calls by matchAll, intermixed with otherwise applicable iteration tests."
+    },
+    "test/staging/sm/String/replaceAll.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks replaceAll coercion and substitution behavior, including RegExp inputs fetched from another global without distinct identity assertions."
+    },
+    "test/staging/sm/Symbol/realms.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks symbol round-trips, borrowed Symbol methods and the shared registry, using evaluated Scripts in another global to set up or inspect values."
+    },
+    "test/staging/sm/Symbol/toPrimitive.js#strict": {
+      "outcome": "excluded",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Requires the Symbol.prototype @@toPrimitive descriptor to remain configurable, alongside applicable receiver checks."
+    },
+    "test/staging/sm/Symbol/well-known.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks well-known symbol identity against the other global, non-membership in the registry and frozen property descriptors."
+    },
+    "test/staging/sm/TypedArray/Tconstructor-fromTypedArray-byteLength.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that typed-array copies allocate the destination element width even when the input was made through another global."
+    },
+    "test/staging/sm/TypedArray/at.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array at index coercion, bounds and receiver validation, including a method fetched through another global."
+    },
+    "test/staging/sm/TypedArray/constructor-ArrayBuffer-species-wrap.js#strict": {
+      "outcome": "excluded",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Replaces the foreign ArrayBuffer constructor’s Symbol.species descriptor to check that typed-array copies ignore it."
+    },
+    "test/staging/sm/TypedArray/constructor-buffer-sequence.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array buffer constructor error ordering and detachment during argument coercion, with local and alternate global fixtures."
+    },
+    "test/staging/sm/TypedArray/constructor-typedarray-species-other-global.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks typed-array copy prototypes and that the source buffer constructor getter is ignored. An evaluated Script supplies the source, and the shared-memory branch is guarded."
+    },
+    "test/staging/sm/TypedArray/entries.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array entries, iterator completion and bad receivers using methods and arrays obtained through both globals."
+    },
+    "test/staging/sm/TypedArray/fill.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array fill values, index coercion and bad receivers, including a method from the other global."
+    },
+    "test/staging/sm/TypedArray/from_realms.js#strict": {
+      "outcome": "excluded",
+      "reason": "sloppy-semantics",
+      "detail": "Requires an unbound call to a sloppy typed-array mapping function to receive that function’s own global as this."
+    },
+    "test/staging/sm/TypedArray/includes.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array includes starting indices and receiver handling, with a borrowed method from the other global."
+    },
+    "test/staging/sm/TypedArray/iterator-next-with-detached.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks whether next throws after detachment for active versus exhausted typed-array iterators across buffer and array creation globals."
+    },
+    "test/staging/sm/TypedArray/iterator.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that typed-array iterators use internal length despite a misleading length property, including when created through another global."
+    },
+    "test/staging/sm/TypedArray/keys.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array keys, iterator completion and receiver checks, borrowing methods across globals."
+    },
+    "test/staging/sm/TypedArray/of.js#strict": {
+      "outcome": "excluded",
+      "reason": "distinct-realm",
+      "detail": "Requires values produced by the other global’s TypedArray.of to fail instanceof against the same local typed-array constructor."
+    },
+    "test/staging/sm/TypedArray/reverse.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array reverse and rejects invalid receivers, including a method borrowed from the other global."
+    },
+    "test/staging/sm/TypedArray/set-wrapped.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array set with local and alternate-global input views, including ignored length getters and detachment during offset coercion."
+    },
+    "test/staging/sm/TypedArray/slice-bitwise-same.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that typed-array slice preserves raw floating-point bit patterns through copies initiated from either global."
+    },
+    "test/staging/sm/TypedArray/slice-detached.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "host-operation-fixture",
+      "detail": "The textual $262 reference is diagnostic only. The detach helper supplies deterministic buffer detachment while slice coerces arguments or allocates its result."
+    },
+    "test/staging/sm/TypedArray/slice-memcpy.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks overlapping typed-array slice copy ranges. The distinct-global use occurs in a branch guarded by shared-memory host facilities and does not supply an unshared-buffer oracle."
+    },
+    "test/staging/sm/TypedArray/slice.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array slice ranges and receiver validation, including calls to a method from the other global."
+    },
+    "test/staging/sm/TypedArray/sort-negative-nan.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that numeric sort places NaNs after finite values, including floating typed arrays constructed through the other global."
+    },
+    "test/staging/sm/TypedArray/sort_byteoffset.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that sorting a view does not modify bytes before its offset, including a sort method fetched through the other global."
+    },
+    "test/staging/sm/TypedArray/sort_errors.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks sort behavior with detached buffers, detachment during comparison, invalid receivers and comparator errors, including an alternate-global fixture."
+    },
+    "test/staging/sm/TypedArray/sort_globals.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that a local typed-array sort method orders elements of a view created through the other global."
+    },
+    "test/staging/sm/TypedArray/toLocaleString.js#strict": {
+      "outcome": "excluded",
+      "reason": "lockdown-frozen-primordial",
+      "detail": "Requires a configurable, writable TypedArray prototype method and replaces Number.prototype.toLocaleString to observe element conversion."
+    },
+    "test/staging/sm/TypedArray/toStringTag-cross-compartment.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks that the TypedArray toStringTag getter returns the concrete typed-array name for views from another global."
+    },
+    "test/staging/sm/TypedArray/values.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks typed-array values, iterator completion and receiver checks, including borrowing methods across globals."
+    },
+    "test/staging/sm/class/extendBuiltinConstructors.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Requires successful subclass construction with the dynamic Function global as the superclass. The no-argument Date superclass fixture also requires an ambient clock."
+    },
+    "test/staging/sm/class/newTargetCCW.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks that new.target equals the expected constructor when constructing a callable defined in a different global."
+    },
+    "test/staging/sm/class/superPropProxies.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-source-fixture",
+      "detail": "Checks super property lookup through proxies and an ordinary method defined by a Script in the other global. No distinct intrinsic identity is required."
+    },
+    "test/staging/sm/extensions/new-cross-compartment.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks construction through String and rejection of new on parseInt fetched from another global, without distinguishing TypeError identities."
+    },
+    "test/staging/sm/object/setPrototypeOf-cross-realm-cycle.js#strict": {
+      "outcome": "unexecuted",
+      "reason": "compartment-fixture",
+      "detail": "Checks ordinary-object prototype-cycle rejection with objects created in distinct globals. The error assertions are compatible with shared TypeError."
+    },
+    "test/staging/sm/regress/regress-636364.js#strict": {
+      "outcome": "excluded",
+      "reason": "sloppy-semantics",
+      "detail": "Requires an unbound call to a sloppy function defined through another global’s eval to return that global as this."
+    },
+    "test/staging/sm/syntax/yield-as-identifier.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Requires successful Function compilation of sloppy yield identifiers followed by SyntaxError for strict bodies compiled through the same constructor."
+    },
+    "test/staging/source-phase-imports/module-source-prototype-chain.js#strict": {
+      "outcome": "excluded",
+      "reason": "module-or-dynamic-import",
+      "detail": "Requires import.source to resolve a source-phase module object and checks its prototype chain against the harness’s AbstractModuleSource intrinsic."
+    }
+  },
   "shards": {
     "arrow-development": [
       "test/language/expressions/arrow-function/params-duplicate.js#strict",
