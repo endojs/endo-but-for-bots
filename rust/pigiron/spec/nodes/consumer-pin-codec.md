@@ -11,7 +11,8 @@ depends: []
 
 ## Contract
 
-Encode the fixed-width records of the [consumer message registry](../registries/consumer-message-delivery.md).
+Encode the fixed-width Root-space keys and values of the [consumer message registry](../registries/consumer-message-delivery.md).
+The trusted integration separately owns the 64-byte consumer token and checks its authority.
 These functions transform byte strings and typed fields. Authority checks, pin issuance,
 storage access, transfer enrollment and validation of referenced heap objects belong to
 the caller. The codec performs fixed work using bounded storage and calls no host services.
@@ -79,3 +80,12 @@ pub fn decode_issued(bytes: &[u8]) -> Option<u128>;
   by sixteen ff bytes. Round trip a high-water with different high and low words.
 - **PIN-CODEC-BOUNDS-1** — Exercise each decoder with empty, short, exact, overlong and
   large inputs; compare a repeated valid decode before and after each rejected case.
+
+## Decisions
+
+The [consumer message registry](../registries/consumer-message-delivery.md) assigns the
+byte layouts in the consumer invocation format and defines how the embedding uses each field.
+
+## Open questions
+
+None for this record format.

@@ -55,7 +55,8 @@ The caller supplies this context independently of any external reply, including 
 The group must carry the enrolled lineage verified when opening the store.
 
 ```rust
-fn retain_resolver(group, origin: Origin, own_global_name: &[u16], entropy: PinEntropy)
+fn retain_resolver(group, origin: Origin, own_global_name: &[u16], entropy: PinEntropy,
+    attempt: &str)
     -> Result<Option<PendingPin>, StoreError>;
 fn release_resolver(group, origin: Origin, token: &PinToken)
     -> Result<bool, StoreError>;
@@ -90,12 +91,15 @@ retains. A rejected selection changes neither the pin set nor the mark.
 
 A `PendingPin` identifies the provisional issue to trusted administration and conveys no
 `PinToken` or invocation authority.
+The embedding supplies the prospective publication revision as `attempt` when retaining a
+resolver so recovery can check the original marker against the committed head.
 After publication or committed-marker reconciliation confirms the issuance attempt, the trusted
 consumer can materialize a token for the live issue from its serial in the authoritative
 committed view. Check the original attempt and origin before returning the token. A receipt
-from an aborted attempt cannot recover a later issue that reuses the same serial. The trusted
-consumer can recover across restart by including the serial and origin in the group's consumer
-checkpoint metadata and obtaining them from the committed checkpoint. The metadata needs no
+from an aborted attempt cannot recover a later issue that reuses the same serial. After the
+head advances, the consumer recovers a still-live pin from the serial and origin in trusted
+committed consumer metadata. The consumer can persist that metadata in the issuing group
+to support recovery across restart. The metadata needs no
 copy of the secret.
 Discard provisional receipts on abort or known failure. The mark rolls back with the group.
 A retry can use an unpublished serial again with a fresh secret.
