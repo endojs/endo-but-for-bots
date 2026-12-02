@@ -1,0 +1,781 @@
+{
+  "implHash": "5c957056685f5b39a612488d181280ed3badd69c7c8c5ff7e4d52cced3cce9db",
+  "checkHash": "f9cf75fbd092ddbb1f9b62280941feb90bcf7119d81eb1a3e01919f1db8a9a19",
+  "baselineMs": 8318,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "VM52",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "pub use v13::{is_protected, symbol, symbols};",
+      "replacement": "pub use v13::{symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { v13::is_protected(name) || name == [0x5f, 0x5f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x5f, 0x5f] }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-registry-admission::preserve_exact_symbol_names_and_protected_global_membership"
+      ],
+      "class": null,
+      "note": "Add hard-coded JS legacy prototype name to protected names"
+    },
+    {
+      "id": "VM53",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "pub use v13::{is_protected, symbol, symbols};",
+      "replacement": "pub use v13::{is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { v13::symbol(name.trim()) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-registry-admission::preserve_exact_symbol_names_and_protected_global_membership"
+      ],
+      "class": null,
+      "note": "Normalize whitespace for the imported symbol ID registry"
+    },
+    {
+      "id": "VM54",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "pub use v13::{is_protected, symbol, symbols};",
+      "replacement": "pub use v13::{is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { v13::symbol(name).or_else(|| v13::symbols().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-registry-admission::preserve_exact_symbol_names_and_protected_global_membership"
+      ],
+      "class": null,
+      "note": "Accept case-insensitive symbol registry aliases"
+    },
+    {
+      "id": "VM01",
+      "file": "src/lib.rs",
+      "line": 13,
+      "op": "extra",
+      "original": "locked-realm-bootstrap-v14",
+      "replacement": "locked-realm-bootstrap-v13",
+      "outcome": "killed",
+      "killedBy": [
+        "enumeration_and_predecessor_round_trips"
+      ],
+      "class": null,
+      "note": "Stale profile constant"
+    },
+    {
+      "id": "VM02",
+      "file": "src/lib.rs",
+      "line": 44,
+      "op": "extra",
+      "original": "Identity::Predecessor(id) => Some(id),",
+      "replacement": "Identity::Predecessor(id) => (id.name() != \"Promise.all\").then_some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "enumeration_and_predecessor_round_trips"
+      ],
+      "class": null,
+      "note": "Accidental pruning of predecessor combinator projection"
+    },
+    {
+      "id": "VM03",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "Identity::AllSettled | Identity::Any => None,",
+      "replacement": "Identity::AllSettled | Identity::Any => v13::intrinsic(\"Promise.all\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "enumeration_and_predecessor_round_trips"
+      ],
+      "class": null,
+      "note": "Treat new combinators as predecessor all aliases"
+    },
+    {
+      "id": "VM14",
+      "file": "src/lib.rs",
+      "line": 102,
+      "op": "extra",
+      "original": "v13::Value::Undefined => Value::Undefined,",
+      "replacement": "v13::Value::Undefined => Value::NumberBits(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protection_and_symbol_identities_lift"
+      ],
+      "class": null,
+      "note": "Accidentally represent undefined as zero"
+    },
+    {
+      "id": "VM15",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "v13::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "v13::Value::NumberBits(bits) => Value::NumberBits(if f64::from_bits(bits).is_nan() { 0 } else { bits }),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift",
+        "global_recipes_protection_and_symbol_identities_lift"
+      ],
+      "class": null,
+      "note": "Coerce the manifest NaN constant to zero"
+    },
+    {
+      "id": "VM16",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "v13::Value::String(string) => Value::String(string),",
+      "replacement": "v13::Value::String(string) => Value::String(string.trim()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-SHAPE-1 preserves the closed predecessor descriptor and global data string set. No such literal currently has leading or trailing whitespace, so trim preserves every value."
+    },
+    {
+      "id": "VM18",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "v13::Value::Object(id) => Value::Object(Id::from_v13(id)),",
+      "replacement": "v13::Value::Object(id) => Value::Object(if id.name() == \"Promise.all\" { ALL_SETTLED } else { Id::from_v13(id) }),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Replace an old edge with the similarly named new combinator"
+    },
+    {
+      "id": "VM17",
+      "file": "src/lib.rs",
+      "line": 106,
+      "op": "extra",
+      "original": "v13::Value::Symbol(symbol) => Value::Symbol(symbol),",
+      "replacement": "v13::Value::Symbol(symbol) => Value::String(symbol.name()),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Flatten lifted symbol values to their names"
+    },
+    {
+      "id": "VM19",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "writable,\n        },",
+      "replacement": "writable: !writable,\n        },",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Invert lifted writable flags"
+    },
+    {
+      "id": "VM22",
+      "file": "src/lib.rs",
+      "line": 118,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v13),\n            set: set.map(Id::from_v13),",
+      "replacement": "get: set.map(Id::from_v13),\n            set: get.map(Id::from_v13),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Swap accessor roles in the descriptor conversion"
+    },
+    {
+      "id": "VM23",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v13),",
+      "replacement": "set: set.filter(|_| false).map(Id::from_v13),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Lose predecessor setters on conversion"
+    },
+    {
+      "id": "VM20",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "enumerable: entry.enumerable,",
+      "replacement": "enumerable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-SHAPE-1 preserves descriptors from this exact predecessor. All admitted predecessor own properties are nonenumerable."
+    },
+    {
+      "id": "VM21",
+      "file": "src/lib.rs",
+      "line": 125,
+      "op": "extra",
+      "original": "configurable: entry.configurable,",
+      "replacement": "configurable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-SHAPE-1 preserves descriptors from this exact predecessor. All admitted predecessor own properties are nonconfigurable."
+    },
+    {
+      "id": "VM35",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "key: Key::String(key),\n        enumerable: false,",
+      "replacement": "key: Key::String(key),\n        enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Enumerate frozen properties by default"
+    },
+    {
+      "id": "VM36",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "configurable: false,\n        property: Property::Data",
+      "replacement": "configurable: true,\n        property: Property::Data",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Freeze data without removing configurability"
+    },
+    {
+      "id": "VM37",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Leave frozen data writable"
+    },
+    {
+      "id": "VM24",
+      "file": "src/lib.rs",
+      "line": 155,
+      "op": "extra",
+      "original": "        + 1;",
+      "replacement": "        + 0;",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Insert combinators before all"
+    },
+    {
+      "id": "VM25",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "after_all..after_all,",
+      "replacement": "after_all..after_all + 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Replace predecessor reject while inserting"
+    },
+    {
+      "id": "VM26",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "after_all..after_all,",
+      "replacement": "own.len()..own.len(),",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Append new methods after species"
+    },
+    {
+      "id": "VM27",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "frozen_data(\"allSettled\", Value::Object(ALL_SETTLED)),\n                frozen_data(\"any\", Value::Object(ANY)),",
+      "replacement": "frozen_data(\"any\", Value::Object(ANY)),\n                frozen_data(\"allSettled\", Value::Object(ALL_SETTLED)),",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Reverse the new constructor keys"
+    },
+    {
+      "id": "VM29",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "frozen_data(\"allSettled\", Value::Object(ALL_SETTLED)),",
+      "replacement": "frozen_data(\"allSettled\", Value::Object(Id::from_v13(v13::intrinsic(\"Promise.all\").unwrap()))),",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Keep the predecessor all identity for allSettled"
+    },
+    {
+      "id": "VM28",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "frozen_data(\"any\", Value::Object(ANY)),",
+      "replacement": "frozen_data(\"any\", Value::Object(ALL_SETTLED)),",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Give both constructor keys the allSettled identity"
+    },
+    {
+      "id": "VM31",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "extra",
+      "original": "construct: predecessor.construct,",
+      "replacement": "construct: predecessor.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Conflate preserved call and construct roles"
+    },
+    {
+      "id": "VM30",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "extensible: predecessor.extensible,",
+      "replacement": "extensible: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-SHAPE-1 preserves extensibility from this exact predecessor. All its objects are nonextensible."
+    },
+    {
+      "id": "VM32",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "extra",
+      "original": "prototype: Some(prototype),",
+      "replacement": "prototype: v13::intrinsic(\"Promise.prototype\").map(Id::from_v13),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-own-keys::own_string_lookup_excludes_inherited_methods",
+        "promise_constructor_and_new_functions"
+      ],
+      "class": null,
+      "note": "Give static methods the Promise instance prototype"
+    },
+    {
+      "id": "VM33",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "        call: Dispatch::Native,\n        construct: Dispatch::Absent,",
+      "replacement": "        call: Dispatch::Absent,\n        construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions"
+      ],
+      "class": null,
+      "note": "Reverse static method dispatch roles"
+    },
+    {
+      "id": "VM34",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "extensible: false,\n        own,",
+      "replacement": "extensible: true,\n        own,",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions"
+      ],
+      "class": null,
+      "note": "Use default extensibility for newly allocated methods"
+    },
+    {
+      "id": "VM04",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "ids.extend([ALL_SETTLED, ANY]);",
+      "replacement": "ids.push(ALL_SETTLED);",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Omit any from the enumeration"
+    },
+    {
+      "id": "VM05",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+      "outcome": "killed",
+      "killedBy": [
+        "enumeration_and_predecessor_round_trips"
+      ],
+      "class": null,
+      "note": "Use case-insensitive ordering in merged enumeration"
+    },
+    {
+      "id": "VM06",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name());",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-ID-1 requires byte ordering. Rust str Ord is lexicographic UTF-8 byte ordering on all strings."
+    },
+    {
+      "id": "VM07",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name().encode_utf16().collect::<Vec<_>>());",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-ID-1 is closed over this 180-name graph. Every canonical name is ASCII, where UTF-16 code-unit and UTF-8 byte ordering coincide."
+    },
+    {
+      "id": "VM39",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "frozen_data(\"name\", Value::String(\"allSettled\")),",
+      "replacement": "frozen_data(\"name\", Value::String(\"Promise.allSettled\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions"
+      ],
+      "class": null,
+      "note": "Store qualified function name for allSettled"
+    },
+    {
+      "id": "VM38",
+      "file": "src/lib.rs",
+      "line": 206,
+      "op": "extra",
+      "original": "frozen_data(\"length\", Value::NumberBits(0x3ff0000000000000)),\n            frozen_data(\"name\", Value::String(\"any\")),",
+      "replacement": "frozen_data(\"length\", Value::NumberBits(0x4000000000000000)),\n            frozen_data(\"name\", Value::String(\"any\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions"
+      ],
+      "class": null,
+      "note": "Count receiver as an argument to any"
+    },
+    {
+      "id": "VM08",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+      "replacement": "manifest.indices.get(name.trim()).map(|&index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-identity-names::canonical_intrinsic_names_admit_no_alternate_spelling"
+      ],
+      "class": null,
+      "note": "Apply CLI-style surrounding whitespace normalization"
+    },
+    {
+      "id": "VM09",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+      "replacement": "manifest.indices.get(name).or_else(|| manifest.indices.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, index)| index)).map(|&index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_require_exact_spellings"
+      ],
+      "class": null,
+      "note": "Fold ASCII case on a lookup miss"
+    },
+    {
+      "id": "VM10",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+      "replacement": "manifest.indices.get(name.trim_matches(char::from(0))).map(|&index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_require_exact_spellings"
+      ],
+      "class": null,
+      "note": "Accept C-string termination and padding"
+    },
+    {
+      "id": "VM11",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+      "replacement": "manifest.indices.get(name.strip_suffix(\"()\").unwrap_or(name)).map(|&index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-identity-names::canonical_intrinsic_names_admit_no_alternate_spelling"
+      ],
+      "class": null,
+      "note": "Accept call notation as a method reference"
+    },
+    {
+      "id": "VM12",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+      "replacement": "manifest.indices.get(name).or_else(|| manifest.indices.get(name.replace(\"[Symbol.species]\", \"[@@species]\").as_str())).map(|&index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-identity-names::canonical_intrinsic_names_admit_no_alternate_spelling"
+      ],
+      "class": null,
+      "note": "Accept alternate species-reference spelling"
+    },
+    {
+      "id": "VM13",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+      "replacement": "manifest.indices.get(name.replace(\"\\u{ff0e}\", \".\").as_str()).map(|&index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-identity-names::canonical_intrinsic_names_admit_no_alternate_spelling"
+      ],
+      "class": null,
+      "note": "Normalize compatibility punctuation"
+    },
+    {
+      "id": "VM45",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().skip_while(|unit| *unit == 0x20).collect::<Vec<_>>().into_iter().rev().skip_while(|unit| *unit == 0x20).collect::<Vec<_>>().into_iter().rev())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-own-keys::promise_string_properties_require_exact_utf16_units"
+      ],
+      "class": null,
+      "note": "Trim ASCII spaces when resolving ordinary properties"
+    },
+    {
+      "id": "VM46",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().take_while(|unit| *unit != 0))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_require_exact_spellings"
+      ],
+      "class": null,
+      "note": "Apply C-style NUL termination to raw UTF-16 input"
+    },
+    {
+      "id": "VM47",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().map(|unit| (unit as u8).to_ascii_lowercase() as u16).eq(key.iter().copied().map(|unit| if unit <= 0x7f { (unit as u8).to_ascii_lowercase() as u16 } else { unit }))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_require_exact_spellings"
+      ],
+      "class": null,
+      "note": "Fold ASCII property key case"
+    },
+    {
+      "id": "VM48",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": ".find(|entry| matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())))",
+      "replacement": ".find(|entry| matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied()))).or_else(|| object(id).prototype.and_then(|proto| own_string(proto, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-own-keys::own_string_lookup_excludes_inherited_methods"
+      ],
+      "class": null,
+      "note": "Treat own string lookup as ordinary property lookup"
+    },
+    {
+      "id": "VM50",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().map(|unit| if unit <= 0x7f { unit } else { unit & 0xff }))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-own-keys::promise_string_properties_require_exact_utf16_units"
+      ],
+      "class": null,
+      "note": "Truncate wide key units in a Latin-1 lookup path"
+    },
+    {
+      "id": "VM51",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x200d))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-own-keys::promise_string_properties_require_exact_utf16_units"
+      ],
+      "class": null,
+      "note": "Drop zero-width joiners as ignorable characters"
+    },
+    {
+      "id": "VM55",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied()) || (key.is_empty() && name == \"length\")",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-own-keys::promise_string_properties_require_exact_utf16_units"
+      ],
+      "class": null,
+      "note": "Treat empty property buffer as default length key"
+    },
+    {
+      "id": "VM49",
+      "file": "src/lib.rs",
+      "line": 260,
+      "op": "extra",
+      "original": ".find(|entry| entry.key == Key::Symbol(key))",
+      "replacement": ".find(|entry| entry.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|proto| own_symbol(proto, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "promise_constructor_and_new_functions",
+        "all_predecessor_descriptors_and_roles_lift"
+      ],
+      "class": null,
+      "note": "Treat own symbol lookup as ordinary property lookup"
+    },
+    {
+      "id": "VM40",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "id.as_v13().and_then(v13::scalar_slot)",
+      "replacement": "id.as_v13().or_else(|| v13::intrinsic(\"String.prototype\")).and_then(v13::scalar_slot)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-SHAPE-1 requires new methods to have no scalar slot. String.prototype has no predecessor scalar slot either, so the fallback yields None."
+    },
+    {
+      "id": "VM41",
+      "file": "src/lib.rs",
+      "line": 278,
+      "op": "extra",
+      "original": "v13::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v13::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protection_and_symbol_identities_lift"
+      ],
+      "class": null,
+      "note": "Confuse the two instance-specific global recipes"
+    },
+    {
+      "id": "VM42",
+      "file": "src/lib.rs",
+      "line": 281,
+      "op": "extra",
+      "original": "writable: global.writable,",
+      "replacement": "writable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V14-SHAPE-1 preserves all 29 predecessor global recipes. Every one has writable false."
+    },
+    {
+      "id": "VM43",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "enumerable: global.enumerable,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protection_and_symbol_identities_lift"
+      ],
+      "class": null,
+      "note": "Install enumerable globals by default"
+    },
+    {
+      "id": "VM44",
+      "file": "src/lib.rs",
+      "line": 283,
+      "op": "extra",
+      "original": "configurable: global.configurable,",
+      "replacement": "configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_protection_and_symbol_identities_lift"
+      ],
+      "class": null,
+      "note": "Install configurable globals by default"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

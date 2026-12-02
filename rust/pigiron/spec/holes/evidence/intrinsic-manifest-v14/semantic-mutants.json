@@ -1,0 +1,387 @@
+[
+  {
+    "id": "VM01",
+    "file": "src/lib.rs",
+    "find": "locked-realm-bootstrap-v14",
+    "replace": "locked-realm-bootstrap-v13",
+    "note": "Stale profile constant"
+  },
+  {
+    "id": "VM02",
+    "file": "src/lib.rs",
+    "find": "Identity::Predecessor(id) => Some(id),",
+    "replace": "Identity::Predecessor(id) => (id.name() != \"Promise.all\").then_some(id),",
+    "note": "Accidental pruning of predecessor combinator projection"
+  },
+  {
+    "id": "VM03",
+    "file": "src/lib.rs",
+    "find": "Identity::AllSettled | Identity::Any => None,",
+    "replace": "Identity::AllSettled | Identity::Any => v13::intrinsic(\"Promise.all\"),",
+    "note": "Treat new combinators as predecessor all aliases"
+  },
+  {
+    "id": "VM04",
+    "file": "src/lib.rs",
+    "find": "ids.extend([ALL_SETTLED, ANY]);",
+    "replace": "ids.push(ALL_SETTLED);",
+    "note": "Omit any from the enumeration"
+  },
+  {
+    "id": "VM05",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+    "note": "Use case-insensitive ordering in merged enumeration"
+  },
+  {
+    "id": "VM06",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "ids.sort_unstable_by_key(|id| id.name());",
+    "note": "Use Rust string ordering in merged enumeration"
+  },
+  {
+    "id": "VM07",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "ids.sort_unstable_by_key(|id| id.name().encode_utf16().collect::<Vec<_>>());",
+    "note": "Use ECMAScript code-unit ordering for canonical IDs"
+  },
+  {
+    "id": "VM08",
+    "file": "src/lib.rs",
+    "find": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+    "replace": "manifest.indices.get(name.trim()).map(|&index| manifest.ids[index])",
+    "note": "Apply CLI-style surrounding whitespace normalization"
+  },
+  {
+    "id": "VM09",
+    "file": "src/lib.rs",
+    "find": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+    "replace": "manifest.indices.get(name).or_else(|| manifest.indices.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, index)| index)).map(|&index| manifest.ids[index])",
+    "note": "Fold ASCII case on a lookup miss"
+  },
+  {
+    "id": "VM10",
+    "file": "src/lib.rs",
+    "find": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+    "replace": "manifest.indices.get(name.trim_matches(char::from(0))).map(|&index| manifest.ids[index])",
+    "note": "Accept C-string termination and padding"
+  },
+  {
+    "id": "VM11",
+    "file": "src/lib.rs",
+    "find": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+    "replace": "manifest.indices.get(name.strip_suffix(\"()\").unwrap_or(name)).map(|&index| manifest.ids[index])",
+    "note": "Accept call notation as a method reference"
+  },
+  {
+    "id": "VM12",
+    "file": "src/lib.rs",
+    "find": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+    "replace": "manifest.indices.get(name).or_else(|| manifest.indices.get(name.replace(\"[Symbol.species]\", \"[@@species]\").as_str())).map(|&index| manifest.ids[index])",
+    "note": "Accept alternate species-reference spelling"
+  },
+  {
+    "id": "VM13",
+    "file": "src/lib.rs",
+    "find": "manifest.indices.get(name).map(|&index| manifest.ids[index])",
+    "replace": "manifest.indices.get(name.replace(\"\\u{ff0e}\", \".\").as_str()).map(|&index| manifest.ids[index])",
+    "note": "Normalize compatibility punctuation"
+  },
+  {
+    "id": "VM14",
+    "file": "src/lib.rs",
+    "find": "v13::Value::Undefined => Value::Undefined,",
+    "replace": "v13::Value::Undefined => Value::NumberBits(0),",
+    "note": "Accidentally represent undefined as zero"
+  },
+  {
+    "id": "VM15",
+    "file": "src/lib.rs",
+    "find": "v13::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v13::Value::NumberBits(bits) => Value::NumberBits(if f64::from_bits(bits).is_nan() { 0 } else { bits }),",
+    "note": "Coerce the manifest NaN constant to zero"
+  },
+  {
+    "id": "VM16",
+    "file": "src/lib.rs",
+    "find": "v13::Value::String(string) => Value::String(string),",
+    "replace": "v13::Value::String(string) => Value::String(string.trim()),",
+    "note": "Normalize literal strings while lifting descriptors"
+  },
+  {
+    "id": "VM17",
+    "file": "src/lib.rs",
+    "find": "v13::Value::Symbol(symbol) => Value::Symbol(symbol),",
+    "replace": "v13::Value::Symbol(symbol) => Value::String(symbol.name()),",
+    "note": "Flatten lifted symbol values to their names"
+  },
+  {
+    "id": "VM18",
+    "file": "src/lib.rs",
+    "find": "v13::Value::Object(id) => Value::Object(Id::from_v13(id)),",
+    "replace": "v13::Value::Object(id) => Value::Object(if id.name() == \"Promise.all\" { ALL_SETTLED } else { Id::from_v13(id) }),",
+    "note": "Replace an old edge with the similarly named new combinator"
+  },
+  {
+    "id": "VM19",
+    "file": "src/lib.rs",
+    "find": "writable,\n        },",
+    "replace": "writable: !writable,\n        },",
+    "note": "Invert lifted writable flags"
+  },
+  {
+    "id": "VM20",
+    "file": "src/lib.rs",
+    "find": "enumerable: entry.enumerable,",
+    "replace": "enumerable: false,",
+    "note": "Assume all predecessor properties are non-enumerable"
+  },
+  {
+    "id": "VM21",
+    "file": "src/lib.rs",
+    "find": "configurable: entry.configurable,",
+    "replace": "configurable: false,",
+    "note": "Assume all predecessor properties are non-configurable"
+  },
+  {
+    "id": "VM22",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v13),\n            set: set.map(Id::from_v13),",
+    "replace": "get: set.map(Id::from_v13),\n            set: get.map(Id::from_v13),",
+    "note": "Swap accessor roles in the descriptor conversion"
+  },
+  {
+    "id": "VM23",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v13),",
+    "replace": "set: set.filter(|_| false).map(Id::from_v13),",
+    "note": "Lose predecessor setters on conversion"
+  },
+  {
+    "id": "VM24",
+    "file": "src/lib.rs",
+    "find": "        + 1;",
+    "replace": "        + 0;",
+    "note": "Insert combinators before all"
+  },
+  {
+    "id": "VM25",
+    "file": "src/lib.rs",
+    "find": "after_all..after_all,",
+    "replace": "after_all..after_all + 1,",
+    "note": "Replace predecessor reject while inserting"
+  },
+  {
+    "id": "VM26",
+    "file": "src/lib.rs",
+    "find": "after_all..after_all,",
+    "replace": "own.len()..own.len(),",
+    "note": "Append new methods after species"
+  },
+  {
+    "id": "VM27",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"allSettled\", Value::Object(ALL_SETTLED)),\n                frozen_data(\"any\", Value::Object(ANY)),",
+    "replace": "frozen_data(\"any\", Value::Object(ANY)),\n                frozen_data(\"allSettled\", Value::Object(ALL_SETTLED)),",
+    "note": "Reverse the new constructor keys"
+  },
+  {
+    "id": "VM28",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"any\", Value::Object(ANY)),",
+    "replace": "frozen_data(\"any\", Value::Object(ALL_SETTLED)),",
+    "note": "Give both constructor keys the allSettled identity"
+  },
+  {
+    "id": "VM29",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"allSettled\", Value::Object(ALL_SETTLED)),",
+    "replace": "frozen_data(\"allSettled\", Value::Object(Id::from_v13(v13::intrinsic(\"Promise.all\").unwrap()))),",
+    "note": "Keep the predecessor all identity for allSettled"
+  },
+  {
+    "id": "VM30",
+    "file": "src/lib.rs",
+    "find": "extensible: predecessor.extensible,",
+    "replace": "extensible: false,",
+    "note": "Assume all predecessor objects are non-extensible"
+  },
+  {
+    "id": "VM31",
+    "file": "src/lib.rs",
+    "find": "construct: predecessor.construct,",
+    "replace": "construct: predecessor.call,",
+    "note": "Conflate preserved call and construct roles"
+  },
+  {
+    "id": "VM32",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(prototype),",
+    "replace": "prototype: v13::intrinsic(\"Promise.prototype\").map(Id::from_v13),",
+    "note": "Give static methods the Promise instance prototype"
+  },
+  {
+    "id": "VM33",
+    "file": "src/lib.rs",
+    "find": "        call: Dispatch::Native,\n        construct: Dispatch::Absent,",
+    "replace": "        call: Dispatch::Absent,\n        construct: Dispatch::Native,",
+    "note": "Reverse static method dispatch roles"
+  },
+  {
+    "id": "VM34",
+    "file": "src/lib.rs",
+    "find": "extensible: false,\n        own,",
+    "replace": "extensible: true,\n        own,",
+    "note": "Use default extensibility for newly allocated methods"
+  },
+  {
+    "id": "VM35",
+    "file": "src/lib.rs",
+    "find": "key: Key::String(key),\n        enumerable: false,",
+    "replace": "key: Key::String(key),\n        enumerable: true,",
+    "note": "Enumerate frozen properties by default"
+  },
+  {
+    "id": "VM36",
+    "file": "src/lib.rs",
+    "find": "configurable: false,\n        property: Property::Data",
+    "replace": "configurable: true,\n        property: Property::Data",
+    "note": "Freeze data without removing configurability"
+  },
+  {
+    "id": "VM37",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Leave frozen data writable"
+  },
+  {
+    "id": "VM38",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"length\", Value::NumberBits(0x3ff0000000000000)),\n            frozen_data(\"name\", Value::String(\"any\")),",
+    "replace": "frozen_data(\"length\", Value::NumberBits(0x4000000000000000)),\n            frozen_data(\"name\", Value::String(\"any\")),",
+    "note": "Count receiver as an argument to any"
+  },
+  {
+    "id": "VM39",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"name\", Value::String(\"allSettled\")),",
+    "replace": "frozen_data(\"name\", Value::String(\"Promise.allSettled\")),",
+    "note": "Store qualified function name for allSettled"
+  },
+  {
+    "id": "VM40",
+    "file": "src/lib.rs",
+    "find": "id.as_v13().and_then(v13::scalar_slot)",
+    "replace": "id.as_v13().or_else(|| v13::intrinsic(\"String.prototype\")).and_then(v13::scalar_slot)",
+    "note": "Inherit default String scalar for newly added kinds"
+  },
+  {
+    "id": "VM41",
+    "file": "src/lib.rs",
+    "find": "v13::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v13::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "Confuse the two instance-specific global recipes"
+  },
+  {
+    "id": "VM42",
+    "file": "src/lib.rs",
+    "find": "writable: global.writable,",
+    "replace": "writable: false,",
+    "note": "Freeze every installed global name"
+  },
+  {
+    "id": "VM43",
+    "file": "src/lib.rs",
+    "find": "enumerable: global.enumerable,",
+    "replace": "enumerable: true,",
+    "note": "Install enumerable globals by default"
+  },
+  {
+    "id": "VM44",
+    "file": "src/lib.rs",
+    "find": "configurable: global.configurable,",
+    "replace": "configurable: true,",
+    "note": "Install configurable globals by default"
+  },
+  {
+    "id": "VM45",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().skip_while(|unit| *unit == 0x20).collect::<Vec<_>>().into_iter().rev().skip_while(|unit| *unit == 0x20).collect::<Vec<_>>().into_iter().rev())",
+    "note": "Trim ASCII spaces when resolving ordinary properties"
+  },
+  {
+    "id": "VM46",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().take_while(|unit| *unit != 0))",
+    "note": "Apply C-style NUL termination to raw UTF-16 input"
+  },
+  {
+    "id": "VM47",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().map(|unit| (unit as u8).to_ascii_lowercase() as u16).eq(key.iter().copied().map(|unit| if unit <= 0x7f { (unit as u8).to_ascii_lowercase() as u16 } else { unit }))",
+    "note": "Fold ASCII property key case"
+  },
+  {
+    "id": "VM48",
+    "file": "src/lib.rs",
+    "find": ".find(|entry| matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())))",
+    "replace": ".find(|entry| matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied()))).or_else(|| object(id).prototype.and_then(|proto| own_string(proto, key)))",
+    "note": "Treat own string lookup as ordinary property lookup"
+  },
+  {
+    "id": "VM49",
+    "file": "src/lib.rs",
+    "find": ".find(|entry| entry.key == Key::Symbol(key))",
+    "replace": ".find(|entry| entry.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|proto| own_symbol(proto, key)))",
+    "note": "Treat own symbol lookup as ordinary property lookup"
+  },
+  {
+    "id": "VM50",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().map(|unit| if unit <= 0x7f { unit } else { unit & 0xff }))",
+    "note": "Truncate wide key units in a Latin-1 lookup path"
+  },
+  {
+    "id": "VM51",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x200d))",
+    "note": "Drop zero-width joiners as ignorable characters"
+  },
+  {
+    "id": "VM52",
+    "file": "src/lib.rs",
+    "find": "pub use v13::{is_protected, symbol, symbols};",
+    "replace": "pub use v13::{symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { v13::is_protected(name) || name == [0x5f, 0x5f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x5f, 0x5f] }",
+    "note": "Add hard-coded JS legacy prototype name to protected names"
+  },
+  {
+    "id": "VM53",
+    "file": "src/lib.rs",
+    "find": "pub use v13::{is_protected, symbol, symbols};",
+    "replace": "pub use v13::{is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { v13::symbol(name.trim()) }",
+    "note": "Normalize whitespace for the imported symbol ID registry"
+  },
+  {
+    "id": "VM54",
+    "file": "src/lib.rs",
+    "find": "pub use v13::{is_protected, symbol, symbols};",
+    "replace": "pub use v13::{is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { v13::symbol(name).or_else(|| v13::symbols().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))) }",
+    "note": "Accept case-insensitive symbol registry aliases"
+  },
+  {
+    "id": "VM55",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied()) || (key.is_empty() && name == \"length\")",
+    "note": "Treat empty property buffer as default length key"
+  }
+]
