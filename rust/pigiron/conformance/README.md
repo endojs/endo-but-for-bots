@@ -42,6 +42,8 @@ methods and the selected ordinary property descriptor case.
 Use `--shard for-in-development --script-profile 11` for synchronous `for-in`.
 Use `--shard guest-symbols-development --script-profile 19` for Symbol builtins,
 primitive and wrapper behavior, dynamic keys and names, and collection interactions.
+Use `--shard coalescing-development --script-profile 20` for nullish coalescing
+expressions and their parse-negative cases.
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
@@ -128,7 +130,7 @@ The adapter creates a fresh PigIron Realm and uses that target's compiler, verif
 runtime with Script execution profile 8 (binding patterns) by default.
 Use `--script-profile 9` for String iterators, `10` for Promise methods, or `11` for
 synchronous `for-in`.
-Use `--script-profile 19` for guest Symbols.
+Use `--script-profile 19` for guest Symbols and `20` for nullish coalescing.
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -142,7 +144,7 @@ Parse negatives send only test source because they must stop before evaluation.
 
 The request is one JSON object on stdin with `harness` (array of source strings),
 `source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
-`scriptProfile` (8 through 19).
+`scriptProfile` (8 through 20).
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
@@ -252,6 +254,83 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 20 nullish coalescing
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 282 | 18,641 | 19,441 | 124.97 s | 1 |
+| `coalescing-development` | 32 | 10 | 3 | 19 | 6.12 s | 1 |
+
+The shard covers the 24 strict cases under `test/language/expressions/coalesce/`,
+plus the conditional and object computed-name fixtures and six generated assignment cases.
+The full comparison preserved all 103,719 selection rows and case metadata.
+Exactly 29 rows changed from profile 19, all previously unimplemented strict variants
+in the focused shard.
+Ten returned parse-phase SyntaxError with zero harness scripts evaluated and passed.
+They cover all four unparenthesized mixes of coalescing with logical AND or OR and all six
+generated coalescing assignment-target cases.
+The generated variants retain their `generated` flags and have no coalescing feature tag.
+Node's V8 parser independently rejected those ten exact strict sources and accepted the
+other 22.
+
+The other 19 changed rows reached the pinned upstream `sta.js`.
+The pinned `assert.js` completed, and `sta.js` threw TypeError before any test body or
+prescribed include ran.
+Every attempted shard row matches its full profile 20 row.
+The strict Annex B `emulates-undefined.js` case retains its `IsHTMLDDA`
+host-capability exclusion.
+The generated class computed-name and logical `??=` cases retain their previous outcomes.
+The native release conformance gate remains unsatisfied.
+
+#### Native body diagnostics
+
+The three bitwise cases still stop at source compilation, before harness execution.
+Of the 19 scripts that reach `sta.js`, 16 unchanged bodies completed with the pinned
+`assert.js` alone.
+The abrupt-completion body completed with the pinned `assert.js` and the exact
+`Test262Error` constructor extracted from `sta.js`.
+The two `onlyStrict` proper-tail-call cases reached the call-depth limit with the unchanged
+`assert.js` and their prescribed `tcoHelper.js`.
+These diagnostics omit full `sta.js` initialization and contribute zero official passes.
+
+#### Frozen native build
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-coalescing-native.TzwlgU` contains the archived build inputs based on
+`f0d90f8059b773f501f213bc6fd679a91923b62f`, input file digests, read-only executable, reports,
+exact row comparison, and diagnostic replies.
+Both reports used selector SHA-256
+`2cc92372c145ced5a09cdfb3107a3d9eb51b97cf1d44711e085b5223e5df707e`
+and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `295e3b31b6c621e217b91df7a3c7abca9bfb19ff8d78541e927f96de35310d7e` |
+| `source.sha256` | `057f5a40df52425a9b8f29bd4c686bd0f3efd8972bc877d7e677c19a21dbd060` |
+| `native` | `3995ee8f0e66d793cbb964d6eb59c00c5c70ee9db2d2a12cceeb64e5c87015de` |
+| `full-native.json` | `230d2ebd09d8fa5d7d6cd29c68bd26855b6962a77d578ef8d7cf4731db937521` |
+| `shard-native.json` | `6a451843f06b7f32b5821057578fa5b699e11042832a43796e330eeb3f3b65fd` |
+| `profile19-to-20.json` | `1d0f52ca2c5e667a852d0c0b129a468b85c6abc6f639db5c3b097ce21bbb5280` |
+| `diagnostics.json` | `f3e4a387d29d2d797124c744aea695f201de31b1db53bbb0668f7d1b2dc020cc` |
+| `v8-parse.json` | `7a22095dd17bf4c090de9577f03c33933030e310ca1c4dee0bc8ceb870e5b33d` |
+
+From the extracted archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-coalescing-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile20-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 20 \
+  --shard coalescing-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 20 \
+  --report "$run/full-native.json"
+```
 
 ### Profile 19 guest Symbols
 
