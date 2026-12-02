@@ -19,6 +19,7 @@ ROOT = SUPPORT.parents[3]
 
 COUNTERS = r"""
 /* Fixture diagnostics. Each measured child uses SQLite on one thread. */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -31,7 +32,9 @@ enum {
   PROBE_ADVANCE, PROBE_PAYLOAD,
   PROBE_VM_HEADER, PROBE_VM_COLUMN, PROBE_VM_HEX,
   PROBE_READ, PROBE_WRITE, PROBE_FETCH, PROBE_WAL_HASH, PROBE_WAL_RECOVER,
-  PROBE_WAL_CHECKPOINT, PROBE_WAL_ITERATE, PROBE_WAL_SORT, PROBE_WORK_KINDS
+  PROBE_WAL_CHECKPOINT, PROBE_WAL_ITERATE, PROBE_WAL_SORT,
+  PROBE_WAL_RECOVER_COLLECTION, PROBE_WAL_CHECKPOINT_COLLECTION,
+  PROBE_WAL_RECOVER_OUTSIDE, PROBE_WAL_CHECKPOINT_OUTSIDE, PROBE_WORK_KINDS
 };
 static int probeBucket;
 static int probeEnabled = -1;
@@ -41,7 +44,7 @@ static unsigned probeRecordRoot, probeCollectionRoot;
 static const char *probeDatabase;
 static FILE *probeOwners;
 static unsigned long probeOwnersSize;
-static unsigned long long probeOwnerLookups, probeOwnerReads;
+static unsigned long long probeOwnerLookups, probeWalOwnerLookups, probeOwnerReads;
 static struct {
   unsigned page;
   unsigned char owned;
@@ -56,7 +59,9 @@ static const char *const probeWorkNames[] = {
   "cursor-advance", "btree-payload",
   "vm-header", "vm-column", "vm-hex",
   "vfs-read", "vfs-write", "vfs-fetch", "wal-hash", "wal-recover",
-  "wal-checkpoint", "wal-iterate", "wal-sort"
+  "wal-checkpoint", "wal-iterate", "wal-sort",
+  "wal-recover-collection", "wal-checkpoint-collection",
+  "wal-recover-outside", "wal-checkpoint-outside"
 };
 static struct {
   unsigned long long visits[3], bytes;
@@ -73,8 +78,8 @@ static void probeReport(void){
   printf("sqlite-probe %s %s %s\n", mode ? mode : "-", size ? size : "-",
     revision ? revision : "-");
   if( probeOwners ){
-    printf("sqlite-ownership %lu %llu %llu\n", probeOwnersSize,
-      probeOwnerLookups, probeOwnerReads);
+    printf("sqlite-ownership %lu %llu %llu %llu\n", probeOwnersSize,
+      probeOwnerLookups, probeWalOwnerLookups, probeOwnerReads);
     if( fclose(probeOwners)!=0 ) abort();
   }
   for(i = 0; i < PROBE_BUCKETS; ++i){
@@ -120,13 +125,14 @@ static void probeInit(void){
   }
 }
 
-/* Only pager events request census bytes. The direct-mapped cache is fixed
+/* Pager and WAL events request census bytes. The direct-mapped cache is fixed
 ** size and an uncached page costs one byte of unbuffered diagnostic I/O. */
-static int probeOwnsPage(unsigned page){
+static int probeOwnsPage(unsigned page, int wal){
   unsigned slot;
   int byte;
   if( !probeOwners || page==0 || page>=probeOwnersSize ) return 0;
-  ++probeOwnerLookups;
+  if( wal ) ++probeWalOwnerLookups;
+  else ++probeOwnerLookups;
   slot = page % (sizeof(probeOwnerCache)/sizeof(probeOwnerCache[0]));
   if( probeOwnerCache[slot].page!=page ){
     if( fseek(probeOwners, (long)page, SEEK_SET)!=0
@@ -149,6 +155,51 @@ static void probeWork(int kind, unsigned long long bytes, unsigned root, unsigne
     fflush(stdout);
   }
 }
+
+/* File roles are checked against the measured database's canonical pathname. */
+static const char *probeFileRole(const char *path){
+  size_t length;
+  if( !path || !probeDatabase ) return "other";
+  length = strlen(probeDatabase);
+  if( strncmp(path, probeDatabase, length)!=0 ) return "other";
+  path += length;
+  if( !*path ) return "db";
+  if( strcmp(path, "-wal")==0 ) return "wal";
+  if( strcmp(path, "-shm")==0 ) return "shm";
+  return "other";
+}
+
+/* The Unix hooks report returned I/O bytes and mapping extents, which
+** are distinct from bytes serviced by the device or faulted into memory.
+** A sync event is one SQLite full_fsync invocation. */
+static void probeUnixIo(
+  const char *kind, const char *path, sqlite3_int64 offset, sqlite3_int64 requested,
+  sqlite3_int64 result
+){
+  int savedErrno = errno;
+  if( probeEnabled<0 ) probeInit();
+  if( probeEvents ){
+    printf("sqlite-unix %s %s offset=%lld requested=%lld result=%lld\n",
+      probeFileRole(path), kind, (long long)offset, (long long)requested, (long long)result);
+    fflush(stdout);
+  }
+  errno = savedErrno;
+}
+
+/* The split fixture does not modify the collection tree. An existing page
+** outside that tree, or a newly allocated page, cannot be a collection frame.
+** Invalid/failed recovery reads have no trustworthy page identity. Their
+** attempts remain in the original unattributed WAL and Unix events. */
+static void probeWalPage(int recover, unsigned bytes, const char *path, unsigned page){
+  int owned;
+  if( probeEnabled<0 ) probeInit();
+  if( !probeOwners || strcmp(probeFileRole(path), "wal")!=0 ) return;
+  owned = probeOwnsPage(page, 1);
+  probeWork(recover
+    ? (owned ? PROBE_WAL_RECOVER_COLLECTION : PROBE_WAL_RECOVER_OUTSIDE)
+    : (owned ? PROBE_WAL_CHECKPOINT_COLLECTION : PROBE_WAL_CHECKPOINT_OUTSIDE),
+    bytes, owned ? probeCollectionRoot : 0, page);
+}
 """
 
 PAGE_COUNTER = r"""
@@ -157,7 +208,7 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return;
   int mainDb = probeOwners && strcmp(sqlite3PagerFilename(pager, 0), probeDatabase)==0;
-  int owned = mainDb && probeOwnsPage(page);
+  int owned = mainDb && probeOwnsPage(page, 0);
   if( owned ) probeWork(PROBE_COLLECTION_PAGE, bytes, probeCollectionRoot, page);
   if( mainDb && page==1 ) probeWork(PROBE_DATABASE_HEADER, bytes, 1, page);
   if( header ) header->probeNeedsAttribution = !owned && probeBucket==PROBE_RECORD;
@@ -311,6 +362,39 @@ def instrument(source):
         ("  return id->pMethods->xFetch(id, iOff, iAmt, pp);",
          "  int rc = id->pMethods->xFetch(id, iOff, iAmt, pp);\n"
          "  if( rc==SQLITE_OK && *pp ) probeWork(PROBE_FETCH, iAmt, 0, 0);\n  return rc;"),
+        ("    if( got==cnt ) break;",
+         "    probeUnixIo(\"read\", id->zPath, offset, cnt, got);\n"
+         "    if( got==cnt ) break;"),
+        ("  return seekAndWriteFd(id->h, offset, pBuf, cnt, &id->lastErrno);",
+         "  int rc = seekAndWriteFd(id->h, offset, pBuf, cnt, &id->lastErrno);\n"
+         "  probeUnixIo(\"write\", id->zPath, offset, cnt, rc);\n  return rc;"),
+        ("  rc = full_fsync(pFile->h, isFullsync, isDataOnly);",
+         "  rc = full_fsync(pFile->h, isFullsync, isDataOnly);\n"
+         "  probeUnixIo(\"sync\", pFile->zPath, 0, 0, rc);"),
+        ("            if( seekAndWriteFd(pShmNode->hShm, iPg*pgsz + pgsz-1,\"\",1,&x)!=1 ){",
+         "            i64 offset = (i64)iPg*pgsz + pgsz-1;\n"
+         "            int wrote = seekAndWriteFd(pShmNode->hShm, offset, \"\", 1, &x);\n"
+         "            probeUnixIo(\"write\", pShmNode->zFilename, offset, 1, wrote);\n"
+         "            if( wrote!=1 ){"),
+        ("        if( pMem==MAP_FAILED ){",
+         "        probeUnixIo(\"mmap\", pShmNode->zFilename,\n"
+         "                    szRegion*(i64)pShmNode->nRegion, nMap,\n"
+         "                    pMem==MAP_FAILED ? -1 : nMap);\n"
+         "        if( pMem==MAP_FAILED ){"),
+        ("    pNew = osMmap(pReq, nNew-nReuse, flags, MAP_SHARED, h, nReuse);",
+         "    pNew = osMmap(pReq, nNew-nReuse, flags, MAP_SHARED, h, nReuse);\n"
+         "    probeUnixIo(\"mmap\", pFd->zPath, nReuse, nNew-nReuse,\n"
+         "                pNew==MAP_FAILED ? -1 : nNew-nReuse);"),
+        ("    pNew = osMmap(0, nNew, flags, MAP_SHARED, h, 0);",
+         "    pNew = osMmap(0, nNew, flags, MAP_SHARED, h, 0);\n"
+         "    probeUnixIo(\"mmap\", pFd->zPath, 0, nNew, pNew==MAP_FAILED ? -1 : nNew);"),
+        ("      memcpy(pBuf, &((u8 *)(pFile->pMapRegion))[offset], amt);\n      return SQLITE_OK;",
+         "      probeUnixIo(\"mapped-read\", pFile->zPath, offset, amt, amt);\n"
+         "      memcpy(pBuf, &((u8 *)(pFile->pMapRegion))[offset], amt);\n      return SQLITE_OK;"),
+        ("      int nCopy = pFile->mmapSize - offset;\n      memcpy(pBuf, &((u8 *)(pFile->pMapRegion))[offset], nCopy);",
+         "      int nCopy = pFile->mmapSize - offset;\n"
+         "      probeUnixIo(\"mapped-read\", pFile->zPath, offset, nCopy, nCopy);\n"
+         "      memcpy(pBuf, &((u8 *)(pFile->pMapRegion))[offset], nCopy);"),
         ("static int accessPayload(", BTREE_COUNTER + "\nstatic int accessPayload("),
         ("  getCellInfo(pCur);\n  aPayload = pCur->info.pPayload;",
          "  probeCursor(PROBE_PAYLOAD, pCur, amt);\n"
@@ -359,6 +443,18 @@ def instrument(source):
         ("        rc = sqlite3OsRead(pWal->pWalFd, zBuf, szPage, iOffset);",
          "        probeWork(PROBE_WAL_CHECKPOINT, 2*szPage, 0, iDbpage);\n"
          "        rc = sqlite3OsRead(pWal->pWalFd, zBuf, szPage, iOffset);"),
+        ("        if( !isValid ) break;\n        rc = walIndexAppend",
+         "        if( !isValid ) break;\n"
+         "        probeWalPage(1, szFrame, pWal->zWalName, pgno);\n"
+         "        rc = walIndexAppend"),
+        ("    if( !walDecodeFrame(pWal, &pgno, &nTruncate, aData, aFrame) ) break;",
+         "    if( !walDecodeFrame(pWal, &pgno, &nTruncate, aData, aFrame) ) break;\n"
+         "    probeWalPage(1, szFrame, pWal->zWalName, pgno);"),
+        ("        rc = sqlite3OsWrite(pWal->pDbFd, zBuf, szPage, iOffset);\n"
+         "        if( rc!=SQLITE_OK ) break;",
+         "        rc = sqlite3OsWrite(pWal->pDbFd, zBuf, szPage, iOffset);\n"
+         "        if( rc!=SQLITE_OK ) break;\n"
+         "        probeWalPage(0, 2*szPage, pWal->zWalName, iDbpage);"),
         ("      u32 iPg = pSegment->aPgno[pSegment->aIndex[pSegment->iNext]];",
          "      u32 iPg = pSegment->aPgno[pSegment->aIndex[pSegment->iNext]];\n"
          "      probeWork(PROBE_WAL_ITERATE, 2*sizeof(ht_slot)+sizeof(u32), 0, iPg);"),

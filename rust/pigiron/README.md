@@ -139,7 +139,27 @@ bodies, order records or index masks.
 Historical databases reopen in their original shared-table layout. On that layout,
 format 7 used 273 acquisitions for the same hit and 170 for the miss.
 The repeated-lookup negative control took eight million acquisitions.
-Full attribution of WAL frames and repeated processing of retained pages remains open.
+A separate native I/O trace followed a midpoint hit and its adjacent miss from SQLite open
+through publication and last close. Each fresh database held distinct mapped objects.
+The trace identified collection-table pages by their precomputed page inventory.
+
+| Numeric Map entries | Collection database reads (hit / miss) | WAL frames copied at close (hit / miss) | Combined WAL read and database write bytes at close (hit / miss) |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 2 / 2 | 11 / 7 | 90,112 / 57,344 |
+| 1,000,000 | 4 / 4 | 12 / 8 | 98,304 / 65,536 |
+
+These four clean opens replayed zero WAL frames. All frames copied at close belonged to
+pages outside the collection tree. A separate forced-recovery control recorded the same
+collection page during both WAL recovery and checkpoint. The trace counts SQLite Unix
+file operations, including the work after publishing the guest output.
+Physical device reads, WAL-index maintenance and repeated processing of retained pages
+remain partially attributed.
+Reproduce the trace from the repository root:
+
+```sh
+PIGIRON_SQLITE_PAGE_EVENTS=1 python3 rust/pigiron/tests/support/sqlite-page-probe.py --include-ignored cold_guest_map_io
+```
+
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
 before embedding this adapter.
 

@@ -102,7 +102,10 @@ impl Fixture {
     ) -> String {
         let mut command = Command::new(env::current_exe().unwrap());
         let probe = env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some();
-        let seed = matches!(mode, "seed" | "seed-objects" | "leave-wal");
+        let seed = matches!(
+            mode,
+            "seed" | "seed-objects" | "leave-wal" | "leave-collection-wal"
+        );
         let measured = !seed && !mode.starts_with("prepare-");
         if probe && measured {
             let filename = mode.strip_prefix("step-").map_or_else(
@@ -437,10 +440,13 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
             .map(|value| value.parse().unwrap())
             .collect();
         let (record, _) = page_bucket(child, "record-other");
-        let [file_bytes, page_lookups, bytes_read] = census.as_slice() else {
+        let [file_bytes, page_lookups, wal_lookups, bytes_read] = census.as_slice() else {
             panic!("malformed ownership report: {child}");
         };
-        assert!(*file_bytes > 0 && bytes_read <= page_lookups, "{child}");
+        assert!(
+            *file_bytes > 0 && *bytes_read <= page_lookups + wal_lookups,
+            "{child}"
+        );
         assert!(
             *page_lookups <= points + metadata + range + other + record,
             "{child}"
@@ -452,6 +458,26 @@ fn check_page_probe(child: &str, mode: &str, size: u32) {
         .iter()
         .map(|bucket| work_bucket(child, bucket, "collection-page").0)
         .sum::<u64>();
+
+    if split && matches!(mode, "hit" | "miss") {
+        let work = |operation| {
+            [
+                "other",
+                "map-point",
+                "map-metadata",
+                "range",
+                "record-other",
+            ]
+            .iter()
+            .map(|bucket| work_bucket(child, bucket, operation))
+            .fold((0, 0), |(calls, bytes), (n, b)| (calls + n, bytes + b))
+        };
+        assert_eq!(work("wal-recover"), (0, 0), "{child}");
+        let checkpoint = work("wal-checkpoint");
+        assert!(checkpoint.0 > 0, "{child}");
+        assert_eq!(work("wal-checkpoint-collection"), (0, 0), "{child}");
+        assert_eq!(work("wal-checkpoint-outside"), checkpoint, "{child}");
+    }
 
     match mode {
         "repeated-points" => {
@@ -599,6 +625,72 @@ fn cold_guest_map_at_two_scales() {
                 &fixture.child("recover-wal", size, 0, "recovered"),
                 &marker.to_le_bytes(),
             );
+        }
+    }
+}
+
+#[test]
+#[ignore = "focused native I/O trace; run sqlite-page-probe.py --include-ignored cold_guest_map_io"]
+fn cold_guest_map_io() {
+    assert!(env::var_os("PIGIRON_SQLITE_PAGE_PROBE").is_some());
+    assert!(env::var_os("PIGIRON_SQLITE_PAGE_EVENTS").is_some());
+    assert!(env::var_os("PIGIRON_SQLITE_HISTORICAL_LAYOUT").is_none());
+    for size in [1024, 1_000_000] {
+        let seed = Fixture::new();
+        seed.child("seed", size, 0, "seed");
+        let copy_checkpoint = || {
+            let fixture = Fixture::new();
+            for name in [
+                "vat.sqlite",
+                "probe-map-id",
+                "probe-table-roots",
+                "probe-owners",
+            ] {
+                fs::copy(seed.0.join(name), fixture.0.join(name)).unwrap();
+            }
+            assert!(!seed.0.join("vat.sqlite-wal").exists());
+            assert!(!seed.0.join("vat.sqlite-shm").exists());
+            fixture
+        };
+        let ordinal = size / 2;
+        let (_, marker) = seed.expected(ordinal);
+        for (mode, key, expected) in [
+            ("hit", ordinal * 2, marker.to_le_bytes().to_vec()),
+            ("miss", ordinal * 2 + 1, vec![0]),
+        ] {
+            let fixture = copy_checkpoint();
+            let report = fixture.child(mode, size, key, mode);
+            let (open, after_open) = report.split_once("adapter open SqliteWork").unwrap();
+            let (_, after_execute) = after_open.split_once("adapter execute start").unwrap();
+            let (execute, after_commit) = after_execute
+                .split_once("adapter publish before release")
+                .unwrap();
+            let (publish, after_release) = after_commit
+                .split_once("adapter publish released syscall")
+                .unwrap();
+            let (_, close) = after_release.split_once("adapter deferred start").unwrap();
+            let (deferred, _) = close.split_once("adapter deferred complete").unwrap();
+            assert!(open.contains("sqlite-unix db read "), "{report}");
+            assert!(execute.contains("sqlite-unix db read "), "{report}");
+            assert!(publish.contains("sqlite-unix wal sync "), "{report}");
+            assert!(deferred.contains("sqlite-unix wal read "), "{report}");
+            assert!(deferred.contains("sqlite-unix db write "), "{report}");
+            assert!(deferred.contains("sqlite-unix db sync "), "{report}");
+            check_output(&report, &expected);
+        }
+        if size == 1024 {
+            // Exercise the attribution path with a logged collection page and
+            // force the reader to reconstruct the shared-memory WAL index.
+            let fixture = copy_checkpoint();
+            fixture.child("leave-collection-wal", size, 0, "control");
+            fs::remove_file(fixture.0.join("vat.sqlite-shm")).unwrap();
+            let report = fixture.child("recover-wal", size, 0, "recovered");
+            let (_, marker) = seed.expected(0);
+            for kind in ["wal-recover-collection", "wal-checkpoint-collection"] {
+                let (frames, bytes) = work_bucket(&report, "other", kind);
+                assert!(frames > 0 && bytes >= frames * PAGE_BYTES, "{report}");
+            }
+            check_output(&report, &marker.to_le_bytes());
         }
     }
 }
@@ -1120,7 +1212,7 @@ fn cold_guest_child() {
         seed(&path, size, mode == "seed-objects", &format);
         return;
     }
-    if mode == "leave-wal" {
+    if matches!(mode.as_str(), "leave-wal" | "leave-collection-wal") {
         let connection = rusqlite::Connection::open(path.join("vat.sqlite")).unwrap();
         connection
             .execute_batch(
@@ -1130,6 +1222,30 @@ fn cold_guest_child() {
              SELECT 0, CAST('wal-control:' || i AS BLOB), zeroblob(4096) FROM n;",
             )
             .unwrap();
+        if mode == "leave-collection-wal" {
+            let (space, key, value): (i64, Vec<u8>, Vec<u8>) = connection
+                .query_row(
+                    "SELECT space, key, value FROM pigiron_collection LIMIT 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            let mut changed = value.clone();
+            changed[0] ^= 1;
+            connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+            for body in [&changed, &value] {
+                assert_eq!(
+                    connection
+                        .execute(
+                            "UPDATE pigiron_collection SET value=?3 WHERE space=?1 AND key=?2",
+                            rusqlite::params![space, key, body],
+                        )
+                        .unwrap(),
+                    1
+                );
+            }
+            connection.execute_batch("COMMIT").unwrap();
+        }
         // The committed frames are recovery input. Abrupt exit skips last-close checkpoint.
         std::process::exit(0);
     }
