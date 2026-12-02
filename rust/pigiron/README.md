@@ -128,6 +128,9 @@ They detect enumeration and unrelated value reads.
 The [SQLite page probe](tests/support/README.md) counted 10 page acquisitions attributable
 to the Map point and its metadata at 1,024 keys and 20 at one million keys.
 Repeated point lookups over the full million instead incurred eight million acquisitions.
+Separate format 6 and format 7 fixtures with one million object keys each charged 32 Map
+page acquisitions for a cold hit or miss, including Map metadata.
+They read no order points or index masks, and neither loaded unrelated object bodies.
 Accounting for repeated processing of retained pages and attributing remaining SQLite
 work are still needed to certify the full wake budget.
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
@@ -173,9 +176,42 @@ The Array iterator reads the changed value, the aggregate preserves input order,
 suspended loop calls the original `next` without invoking its getter again.
 On this fixture, a 458-credit delivery rolled back and the 459-credit retry succeeded
 on native and Chrome.
+The [format 7 fixture](browser/map-fixture.rs) reopens active and exhausted Map iterators,
+a captured native method, and a suspended Map loop awaiting `Promise.all`.
+The next delivery clears the Map, reinserts the same object key, and resolves the Promise.
+Fresh Chrome processes and both transfer directions preserved key identity, cursor order,
+and the outbound batch. With 445 credits the delivery rolled back. With 446 it quiesced.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
+
+## Cold browser wake
+
+After building the same native and Wasm browser binaries, run
+`node rust/pigiron/browser/test-cold-wake.mjs` from the repository root.
+The runner seeds 1,024 and 1,000,000 unreachable ordinary object records using strict
+IndexedDB transactions of at most 2,048 heap records plus their size entries.
+Each fresh headless Chrome process opens the same persisted profile, resumes the pending await,
+and publishes the delta.
+The trace starts before opening IndexedDB and runs through output retrieval and a drain of
+the adapter's request promises and transactions.
+
+Chrome 158.0.8127.37 issued the same ordered 402 Wasm store requests and 1,378 IndexedDB
+object-store calls at both sizes.
+The publication contained 113 point puts and 17 deletes.
+The request and response frames carried 120,990 and 39,222 bytes respectively, and the
+adapter copied 29,548 payload bytes into its publication capture.
+Neither wake touched or returned an unrelated heap key or value.
+Both runs matched the native output batches, 31 credits for the earlier delivery, 377 for
+settlement, and frontier 4.
+The trace covers application-visible IndexedDB operations, record envelopes and Wasm frames.
+Browser engine page visits and OS or power-loss durability require separate measurement.
+
+Separate Chrome processes ran the controls on the committed stores.
+Range enumeration fetched all 1,024 or 1,000,000 records in 1 or 489 bounded requests.
+A monolithic record returned the same payload volume in one request, and an exact-key
+loop returned it in 1,024 or 1,000,000 requests respectively.
+Each control examined every unrelated record and tripped the wake guard.
 
 ## Inspect the graph
 

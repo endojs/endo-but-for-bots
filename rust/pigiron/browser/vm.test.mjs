@@ -24,8 +24,9 @@ const coldReadPrefix = {
   bindings: encoder.encode('script-scope/'),
   iterators: encoder.encode('script-promise-all/'),
   binary: new Uint8Array([5]),
+  map: new Uint8Array([0x12]),
 }[profile];
-const coldReadSpace = profile === 'binary' ? 1 : 3;
+const coldReadSpace = ['binary', 'map'].includes(profile) ? 1 : 3;
 const captureName = encoder.encode('count');
 
 /** @param {unknown} value */
@@ -205,7 +206,7 @@ try {
           throw Error('incompatible transfer exposed an imported head');
         }
         if (
-          ['protected', 'bindings', 'iterators', 'binary'].includes(profile)
+          ['protected', 'bindings', 'iterators', 'binary', 'map'].includes(profile)
         ) {
           const wrongHistory = structuredClone(
             /** @type {WireTransfer} */ (fixture.nativeExport),
@@ -216,13 +217,14 @@ try {
               entry.head.revision !== wrongHistory.head.revision,
           );
           if (!ancestor) throw Error('expected a non-leaf checkpoint revision');
-          ancestor.head.formatVersion = '3';
+          const otherFormat = profile === 'map' ? '6' : '3';
+          ancestor.head.formatVersion = otherFormat;
           const profileMismatch = structuredClone(fixture.nativeExport);
           // Keep the identity and bytes of every artifact valid while changing
           // the checkpoint profile consistently across the entire history.
-          profileMismatch.head.formatVersion = '3';
+          profileMismatch.head.formatVersion = otherFormat;
           for (const entry of profileMismatch.history) {
-            entry.head.formatVersion = '3';
+            entry.head.formatVersion = otherFormat;
           }
           const mismatchCheck = await runVm(module, target, {
             command: 'validateTransfer',

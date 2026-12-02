@@ -6,12 +6,13 @@ use pigiron::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
         MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT,
-        EXCEPTION_FORMAT, ITERATORS_FORMAT,
+        EXCEPTION_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_bindings_compartment,
-        create_exception_compartment, create_iterator_compartment, run_delivery, DeliveryProgress,
-        Endowment, FuelAccounting,
+        create_exception_compartment, create_iterator_compartment,
+        create_map_iteration_compartment, run_delivery, DeliveryProgress, Endowment,
+        FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -34,6 +35,10 @@ mod iterators {
 
 mod binary {
     include!("binary-fixture.rs");
+}
+
+mod map {
+    include!("map-fixture.rs");
 }
 
 struct Fixture {
@@ -80,6 +85,14 @@ const BINARY: Fixture = Fixture {
     verify: binary::VERIFY,
 };
 
+const INDEXED_MAP: Fixture = Fixture {
+    profile: ScriptProfile::MapIteration,
+    format: MAP_ITERATION_FORMAT,
+    setup: map::SETUP,
+    settle: map::SETTLE,
+    verify: map::VERIFY,
+};
+
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
@@ -95,7 +108,11 @@ fn fuel_json(fuel: FuelAccounting) -> Value {
 }
 
 fn execute(group: &mut impl StoreGroup, source: &str) -> FuelAccounting {
-    let progress = run_delivery(group, COMPARTMENT, source, BUDGET).unwrap();
+    execute_with_budget(group, source, BUDGET)
+}
+
+fn execute_with_budget(group: &mut impl StoreGroup, source: &str, budget: u64) -> FuelAccounting {
+    let progress = run_delivery(group, COMPARTMENT, source, budget).unwrap();
     let DeliveryProgress::Quiescent { fuel } = progress else {
         panic!("fixture delivery did not quiesce: {progress:?}");
     };
@@ -156,6 +173,9 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
         ScriptProfile::Iterators => {
             create_iterator_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::MapIteration => {
+            create_map_iteration_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -166,7 +186,10 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
     let define = execute(&mut group, OUT);
     if matches!(
         fixture.profile,
-        ScriptProfile::Exception | ScriptProfile::Bindings | ScriptProfile::Iterators
+        ScriptProfile::Exception
+            | ScriptProfile::Bindings
+            | ScriptProfile::Iterators
+            | ScriptProfile::MapIteration
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -205,7 +228,15 @@ fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> V
     let mut group = store.begin(Some("pending")).unwrap();
     let earlier = execute(&mut group, EARLIER);
     let exhausted = short_budget.map(|budget| exhaust(&mut group, fixture, budget));
-    let settle = execute(&mut group, fixture.settle);
+    let settle = match short_budget {
+        None => execute(&mut group, fixture.settle),
+        Some(short) => {
+            let exact = short.checked_add(1).expect("invalid short budget");
+            let fuel = execute_with_budget(&mut group, fixture.settle, exact);
+            assert_eq!(fuel.remaining, 0, "retry must consume exactly its budget");
+            fuel
+        }
+    };
     publish(group, "settled", fixture.format, &[2]);
     json!({
         "compileCount": 0, "earlier": fuel_json(earlier), "settle": fuel_json(settle),
@@ -231,6 +262,7 @@ fn main() {
         Some("bindings") => &BINDINGS,
         Some("iterators") => &ITERATORS,
         Some("binary") => &BINARY,
+        Some("map") => &INDEXED_MAP,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
