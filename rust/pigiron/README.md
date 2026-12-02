@@ -166,6 +166,11 @@ It also retains a guest-created compartment and its exact CRLF source grant.
 An arrow created by the admitted Script keeps the child's global receiver when called from
 the parent. A separate async arrow retains its enclosing receiver and arguments across
 `await`. Both transfer directions preserve output order and the precise fuel boundary.
+The profile 6 fixture transfers a partially settled `Promise.all` and a live Array
+iterator. A later input mutates the Array and settles the remaining Promise.
+The resumed iterator reads the changed value, and the aggregate preserves input order.
+On this fixture, a 248-credit delivery rolled back and the 249-credit retry succeeded
+on native and Chrome.
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

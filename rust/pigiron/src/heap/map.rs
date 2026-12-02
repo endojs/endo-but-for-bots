@@ -12,7 +12,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         let record = self.read_map_entry(map_entry(id, key))?;
         if let Some(record) = record {
             let (_, value) = entry_parts(&record, size, next_ordinal)?;
-            decode_value_for_profile(value, self.is_bindings_format())
+            decode_value_for_profile(value, self.script_profile())
         } else {
             Ok(Value::Undefined)
         }

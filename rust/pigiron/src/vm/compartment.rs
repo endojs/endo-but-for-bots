@@ -1,6 +1,6 @@
 //! Persistent compartment provisioning and trusted admission.
 
-use pigiron_intrinsic_manifest::{initial_globals, GlobalValue};
+use pigiron_intrinsic_manifest::GlobalValue;
 
 use crate::{
     compiler::ScriptProfile,
@@ -11,7 +11,7 @@ use crate::{
 
 use super::{
     compartment_global, compartment_key, corrupt, global_identity_key, key_units,
-    realm::{intrinsic, manifest_value},
+    realm::{intrinsic_for_profile, manifest_value},
     Stop, Vm, VmResult,
 };
 
@@ -20,19 +20,23 @@ const CONSTRUCTOR_PROPERTIES: u64 = 3;
 pub(super) fn install_initial_globals(
     heap: &mut Heap<'_, impl StoreGroup>,
     global: ObjectId,
+    profile: ScriptProfile,
 ) -> Result<(), StoreError> {
     let constructor = heap.allocate(ObjectKind::Function)?;
     for (name, value) in [
         ("length", Value::Number(0.0)),
         ("name", Value::from("Compartment")),
-        ("prototype", intrinsic("Compartment.prototype")),
+        (
+            "prototype",
+            intrinsic_for_profile(profile, "Compartment.prototype"),
+        ),
     ] {
         define_initial(heap, constructor, name, &value, false)?;
     }
     heap.prevent_extensions(constructor)?;
     heap.install_compartment_constructor(constructor)?;
 
-    for binding in initial_globals() {
+    for binding in profile.manifest().initial_globals() {
         let value = match binding.value {
             GlobalValue::Static(value) => manifest_value(value),
             GlobalValue::CompartmentGlobal => Value::Object(global),
@@ -103,11 +107,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
 
         self.charge(3 + CONSTRUCTOR_PROPERTIES)?;
-        self.charge_units(initial_globals().len())?;
+        self.charge_units(self.profile.manifest().initial_globals().len())?;
         self.charge_units(endowments.len())?;
         let receiver = self.heap.allocate(ObjectKind::Ordinary)?;
         let global = self.heap.allocate(ObjectKind::Ordinary)?;
-        install_initial_globals(&mut self.heap, global)?;
+        install_initial_globals(&mut self.heap, global, self.profile)?;
         for (name, value) in endowments {
             define_initial(&mut self.heap, global, name, value, true)?;
         }
@@ -192,7 +196,7 @@ pub fn admit_guest_compartment(
     binding: &str,
     artifact: &CompiledArtifact,
 ) -> Result<(), ProgramError> {
-    if program_wire::execution_profile(group)? != ScriptProfile::Bindings {
+    if !program_wire::execution_profile(group)?.has_bindings() {
         return Err(program_wire::WireError::Incompatible.into());
     }
     let parent = compartment_global(group, parent)?.ok_or(ProgramError::Ungranted)?;

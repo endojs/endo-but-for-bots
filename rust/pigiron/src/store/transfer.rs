@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
-    BINDINGS_FORMAT, EXCEPTION_FORMAT,
+    BINDINGS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
 };
 use crate::program_wire::{load_artifact, ScriptProfile};
 
@@ -102,11 +102,21 @@ fn check_artifacts(
                     "transfer artifact profile or identity does not match",
                 ));
             }
-        } else if key.space == Space::Execution && key.key.starts_with(b"admit:") {
-            let source = key
-                .key
-                .get(14..46)
-                .filter(|_| key.key.len() == 46)
+        } else if key.space == Space::Execution {
+            let grant = if let Some(grant) = key.key.strip_prefix(b"admit-guest:") {
+                if !profile.has_bindings() {
+                    return Err(corrupt("guest admission requires the bindings profile"));
+                }
+                Some(grant)
+            } else {
+                key.key.strip_prefix(b"admit:")
+            };
+            let Some(grant) = grant else {
+                continue;
+            };
+            let source = grant
+                .get(8..40)
+                .filter(|_| grant.len() == 40)
                 .ok_or_else(|| corrupt("invalid transfer admission key"))?;
             let artifact = points
                 .get(&PointKey {
@@ -137,6 +147,7 @@ impl LogicalCheckpoint {
             ASYNC_FORMAT => ScriptProfile::Async,
             EXCEPTION_FORMAT => ScriptProfile::Exception,
             BINDINGS_FORMAT => ScriptProfile::Bindings,
+            ITERATORS_FORMAT => ScriptProfile::Iterators,
             _ => {
                 return Err(problem(
                     StoreErrorKind::UnsupportedFormat,

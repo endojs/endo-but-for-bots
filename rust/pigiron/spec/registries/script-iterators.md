@@ -96,6 +96,9 @@ Earlier profiles continue using their selected manifest and wire revision.
 
 ## Consumers
 
+The [strict synchronous for-of registry](script-for-of.md) specifies profile 6 lowering,
+verification, abrupt routing and continuation records for the loop consumer.
+
 For the admitted strict for-of forms, evaluate the RHS once.
 For a lexical head first create the temporary uninitialized bindings, then restore the outer
 environment after evaluating the RHS expression and before GetValue and iterator acquisition.
@@ -162,6 +165,40 @@ effects and newly queued work.
 Retry the same input from the previous committed frontier.
 Publish the concrete schedule with the execution profile before admitting its wire operations.
 
+### Profile 6 array iterator records and synchronous work
+
+The [iterator development profile](script-iterator-profile.md) selects checkpoint format 6
+and work schedule `pigiron-script-work-6`.
+In Heap space, the object metadata point (prefix `01` hex, followed by the u64
+big-endian object ID) holds bytes `0a` and the iteration kind.
+Kind bytes `00`, `01` and `02` designate keys, values and entries respectively.
+Ordinary properties and prototype overrides use the existing Heap points.
+Without an override the brand selects the manifest's Array Iterator prototype.
+
+The cursor point uses prefix `11` hex and the same object ID.
+A completed cursor holds byte `00` alone.
+An active cursor holds byte `01`, a u64 big-endian index in the range
+0 through 2**53 − 1, and a canonical profile 6 object reference.
+Read the cursor with a bound of nine bytes plus the canonical object-reference size limit.
+A missing, malformed or invalid cursor fails before length or element lookup.
+The active receiver is a heap edge and completion replaces the cursor with the
+one-byte form, releasing that edge.
+A synchronous active step keeps its executing brand in transient VM state.
+It cannot suspend across a delivery or publish an executing cursor.
+The existing delivery overlay rolls back the cursor, result allocations, getter writes
+and staged effects together.
+
+| Debit phase | Work |
+| --- | --- |
+| Protocol acquisition | One credit before looking up the iterator method. |
+| Protocol step | One credit per open-record attempt before calling captured next. |
+| Protocol close | One credit before looking up return on an open record, even if absent. |
+| Protocol and ordinary array-like reads | One credit per property read, plus one per traversed prototype edge. Existing getter and call debits still apply. |
+| Array iterator creation | One credit before receiver conversion, then existing boxing charges and one allocation credit for the branded object and its initial cursor. |
+| Array iterator next | One cursor credit before the brand and reentry checks, covering state inspection and the eventual cursor update. Already-completed next still pays this debit. |
+| Typed-array length | One credit before view validation and length access. |
+| Result and entries | One credit per fresh object or pair array, and one credit per own data property written. |
+
 ## Acceptance vectors
 
 | Probe | Observation |
@@ -179,3 +216,83 @@ Publish the concrete schedule with the execution profile before admitting its wi
 [array]: https://262.ecma-international.org/16.0/#sec-array-iterator-objects
 [loop]: https://262.ecma-international.org/16.0/#sec-for-in-and-for-of-statements
 [all]: https://262.ecma-international.org/16.0/#sec-promise.all
+
+The [iterator development profile](script-iterator-profile.md) specifies the artifact,
+checkpoint, manifest and schedule tuple.
+
+### Profile 6 Promise capability and aggregate records
+
+The Promise statics use the ordinary receiver constructor and guest property operations.
+For resolve, require an object receiver, then check an input's Promise brand and read
+its constructor before making a capability.
+If that constructor is the receiver, return the input identity.
+Otherwise use NewPromiseCapability, as reject and all do immediately.
+For a guest constructor, pass a length-two nonconstructible executor with an empty name.
+It stores its first two arguments when both previously captured values are undefined,
+and throws TypeError if either previously captured value is non-undefined.
+Validate both captured arguments are callable after construction returns.
+Call capability functions with undefined receiver and preserve the constructor's returned
+object as the result of the static call.
+Intrinsic Promise uses the existing resolver pair and Promise state machine.
+
+The following new Execution point records are exclusive to checkpoint format 6.
+All unsigned fields are big-endian. References use existing nonzero identity domains
+except the zero optional ValueId fields described below.
+
+| Key | Record |
+| --- | --- |
+| `script-promise-executor/` + function object ID | Home compartment u64, optional resolve ValueId u64, optional reject ValueId u64 |
+| `script-promise-all/` + auxiliary Promise identity | Home compartment u64, resolve ValueId u64, admitted count u32, outstanding count u32, enumeration-open byte |
+| `script-promise-all-element/` + function object ID | Home compartment u64, aggregate identity u64, index u32 |
+| `script-promise-all-value/` + aggregate identity + index u32 | Resolve-element function object ID u64, optional filled ValueId u64 |
+
+The executor and resolve-element functions are ordinary Function objects with the
+shared Function prototype and configurable, non-writable, non-enumerable length and name.
+Resolve-element has length one and an empty name.
+Retained callback references, including reaction handler values, reach their
+records and their captured values through these edges.
+Resolve-element records share their aggregate and home across checkpoint reopening.
+While enumerating, remaining includes one sentinel.
+Append a slot before calling the captured resolve, then invoke then and proceed to the
+next step.
+Use the current stored aggregate after each guest call because callbacks can update it
+synchronously.
+On exhaustion, remove the sentinel and mark enumeration closed before testing for zero.
+Close on a per-element guest throw before sending the reason to reject, using the
+shared protocol's done and completion rules.
+A throw from resolve at empty or synchronous completion rejects through the capability
+after exhaustion.
+When a resolve-element callback removes the last outstanding element after enumeration,
+return the exact result of calling the capability's resolve function, including any throw.
+Earlier and repeated calls return undefined. The enumeration path returns the capability's
+result object after a successful call to its resolve function.
+See [Promise.all Resolve Element Functions](https://tc39.es/ecma262/2025/multipage/control-abstraction-objects.html#sec-promise.all-resolve-element-functions).
+
+Read a callback's exact record and validate its function kind, home, aggregate
+header, index and matching slot identity before dependent work.
+An empty slot becomes filled before any additional guest call and decrements the
+outstanding count in the same stage.
+A filled slot makes repeated calls return undefined.
+At zero, allocate a fresh ordinary array, in input order, from the filled values.
+Malformed flags, lengths, identity references, count bounds and any missing or unfilled
+slot at materialization fail through the engine or storage channel.
+This profile limits admitted elements to 65,536 per aggregate, with resource name
+`promise-all-elements`.
+The point store retains the records under its existing reclamation policy.
+The overlay rolls back allocations, slots, counters, queue changes and outputs together
+on delivery failure.
+
+Schedule 6 adds one credit before allocating a generic executor, before reading its
+capture after construction, and per invocation attempt before processing its capture,
+including a repeated call.
+Retain each non-undefined executor argument using the Promise schedule's value
+retention charge.
+For all, charge one credit before creating the aggregate header, before appending
+each slot and allocating its callback (including quota failure), before finishing
+enumeration, and per resolve-element invocation attempt, including duplicates.
+Retain the aggregate resolver and each newly filled slot using the Promise schedule's
+value retention charge.
+At zero, charge one credit before allocating the result array and one per materialized
+slot before reading it, plus the usual UTF-16 work for copying each string.
+Use the ordinary call and property lookup charges for resolve retrieval and invocation,
+then lookup and invocation, and capability settlement.

@@ -12,7 +12,7 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, PROMISE_FORMAT,
+    ASYNC_FORMAT, BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT, PROMISE_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -26,22 +26,30 @@ const PROMISE_HEADER: [u8; 12] = [1, 0, 2, 0, 1, 0, 0, 0, 3, 0, 0, 0];
 const ASYNC_HEADER: [u8; 12] = [1, 0, 3, 0, 1, 0, 0, 0, 7, 0, 0, 0];
 const EXCEPTION_HEADER: [u8; 12] = [1, 0, 4, 0, 1, 0, 0, 0, 15, 0, 0, 0];
 const BINDINGS_HEADER: [u8; 12] = [1, 0, 5, 0, 1, 0, 0, 0, 31, 0, 0, 0];
+const ITERATORS_HEADER: [u8; 12] = [1, 0, 6, 0, 1, 0, 0, 0, 63, 0, 0, 0];
 const ASYNC_FLAG: u16 = 1;
 const SELF_FLAG: u16 = 2;
 const ARROW_FLAG: u16 = 4;
 
 pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
-    match group.checkpoint_format() {
-        FORMAT => Ok(ScriptProfile::Core),
-        PROMISE_FORMAT => Ok(ScriptProfile::Promise),
-        ASYNC_FORMAT => Ok(ScriptProfile::Async),
-        EXCEPTION_FORMAT => Ok(ScriptProfile::Exception),
-        BINDINGS_FORMAT => Ok(ScriptProfile::Bindings),
-        _ => Err(problem(
+    profile_for_format(group.checkpoint_format()).ok_or_else(|| {
+        problem(
             StoreErrorKind::UnsupportedFormat,
             "unknown Script checkpoint profile",
-        )),
-    }
+        )
+    })
+}
+
+pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
+    Some(match format {
+        FORMAT => ScriptProfile::Core,
+        PROMISE_FORMAT => ScriptProfile::Promise,
+        ASYNC_FORMAT => ScriptProfile::Async,
+        EXCEPTION_FORMAT => ScriptProfile::Exception,
+        BINDINGS_FORMAT => ScriptProfile::Bindings,
+        ITERATORS_FORMAT => ScriptProfile::Iterators,
+        _ => return None,
+    })
 }
 
 pub(crate) fn initialize_profile(
@@ -57,6 +65,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Async) => group.enable_async_format(),
         (ScriptProfile::Core, ScriptProfile::Exception) => group.enable_exception_format(),
         (ScriptProfile::Core, ScriptProfile::Bindings) => group.enable_bindings_format(),
+        (ScriptProfile::Core, ScriptProfile::Iterators) => group.enable_iterators_format(),
         _ => Err(incompatible_format()),
     }
 }
@@ -68,6 +77,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Async => &ASYNC_HEADER,
         ScriptProfile::Exception => &EXCEPTION_HEADER,
         ScriptProfile::Bindings => &BINDINGS_HEADER,
+        ScriptProfile::Iterators => &ITERATORS_HEADER,
     }
 }
 
@@ -406,6 +416,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == ASYNC_HEADER => ScriptProfile::Async,
         header if header == EXCEPTION_HEADER => ScriptProfile::Exception,
         header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
+        header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
         _ => return Err(WireError::Incompatible),
     };
     let body = r.u32()? as usize;
@@ -658,7 +669,8 @@ pub(crate) fn install_guest_artifact(
     artifact: &CompiledArtifact,
 ) -> Result<(), ProgramError> {
     let key = namespaced_grant_key(b"admit-guest:", compartment, &artifact.source);
-    install_at_key(group, key, artifact, ScriptProfile::Bindings)
+    let profile = execution_profile(group)?;
+    install_at_key(group, key, artifact, profile)
 }
 
 fn install_at_key(

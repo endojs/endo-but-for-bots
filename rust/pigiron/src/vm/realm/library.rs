@@ -1,6 +1,7 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
 use super::*;
+use crate::heap::ArrayIterationKind;
 use crate::vm::native::argument;
 
 const MAX_ARRAY_WORK: u32 = 65_536;
@@ -19,7 +20,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         args: &[Value],
     ) -> VmResult<Value> {
-        match manifest::object(id).call {
+        match self.manifest_descriptor(id)?.call {
             manifest::Dispatch::Absent | manifest::Dispatch::ThrowTypeError => {
                 return Err(Stop::TYPE_ERROR)
             }
@@ -27,6 +28,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let input = argument(args, 0);
         match id.name() {
+            "Promise.resolve" => self.promise_static_resolve(receiver, input),
+            "Promise.reject" => self.promise_static_reject(receiver, input),
+            "Promise.all" => self.promise_static_all(receiver, input),
             "Compartment.prototype.evaluate" => self.evaluate_compartment(receiver, args),
             "Compartment.prototype.get globalThis" => self.compartment_global_this(receiver),
             "Function.prototype" | "lockdown" => Ok(Value::Undefined),
@@ -64,6 +68,27 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Bool(self.ordinary_has_instance(receiver, input)?))
             }
             "Object" | "Array" => self.construct_manifest(id, args),
+            "Array.prototype.keys" => self.create_array_iterator(receiver, ArrayIterationKind::Key),
+            "Array.prototype.values" => {
+                self.create_array_iterator(receiver, ArrayIterationKind::Value)
+            }
+            "Array.prototype.entries" => {
+                self.create_array_iterator(receiver, ArrayIterationKind::Entry)
+            }
+            "ArrayIteratorPrototype.next" => self.array_iterator_next(receiver),
+            "Iterator.prototype[@@iterator]" => self.copy_library_value(receiver),
+            "Iterator.prototype.get constructor" => Ok(self.realm_intrinsic("Iterator")),
+            "Iterator.prototype.get [@@toStringTag]" => Ok(Value::from("Iterator")),
+            "Iterator.prototype.set constructor" => self.set_iterator_prototype_property(
+                receiver,
+                &PropertyKey::from("constructor"),
+                input,
+            ),
+            "Iterator.prototype.set [@@toStringTag]" => self.set_iterator_prototype_property(
+                receiver,
+                &self.well_known_key("toStringTag")?,
+                input,
+            ),
             "String" => self.string_call(args),
             "String.prototype.toString" | "String.prototype.valueOf" => {
                 self.this_string_value(receiver)
@@ -104,7 +129,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Object.getPrototypeOf" => {
                 if matches!(input, Value::String(_)) {
-                    return Ok(intrinsic("String.prototype"));
+                    return Ok(self.realm_intrinsic("String.prototype"));
                 }
                 if !is_object(input) {
                     return Err(Stop::TYPE_ERROR);
@@ -177,9 +202,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Object.isExtensible" => Ok(Value::Bool(match input {
                 Value::Object(object) => self.heap.is_extensible(*object)?,
-                Value::Native(native) => {
-                    manifest_identity(*native).is_some_and(|id| manifest::object(id).extensible)
-                }
+                Value::Native(native) => match manifest_identity(*native) {
+                    Some(id) => self.manifest_descriptor(id)?.extensible,
+                    None => false,
+                },
                 _ => false,
             })),
             "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => {
@@ -257,7 +283,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(in crate::vm) fn construct_manifest(&mut self, id: Id, args: &[Value]) -> VmResult<Value> {
-        match manifest::object(id).construct {
+        match self.manifest_descriptor(id)?.construct {
             manifest::Dispatch::Absent | manifest::Dispatch::ThrowTypeError => {
                 return Err(Stop::TYPE_ERROR)
             }
@@ -274,6 +300,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 _ => Err(Stop::UNSUPPORTED),
             },
             "String" => self.construct_string(args),
+            "Iterator" => Err(Stop::TYPE_ERROR),
             "Array" => {
                 if let [Value::Number(length)] = args {
                     if !(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0 {

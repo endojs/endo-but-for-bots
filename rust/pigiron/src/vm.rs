@@ -7,7 +7,9 @@ mod compartment;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
 pub use compartment::admit_guest_compartment;
 pub(crate) use compartment::is_guest_compartment;
+mod iterators;
 mod native;
+mod promise_aggregate;
 mod promises;
 mod protected;
 mod realm;
@@ -35,6 +37,7 @@ pub const PROMISE_SCHEDULE: &str = ScriptProfile::Promise.schedule();
 pub const ASYNC_SCHEDULE: &str = ScriptProfile::Async.schedule();
 pub const EXCEPTION_SCHEDULE: &str = ScriptProfile::Exception.schedule();
 pub const BINDINGS_SCHEDULE: &str = ScriptProfile::Bindings.schedule();
+pub const ITERATORS_SCHEDULE: &str = ScriptProfile::Iterators.schedule();
 const STACK_LIMIT: usize = 1_024;
 const MAX_CALL_DEPTH: u32 = 64;
 const MAX_CELL_BYTES: usize = 2 + 2 * MAX_STRING_UNITS;
@@ -116,6 +119,15 @@ pub fn create_bindings_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::Bindings)
 }
 
+/// Provision a compartment with the iterator development profile.
+pub fn create_iterator_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Iterators)
+}
+
 fn provision_compartment(
     group: &mut impl StoreGroup,
     compartment: u64,
@@ -148,7 +160,7 @@ fn provision_compartment(
     for endowment in endowments {
         let name = endowment.name.as_str();
         let valid_name = if profile.has_bindings() {
-            realm::valid_compartment_binding_name(name, &key_units(name))
+            realm::valid_compartment_binding_name(profile, name, &key_units(name))
         } else {
             !name.is_empty()
                 && name.len() <= MAX_STRING_UNITS
@@ -179,7 +191,7 @@ fn provision_compartment(
     }
     let global = heap.allocate(ObjectKind::Ordinary)?;
     if profile.has_bindings() {
-        compartment::install_initial_globals(&mut heap, global)?;
+        compartment::install_initial_globals(&mut heap, global, profile)?;
     } else {
         for (name, value) in bindings {
             heap.set_property(global, &key_units(name), &value)?;
@@ -304,6 +316,7 @@ fn evaluate_delivery(
             Vec::new(),
         ),
         call_depth: 0,
+        active_array_iterators: Vec::new(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         fuel: FuelAccounting {
             schedule: profile.schedule(),
@@ -444,6 +457,7 @@ struct Vm<'a, G: StoreGroup> {
     heap: Heap<'a, G>,
     frame: Frame,
     call_depth: u32,
+    active_array_iterators: Vec<ObjectId>,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     fuel: FuelAccounting,
     profile: ScriptProfile,
@@ -517,13 +531,13 @@ fn immutable_global(key: &[u16]) -> bool {
 }
 
 impl Cell {
-    fn decode(data: &[u8], bindings: bool) -> Result<Self, StoreError> {
+    fn decode(data: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
         let (flags, rest) = data
             .split_first()
             .ok_or_else(|| corrupt("empty lexical cell"))?;
         let value = match flags {
             0 | 1 if rest.is_empty() => None,
-            2 | 3 => Some(decode_value_for_profile(rest, bindings)?),
+            2 | 3 => Some(decode_value_for_profile(rest, profile)?),
             _ => return Err(corrupt("invalid lexical cell encoding")),
         };
         Ok(Self {
@@ -609,7 +623,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn read_cell(&mut self, key: PointKey) -> VmResult<Option<Cell>> {
         read_point(self.heap.group(), key, MAX_CELL_BYTES)?
-            .map(|data| Cell::decode(&data, self.profile.has_bindings()).map_err(Stop::from))
+            .map(|data| Cell::decode(&data, self.profile).map_err(Stop::from))
             .transpose()
     }
 

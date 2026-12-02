@@ -108,7 +108,7 @@ JSON
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime with Script execution profile 5 (bindings, constructors and protected regions).
+runtime with Script execution profile 6 (iterators and Promise statics).
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -161,6 +161,7 @@ The profile 5 adapter compiled the unmodified upstream `assert.js`, `sta.js` and
 With ordinary and async arrow lowering and verified early-error diagnostics, the full
 native run produced 88 passes, 22,747 unimplemented results, and 15,462 harness errors
 across the same 38,297 selected variants. All 88 passes were parse-negative cases.
+The first profile 6 native run against that selection produced the same totals.
 Of the harness errors, 15,416 stopped in `sta.js` at its assignment to an inherited
 frozen `toString`. The rest reached a source limit (44) or artifact limit (2).
 The [open lockdown decision](../spec/decisions/prototype-overrides.md) records this

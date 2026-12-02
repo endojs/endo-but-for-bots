@@ -370,7 +370,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_value(&mut self, id: ValueId) -> Result<Value, StoreError> {
         require_nonzero(id.0)?;
         let record = self.required_promise_record(value_key(id), MAX_VALUE_BYTES)?;
-        let value = decode_value_for_profile(&record, self.is_bindings_format())?;
+        let value = decode_value_for_profile(&record, self.script_profile())?;
         if let Value::Object(object) = value {
             self.kind(object)?;
         }
@@ -380,7 +380,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_callable(&mut self, id: CallableId) -> Result<Value, StoreError> {
         let value = self.promise_value(ValueId(id.0))?;
         let callable = match value {
-            Value::Native(native) => native.is_callable(),
+            Value::Native(native) => native.is_callable(self.script_profile()),
             Value::Object(object) => self.kind(object)? == ObjectKind::Function,
             _ => false,
         };

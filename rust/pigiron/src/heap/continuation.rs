@@ -11,6 +11,7 @@ use super::{
 };
 use crate::store::{
     Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, EXCEPTION_FORMAT,
+    ITERATORS_FORMAT,
 };
 
 const HEADER_BYTES: usize = 101;
@@ -231,7 +232,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<SuspendedHeader, StoreError> {
         let size = if matches!(
             self.group.checkpoint_format(),
-            EXCEPTION_FORMAT | BINDINGS_FORMAT
+            EXCEPTION_FORMAT | BINDINGS_FORMAT | ITERATORS_FORMAT
         ) {
             PROTECTED_HEADER_BYTES
         } else {
@@ -346,7 +347,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Change, StoreError> {
         let mut header = if matches!(
             self.group.checkpoint_format(),
-            EXCEPTION_FORMAT | BINDINGS_FORMAT
+            EXCEPTION_FORMAT | BINDINGS_FORMAT | ITERATORS_FORMAT
         ) {
             require_continuation_id(id)?;
             self.read_continuation_header(id)?
@@ -400,7 +401,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         if bytes.len() > MAX_VALUE_BYTES {
             return Err(corrupt("async frame value exceeds heap bounds"));
         }
-        let value = decode_value_for_profile(bytes, self.is_bindings_format())?;
+        let value = decode_value_for_profile(bytes, self.script_profile())?;
         match value {
             Value::Object(id) => {
                 self.kind(id)?;

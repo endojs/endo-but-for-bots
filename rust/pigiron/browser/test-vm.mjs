@@ -35,9 +35,10 @@ const expectedOutputs = {
     [10, 11, 12],
   ],
   bindings: [[13], [8, 14, 15, 16, 20, 22], [17, 21]],
+  iterators: [[27], [8, 28, 29, 30], [31]],
 };
 const fixtures = new Map(
-  ['async', 'protected', 'bindings'].map(profile => {
+  ['async', 'protected', 'bindings', 'iterators'].map(profile => {
     const control = native({ command: 'native', profile });
     const retry = native({
       command: 'native',
@@ -50,7 +51,7 @@ const fixtures = new Map(
         `native export did not produce the ${profile} seed observation`,
       );
     }
-    if (profile === 'protected' || profile === 'bindings') {
+    if (Object.hasOwn(expectedOutputs, profile)) {
       const outputs = [
         control.seed.state.batches.at(-1),
         control.resume.state.batches.at(-1),

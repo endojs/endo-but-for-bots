@@ -6,11 +6,12 @@ use pigiron::{
         browser::{read_frame, write_frame, BrowserStore},
         transfer::LogicalCheckpoint,
         MemoryStore, NextHead, Publication, Store, StoreGroup, ASYNC_FORMAT, BINDINGS_FORMAT,
-        EXCEPTION_FORMAT,
+        EXCEPTION_FORMAT, ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_async_compartment, create_bindings_compartment,
-        create_exception_compartment, run_delivery, DeliveryProgress, Endowment, FuelAccounting,
+        create_exception_compartment, create_iterator_compartment, run_delivery, DeliveryProgress,
+        Endowment, FuelAccounting,
     },
 };
 use serde_json::{json, Value};
@@ -25,6 +26,10 @@ mod protected {
 
 mod bindings {
     include!("bindings-fixture.rs");
+}
+
+mod iterators {
+    include!("iterators-fixture.rs");
 }
 
 struct Fixture {
@@ -55,6 +60,13 @@ const BINDINGS: Fixture = Fixture {
     setup: bindings::SETUP,
     settle: bindings::SETTLE,
     verify: bindings::VERIFY,
+};
+const ITERATORS: Fixture = Fixture {
+    profile: ScriptProfile::Iterators,
+    format: ITERATORS_FORMAT,
+    setup: iterators::SETUP,
+    settle: iterators::SETTLE,
+    verify: iterators::VERIFY,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -130,6 +142,9 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
         ScriptProfile::Bindings => {
             create_bindings_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::Iterators => {
+            create_iterator_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -140,7 +155,7 @@ fn seed(store: &impl Store, fixture: &Fixture) -> Value {
     let define = execute(&mut group, OUT);
     if matches!(
         fixture.profile,
-        ScriptProfile::Exception | ScriptProfile::Bindings
+        ScriptProfile::Exception | ScriptProfile::Bindings | ScriptProfile::Iterators
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -203,6 +218,7 @@ fn main() {
     let fixture = match command["profile"].as_str() {
         Some("protected") => &PROTECTED,
         Some("bindings") => &BINDINGS,
+        Some("iterators") => &ITERATORS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };

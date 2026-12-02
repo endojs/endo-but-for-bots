@@ -1,5 +1,6 @@
 //! Manifest-backed property and prototype operations for the bindings profile.
 
+mod array_iterators;
 mod compartments;
 pub(super) use compartments::valid_compartment_binding_name;
 mod indexed;
@@ -12,6 +13,7 @@ use std::borrow::Cow;
 use pigiron_intrinsic_manifest::{self as manifest, Id, SymbolId};
 
 use crate::{
+    compiler::ScriptProfile,
     heap::{ErrorKind, Native, ObjectId, ObjectKind, OwnProperty, Value},
     store::StoreGroup,
 };
@@ -36,8 +38,11 @@ impl From<&str> for PropertyKey {
     }
 }
 
-pub(super) fn intrinsic(name: &str) -> Value {
-    manifest::intrinsic(name).map_or(Value::Undefined, manifest_object)
+pub(super) fn intrinsic_for_profile(profile: ScriptProfile, name: &str) -> Value {
+    profile
+        .manifest()
+        .intrinsic(name)
+        .map_or(Value::Undefined, manifest_object)
 }
 
 fn manifest_object(id: Id) -> Value {
@@ -117,6 +122,17 @@ fn descriptor(value: Value, writable: bool, enumerable: bool, configurable: bool
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn realm_intrinsic(&self, name: &str) -> Value {
+        intrinsic_for_profile(self.profile, name)
+    }
+
+    pub(super) fn manifest_descriptor(&self, id: Id) -> VmResult<&'static manifest::Object> {
+        self.profile
+            .manifest()
+            .object(id)
+            .ok_or_else(|| invalid_code("intrinsic is outside the execution manifest"))
+    }
+
     pub(super) fn binding_property_key(&mut self, key: &Value) -> VmResult<PropertyKey> {
         let key = self.primitive(key, true)?;
         match key.as_ref() {
@@ -125,8 +141,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    pub(super) fn well_known_key(name: &str) -> VmResult<PropertyKey> {
-        manifest::symbol(name)
+    pub(super) fn well_known_key(&self, name: &str) -> VmResult<PropertyKey> {
+        self.profile
+            .manifest()
+            .symbol(name)
             .map(PropertyKey::Symbol)
             .ok_or_else(|| invalid_code("missing well-known symbol"))
     }
@@ -150,12 +168,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Native(Native::ByteOut { identity, tag }) => {
                 self.endowment_home(*identity, *tag)?;
-                Ok(intrinsic("Function.prototype"))
+                Ok(self.realm_intrinsic("Function.prototype"))
             }
             Value::Native(native) => {
                 let id = manifest_identity(*native)
                     .ok_or_else(|| invalid_code("native identity missing from manifest"))?;
-                Ok(manifest::object(id)
+                Ok(self
+                    .manifest_descriptor(id)?
                     .prototype
                     .map_or(Value::Null, manifest_object))
             }
@@ -166,19 +185,21 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn default_binding_prototype(&mut self, id: ObjectId) -> VmResult<Value> {
         Ok(match self.checked_kind(id)? {
             ObjectKind::Ordinary if self.heap.compartment_receiver(id)?.is_some() => {
-                intrinsic("Compartment.prototype")
+                self.realm_intrinsic("Compartment.prototype")
             }
-            ObjectKind::Ordinary => intrinsic("Object.prototype"),
-            ObjectKind::Array => intrinsic("Array.prototype"),
-            ObjectKind::String => intrinsic("String.prototype"),
-            ObjectKind::Map => intrinsic("Map.prototype"),
-            ObjectKind::ArrayBuffer => intrinsic("ArrayBuffer.prototype"),
-            ObjectKind::Uint8Array => intrinsic("Uint8Array.prototype"),
-            ObjectKind::Promise => intrinsic("Promise.prototype"),
+            ObjectKind::Ordinary => self.realm_intrinsic("Object.prototype"),
+            ObjectKind::Array => self.realm_intrinsic("Array.prototype"),
+            ObjectKind::ArrayIterator => self.realm_intrinsic("ArrayIteratorPrototype"),
+            ObjectKind::String => self.realm_intrinsic("String.prototype"),
+            ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
+            ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
+            ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),
+            ObjectKind::Promise => self.realm_intrinsic("Promise.prototype"),
             ObjectKind::Error(kind) => Value::Native(Native::ErrorPrototype(kind)),
             ObjectKind::Function => {
                 let is_async = if self.heap.is_compartment_constructor(id)?
                     || self.heap.resolver_slots(id)?.is_some()
+                    || self.heap.promise_callback(id)?.is_some()
                 {
                     false
                 } else {
@@ -190,7 +211,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         .ok_or_else(|| invalid_code("missing function for prototype"))?
                         .is_async
                 };
-                intrinsic(if is_async {
+                self.realm_intrinsic(if is_async {
                     "AsyncFunction.prototype"
                 } else {
                     "Function.prototype"
@@ -235,9 +256,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let Some(id) = manifest_identity(*native) else {
                     return Ok(None);
                 };
+                self.manifest_descriptor(id)?;
+                let manifest = self.profile.manifest();
                 let property = match key {
-                    PropertyKey::String(key) => manifest::own_string(id, key),
-                    PropertyKey::Symbol(key) => manifest::own_symbol(id, *key),
+                    PropertyKey::String(key) => manifest.own_string(id, key),
+                    PropertyKey::Symbol(key) => manifest.own_symbol(id, *key),
                 };
                 Ok(property.map(|own| match own.property {
                     manifest::Property::Data { value, writable } => descriptor(
@@ -325,7 +348,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     if meter_edges {
                         self.charge(1)?;
                     }
-                    let prototype = intrinsic("String.prototype");
+                    let prototype = self.realm_intrinsic("String.prototype");
                     if matches!(prototype, Value::Undefined) {
                         return Ok(None);
                     }
@@ -467,7 +490,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         self.charge(1)?;
         let method =
-            self.get_binding_property(right, &Self::well_known_key("hasInstance")?, true)?;
+            self.get_binding_property(right, &self.well_known_key("hasInstance")?, true)?;
         if !matches!(method, Value::Null | Value::Undefined) {
             if !self.is_callable(&method)? {
                 return Err(Stop::TYPE_ERROR);

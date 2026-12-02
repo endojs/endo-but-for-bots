@@ -3,6 +3,8 @@
 use pigiron_intrinsic_manifest::SymbolId;
 use pigiron_object_descriptors::{self as descriptors, Descriptor, Patch, PatchKind, Property};
 
+use crate::compiler::ScriptProfile;
+
 use super::{
     array_index, corrupt, decode_value, decode_value_for_profile, encode_value, is_length,
     object_key, promise::MAX_VALUE_BYTES, property_key, string_index, value::MAX_REFERENCE_BYTES,
@@ -99,13 +101,14 @@ impl OwnProperty {
         }
     }
 
-    fn decode(record: &[u8], bindings: bool) -> Result<Self, StoreError> {
+    fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
+        let bindings = profile.has_bindings();
         if let [DATA_DESCRIPTOR_TAG, flags, data @ ..] = record {
             if !bindings || *flags >= 7 {
                 return Err(corrupt("invalid data descriptor attributes"));
             }
             return Ok(Self::DataDescriptor {
-                value: decode_value(data)?,
+                value: decode_value_for_profile(data, profile)?,
                 writable: flags & 1 != 0,
                 enumerable: flags & 2 != 0,
                 configurable: flags & 4 != 0,
@@ -125,7 +128,7 @@ impl OwnProperty {
             };
         }
         let [ACCESSOR_TAG, rest @ ..] = record else {
-            return decode_value_for_profile(record, bindings).map(Self::Data);
+            return decode_value_for_profile(record, profile).map(Self::Data);
         };
         let [flags, getter_length, accessors @ ..] = rest else {
             return Err(corrupt("short property accessor descriptor"));
@@ -142,8 +145,8 @@ impl OwnProperty {
             .split_at_checked(usize::from(*getter_length))
             .ok_or_else(|| corrupt("invalid property getter length"))?;
         Ok(Self::Accessor {
-            get: decode_accessor(get, max_accessor_bytes, bindings)?,
-            set: decode_accessor(set, max_accessor_bytes, bindings)?,
+            get: decode_accessor(get, max_accessor_bytes, profile)?,
+            set: decode_accessor(set, max_accessor_bytes, profile)?,
             enumerable: flags & 1 != 0,
             configurable: flags & 2 != 0,
         })
@@ -204,7 +207,7 @@ impl Callable {
 fn decode_accessor(
     record: &[u8],
     max_bytes: usize,
-    bindings: bool,
+    profile: ScriptProfile,
 ) -> Result<Option<Value>, StoreError> {
     if record.is_empty() {
         return Ok(None);
@@ -212,10 +215,10 @@ fn decode_accessor(
     if record.len() > max_bytes {
         return Err(corrupt("property accessor exceeds callable bounds"));
     }
-    let value = decode_value_for_profile(record, bindings)?;
+    let value = decode_value_for_profile(record, profile)?;
     match value {
         Value::Object(_) => Ok(Some(value)),
-        Value::Native(native) if native.is_callable() => Ok(Some(value)),
+        Value::Native(native) if native.is_callable(profile) => Ok(Some(value)),
         _ => Err(corrupt("property accessor is not callable")),
     }
 }
@@ -414,7 +417,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         for callable in accessors {
             match callable {
                 Value::Object(id) if self.kind(*id)? == ObjectKind::Function => {}
-                Value::Native(native) if native.is_callable() => {}
+                Value::Native(native) if native.is_callable(self.script_profile()) => {}
                 _ => return Err(corrupt("property accessor is not callable")),
             }
         }
@@ -430,7 +433,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         };
         record
             .as_deref()
-            .map(|record| OwnProperty::decode(record, bindings))
+            .map(|record| OwnProperty::decode(record, self.script_profile()))
             .transpose()
     }
 }
@@ -506,7 +509,10 @@ impl<G: StoreGroup> Heap<'_, G> {
         let record = self
             .group
             .read_bounded(&object_key(id, PROTOTYPE_PREFIX), MAX_REFERENCE_BYTES)?;
-        let value = record.as_deref().map(decode_value).transpose()?;
+        let value = record
+            .as_deref()
+            .map(|record| decode_value_for_profile(record, self.script_profile()))
+            .transpose()?;
         if let Some(prototype) = &value {
             self.check_prototype(id, prototype)?;
         }
@@ -542,7 +548,17 @@ impl<G: StoreGroup> Heap<'_, G> {
             {
                 Ok(())
             }
-            Value::Native(super::Native::Intrinsic(_)) | Value::Null => Ok(()),
+            Value::Native(Native::Intrinsic(intrinsic))
+                if self.is_bindings_format()
+                    && self
+                        .script_profile()
+                        .manifest()
+                        .intrinsic(intrinsic.name())
+                        .is_some() =>
+            {
+                Ok(())
+            }
+            Value::Null => Ok(()),
             _ => Err(corrupt("invalid prototype override")),
         }
     }
@@ -859,6 +875,21 @@ mod tests {
     };
 
     #[test]
+    fn v2_only_native_is_admitted_in_each_property_record_variant_by_profile() {
+        let name = "Array.prototype.values";
+        let id = pigiron_intrinsic_manifest::v2::intrinsic(name).unwrap();
+        let value = Value::Native(Native::Intrinsic(id));
+        for record in [
+            encode_value(&value),
+            OwnProperty::encode_data(&value, false, false, false),
+            OwnProperty::encode_accessor(Some(value), None, false, false),
+        ] {
+            assert!(OwnProperty::decode(&record, ScriptProfile::Bindings).is_err());
+            assert!(OwnProperty::decode(&record, ScriptProfile::Iterators).is_ok());
+        }
+    }
+
+    #[test]
     fn accessor_descriptors_are_exact_and_species_is_distinct_from_strings() {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
@@ -911,7 +942,7 @@ mod tests {
             &[8, 0, 1, 0],
             &[8, 0, 0, 7, 12, 0],
         ] {
-            assert!(OwnProperty::decode(invalid, false).is_err());
+            assert!(OwnProperty::decode(invalid, ScriptProfile::Core).is_err());
         }
     }
 
@@ -948,9 +979,9 @@ mod tests {
         );
         assert!(heap.has_property(object, &short_key).unwrap());
         for invalid in [&[10, 7, 0][..], &[10, 8, 0], &[10, 0], &[10, 0, 0, 0]] {
-            assert!(OwnProperty::decode(invalid, true).is_err());
+            assert!(OwnProperty::decode(invalid, ScriptProfile::Bindings).is_err());
         }
-        assert!(OwnProperty::decode(&[10, 0, 0], false).is_err());
+        assert!(OwnProperty::decode(&[10, 0, 0], ScriptProfile::Core).is_err());
     }
 
     #[test]
@@ -1033,6 +1064,7 @@ mod tests {
             &[0; MAX_REFERENCE_BYTES + 1][..],
             &[6, 0, 0, 0, 0, 0, 0, 0, 7],
             &[1, 0],
+            b"\x07\x11IteratorPrototype",
         ] {
             let store = MemoryStore::new();
             let mut group = store.begin(None).unwrap();

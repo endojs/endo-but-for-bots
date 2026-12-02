@@ -98,7 +98,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Object(id) => self.checked_kind(*id)? == ObjectKind::Function,
             Value::Native(native) => {
                 self.check_native(*native)?;
-                native.is_callable()
+                native.is_callable(self.profile)
             }
             _ => false,
         })
@@ -109,6 +109,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Object(id) if self.checked_kind(*id)? == ObjectKind::Function => {
                 if let Some(slots) = self.heap.resolver_slots(*id)? {
                     Ok(slots.home)
+                } else if let Some(callback) = self.heap.promise_callback(*id)? {
+                    Ok(callback.home())
                 } else if self.profile.has_bindings()
                     && self.heap.is_compartment_constructor(*id)?
                 {
@@ -120,7 +122,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Native(Native::ByteOut { identity, tag }) => {
                 self.endowment_home(*identity, *tag)
             }
-            Value::Native(native) if native.is_callable() => Ok(fallback),
+            Value::Native(native) if native.is_callable(self.profile) => Ok(fallback),
             _ => Err(invalid_code("value is not callable")),
         }
     }
@@ -149,7 +151,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .ok_or(Stop::Resource("promise-identities"))
     }
 
-    fn preserve_promise_value(&mut self, value: &Value) -> VmResult<ValueId> {
+    pub(super) fn preserve_promise_value(&mut self, value: &Value) -> VmResult<ValueId> {
         self.charge(1)?;
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
@@ -478,7 +480,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         self.charge(1)?;
         let species = if self.profile.has_bindings() {
-            self.get_binding_property(&constructor, &Self::well_known_key("species")?, true)?
+            self.get_binding_property(&constructor, &self.well_known_key("species")?, true)?
         } else {
             match constructor {
                 Value::Native(Native::Promise) => {
@@ -598,7 +600,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(script)
     }
 
-    fn promise_job_global(&mut self, compartment: CompartmentId) -> VmResult<ObjectId> {
+    pub(super) fn promise_job_global(&mut self, compartment: CompartmentId) -> VmResult<ObjectId> {
         let global = compartment_global(self.heap.group(), compartment.0)?
             .ok_or_else(|| invalid_code("missing Promise job compartment"))?;
         if self.checked_kind(global)? != ObjectKind::Ordinary {

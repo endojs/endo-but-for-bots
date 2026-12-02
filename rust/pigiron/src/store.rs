@@ -115,9 +115,12 @@ pub const ASYNC_FORMAT: &str = "3";
 pub const EXCEPTION_FORMAT: &str = "4";
 /// Checkpoint format for Script declaration instantiation and ordinary constructors.
 pub const BINDINGS_FORMAT: &str = "5";
+/// Checkpoint format for the iterator development profile.
+pub const ITERATORS_FORMAT: &str = "6";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
+        Some(ITERATORS_FORMAT) => ITERATORS_FORMAT,
         Some(BINDINGS_FORMAT) => BINDINGS_FORMAT,
         Some(EXCEPTION_FORMAT) => EXCEPTION_FORMAT,
         Some(ASYNC_FORMAT) => ASYNC_FORMAT,
@@ -238,6 +241,11 @@ pub trait StoreGroup {
 
     /// Select the Script bindings format at a fresh administrative safe point.
     fn enable_bindings_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select the iterator format at a fresh administrative safe point.
+    fn enable_iterators_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

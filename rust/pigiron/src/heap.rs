@@ -1,15 +1,18 @@
 //! Point-addressed guest records staged in the active checkpoint group.
 
+mod array_iterator;
 mod bytes;
 mod compartment;
 pub(crate) mod continuation;
 mod map;
 pub(crate) mod promise;
+pub(crate) mod promise_aggregate;
 mod property;
 mod property_index;
 mod string_object;
 mod value;
 
+pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
 pub use bytes::Uint8View;
 pub(crate) use compartment::GuestCompartment;
 pub(crate) use property::OwnProperty;
@@ -33,6 +36,7 @@ pub enum ObjectKind {
     Promise,
     Error(ErrorKind),
     String,
+    ArrayIterator,
 }
 
 #[derive(Clone, Copy)]
@@ -46,6 +50,7 @@ enum Object {
     Promise,
     Error(ErrorKind),
     String(u32),
+    ArrayIterator(ArrayIterationKind),
 }
 
 impl Object {
@@ -60,6 +65,7 @@ impl Object {
             Self::Promise => ObjectKind::Promise,
             Self::Error(kind) => ObjectKind::Error(kind),
             Self::String(_) => ObjectKind::String,
+            Self::ArrayIterator(_) => ObjectKind::ArrayIterator,
         }
     }
 
@@ -84,6 +90,7 @@ impl Object {
             Self::Promise => vec![7],
             Self::Error(kind) => vec![8, kind.selector()],
             Self::String(length) => tagged(9, length.to_be_bytes()),
+            Self::ArrayIterator(kind) => vec![10, kind as u8],
         }
     }
 
@@ -123,6 +130,7 @@ impl Object {
                 }
                 Ok(Self::String(length))
             }
+            [10, kind] => Ok(Self::ArrayIterator(ArrayIterationKind::decode(*kind)?)),
             _ => Err(corrupt("invalid object metadata")),
         }
     }
@@ -174,6 +182,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::Promise => Object::Promise,
             ObjectKind::Error(kind) => Object::Error(kind),
             ObjectKind::String => return self.allocate_string_object(&[]),
+            ObjectKind::ArrayIterator => return Err(corrupt("missing Array Iterator slots")),
         };
         self.allocate_object(object)
     }
@@ -183,7 +192,16 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     fn is_bindings_format(&self) -> bool {
-        self.group.checkpoint_format() == crate::store::BINDINGS_FORMAT
+        self.script_profile().has_bindings()
+    }
+
+    fn script_profile(&self) -> crate::compiler::ScriptProfile {
+        crate::program_wire::profile_for_format(self.group.checkpoint_format())
+            .unwrap_or(crate::compiler::ScriptProfile::Core)
+    }
+
+    pub(crate) fn is_iterators_format(&self) -> bool {
+        self.script_profile().has_iterators()
     }
 
     pub fn kind(&mut self, id: ObjectId) -> Result<ObjectKind, StoreError> {
@@ -340,6 +358,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         if matches!(object, Object::String(_)) && !self.is_bindings_format() {
             return Err(corrupt("String object requires checkpoint format 5"));
         }
+        if matches!(object, Object::ArrayIterator(_)) && !self.is_iterators_format() {
+            return Err(corrupt("Array Iterator requires checkpoint format 6"));
+        }
         Ok(object)
     }
 
@@ -352,7 +373,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         };
         record
             .as_deref()
-            .map(|record| decode_value_for_profile(record, bindings))
+            .map(|record| decode_value_for_profile(record, self.script_profile()))
             .transpose()
             .map(|value| value.unwrap_or(Value::Undefined))
     }

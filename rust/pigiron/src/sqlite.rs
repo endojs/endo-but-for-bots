@@ -19,7 +19,7 @@ pub use crate::store::{
 
 use crate::store::{
     add_frontier, incompatible_format, problem, selected_format, Store, StoreGroup, ASYNC_FORMAT,
-    BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, PROMISE_FORMAT,
+    BINDINGS_FORMAT, EXCEPTION_FORMAT, FORMAT, ITERATORS_FORMAT, PROMISE_FORMAT,
 };
 
 const APPLICATION: i64 = 0x50494749; // PIGI
@@ -198,7 +198,8 @@ fn check_format(connection: &Connection) -> Result<(), StoreError> {
 
 fn validate_format(version: &str) -> Result<(), StoreError> {
     match version {
-        FORMAT | PROMISE_FORMAT | ASYNC_FORMAT | EXCEPTION_FORMAT | BINDINGS_FORMAT => Ok(()),
+        FORMAT | PROMISE_FORMAT | ASYNC_FORMAT | EXCEPTION_FORMAT | BINDINGS_FORMAT
+        | ITERATORS_FORMAT => Ok(()),
         "" => Err(problem(StoreErrorKind::Corrupt, "empty format version")),
         _ => Err(problem(
             StoreErrorKind::UnsupportedFormat,
@@ -881,6 +882,10 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_bindings_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BINDINGS_FORMAT)
+    }
+
+    fn enable_iterators_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ITERATORS_FORMAT)
     }
 
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {

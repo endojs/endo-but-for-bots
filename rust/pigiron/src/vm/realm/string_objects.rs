@@ -1,8 +1,6 @@
 //! String conversion, boxing and virtual primitive String descriptors.
 
-use super::{
-    intrinsic, is_key, is_object, OwnProperty, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult,
-};
+use super::{is_key, is_object, OwnProperty, PropertyKey, Stop, StoreGroup, Value, Vm, VmResult};
 use crate::{
     heap::{string_index, string_index_descriptor, string_length_descriptor},
     vm::MAX_STRING_UNITS,
@@ -39,10 +37,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         let units = self.string_argument(args)?;
         // Native construction currently supplies the callee itself as NewTarget.
         self.charge(1)?;
-        let prototype =
-            self.get_binding_property(&intrinsic("String"), &PropertyKey::from("prototype"), true)?;
+        let prototype = self.get_binding_property(
+            &self.realm_intrinsic("String"),
+            &PropertyKey::from("prototype"),
+            true,
+        )?;
         let object = self.box_string(&units)?;
-        if is_object(&prototype) && prototype != intrinsic("String.prototype") {
+        if is_object(&prototype) && prototype != self.realm_intrinsic("String.prototype") {
             let Value::Object(id) = object else {
                 unreachable!()
             };
@@ -64,7 +65,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.heap.string_object_data(*object, length)?,
                 ))
             }
-            value if *value == intrinsic("String.prototype") => Ok(Value::from("")),
+            value if *value == self.realm_intrinsic("String.prototype") => Ok(Value::from("")),
             _ => Err(Stop::TYPE_ERROR),
         }
     }

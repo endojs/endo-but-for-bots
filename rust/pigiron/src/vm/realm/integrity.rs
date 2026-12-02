@@ -252,7 +252,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Native(native) => {
                 if let Some(id) = manifest_identity(*native) {
-                    for property in manifest::object(id).own {
+                    for property in self.manifest_descriptor(id)?.own {
                         self.charge(1)?;
                         if enumerable_only && !property.enumerable {
                             continue;

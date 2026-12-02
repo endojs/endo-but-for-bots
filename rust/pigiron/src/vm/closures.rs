@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use crate::{
-    heap::{decode_value, encode_value, ObjectId, ObjectKind, Value, MAX_STRING_UNITS},
+    heap::{decode_value_for_profile, encode_value, ObjectId, ObjectKind, Value, MAX_STRING_UNITS},
     program_wire::{resolve_identity_for_profile, ProgramError},
     store::{Change, PointKey, Space, StoreError, StoreGroup},
 };
@@ -358,7 +358,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         let receiver = self.heap.allocate(ObjectKind::Ordinary)?;
         if matches!(prototype, Value::Object(_) | Value::Native(_))
-            && prototype != super::realm::intrinsic("Object.prototype")
+            && prototype != self.realm_intrinsic("Object.prototype")
         {
             self.write_binding_prototype(receiver, &prototype)?;
         }
@@ -382,7 +382,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             self.charge_units(units.len() / 2)?;
         }
-        let value = decode_value(&record)?;
+        let value = decode_value_for_profile(&record, self.profile)?;
         self.check_value_reference(&value)?;
         Ok(value)
     }

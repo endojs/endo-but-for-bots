@@ -2,10 +2,8 @@
 
 use std::{mem, rc::Rc};
 
-use pigiron_intrinsic_manifest as manifest;
-
 use crate::{
-    compiler::{strict_binding_name, MAX_SOURCE_BYTES},
+    compiler::{strict_binding_name, ScriptProfile, MAX_SOURCE_BYTES},
     heap::{Native, ObjectKind, OwnKey, Value},
     program_wire::{read_granted_code, ProgramError},
     store::StoreGroup,
@@ -16,15 +14,17 @@ use crate::vm::{
     invalid_code, promises::ActiveScript, Frame, Stop, Vm, VmResult, MAX_STRING_UNITS,
 };
 
-use super::intrinsic;
-
-pub(in crate::vm) fn valid_compartment_binding_name(name: &str, units: &[u16]) -> bool {
+pub(in crate::vm) fn valid_compartment_binding_name(
+    profile: ScriptProfile,
+    name: &str,
+    units: &[u16],
+) -> bool {
     let mut chars = name.chars();
     units.len() <= MAX_STRING_UNITS
         && chars.next().is_some_and(identifier_start)
         && chars.all(identifier_part)
         && strict_binding_name(name, false)
-        && !manifest::is_protected(units)
+        && !profile.manifest().is_protected(units)
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -39,7 +39,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::TYPE_ERROR);
         }
         let prototype = self.binding_prototype(&Value::Object(bag))?;
-        if prototype != Value::Null && prototype != intrinsic("Object.prototype") {
+        if prototype != Value::Null && prototype != self.realm_intrinsic("Object.prototype") {
             return Err(Stop::TYPE_ERROR);
         }
 
@@ -51,7 +51,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             };
             self.charge_units(key.len())?;
             let name = String::from_utf16(&key).map_err(|_| Stop::TYPE_ERROR)?;
-            if !valid_compartment_binding_name(&name, &key) {
+            if !valid_compartment_binding_name(self.profile, &name, &key) {
                 return Err(Stop::TYPE_ERROR);
             }
             let value = self

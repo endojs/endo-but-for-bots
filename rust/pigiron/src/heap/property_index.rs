@@ -5,7 +5,9 @@
 //! point contains the slot position. Deletion moves the last live slot into
 //! the gap without changing its ordinal. All integers are u64 big-endian.
 
-use pigiron_intrinsic_manifest::{self as manifest, SymbolId};
+use pigiron_intrinsic_manifest::SymbolId;
+
+use crate::realm_manifest::RealmManifest;
 
 use super::{corrupt, object_key, u64_record, Heap, ObjectId, ObjectKind};
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
@@ -37,7 +39,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             if self.property_position(id, slot.suffix())? != Some(position) {
                 return Err(corrupt("invalid own key position"));
             }
-            let key = decode_key(slot.suffix())?;
+            let key = decode_key(slot.suffix(), self.script_profile().manifest())?;
             entries.push((slot.ordinal(), key));
         }
         entries.sort_unstable_by_key(|(ordinal, _)| *ordinal);
@@ -255,7 +257,7 @@ fn slot_key(id: ObjectId, position: u64) -> PointKey {
     key
 }
 
-fn decode_key(suffix: &[u8]) -> Result<OwnKey, StoreError> {
+fn decode_key(suffix: &[u8], manifest: RealmManifest) -> Result<OwnKey, StoreError> {
     match suffix {
         [2, units @ ..] if units.len() % 2 == 0 => Ok(OwnKey::String(
             units
@@ -263,13 +265,14 @@ fn decode_key(suffix: &[u8]) -> Result<OwnKey, StoreError> {
                 .map(|unit| u16::from_be_bytes([unit[0], unit[1]]))
                 .collect(),
         )),
-        [6] => manifest::symbol("species")
+        [6] => manifest
+            .symbol("species")
             .map(OwnKey::Symbol)
             .ok_or_else(|| corrupt("missing species symbol")),
         [8, name @ ..] if name.len() <= super::value::MAX_MANIFEST_NAME_BYTES => {
             std::str::from_utf8(name)
                 .ok()
-                .and_then(manifest::symbol)
+                .and_then(|name| manifest.symbol(name))
                 .filter(|symbol| symbol.name() != "species")
                 .map(OwnKey::Symbol)
                 .ok_or_else(|| corrupt("unknown own symbol key"))

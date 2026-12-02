@@ -1,6 +1,6 @@
 use pigiron_intrinsic_manifest::{self as manifest, Id, SymbolId};
 
-use crate::store::StoreError;
+use crate::{compiler::ScriptProfile, store::StoreError};
 
 use super::corrupt;
 
@@ -80,10 +80,16 @@ pub enum Native {
 }
 
 impl Native {
-    pub(crate) fn is_callable(self) -> bool {
+    pub(crate) fn is_callable(self, profile: ScriptProfile) -> bool {
         match self {
             Self::PromisePrototype | Self::ErrorPrototype(_) => false,
-            Self::Intrinsic(id) => manifest::object(id).call != manifest::Dispatch::Absent,
+            Self::Intrinsic(id) => {
+                profile.has_bindings()
+                    && profile
+                        .manifest()
+                        .object(id)
+                        .is_some_and(|object| object.call != manifest::Dispatch::Absent)
+            }
             _ => true,
         }
     }
@@ -192,14 +198,18 @@ pub(super) fn encode_map_key(value: &Value) -> Vec<u8> {
     }
 }
 
-pub(crate) fn decode_value_for_profile(record: &[u8], bindings: bool) -> Result<Value, StoreError> {
-    if !bindings && matches!(record, [SYMBOL_TAG, ..] | [7, INTRINSIC_SELECTOR, ..]) {
-        return Err(corrupt("value requires the Script bindings profile"));
-    }
-    decode_value(record)
+pub fn decode_value(record: &[u8]) -> Result<Value, StoreError> {
+    decode_value_for_profile(record, ScriptProfile::Bindings)
 }
 
-pub fn decode_value(record: &[u8]) -> Result<Value, StoreError> {
+pub(crate) fn decode_value_for_profile(
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<Value, StoreError> {
+    if !profile.has_bindings() && matches!(record, [SYMBOL_TAG, ..] | [7, INTRINSIC_SELECTOR, ..]) {
+        return Err(corrupt("value requires the Script bindings profile"));
+    }
+    let manifest = profile.manifest();
     match record {
         [0] => Ok(Value::Undefined),
         [1] => Ok(Value::Null),
@@ -240,12 +250,14 @@ pub fn decode_value(record: &[u8]) -> Result<Value, StoreError> {
             [15, kind] => Native::ErrorConstructor(ErrorKind::read(*kind)?),
             [16, kind] => Native::ErrorPrototype(ErrorKind::read(*kind)?),
             [INTRINSIC_SELECTOR, name @ ..] => Native::Intrinsic(
-                manifest::intrinsic(manifest_name(name)?)
+                manifest
+                    .intrinsic(manifest_name(name)?)
                     .ok_or_else(|| corrupt("unknown intrinsic identity"))?,
             ),
             _ => return Err(corrupt("invalid native selector")),
         })),
-        [SYMBOL_TAG, name @ ..] => manifest::symbol(manifest_name(name)?)
+        [SYMBOL_TAG, name @ ..] => manifest
+            .symbol(manifest_name(name)?)
             .map(Value::Symbol)
             .ok_or_else(|| corrupt("unknown symbol identity")),
         _ => Err(corrupt("invalid value record")),
@@ -280,8 +292,8 @@ mod tests {
             [b"\x07\x11".as_slice(), b"Object"].concat()
         );
         assert_eq!(encode_value(&symbol), b"\x0bhasInstance");
-        assert!(decode_value_for_profile(&encode_value(&intrinsic), false).is_err());
-        assert!(decode_value_for_profile(&encode_value(&symbol), false).is_err());
+        assert!(decode_value_for_profile(&encode_value(&intrinsic), ScriptProfile::Core).is_err());
+        assert!(decode_value_for_profile(&encode_value(&symbol), ScriptProfile::Core).is_err());
         assert_eq!(encode_value(&Value::Native(Native::Map)), [7, 1]);
         assert_eq!(
             encode_value(&Value::Native(Native::PromisePrototype)),

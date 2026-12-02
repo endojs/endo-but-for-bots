@@ -505,3 +505,49 @@ fn harden_exhaustion_and_exact_retry_survive_cold_reopen() {
         group.discard().unwrap();
     }
 }
+
+#[cfg(feature = "conformance-cli")]
+#[test]
+fn iterator_profile_keeps_v2_intrinsic_reference_after_sqlite_reopen() {
+    use pigiron::{
+        heap::Value,
+        store::{StoreErrorKind, ITERATORS_FORMAT},
+        vm::{
+            create_bindings_compartment, create_iterator_compartment, evaluate, DeliveryProgress,
+            Evaluation, ITERATORS_SCHEDULE,
+        },
+    };
+
+    const SETUP: &str = "var saved = Array.prototype.values;";
+    const VERIFY: &str = "saved === Array.prototype[Symbol.iterator];";
+    let fixture = Fixture::new();
+    {
+        let store = fixture.open();
+        let mut group = store.begin(None).unwrap();
+        create_iterator_compartment(&mut group, 1, &[]).unwrap();
+        for source in [SETUP, VERIFY] {
+            let artifact = compile_artifact_for_profile(source, ScriptProfile::Iterators).unwrap();
+            install_for_profile(&mut group, 1, &artifact, ScriptProfile::Iterators).unwrap();
+        }
+        assert!(matches!(
+            evaluate(&mut group, 1, SETUP, 10_000).unwrap().0,
+            DeliveryProgress::Quiescent { fuel } if fuel.schedule == ITERATORS_SCHEDULE
+        ));
+        let mut head = next("iterators");
+        head.format_version = ITERATORS_FORMAT.into();
+        assert!(matches!(group.commit(head, &[]), Publication::Committed(_)));
+    }
+    let store = fixture.open();
+    let mut group = store.begin(Some("iterators")).unwrap();
+    assert_eq!(group.checkpoint_format(), ITERATORS_FORMAT);
+    assert_eq!(
+        create_bindings_compartment(&mut group, 2, &[])
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert!(matches!(
+        evaluate(&mut group, 1, VERIFY, 10_000).unwrap().1,
+        Some(Evaluation::Completed(Value::Bool(true))),
+    ));
+}

@@ -21,26 +21,42 @@ pub enum ScriptProfile {
     Async,
     Exception,
     Bindings,
+    Iterators,
 }
 
 impl ScriptProfile {
     pub const fn has_promises(self) -> bool {
         matches!(
             self,
-            Self::Promise | Self::Async | Self::Exception | Self::Bindings
+            Self::Promise | Self::Async | Self::Exception | Self::Bindings | Self::Iterators
         )
     }
 
     pub const fn has_async(self) -> bool {
-        matches!(self, Self::Async | Self::Exception | Self::Bindings)
+        matches!(
+            self,
+            Self::Async | Self::Exception | Self::Bindings | Self::Iterators
+        )
     }
 
     pub const fn has_protected(self) -> bool {
-        matches!(self, Self::Exception | Self::Bindings)
+        matches!(self, Self::Exception | Self::Bindings | Self::Iterators)
     }
 
     pub const fn has_bindings(self) -> bool {
-        matches!(self, Self::Bindings)
+        matches!(self, Self::Bindings | Self::Iterators)
+    }
+
+    pub const fn has_iterators(self) -> bool {
+        matches!(self, Self::Iterators)
+    }
+
+    pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
+        if self.has_iterators() {
+            crate::realm_manifest::RealmManifest::V2
+        } else {
+            crate::realm_manifest::RealmManifest::V1
+        }
     }
 
     pub const fn schedule(self) -> &'static str {
@@ -50,6 +66,7 @@ impl ScriptProfile {
             Self::Async => "pigiron-script-work-3",
             Self::Exception => "pigiron-script-work-4",
             Self::Bindings => "pigiron-script-work-5",
+            Self::Iterators => "pigiron-script-work-6",
         }
     }
 }

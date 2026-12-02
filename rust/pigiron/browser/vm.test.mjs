@@ -22,6 +22,7 @@ const coldReadPrefix = {
   async: encoder.encode('script-async-frame/'),
   protected: pendingPrefix,
   bindings: encoder.encode('script-scope/'),
+  iterators: encoder.encode('script-promise-all/'),
 }[profile];
 const captureName = encoder.encode('count');
 
@@ -201,7 +202,7 @@ try {
         ) {
           throw Error('incompatible transfer exposed an imported head');
         }
-        if (profile === 'protected' || profile === 'bindings') {
+        if (['protected', 'bindings', 'iterators'].includes(profile)) {
           const wrongHistory = structuredClone(
             /** @type {WireTransfer} */ (fixture.nativeExport),
           );

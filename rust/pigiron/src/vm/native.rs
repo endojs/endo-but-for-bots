@@ -86,7 +86,7 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
         | ObjectKind::Promise => 2,
-        ObjectKind::Uint8Array | ObjectKind::Error(_) => 3,
+        ObjectKind::Uint8Array | ObjectKind::Error(_) | ObjectKind::ArrayIterator => 3,
     }
 }
 
@@ -254,8 +254,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn check_native(&self, native: Native) -> VmResult<()> {
-        if !self.profile.has_bindings() && matches!(native, Native::Intrinsic(_)) {
-            return Err(invalid_code("intrinsic requires the bindings profile"));
+        if let Native::Intrinsic(id) = native {
+            if !self.profile.has_bindings()
+                || self.profile.manifest().intrinsic(id.name()).is_none()
+            {
+                return Err(invalid_code("intrinsic is outside the execution manifest"));
+            }
         }
         if self.profile == crate::compiler::ScriptProfile::Core
             && matches!(
@@ -518,6 +522,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                         });
                     }
                 }
+                if let Some(callback) = self.heap.promise_callback(*id)? {
+                    return self.with_call_depth(|vm| {
+                        vm.charge(1)?;
+                        vm.call_promise_callback(*id, callback, args)
+                    });
+                }
                 return self.call_function(*id, receiver, args);
             }
         }
@@ -627,7 +637,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn object_to_string(&mut self, receiver: &Value) -> VmResult<Value> {
         if self.profile.has_bindings() && matches!(receiver, Value::Object(_) | Value::Native(_)) {
-            let key = Self::well_known_key("toStringTag")?;
+            let key = self.well_known_key("toStringTag")?;
             if let Value::String(tag) = self.get_binding_property(receiver, &key, false)? {
                 let length = tag.len() + "[object ]".len();
                 if length > super::MAX_STRING_UNITS {
@@ -649,17 +659,19 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Symbol(_) => "[object Symbol]",
             value
                 if self.profile.has_bindings()
-                    && *value == super::realm::intrinsic("String.prototype") =>
+                    && *value == self.realm_intrinsic("String.prototype") =>
             {
                 "[object String]"
             }
-            Value::Native(native) if self.profile.has_bindings() && native.is_callable() => {
+            Value::Native(native)
+                if self.profile.has_bindings() && native.is_callable(self.profile) =>
+            {
                 "[object Function]"
             }
             Value::Native(_) if self.profile.has_bindings() => "[object Object]",
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
             Value::Object(id) => match self.heap.kind(*id)? {
-                ObjectKind::Ordinary => "[object Object]",
+                ObjectKind::Ordinary | ObjectKind::ArrayIterator => "[object Object]",
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",
@@ -682,6 +694,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Value::Object(id) => {
                     if self.checked_kind(*id)? != ObjectKind::Function
                         || self.heap.resolver_slots(*id)?.is_some()
+                        || self.heap.promise_callback(*id)?.is_some()
                     {
                         return Err(Stop::TYPE_ERROR);
                     }

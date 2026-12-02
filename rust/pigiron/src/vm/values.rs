@@ -1,7 +1,7 @@
 use std::{borrow::Cow, cmp::Ordering};
 
 use crate::{
-    compiler::{Binary, Unary},
+    compiler::{Binary, ScriptProfile, Unary},
     heap::{ObjectKind, Value},
     store::StoreGroup,
 };
@@ -18,7 +18,7 @@ pub(super) fn truthy(value: &Value) -> bool {
     }
 }
 
-fn primitive_type(value: &Value) -> Value {
+fn primitive_type(value: &Value, profile: ScriptProfile) -> Value {
     Value::String(key_units(match value {
         Value::Undefined => "undefined",
         Value::Null | Value::Object(_) => "object",
@@ -26,7 +26,7 @@ fn primitive_type(value: &Value) -> Value {
         Value::Number(_) => "number",
         Value::String(_) => "string",
         Value::Symbol(_) => "symbol",
-        Value::Native(native) if native.is_callable() => "function",
+        Value::Native(native) if native.is_callable(profile) => "function",
         Value::Native(_) => "object",
     }))
 }
@@ -151,7 +151,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if let Value::Native(native) = value {
             self.check_native(*native)?;
         }
-        Ok(primitive_type(value))
+        Ok(primitive_type(value, self.profile))
     }
 
     pub(super) fn property_key(&mut self, value: &Value) -> VmResult<Vec<u16>> {
@@ -169,7 +169,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
 
         if self.profile.has_bindings() {
-            let key = Self::well_known_key("toPrimitive")?;
+            let key = self.well_known_key("toPrimitive")?;
             let method = self.get_binding_property(value, &key, false)?;
             if !matches!(method, Value::Undefined | Value::Null) {
                 let hint = Value::from(if string_hint { "string" } else { "number" });
@@ -189,7 +189,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         for method in methods {
             let method = self.get_property(value, &key_units(method))?;
             let callable = match method {
-                Value::Native(native) => native.is_callable(),
+                Value::Native(native) => native.is_callable(self.profile),
                 Value::Object(id) => self.heap.kind(id)? == ObjectKind::Function,
                 _ => false,
             };
