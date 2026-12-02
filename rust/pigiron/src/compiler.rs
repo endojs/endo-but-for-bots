@@ -114,6 +114,8 @@ pub enum CompileError {
     Syntax,
     /// A syntax error proved by the recognized arrow production.
     ArrowSyntax,
+    /// A syntax error proved by the recognized binding or formal grammar.
+    BindingSyntax,
     Unsupported,
     SourceLimit,
 }

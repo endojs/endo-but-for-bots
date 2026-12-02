@@ -1,5 +1,7 @@
 use super::{strict_binding_name, Expr, FunctionKind, Lexeme, Parsed, Parser, Token};
-use super::{ArrowSyntax, Binary, BindingMode, FormalLayout, Op, SourceLimit, Syntax};
+use super::{
+    ArrowSyntax, Binary, BindingMode, BindingSyntax, FormalLayout, Op, SourceLimit, Syntax,
+};
 use std::collections::BTreeSet;
 
 const MAX_FORMALS: usize = 1024;
@@ -219,6 +221,9 @@ impl Parser {
             }
             if self.eat("...") {
                 rest = Some(Box::new(self.binding_pattern(arrow)?));
+                if self.is(",") {
+                    return Err(BindingSyntax);
+                }
                 self.expect("]")?;
                 break;
             }
@@ -617,7 +622,6 @@ mod tests {
         for invalid in [
             "function f(){return; let [x,x]=[];}",
             "function f(){return; var {};}",
-            "let [...x,] = [];",
             "let [{...{x}}] = [];",
             "var [x.y] = [];",
             "let [(x)] = [];",
@@ -629,7 +633,6 @@ mod tests {
             "let x; var [{x}] = [];",
             "function f({x:a}, [a]) {}",
             "function f([{x}]) { let x; }",
-            "function f({x}) { 'prefix'; 'use strict'; }",
             "({x}) => { 'use strict'; };",
             "async function f({[await key]: x}) {}",
             "async ({x = await work()}) => x;",
@@ -652,6 +655,52 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn binding_syntax_certifies_array_rest_and_local_strict_directives() {
+        for invalid in [
+            "let [...x,] = [];",
+            "var [,[...rest, later]] = value;",
+            "for (let [...x, y] of values) {}",
+            "try {} catch ([...x, y]) {}",
+            "const f = ([...x, y]) => x;",
+            "async function f([x]) { 'use strict'; }",
+            "function f({x}) { 'prefix'; 'use strict'; }",
+        ] {
+            assert!(matches!(parse(invalid), Err(BindingSyntax)), "{invalid}");
+        }
+
+        for valid in [
+            "let [...x] = [];",
+            "async function f(x) { 'use strict'; }",
+            r"async function f([x]) { 'use\x20strict'; }",
+            "async function f([x]) { ('use strict'); }",
+            "async function f([x]) { 0; 'use strict'; }",
+            "async function f([x]) { 'use strict' + x; }",
+        ] {
+            assert!(parse(valid).is_ok(), "{valid}");
+        }
+
+        for unsupported in [
+            "for (let [...x] in object) {}",
+            "async function f() { for await (let [...x] of values) {} }",
+            "function* f([x]) { yield x; }",
+        ] {
+            assert!(
+                matches!(parse(unsupported), Err(CompileError::Unsupported)),
+                "{unsupported}"
+            );
+        }
+
+        // A comma after spread in an expression is not a binding-rest violation.
+        for expression in ["([...x, y]);", "f([...x, y]);"] {
+            assert!(
+                !matches!(parse(expression), Err(BindingSyntax)),
+                "{expression}"
+            );
+        }
+        assert!(matches!(parse("let [...x;] = [];"), Err(Syntax)));
     }
 
     #[test]

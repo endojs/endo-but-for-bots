@@ -30,7 +30,9 @@ fn compile(source: &str) -> Result<CompiledArtifact, Value> {
     let early_error =
         || json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
     compile_artifact_for_profile(source, PROFILE).map_err(|error| match error {
-        ProgramError::Compile(CompileError::ArrowSyntax) => early_error(),
+        ProgramError::Compile(CompileError::ArrowSyntax | CompileError::BindingSyntax) => {
+            early_error()
+        }
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
             // General lowering failures include unsupported grammar. The strict-delete
             // classifier can establish an early error independently of the lowering.

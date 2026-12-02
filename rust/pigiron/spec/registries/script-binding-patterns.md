@@ -63,6 +63,20 @@ even when an enclosing unit is already strict. Apply the formal-list YieldExpres
 AwaitExpression early errors, with the specified Contains traversal boundaries.
 A valid pattern in an excluded context yields unsupported-profile-feature.
 
+The compiler certifies a parse-phase SyntaxError when it parses a complete array
+BindingRestElement and encounters a comma immediately afterward.
+This applies in the parser's binding grammar for declarations, loop heads, catch
+parameters and formals, including after the arrow token resolves the cover grammar.
+Array expressions and call arguments use their expression grammar.
+The compiler also certifies a parse-phase SyntaxError for an exact local Use Strict
+Directive in a recognized function body's Directive Prologue when its formals are
+non-simple.
+The directive proof requires an unescaped, unparenthesized string expression in
+the leading directive sequence.
+The Test262 host reports these certified errors before any harness evaluation.
+Unclassified parse and lowering failures remain unsupported unless an independent
+recognized rule proves an early error.
+
 ## Binding initialization
 
 Evaluate each declarator's initializer and GetValue once before entering its pattern.

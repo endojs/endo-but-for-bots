@@ -8,7 +8,7 @@ use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 use super::{
     lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding, BindingMode,
-    CompileError::{self, ArrowSyntax, SourceLimit, Syntax, Unsupported},
+    CompileError::{self, ArrowSyntax, BindingSyntax, SourceLimit, Syntax, Unsupported},
     Destination, FormalLayout, Function, Op, Protection, Region, ScriptProfile, TransferKind,
     Unary, UpdateMode,
 };
@@ -427,7 +427,7 @@ impl Parser {
                         if matches!(scope, Scope::Function(_, FunctionKind::NonSimpleArrow)) {
                             ArrowSyntax
                         } else {
-                            Syntax
+                            BindingSyntax
                         },
                     );
                 }
