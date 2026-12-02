@@ -61,6 +61,13 @@ Page and header encodings remain those of the [point record registry](heap-point
 The delivery overlay rolls back allocations and writes together with any output
 on fuel or resource exhaustion.
 
+## Iterator integration
+
+The [Uint8Array Iteration profile](script-uint8array-iteration.md) applies
+the existing fixed-view and live byte semantics to the typed native iterator
+providers. Length-tracking views, resizable backing, transfers and detachment
+remain open parts of the binary release contract.
+
 ## Vectors
 
 - Construct buffers of 64 and 65 bytes from equivalent Scripts.
