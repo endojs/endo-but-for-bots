@@ -62,3 +62,5 @@ It defines the additional instructions and the compatibility checks for calling 
 closures in a Promise-enabled isolate.
 The [async extension](script-async.md) adds a verified suspension point and the function
 metadata needed to validate a saved activation before resumption.
+The [arrow extension](script-arrows.md) assigns the bindings profile function-kind flag
+and reuses the existing closure, call and return instructions.

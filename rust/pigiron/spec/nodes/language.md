@@ -45,6 +45,8 @@ A future metered runtime compilation profile must specify authorization and fuel
 
 The [initial strict parse slice](../registries/strict-parse-slice.md) exercises early-error
 classification before full source lowering is available.
+The [arrow slice](../registries/script-arrows.md) specifies admitted ordinary and async
+arrow forms and their persistent lexical receiver and arguments behavior.
 
 ## Requirements
 

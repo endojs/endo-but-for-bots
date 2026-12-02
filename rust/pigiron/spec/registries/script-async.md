@@ -36,8 +36,10 @@ Use the ECMAScript `[Await]` grammar parameter and its early errors.
 In particular, consume `async` as a function modifier only with no intervening line
 terminator, and recognize `await` as an expression only where the immediately enclosing
 function grammar enables it. Retain ordinary grammar behavior for the spelling in other
-contexts. The entry is a Script. Async arrows, async methods, async generators, and module
-top-level await have separate admission requirements.
+contexts. The entry is a Script.
+The [arrow extension](script-arrows.md) defines async arrow admission and resumption.
+Async methods, async generators, and module top-level await have separate admission
+requirements.
 
 Function records use bit zero of the little-endian u16 at offset 18 for Async.
 All other bits are zero and entry zero has a zero word.

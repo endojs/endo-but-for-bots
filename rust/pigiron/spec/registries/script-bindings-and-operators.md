@@ -268,10 +268,10 @@ The node charge covers the staged integrity transition.
 Exclude Map entries, backing bytes, integer-indexed view elements, virtual String
 properties, and Promise internal state from the traversal.
 Check the existing per-object own-key quota before collecting the key list.
-The queue and discovered set each admit up to 65,536 identities, checking both
-limits before insertion.
-Remove a queue entry when node processing begins and retain discovery records
-through the end of the call.
+The queue and visited set each admit up to 65,536 identities, checking the queue
+limit before enqueueing, and the visited limit before the node debit.
+Move entries from the queue to the visited set when node processing begins and
+retain visited entries through the end of the call.
 The ordinary prototype depth check applies before freezing the preflighted graph.
 Fuel and quota exhaustion roll back the active delivery, including any harden
 writes staged before later execution exhausts fuel.
@@ -322,6 +322,7 @@ The cases produce the same ordered observations with site-local assertions.
 | LANG-PROFILE-1, LANG-BINDINGS-1 | `let x = '4'; emit(x--); emit(--x); x\n++x; emit(x);` and separately `++f()`, `eval++`, `const c = 1; c++`, `typeof missing++`. | Emits 4, 2, 3. The line break separates a postfix candidate into a new prefix statement. The next two fixtures are early errors. Last two throw TypeError and ReferenceError at runtime respectively. |
 | AOT-VERIFY-1, AOT-RESTART-1 | Mutate an artifact's update mode, declaration count/name, selected function index, unknown flag, self flag with an empty name, or branch target to the prologue. Corrupt an instance's persisted prototype edge. | All malformed artifacts fail verification and the malformed edge fails through the storage channel before dependent guest work. Older tuples reject the new artifact encoding. |
 | METER-BOUNDARY-1, TURN-EFFECT-1, BROWSER-PARITY-1 | Publish a closure and receiver. In later delivery, exhaust fuel during global name preflight, then in separate attempts during update conversion and receiver allocation before construction. Retry each with the control budget across native and browser. | Failure preserves the prior checkpoint and exposes no staged effects. Retry has matching fuel, observations and identities with the uninterrupted control. |
+| METER-HARDEN-1, METER-BOUNDARY-1 | Commit a cyclic root with a self-edge and one empty child, each with the ordinary intrinsic prototype. Run `harden(root);` in a new delivery. Separately give a null-prototype root one own accessor whose getter and setter alias a manifest callable. | The complete Scripts consume 18 and 14 credits respectively. For the cyclic graph, 15 credits exhaust at the child's prototype slot and 17 exhaust after the call. A cold retry with 18 freezes both objects, and a repeated call costs the same. For the aliased accessor, 11 credits exhaust at the null prototype slot. |
 
 ## Native library execution
 
