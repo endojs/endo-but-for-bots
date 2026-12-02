@@ -1404,6 +1404,25 @@
       "test/language/expressions/async-arrow-function/early-errors-arrow-formals-body-duplicate.js#strict",
       "test/language/expressions/async-arrow-function/name.js#strict"
     ],
+    "map-development": [
+      "test/built-ins/Map/map-iterable.js#strict",
+      "test/built-ins/Map/prototype/Symbol.iterator.js#strict",
+      "test/built-ins/Map/prototype/clear/map-data-list-is-preserved.js#strict",
+      "test/built-ins/Map/prototype/delete/does-not-break-iterators.js#strict",
+      "test/built-ins/Map/prototype/entries/returns-iterator.js#strict",
+      "test/built-ins/Map/prototype/forEach/iterates-in-key-insertion-order.js#strict",
+      "test/built-ins/Map/prototype/forEach/iterates-values-added-after-foreach-begins.js#strict",
+      "test/built-ins/Map/prototype/forEach/iterates-values-deleted-then-readded.js#strict",
+      "test/built-ins/Map/prototype/get/returns-value-normalized-zero-key.js#strict",
+      "test/built-ins/Map/prototype/get/this-not-object-throw.js#strict",
+      "test/built-ins/Map/prototype/keys/returns-iterator.js#strict",
+      "test/built-ins/Map/prototype/set/append-new-values-normalizes-zero-key.js#strict",
+      "test/built-ins/Map/prototype/size/returns-count-of-present-values-before-after-set-delete.js#strict",
+      "test/built-ins/Map/prototype/values/returns-iterator.js#strict",
+      "test/built-ins/MapIteratorPrototype/next/does-not-have-mapiterator-internal-slots.js#strict",
+      "test/built-ins/MapIteratorPrototype/next/iteration-mutable.js#strict",
+      "test/built-ins/MapIteratorPrototype/next/iteration.js#strict"
+    ],
     "language-development": [
       "test/language/expressions/arrow-function/expression-body-implicit-return.js#strict",
       "test/language/expressions/arrow-function/strict.js#strict",

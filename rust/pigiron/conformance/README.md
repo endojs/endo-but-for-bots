@@ -26,6 +26,7 @@ node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
 Omit `--shard` to attempt all selected variants for the target.
 Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to reproduce
 one case.
+Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
 Invocation and corpus verification errors exit with status 2.
@@ -108,7 +109,7 @@ JSON
 
 The runner starts a fresh adapter process for every attempted case.
 The adapter creates a fresh PigIron Realm and uses that target's compiler, verifier, and
-runtime with Script execution profile 6 (iterators and Promise statics).
+runtime with Script execution profile 7 (indexed Map iteration).
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -142,26 +143,45 @@ satisfy an expected throw.
 ## Native and browser development results
 
 The pinned inventory contains 54,137 files and 103,719 variants or fixtures.
-The selection at commit `891133acb` admits 38,364 variants, excludes 64,733, and leaves
+The selection admits 38,364 variants, excludes 64,733, and leaves
 622 awaiting review. Of the open cases, 620 concern runtime compilation and two mix
 cross-global setup with species semantics.
 
 | Run | Attempted | Passed | Unimplemented | Harness error |
 | --- | ---: | ---: | ---: | ---: |
+| Profile 7 native, full selection | 38,364 | 88 | 22,458 | 15,818 |
+| Profile 7 native and Chrome, each, `map-development` | 17 | 0 | 0 | 17 |
 | Profile 6 native with synchronous for-of, full selection | 38,364 | 88 | 22,458 | 15,818 |
 | Profile 6 native and Chrome, each, `language-development` | 18 | 2 | 3 | 13 |
 | Earlier profile 5 native and Chrome, each, `arrow-development` | 8 | 4 | 0 | 4 |
 
-The full native run passed 88 parse-negative cases.
+The profile 7 release binaries were built from a working tree based on
+`2ef463d6bab4716ac003197c6872546764de4942` with uncommitted changes.
+The native executable SHA-256 was
+`f26aacc67176d80610ad5c590a7ed990460df3de36e3e1e6b022327bc1ae0930`.
+The `wasm32-wasip1` executable SHA-256 was
+`3e6200d3adc0b294083c10893f493b8e446fe92292b60b4ac071f38184074513`.
+The browser ran Google Chrome 158.0.8127.37 in headless mode.
+
+The profile 7 full native run passed 88 parse-negative cases.
 The adapter executed the unmodified upstream `assert.js` and its `assert.sameValue` check.
 In 15,772 variants, the upstream `sta.js` threw while assigning an inherited frozen
 `toString` during harness initialization. Another 44 reached the source limit and two
 reached the artifact limit. The [lockdown decision](../spec/decisions/prototype-overrides.md)
 records the user-visible behavior at issue.
-The Chrome shard used the same selector and agreed with native case by case.
+The full native selection included 179 strict variants under `Map` and
+`MapIteratorPrototype`. The harness stopped 175 of them and four were unimplemented.
+The selection excluded 33 later-edition cases, one cross-Realm case, and one GC case
+from those directories.
+The Map shard covers iterable construction, SameValueZero, receiver checks, insertion order,
+live mutations during traversal, and iterator completion.
+For every Map shard case on native and Chrome, the upstream `assert.js` ran and the upstream
+`sta.js` threw `TypeError` before the adapter reached the test body.
 
 Focused adapter tests exercise state shared by harness and test scripts, isolation between
 cases, parse-only handling, runtime throw classification, Promise-job drain, and fuel exhaustion.
+The Map integration test also checkpoints a suspended Map loop awaiting `Promise.all`,
+reopens the checkpoint, and verifies the loop resumes with the aggregate result.
 The focused Chrome probe observed the Promise reaction's effect through the subsequent harness
 script and returned normally after evaluating both harness scripts.
 The exclusion ledger, ECMAScript coverage, and the full browser run remain outstanding.
