@@ -1,0 +1,93 @@
+---
+id: map-order-records
+kind: registry
+depends: [script-map-iteration, heap-point-records, map-order-index]
+affects: [MAP-INDEX-1, MAP-WRITE-1, MAP-ITERATION-1, MAP-STATE-1, HEAP-RECORDS-1]
+---
+
+# Indexed Map checkpoint records
+
+A future Map iteration profile selects this record layout at a fresh administrative safe point.
+Profiles through 6 retain their artifact ABI, checkpoint formats, descriptors and Map records.
+A format 6 checkpoint opens with its original profile.
+The new profile neither changes existing checkpoints in place nor builds an index on wake.
+Admission requires the profile's separate artifact, checkpoint, manifest and work schedule
+entries and the integration checks below.
+
+## Current range
+
+The Map wrapper contains live size, next ordinal and the current generation's first ordinal.
+Each field is unsigned 64-bit big-endian.
+A fresh Map starts with all fields zero.
+The current ordinal interval is half-open, from the first ordinal up to the next ordinal.
+Size is at most the interval length.
+Next ordinal advances only on insertion of an absent key.
+Insertion fails through the storage or resource channel if advancing it would overflow.
+
+The first ordinal also namespaces all three index record families.
+Clear on a nonempty Map sets live size to zero and first ordinal to next ordinal,
+retiring the entire old namespace.
+The new empty namespace contains no entries or masks.
+Clear on an empty Map can leave metadata as is.
+A namespace retired by a nonempty clear cannot be made current again.
+Old key records, order positions and masks can be reclaimed under the storage
+resource and snapshot contracts without tracing their key or value bodies.
+Active cursors retain ordinals across this transition.
+A completed iterator has no source Map edge.
+
+## Record encoding
+
+Numbers and order follow the [point records](heap-point-records.md).
+The new Map wrapper uses kind byte `02`, followed by size, next ordinal and first ordinal,
+in that order.
+Legacy Map metadata has exactly its original representation and is admitted only by
+the earlier profiles.
+The table shows the new profile's Heap point keys in order of concatenation.
+
+| Hex prefix | Key suffix | Contents |
+| --- | --- | --- |
+| `03` | Map identity, first ordinal, canonical key Value | Entry ordinal u64 followed by value Value |
+| `04` | Map identity, first ordinal, entry ordinal | Canonical key Value |
+| `12` | Map identity, first ordinal, depth u8, radix prefix u64 | Nonzero live-child mask u16 |
+
+The root has depth zero and radix prefix zero.
+The remaining prefixes use an unshifted integer for the high digits specified by the
+[order index unit](../nodes/map-order-index.md).
+Mask reads have a two-byte limit and require exactly two bytes when present.
+Entry and order reads use the profile's bounded canonical Value limits.
+An accessed entry ordinal must be within the current interval.
+A selected ordinal must be within the same interval.
+It requires its order record and a canonical key Value.
+Value and entry iteration also require the corresponding point entry, which must name
+the same ordinal.
+Keys iteration reads neither the point entry nor the value body.
+Returning a reference does not read its object body.
+
+A point operation derives one key in the current namespace from wrapper metadata.
+Get, has and size read no order points or masks, including after clear.
+Replacement preserves the ordinal and updates only its entry.
+Insertion and deletion stage the wrapper, key entry, ordinal record and changed masks together.
+Missing or malformed records on a required path fail through the engine or storage channel.
+The validation is local to records used, with no index-wide integrity scan.
+
+To select a successor from a cursor, search the current generation using the order unit.
+For a cursor below the first ordinal, search from the beginning of the current generation.
+An iterator creation reads no masks.
+Each active next or forEach successor selection makes at most 31 mask reads and at most
+one selected order record and one selected point entry.
+No persistent scan cursor or prior key is needed to cross a retired generation.
+A replacement performs no mask reads or writes.
+An insertion or deletion reads and changes at most 16 masks.
+Retiring a generation changes only the Map wrapper in the guest operation.
+Charge the work specified in the profile even if no order records are read or written for clear.
+
+## Integration checks
+
+| Probe | Expected observation |
+| --- | --- |
+| Open the existing format 6 artifacts and checkpoints, including the million-entry hit and miss fixtures. | Prior guest behavior, work counters and formats remain valid. Opening reads no new index records. |
+| Populate a million-entry Map with object values under the new profile and reopen the checkpoint in a fresh process. Perform the existing cold hit and miss probes in separate runs. | The existing wake thresholds hold. No mask or order points are read. The hit returns only the selected object body, and the miss reads no value body. |
+| Compare a cold keys step before a million deleted positions with one before an adjacent successor and one with only a deleted suffix. Keep a one-entry survivor where applicable. | Every attempt reads at most 31 masks and one order point. It reads no point entries or unrelated bodies. Equivalent logical successes have equal scheduled fuel. An exhausted attempt with a deleted suffix has the same scheduled fuel as an ordinary exhaustion. |
+| Advance an iterator, clear its Map, reinsert an old key, and reopen with both objects retained. Repeat with the clear and reinsertion staged in an earlier quiescent delivery. | Point reads see current membership and size. The iterator finds the reinsertion. No lookup or iteration reads old namespaces. |
+| Mutate size, key entry, ordinal and masks in one delivery, then fail later in that delivery. Retry while earlier quiescent changes are staged. | The prior group view is restored across all record families and iterator state. The retry selects the original next position exactly once. |
+| Interrupt store reads on a constrained work budget during an index path or selected point entry. Inject a malformed mask and a selected entry with an inconsistent ordinal in separate runs. | Waiting preserves the work and cursor result of the reference run. Corruption is a delivery failure and publishes no guest result, heap update or effect. |
