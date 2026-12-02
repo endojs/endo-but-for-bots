@@ -6,7 +6,7 @@ depends: [derived-classes, script-derived-classes, script-derived-class-abi, tes
 affects: [DERIVEDCLASS-QUAL-1, DERIVEDCLASS-NATIVE-1, DERIVEDCLASS-VERIFY-1, DERIVEDCLASS-RECOVER-1, TEST262-SELECT-1, TEST262-RUN-1, AOT-VERIFY-1, AOT-RESTART-1]
 ---
 
-# Planned native qualification for public derived classes
+# Native qualification for public derived classes
 
 ## Pinned inventory
 
@@ -50,13 +50,258 @@ In particular, preserve the official result for
 and use a separate dispatch witness with an actual argument list and a zero
 iterator-work observation.
 
-Run identical runner, corpus, harness and policy bytes against profiles 33 and 34.
-Record native phase, error kind or observable result, and run the full strict
-inventory comparison, including exact IDs for outcome and phase changes outside
-the development shard.
-Class and `super` dependencies can appear inside built-in fixtures or harnesses.
-Account for each unexplained failure or selection delta before claiming native
-qualification. This registry stages inventory only.
+## Official native Test262
+
+Both release adapters used the profile 34 runner, unmodified Test262 harness and
+pinned selector and corpus bytes.
+The frozen profile 33 adapter was built from revision
+`e89be9dffbfd2f9012aee7f6d304cd5e197c5db2`.
+The profile 34 adapter was built from revision
+`fbe317ef4aa532550e7874d062f6e22bcfbf5d1e`.
+
+| Scope | Profile | Attempted | Passed | Harness error | Unimplemented | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development shard | 33 | 463 | 2 | 0 | 461 | 0 |
+| Development shard | 34 | 463 | 27 | 273 | 163 | 0 |
+| Full release scope | 33 | 38,163 | 959 | 23,410 | 13,794 | 0 |
+| Full release scope | 34 | 38,163 | 984 | 23,984 | 13,195 | 0 |
+
+The full profiles agree on all 103,719 selection rows, including 64,942
+excluded and 614 unclassified cases.
+Every focused result matches its full-scope result.
+The full run of the profile 34 adapter with explicit profile 33 selection
+reproduces every predecessor case row and adapter reply.
+The predecessor report produced with the profile 34 runner also reproduces
+the historical report's complete case array.
+The exclusion ledger remains under review and all official reports retain
+`targetConformant: false`.
+
+The 599 full-scope changes start from `unimplemented`.
+All 25 new passes are development-shard parse negatives that report SyntaxError
+with no harness execution. They cover four invalid heritage array expressions,
+20 unowned SuperCalls in methods or accessors, and one strict-mode `with` statement.
+Node also rejects each strict source independently.
+Every other changed row stops in the original `sta.js` with a runtime TypeError
+after one completed harness script.
+The inherited frozen `Object.prototype.toString` prevents the assignment to
+`Test262Error.prototype.toString`.
+There are 273 such rows within the shard and 301 outside it.
+The outside-shard rows include 155 Iterator, 27 Promise and 15 Set built-in cases,
+plus language, staging and other built-in fixtures.
+The [result ledger](derived-classes-test262-results.tsv) records each focused
+ID and every changed ID outside the shard, with official and diagnostic replies
+in separate columns.
+
+The 163 remaining official shard `unimplemented` results include 162 with an
+independent grammar dependency in the reviewed inventory.
+These comprise 109 evaluation cases involving fields, private elements, static
+blocks or async generators, and 53 parse negatives involving private elements
+or async generators whose syntax or early errors remain unimplemented.
+The other result is `superPropDestructuring.js`, which requires
+[destructuring assignment](script-binding-patterns.md) to super properties.
+
+## Own-method diagnostic
+
+The separate diagnostic defines an own `Test262Error.prototype.toString`
+property in `sta.js`.
+It retains the frozen realm, test sources and other harness includes.
+
+| Profile | Attempted | Passed | Failed | Unimplemented | Harness error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 33 | 463 | 2 | 0 | 461 | 0 |
+| 34 | 463 | 211 | 67 | 168 | 17 |
+
+The profile 34 diagnostic includes 27 parse passes and 184 normal runtime results.
+Five optional `nativeFunctionMatcher.js` includes add to the 163 official
+`unimplemented` bodies. The include uses regular expression literals, and the
+isolated include and a minimal literal both report `unimplemented`.
+Fourteen `propertyHelper.js` includes reach the absent global `Function` and
+two `testTypedArray.js` includes reach unavailable typed-array families.
+The remaining harness-error reply is the configured 64-frame call-depth limit in
+`superPropChains.js`, which constructs through more than 100 heritage links.
+A separate short-chain witness reaches and verifies the method chain.
+
+The case ledger identifies the dependency for each of the 67 runtime failures.
+
+| Dependency or observed gap | Cases |
+| --- | ---: |
+| Absent native constructor globals | 40 |
+| Disabled runtime compilation or absent global Function | 8 |
+| Proxy, public Reflect.construct or additional Realm creation | 9 |
+| Absent ArrayBuffer, Number or String prototype methods | 3 |
+| Absent Math.sin | 2 |
+| Frozen Array or Object prototype | 4 |
+| Strict Arguments accessor | 1 |
+Separate no-harness witnesses exercise the admitted portions of the Object,
+Array, ArrayBuffer, Number and String fixtures, as well as null heritage, live
+superclass mutation, argument ordering and shorter super chains.
+The default-constructor oracle compares ordinary forwarding with explicit spread
+through a payload whose own iterator records each use.
+Two upstream fixtures attempt to overwrite the shared Array iterator.
+Their diagnostic bodies throw TypeError before the default constructor runs.
+
+The inherited strict Arguments failure appears in
+`test/language/statements/class/strict-mode/arguments-callee.js#strict`.
+In both profiles the strict no-harness source below completes normally,
+showing that the read yields undefined. The corresponding derived-default
+witness in profile 34 reaches the same ordinary-function body.
+The Test262 case expects the inherited strict Arguments accessor to throw
+TypeError, and remains a recorded failure in the diagnostic.
+
+```js
+"use strict";
+function f() {
+  if (arguments.callee !== undefined) throw 1;
+}
+f();
+```
+
+## Replay from clean checkouts
+
+Set `source33` to a clean checkout of the revision above, `source34` to a
+clean checkout of the profile 34 implementation or the extracted frozen
+build source, `corpus` to the pinned Test262 tree and `out` to a fresh report
+directory. Use absolute paths.
+Install JavaScript dependencies for the current runner.
+Build each adapter from its corresponding checkout.
+
+```sh
+mkdir -p "$out"
+(cd "$source34" && corepack yarn install --immutable) || exit 1
+for src in "$source33" "$source34"; do
+  (cd "$src" && cargo build --release -p pigiron --bin pigiron-test262 \
+    --features conformance-cli --locked --target-dir "$src/target") || exit 1
+done
+
+runner="$source34/rust/pigiron/conformance/test262.mjs"
+old="$source33/target/release/pigiron-test262"
+new="$source34/target/release/pigiron-test262"
+report() {
+  name=$1 engine=$2 profile=$3
+  shift 3
+  report_status=0
+  node "$runner" --target native --corpus "$corpus" --engine "$engine" \
+    --script-profile "$profile" --report "$out/$name.json" "$@" || report_status=$?
+  test "$report_status" -eq 1 && test -s "$out/$name.json"
+}
+for profile in 33 34; do
+  engine=$old
+  if [ "$profile" = 34 ]; then engine=$new; fi
+  report "full-$profile" "$engine" "$profile" || exit 1
+  report "shard-$profile" "$engine" "$profile" --shard derived-classes-development || exit 1
+  report "diagnostic-$profile" "$engine" "$profile" --shard derived-classes-development \
+    --diagnose-own-method || exit 1
+done
+report retained-33 "$new" 33 || exit 1
+```
+
+Compare the case arrays independently of adapter paths and build hashes.
+Set `ledger` to the absolute path to the committed result ledger.
+
+```sh
+python3 - "$out" "$ledger" <<'PYTHON'
+import csv
+import json
+import pathlib
+import sys
+from collections import Counter
+
+out = pathlib.Path(sys.argv[1])
+def read(name):
+    return json.loads((out / (name + '.json')).read_text())
+def key(row):
+    return row['path'], row['variant']
+def metadata(row):
+    return {k: v for k, v in row.items() if k not in ('outcome', 'reply', 'detail')}
+
+old, new = (read('full-' + p)['cases'] for p in ('33', '34'))
+assert len(old) == len(new) == 103719
+assert old == read('retained-33')['cases']
+assert list(map(metadata, old)) == list(map(metadata, new))
+assert Counter((a['outcome'], b['outcome']) for a, b in zip(old, new) if a != b) == {
+    ('unimplemented', 'passed'): 25,
+    ('unimplemented', 'harness-error'): 574,
+}
+diagnostics = {}
+for profile, full in ((33, old), (34, new)):
+    shard = read(f'shard-{profile}')
+    diagnostic = read(f'diagnostic-{profile}')
+    diagnostics[profile] = {key(r): r for r in diagnostic['diagnosticCases']}
+    focused = diagnostics[profile].keys()
+    assert len(focused) == 463
+    assert [r for r in full if key(r) in focused] == [
+        r for r in shard['cases'] if key(r) in focused]
+    for report in (read(f'full-{profile}'), shard, diagnostic):
+        print(profile, report['shard'], report.get('diagnostic', 'official'),
+              report['executionScope']['outcomes'])
+
+def case_id(row):
+    return '#'.join(key(row))
+
+with pathlib.Path(sys.argv[2]).open() as file:
+    rows = {r['case_id']: r for r in csv.DictReader(file, delimiter='\t')}
+
+assert set(rows) == {
+    case_id(b) for a, b in zip(old, new) if a != b or key(b) in diagnostics[34]
+}
+for profile, full in ((33, old), (34, new)):
+    for entry in full:
+        row = rows.get(case_id(entry))
+        if row is None:
+            continue
+        assert entry['outcome'] == row[f'official_{profile}']
+        assert entry['reply'] == json.loads(row[f'official_reply_{profile}'])
+        diagnostic = diagnostics[profile].get(key(entry))
+        if diagnostic is not None:
+            assert diagnostic['outcome'] == row[f'diagnostic_{profile}']
+            assert diagnostic['reply'] == json.loads(row[f'diagnostic_reply_{profile}'])
+PYTHON
+```
+
+
+## Archived artifacts
+
+The release adapters ran on Darwin arm64 with Rust 1.91.1 and Node v22.23.4.
+Each of the seven reports exited with code 1.
+The frozen profile 34 source, build log, adapter, reports and comparison tools
+are in `/private/tmp/pigiron-derived34-final.qdeyf9un`.
+The frozen predecessor adapter and historical full profile 33 report are in
+`/private/tmp/pigiron-newtarget33-final.8ipu1n29`.
+The absolute adapter paths are embedded in the reports.
+Replay with the archived binaries to compare raw report hashes on that host.
+
+```sh
+run=/private/tmp/pigiron-derived34-final.qdeyf9un
+predecessor=/private/tmp/pigiron-newtarget33-final.8ipu1n29
+replay=$(mktemp -d)
+old="$predecessor/pigiron-test262"
+new="$run/pigiron-test262"
+inventory="$run/source/rust/pigiron/spec/registries/derived-classes-test262-cases.tsv"
+sh "$run/test262-replay.sh" "$run/source" "$corpus" "$old" "$new" "$replay"
+python3 "$run/test262-report.py" "$replay" "$inventory" \
+  "$replay/derived-classes-test262-results.tsv" "$predecessor/full-33.json"
+python3 "$run/test262-controls.py" "$old" "$new" "$replay/capability-controls.json" "$corpus"
+python3 "$run/test262-parse-crosscheck.py" "$replay" "$corpus"
+(cd "$replay" && shasum -c "$run/test262-sha256.txt")
+```
+
+The combined selector digest hashes the runner and profile bytes in that order.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `Combined selector` | `509260669d0572b09fbb254cd3cdd9f6d8e1522d8e780c3f0bee83b4629908ac` |
+| `Profile 33 adapter` | `5e04bf14bf3cd0ac073f5b3e9639f00fcaa46035c3f4364447d701e95be9d9aa` |
+| `Profile 34 adapter` | `5702e6b54d5a70234eb118a4dbfd8ce2162f3797061ff620c2e7e20b3a137314` |
+| `full-33.json` | `c4e32c9816499a6adcfbb79de6e2143f842433eed24756508179f1f5135e0426` |
+| `full-34.json` | `60f5f6bb6d37364aa1f04d441e29ab8ba057776277cb34bf74b621bd8024b8c9` |
+| `retained-33.json` | `1d5609528b1b07746944e33947e9ff0658777d60d2407fffda7df87de439c90e` |
+| `shard-33.json` | `cecd58da5e1f316c5f6573b2a2cd395cd245a05780d60ce9cf56e2b8a3f6b1c7` |
+| `shard-34.json` | `48206dc4da130b4c2612e2efc83f2bb7daa56a978a2da91b8de20d3d9338085f` |
+| `diagnostic-33.json` | `94f5b66e646f3538bdcb152f00a8ab71ea199081002e3e251e861ce8141d3784` |
+| `diagnostic-34.json` | `2bd7777c44ecda7b0a20ecdadc40321d7c5d9eed5cf66000c0c3d4d3d507516d` |
+| `derived-classes-test262-results.tsv` | `9f61e1203ba222ddad83ebfdf423866a5704b6a927ff886b863b143e9decf3e5` |
+| `capability-controls.json` | `c03957a6aba8bcacbf4aa68541ceb54cffe354a0e563c7645eac343096a8f13a` |
+| `independent-parse-checks.json` | `ed8a976f307ad971422f3a9d2f52148d88296d79cb1a15fb05ae76aaee2fa43e` |
 
 ## Direct Script oracles
 
@@ -71,7 +316,7 @@ semantics and control flow; they do not certify engine failure handling.
 | `let s = 0; try { class C extends C { [(s = 1)]() {} } } catch (e) { s += e.name === 'ReferenceError' ? 2 : 4; } s;` | `2` |
 | `class A {} class B extends A.bind(null) {}` | Runtime TypeError from missing bound superclass prototype |
 | `function A() {} A.prototype = null; class B extends A {} [Object.getPrototypeOf(B) === A, Object.getPrototypeOf(B.prototype) === null];` | `[true, true]` |
-| `class C extends null { constructor() { return {}; } } [Object.getPrototypeOf(C) === Function.prototype, Object.getPrototypeOf(C.prototype) === null, new C instanceof C];` | `[true, true, false]` |
+| `class C extends null { constructor() { return {}; } } [Object.getPrototypeOf(C) === Object.getPrototypeOf(function() {}), Object.getPrototypeOf(C.prototype) === null, new C instanceof C];` | `[true, true, false]` |
 | `class C extends null {} new C;` | Runtime TypeError |
 | `class C extends null { constructor() {} } new C;` | Runtime ReferenceError |
 | `class C extends null { constructor() { return null; } } new C;` | Runtime TypeError |
