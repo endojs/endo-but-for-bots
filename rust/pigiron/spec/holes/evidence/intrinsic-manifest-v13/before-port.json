@@ -1,0 +1,849 @@
+{
+  "unit": "intrinsic-manifest-v13",
+  "ran": 1,
+  "jobs": 1,
+  "baselineMs": 6329,
+  "timeoutMs": 30000,
+  "confirmed": 0,
+  "discarded": 0,
+  "summary": {
+    "generated": 0,
+    "extra": 50,
+    "run": 50,
+    "invalid": 0,
+    "killed": 41,
+    "timeout": 0,
+    "survived": 9,
+    "notRun": 0,
+    "score": 0.8541666666666666,
+    "scoreOf": {
+      "killed": 41,
+      "of": 48
+    },
+    "unclassified": [],
+    "byClass": {
+      "equivalent": [
+        {
+          "id": "V13S15",
+          "file": "src/lib.rs",
+          "line": 146,
+          "op": "extra",
+          "original": "configurable: entry.configurable,",
+          "replacement": "configurable: false,",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "equivalent",
+          "note": "INTRINSIC-V13-SHAPE-1: every descriptor in the fixed v12 graph already has configurable=false."
+        },
+        {
+          "id": "V13S40",
+          "file": "src/lib.rs",
+          "line": 369,
+          "op": "extra",
+          "original": "                writable: global.writable,",
+          "replacement": "                writable: false,",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "equivalent",
+          "note": "INTRINSIC-V13-SHAPE-1: every static and contextual recipe in the fixed v12 global table already has writable=false."
+        }
+      ],
+      "unpromised": [],
+      "gap": [
+        {
+          "id": "V13S12",
+          "file": "src/lib.rs",
+          "line": 320,
+          "op": "extra",
+          "original": "index(name).map(|index| objects()[index])",
+          "replacement": "index(&name.replace('\\u{200d}', \"\")).map(|index| objects()[index])",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-ID-1: Gene\\u{200d}rator.prototype must be absent under exact UTF-8 comparison."
+        },
+        {
+          "id": "V13S13",
+          "file": "src/lib.rs",
+          "line": 320,
+          "op": "extra",
+          "original": "index(name).map(|index| objects()[index])",
+          "replacement": "index(&name.chars().map(|c| match c { '\\u{ff01}'..='\\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap(), _ => c }).collect::<String>()).map(|index| objects()[index])",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-ID-1: the fullwidth spelling of Generator.prototype must be absent under exact UTF-8 comparison."
+        },
+        {
+          "id": "V13S46",
+          "file": "src/lib.rs",
+          "line": 330,
+          "op": "extra",
+          "original": "name.encode_utf16().eq(key.iter().copied())",
+          "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|&unit| unit != 0x200d))",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-SHAPE-1: ne\\u{200d}xt is a different UTF-16 key from next on Generator.prototype."
+        },
+        {
+          "id": "V13S47",
+          "file": "src/lib.rs",
+          "line": 330,
+          "op": "extra",
+          "original": "name.encode_utf16().eq(key.iter().copied())",
+          "replacement": "name.encode_utf16().eq(key.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }))",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-SHAPE-1: the fullwidth rendition of next is a different UTF-16 key on Generator.prototype."
+        },
+        {
+          "id": "V13S37",
+          "file": "src/lib.rs",
+          "line": 346,
+          "op": "extra",
+          "original": "    previous::symbol(name)",
+          "replacement": "    previous::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-SHAPE-1: the lifted symbol registry admits toStringTag and rejects its qualified source spelling Symbol.toStringTag."
+        },
+        {
+          "id": "V13S49",
+          "file": "src/lib.rs",
+          "line": 346,
+          "op": "extra",
+          "original": "    previous::symbol(name)",
+          "replacement": "    previous::symbol(&name.replace('\\u{200d}', \"\"))",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-SHAPE-1: the lifted symbol registry rejects a noncanonical spelling containing U+200D."
+        },
+        {
+          "id": "V13S50",
+          "file": "src/lib.rs",
+          "line": 378,
+          "op": "extra",
+          "original": "    previous::is_protected(name)",
+          "replacement": "    previous::is_protected(name) || previous::is_protected(&name.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }).collect::<Vec<_>>())",
+          "outcome": "survived",
+          "killedBy": [],
+          "class": "gap",
+          "note": "INTRINSIC-V13-SHAPE-1: the fullwidth rendition of undefined is not in the lifted protected-name set."
+        }
+      ]
+    }
+  },
+  "changedSet": null,
+  "mutation": {
+    "implHash": "3aadb5d2f522845cc4ba103527fe7243fe9b729c1b84a743a634ce6fdce820ed",
+    "checkHash": "8684f81aef7697d965d35216bdb9482c6a7e33accd7aa99e5570d0f9476fb121",
+    "baselineMs": 6329,
+    "operators": {
+      "comparison": 0,
+      "assignment": 0,
+      "boolean": 0
+    },
+    "generated": 0,
+    "mutants": [
+      {
+        "id": "V13S01",
+        "file": "src/lib.rs",
+        "line": 8,
+        "op": "extra",
+        "original": "\"locked-realm-bootstrap-v13\"",
+        "replacement": "\"locked-realm-bootstrap-v12\"",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_sorted_enumeration_and_bridge"
+        ],
+        "class": null,
+        "note": "stale profile"
+      },
+      {
+        "id": "V13S02",
+        "file": "src/lib.rs",
+        "line": 67,
+        "op": "extra",
+        "original": "Self(Identity::Previous(id))",
+        "replacement": "Self(Identity::Previous(if id.name() == \"Array\" { previous::intrinsic(\"Object\").unwrap() } else { id }))",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_sorted_enumeration_and_bridge",
+          "every_predecessor_object_and_descriptor_lifts",
+          "seeded_name_and_property_lookups_match_exact_equality"
+        ],
+        "class": null,
+        "note": "lift aliases a predecessor constructor"
+      },
+      {
+        "id": "V13S03",
+        "file": "src/lib.rs",
+        "line": 74,
+        "op": "extra",
+        "original": "Identity::Added(_) => None",
+        "replacement": "Identity::Added(added) => previous::intrinsic(if added == Added::Next { \"Function.prototype\" } else { \"\" })",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_sorted_enumeration_and_bridge"
+        ],
+        "class": null,
+        "note": "new methods incorrectly acquire predecessor identities"
+      },
+      {
+        "id": "V13S20",
+        "file": "src/lib.rs",
+        "line": 130,
+        "op": "extra",
+        "original": "previous::Value::NumberBits(bits) => Value::NumberBits(bits),",
+        "replacement": "previous::Value::NumberBits(bits) => Value::NumberBits(if f64::from_bits(bits).is_nan() { 0 } else { bits }),",
+        "outcome": "killed",
+        "killedBy": [
+          "every_predecessor_object_and_descriptor_lifts",
+          "globals_and_protected_names_are_preserved"
+        ],
+        "class": null,
+        "note": "canonicalize lifted NaN incorrectly"
+      },
+      {
+        "id": "V13S14",
+        "file": "src/lib.rs",
+        "line": 145,
+        "op": "extra",
+        "original": "enumerable: entry.enumerable,",
+        "replacement": "enumerable: !entry.enumerable,",
+        "outcome": "killed",
+        "killedBy": [
+          "every_predecessor_object_and_descriptor_lifts"
+        ],
+        "class": null,
+        "note": "lose lifted enumerability"
+      },
+      {
+        "id": "V13S15",
+        "file": "src/lib.rs",
+        "line": 146,
+        "op": "extra",
+        "original": "configurable: entry.configurable,",
+        "replacement": "configurable: false,",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "equivalent",
+        "note": "INTRINSIC-V13-SHAPE-1: every descriptor in the fixed v12 graph already has configurable=false."
+      },
+      {
+        "id": "V13S16",
+        "file": "src/lib.rs",
+        "line": 154,
+        "op": "extra",
+        "original": "set: set.map(Id::from_v12),",
+        "replacement": "set: set.or(get).map(Id::from_v12),",
+        "outcome": "killed",
+        "killedBy": [
+          "every_predecessor_object_and_descriptor_lifts"
+        ],
+        "class": null,
+        "note": "reuse accessor getter as a missing setter"
+      },
+      {
+        "id": "V13S17",
+        "file": "src/lib.rs",
+        "line": 160,
+        "op": "extra",
+        "original": "prototype: inherited.prototype.map(Id::from_v12),",
+        "replacement": "prototype: inherited.prototype.filter(|id| id.name() != \"Iterator.prototype\").map(Id::from_v12),",
+        "outcome": "killed",
+        "killedBy": [
+          "every_predecessor_object_and_descriptor_lifts"
+        ],
+        "class": null,
+        "note": "remove lifted iterator inheritance"
+      },
+      {
+        "id": "V13S18",
+        "file": "src/lib.rs",
+        "line": 162,
+        "op": "extra",
+        "original": "construct: inherited.construct,",
+        "replacement": "construct: inherited.call,",
+        "outcome": "killed",
+        "killedBy": [
+          "every_predecessor_object_and_descriptor_lifts"
+        ],
+        "class": null,
+        "note": "use lifted call dispatch for construction"
+      },
+      {
+        "id": "V13S19",
+        "file": "src/lib.rs",
+        "line": 163,
+        "op": "extra",
+        "original": "extensible: inherited.extensible,",
+        "replacement": "extensible: true,",
+        "outcome": "killed",
+        "killedBy": [
+          "every_predecessor_object_and_descriptor_lifts"
+        ],
+        "class": null,
+        "note": "forget predecessor object freezing"
+      },
+      {
+        "id": "V13S29",
+        "file": "src/lib.rs",
+        "line": 193,
+        "op": "extra",
+        "original": "        enumerable: false,",
+        "replacement": "        enumerable: true,",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "expose new properties as enumerable"
+      },
+      {
+        "id": "V13S30",
+        "file": "src/lib.rs",
+        "line": 194,
+        "op": "extra",
+        "original": "        configurable: false,",
+        "replacement": "        configurable: true,",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "expose new properties as configurable"
+      },
+      {
+        "id": "V13S28",
+        "file": "src/lib.rs",
+        "line": 197,
+        "op": "extra",
+        "original": "            writable: false,",
+        "replacement": "            writable: true,",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "forget freezing new data descriptor value"
+      },
+      {
+        "id": "V13S26",
+        "file": "src/lib.rs",
+        "line": 204,
+        "op": "extra",
+        "original": "string_entry(\"length\", Value::NumberBits(1.0_f64.to_bits())),",
+        "replacement": "string_entry(\"length\", Value::NumberBits(0.0_f64.to_bits())),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "off-by-one arity"
+      },
+      {
+        "id": "V13S48",
+        "file": "src/lib.rs",
+        "line": 204,
+        "op": "extra",
+        "original": "        string_entry(\"length\", Value::NumberBits(1.0_f64.to_bits())),\n        string_entry(\"name\", Value::String(name)),",
+        "replacement": "        string_entry(\"name\", Value::String(name)),\n        string_entry(\"length\", Value::NumberBits(1.0_f64.to_bits())),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "publish function properties in insertion order of the wrong source"
+      },
+      {
+        "id": "V13S21",
+        "file": "src/lib.rs",
+        "line": 216,
+        "op": "extra",
+        "original": "inherited_id(\"Iterator.prototype\"),",
+        "replacement": "inherited_id(\"Object.prototype\"),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table",
+          "generator_reaches_the_existing_iterator_identity_method"
+        ],
+        "class": null,
+        "note": "use Object rather than Iterator as generator prototype parent"
+      },
+      {
+        "id": "V13S22",
+        "file": "src/lib.rs",
+        "line": 225,
+        "op": "extra",
+        "original": "string_entry(\"return\", Value::Object(Added::Return.id())),",
+        "replacement": "string_entry(\"return\", Value::Object(Added::Throw.id())),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "alias the generator return and throw methods"
+      },
+      {
+        "id": "V13S23",
+        "file": "src/lib.rs",
+        "line": 227,
+        "op": "extra",
+        "original": "tag_entry(\"Generator\"),",
+        "replacement": "tag_entry(\"GeneratorFunction\"),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "confuse the two generator tags"
+      },
+      {
+        "id": "V13S33",
+        "file": "src/lib.rs",
+        "line": 232,
+        "op": "extra",
+        "original": "            Native,\n            Absent,\n            function_entries(\"next\"),",
+        "replacement": "            Absent,\n            Native,\n            function_entries(\"next\"),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "invert next call and construct roles"
+      },
+      {
+        "id": "V13S25",
+        "file": "src/lib.rs",
+        "line": 246,
+        "op": "extra",
+        "original": "function_entries(\"throw\")",
+        "replacement": "function_entries(\"return\")",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "mismatched method name metadata"
+      },
+      {
+        "id": "V13S24",
+        "file": "src/lib.rs",
+        "line": 255,
+        "op": "extra",
+        "original": "tag_entry(\"GeneratorFunction\"),",
+        "replacement": "tag_entry(\"Generator\"),",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "confuse the generator function tag"
+      },
+      {
+        "id": "V13S31",
+        "file": "src/lib.rs",
+        "line": 266,
+        "op": "extra",
+        "original": "                ThrowTypeError,\n                ThrowTypeError,",
+        "replacement": "                ThrowTypeError,\n                Native,",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "inert constructor dispatches natively"
+      },
+      {
+        "id": "V13S32",
+        "file": "src/lib.rs",
+        "line": 266,
+        "op": "extra",
+        "original": "                ThrowTypeError,\n                ThrowTypeError,",
+        "replacement": "                Native,\n                ThrowTypeError,",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "inert call dispatches natively"
+      },
+      {
+        "id": "V13S27",
+        "file": "src/lib.rs",
+        "line": 276,
+        "op": "extra",
+        "original": "extensible: false,",
+        "replacement": "extensible: true,",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table"
+        ],
+        "class": null,
+        "note": "forget freezing new objects"
+      },
+      {
+        "id": "V13S04",
+        "file": "src/lib.rs",
+        "line": 294,
+        "op": "extra",
+        "original": ".chain(Added::ALL.map(Added::id))",
+        "replacement": ".chain(Added::ALL.into_iter().take(5).map(Added::id))",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_sorted_enumeration_and_bridge",
+          "added_objects_match_the_ordered_table",
+          "seeded_name_and_property_lookups_match_exact_equality"
+        ],
+        "class": null,
+        "note": "new identity omitted from enumeration"
+      },
+      {
+        "id": "V13S05",
+        "file": "src/lib.rs",
+        "line": 296,
+        "op": "extra",
+        "original": "        ids.sort_unstable_by_key(|id| id.name());\n        let objects = ids\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Previous(id) => lift_object(id),\n                Identity::Added(added) => added_object(added),\n            })\n            .collect();\n        Graph { ids, objects }\n    })\n}\n\npub fn objects() -> &'static [Id] {\n    &graph().ids\n}\n\n// req: INTRINSIC-V13-ID-1\nfn index(name: &str) -> Option<usize> {\n    objects()\n        .binary_search_by(|id| id.name().as_bytes().cmp(name.as_bytes()))\n        .ok()\n}\n",
+        "replacement": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());\n        let objects = ids\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Previous(id) => lift_object(id),\n                Identity::Added(added) => added_object(added),\n            })\n            .collect();\n        Graph { ids, objects }\n    })\n}\n\npub fn objects() -> &'static [Id] {\n    &graph().ids\n}\n\n// req: INTRINSIC-V13-ID-1\nfn index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)\n}\n",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_sorted_enumeration_and_bridge"
+        ],
+        "class": null,
+        "note": "sort enumeration by lowercased names while keeping exact identity lookup"
+      },
+      {
+        "id": "V13S06",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(name.trim_start_matches('\\u{feff}')).map(|index| objects()[index])",
+        "outcome": "killed",
+        "killedBy": [
+          "only_exact_utf8_identity_names"
+        ],
+        "class": null,
+        "note": "strip a UTF-8 BOM in identity queries"
+      },
+      {
+        "id": "V13S07",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(name.split('\\0').next()?).map(|index| objects()[index])",
+        "outcome": "killed",
+        "killedBy": [
+          "only_exact_utf8_identity_names"
+        ],
+        "class": null,
+        "note": "terminate identity lookup at NUL"
+      },
+      {
+        "id": "V13S08",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "objects().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+        "outcome": "killed",
+        "killedBy": [
+          "only_exact_utf8_identity_names"
+        ],
+        "class": null,
+        "note": "ASCII case-fold identity queries"
+      },
+      {
+        "id": "V13S09",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(name.trim_end_matches(\".extra\")).map(|index| objects()[index])",
+        "outcome": "killed",
+        "killedBy": [
+          "only_exact_utf8_identity_names"
+        ],
+        "class": null,
+        "note": "ignore identity namespace suffix"
+      },
+      {
+        "id": "V13S10",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(name.trim()).map(|index| objects()[index])",
+        "outcome": "killed",
+        "killedBy": [
+          "only_exact_utf8_identity_names"
+        ],
+        "class": null,
+        "note": "trim identity lookup"
+      },
+      {
+        "id": "V13S11",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(if name == \"GeneratorFunction.prototype.prototype\" { \"Generator.prototype\" } else { name }).map(|index| objects()[index])",
+        "outcome": "killed",
+        "killedBy": [
+          "only_exact_utf8_identity_names"
+        ],
+        "class": null,
+        "note": "admit ECMAScript alias as a canonical spelling"
+      },
+      {
+        "id": "V13S12",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(&name.replace('\\u{200d}', \"\")).map(|index| objects()[index])",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-ID-1: Gene\\u{200d}rator.prototype must be absent under exact UTF-8 comparison."
+      },
+      {
+        "id": "V13S13",
+        "file": "src/lib.rs",
+        "line": 320,
+        "op": "extra",
+        "original": "index(name).map(|index| objects()[index])",
+        "replacement": "index(&name.chars().map(|c| match c { '\\u{ff01}'..='\\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap(), _ => c }).collect::<String>()).map(|index| objects()[index])",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-ID-1: the fullwidth spelling of Generator.prototype must be absent under exact UTF-8 comparison."
+      },
+      {
+        "id": "V13S44",
+        "file": "src/lib.rs",
+        "line": 330,
+        "op": "extra",
+        "original": "name.encode_utf16().eq(key.iter().copied())",
+        "replacement": "name.encode_utf16().eq(key.iter().copied().take_while(|&unit| unit != 0))",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_string_and_symbol_property_admission"
+        ],
+        "class": null,
+        "note": "terminate string property lookup at embedded NUL"
+      },
+      {
+        "id": "V13S45",
+        "file": "src/lib.rs",
+        "line": 330,
+        "op": "extra",
+        "original": "name.encode_utf16().eq(key.iter().copied())",
+        "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_string_and_symbol_property_admission",
+          "seeded_name_and_property_lookups_match_exact_equality"
+        ],
+        "class": null,
+        "note": "discard UTF-16 surrogate units instead of comparing exactly"
+      },
+      {
+        "id": "V13S46",
+        "file": "src/lib.rs",
+        "line": 330,
+        "op": "extra",
+        "original": "name.encode_utf16().eq(key.iter().copied())",
+        "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|&unit| unit != 0x200d))",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-SHAPE-1: ne\\u{200d}xt is a different UTF-16 key from next on Generator.prototype."
+      },
+      {
+        "id": "V13S47",
+        "file": "src/lib.rs",
+        "line": 330,
+        "op": "extra",
+        "original": "name.encode_utf16().eq(key.iter().copied())",
+        "replacement": "name.encode_utf16().eq(key.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }))",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-SHAPE-1: the fullwidth rendition of next is a different UTF-16 key on Generator.prototype."
+      },
+      {
+        "id": "V13S35",
+        "file": "src/lib.rs",
+        "line": 338,
+        "op": "extra",
+        "original": "        .find(|entry| entry.key == Key::Symbol(key))",
+        "replacement": "        .find(|entry| matches!(entry.key, Key::Symbol(_)))",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table",
+          "generator_reaches_the_existing_iterator_identity_method",
+          "every_predecessor_object_and_descriptor_lifts",
+          "exact_string_and_symbol_property_admission"
+        ],
+        "class": null,
+        "note": "match any symbol instead of requested symbol identity"
+      },
+      {
+        "id": "V13S38",
+        "file": "src/lib.rs",
+        "line": 342,
+        "op": "extra",
+        "original": "    previous::symbols()\n",
+        "replacement": "    &previous::symbols()[1..]\n",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_string_and_symbol_property_admission"
+        ],
+        "class": null,
+        "note": "skip first well-known symbol"
+      },
+      {
+        "id": "V13S36",
+        "file": "src/lib.rs",
+        "line": 346,
+        "op": "extra",
+        "original": "    previous::symbol(name)",
+        "replacement": "    previous::symbols().iter().copied().find(|symbol| symbol.name().eq_ignore_ascii_case(name))",
+        "outcome": "killed",
+        "killedBy": [
+          "exact_string_and_symbol_property_admission"
+        ],
+        "class": null,
+        "note": "fold case during symbol registry lookup"
+      },
+      {
+        "id": "V13S37",
+        "file": "src/lib.rs",
+        "line": 346,
+        "op": "extra",
+        "original": "    previous::symbol(name)",
+        "replacement": "    previous::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-SHAPE-1: the lifted symbol registry admits toStringTag and rejects its qualified source spelling Symbol.toStringTag."
+      },
+      {
+        "id": "V13S49",
+        "file": "src/lib.rs",
+        "line": 346,
+        "op": "extra",
+        "original": "    previous::symbol(name)",
+        "replacement": "    previous::symbol(&name.replace('\\u{200d}', \"\"))",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-SHAPE-1: the lifted symbol registry rejects a noncanonical spelling containing U+200D."
+      },
+      {
+        "id": "V13S34",
+        "file": "src/lib.rs",
+        "line": 351,
+        "op": "extra",
+        "original": "id.as_v12().and_then(previous::scalar_slot)",
+        "replacement": "id.as_v12().and_then(previous::scalar_slot).or_else(|| previous::objects().iter().copied().find_map(previous::scalar_slot))",
+        "outcome": "killed",
+        "killedBy": [
+          "added_objects_match_the_ordered_table",
+          "every_predecessor_object_and_descriptor_lifts"
+        ],
+        "class": null,
+        "note": "leak predecessor scalar brand to new objects"
+      },
+      {
+        "id": "V13S39",
+        "file": "src/lib.rs",
+        "line": 360,
+        "op": "extra",
+        "original": "            .map(|global| Global {",
+        "replacement": "            .rev()\n            .map(|global| Global {",
+        "outcome": "killed",
+        "killedBy": [
+          "globals_and_protected_names_are_preserved"
+        ],
+        "class": null,
+        "note": "reverse lifted global recipe order"
+      },
+      {
+        "id": "V13S41",
+        "file": "src/lib.rs",
+        "line": 364,
+        "op": "extra",
+        "original": "                    previous::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+        "replacement": "                    previous::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+        "outcome": "killed",
+        "killedBy": [
+          "globals_and_protected_names_are_preserved"
+        ],
+        "class": null,
+        "note": "replace recipe context for globalThis"
+      },
+      {
+        "id": "V13S40",
+        "file": "src/lib.rs",
+        "line": 369,
+        "op": "extra",
+        "original": "                writable: global.writable,",
+        "replacement": "                writable: false,",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "equivalent",
+        "note": "INTRINSIC-V13-SHAPE-1: every static and contextual recipe in the fixed v12 global table already has writable=false."
+      },
+      {
+        "id": "V13S42",
+        "file": "src/lib.rs",
+        "line": 378,
+        "op": "extra",
+        "original": "    previous::is_protected(name)",
+        "replacement": "    previous::is_protected(name) || name == [71, 101, 110, 101, 114, 97, 116, 111, 114]",
+        "outcome": "killed",
+        "killedBy": [
+          "globals_and_protected_names_are_preserved"
+        ],
+        "class": null,
+        "note": "reserve the new Generator global improperly"
+      },
+      {
+        "id": "V13S43",
+        "file": "src/lib.rs",
+        "line": 378,
+        "op": "extra",
+        "original": "    previous::is_protected(name)",
+        "replacement": "    previous::is_protected(name) || previous::is_protected(&name.iter().copied().filter(|&u| u != 0xfeff).collect::<Vec<_>>())",
+        "outcome": "killed",
+        "killedBy": [
+          "globals_and_protected_names_are_preserved"
+        ],
+        "class": null,
+        "note": "strip interior UTF-16 BOMs in protected names"
+      },
+      {
+        "id": "V13S50",
+        "file": "src/lib.rs",
+        "line": 378,
+        "op": "extra",
+        "original": "    previous::is_protected(name)",
+        "replacement": "    previous::is_protected(name) || previous::is_protected(&name.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }).collect::<Vec<_>>())",
+        "outcome": "survived",
+        "killedBy": [],
+        "class": "gap",
+        "note": "INTRINSIC-V13-SHAPE-1: the fullwidth rendition of undefined is not in the lifted protected-name set."
+      }
+    ],
+    "retained": [],
+    "changed": null
+  }
+}

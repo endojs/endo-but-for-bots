@@ -1,0 +1,352 @@
+[
+  {
+    "id": "V13S01",
+    "file": "src/lib.rs",
+    "find": "\"locked-realm-bootstrap-v13\"",
+    "replace": "\"locked-realm-bootstrap-v12\"",
+    "note": "stale profile"
+  },
+  {
+    "id": "V13S02",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Previous(id))",
+    "replace": "Self(Identity::Previous(if id.name() == \"Array\" { previous::intrinsic(\"Object\").unwrap() } else { id }))",
+    "note": "lift aliases a predecessor constructor"
+  },
+  {
+    "id": "V13S03",
+    "file": "src/lib.rs",
+    "find": "Identity::Added(_) => None",
+    "replace": "Identity::Added(added) => previous::intrinsic(if added == Added::Next { \"Function.prototype\" } else { \"\" })",
+    "note": "new methods incorrectly acquire predecessor identities"
+  },
+  {
+    "id": "V13S04",
+    "file": "src/lib.rs",
+    "find": ".chain(Added::ALL.map(Added::id))",
+    "replace": ".chain(Added::ALL.into_iter().take(5).map(Added::id))",
+    "note": "new identity omitted from enumeration"
+  },
+  {
+    "id": "V13S05",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());\n        let objects = ids\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Previous(id) => lift_object(id),\n                Identity::Added(added) => added_object(added),\n            })\n            .collect();\n        Graph { ids, objects }\n    })\n}\n\npub fn objects() -> &'static [Id] {\n    &graph().ids\n}\n\n// req: INTRINSIC-V13-ID-1\nfn index(name: &str) -> Option<usize> {\n    objects()\n        .binary_search_by(|id| id.name().as_bytes().cmp(name.as_bytes()))\n        .ok()\n}\n",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());\n        let objects = ids\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Previous(id) => lift_object(id),\n                Identity::Added(added) => added_object(added),\n            })\n            .collect();\n        Graph { ids, objects }\n    })\n}\n\npub fn objects() -> &'static [Id] {\n    &graph().ids\n}\n\n// req: INTRINSIC-V13-ID-1\nfn index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)\n}\n",
+    "note": "sort enumeration by lowercased names while keeping exact identity lookup"
+  },
+  {
+    "id": "V13S06",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(name.trim_start_matches('\\u{feff}')).map(|index| objects()[index])",
+    "note": "strip a UTF-8 BOM in identity queries"
+  },
+  {
+    "id": "V13S07",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(name.split('\\0').next()?).map(|index| objects()[index])",
+    "note": "terminate identity lookup at NUL"
+  },
+  {
+    "id": "V13S08",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "objects().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+    "note": "ASCII case-fold identity queries"
+  },
+  {
+    "id": "V13S09",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(name.trim_end_matches(\".extra\")).map(|index| objects()[index])",
+    "note": "ignore identity namespace suffix"
+  },
+  {
+    "id": "V13S10",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(name.trim()).map(|index| objects()[index])",
+    "note": "trim identity lookup"
+  },
+  {
+    "id": "V13S11",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(if name == \"GeneratorFunction.prototype.prototype\" { \"Generator.prototype\" } else { name }).map(|index| objects()[index])",
+    "note": "admit ECMAScript alias as a canonical spelling"
+  },
+  {
+    "id": "V13S12",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(&name.replace('\\u{200d}', \"\")).map(|index| objects()[index])",
+    "note": "ignore interior zero-width joiners as an identifier sanitation step"
+  },
+  {
+    "id": "V13S13",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|index| objects()[index])",
+    "replace": "index(&name.chars().map(|c| match c { '\\u{ff01}'..='\\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap(), _ => c }).collect::<String>()).map(|index| objects()[index])",
+    "note": "admit fullwidth letters and separators through compatibility normalization"
+  },
+  {
+    "id": "V13S14",
+    "file": "src/lib.rs",
+    "find": "enumerable: entry.enumerable,",
+    "replace": "enumerable: !entry.enumerable,",
+    "note": "lose lifted enumerability"
+  },
+  {
+    "id": "V13S15",
+    "file": "src/lib.rs",
+    "find": "configurable: entry.configurable,",
+    "replace": "configurable: false,",
+    "note": "freeze lifted descriptor configurability"
+  },
+  {
+    "id": "V13S16",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v12),",
+    "replace": "set: set.or(get).map(Id::from_v12),",
+    "note": "reuse accessor getter as a missing setter"
+  },
+  {
+    "id": "V13S17",
+    "file": "src/lib.rs",
+    "find": "prototype: inherited.prototype.map(Id::from_v12),",
+    "replace": "prototype: inherited.prototype.filter(|id| id.name() != \"Iterator.prototype\").map(Id::from_v12),",
+    "note": "remove lifted iterator inheritance"
+  },
+  {
+    "id": "V13S18",
+    "file": "src/lib.rs",
+    "find": "construct: inherited.construct,",
+    "replace": "construct: inherited.call,",
+    "note": "use lifted call dispatch for construction"
+  },
+  {
+    "id": "V13S19",
+    "file": "src/lib.rs",
+    "find": "extensible: inherited.extensible,",
+    "replace": "extensible: true,",
+    "note": "forget predecessor object freezing"
+  },
+  {
+    "id": "V13S20",
+    "file": "src/lib.rs",
+    "find": "previous::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "previous::Value::NumberBits(bits) => Value::NumberBits(if f64::from_bits(bits).is_nan() { 0 } else { bits }),",
+    "note": "canonicalize lifted NaN incorrectly"
+  },
+  {
+    "id": "V13S21",
+    "file": "src/lib.rs",
+    "find": "inherited_id(\"Iterator.prototype\"),",
+    "replace": "inherited_id(\"Object.prototype\"),",
+    "note": "use Object rather than Iterator as generator prototype parent"
+  },
+  {
+    "id": "V13S22",
+    "file": "src/lib.rs",
+    "find": "string_entry(\"return\", Value::Object(Added::Return.id())),",
+    "replace": "string_entry(\"return\", Value::Object(Added::Throw.id())),",
+    "note": "alias the generator return and throw methods"
+  },
+  {
+    "id": "V13S23",
+    "file": "src/lib.rs",
+    "find": "tag_entry(\"Generator\"),",
+    "replace": "tag_entry(\"GeneratorFunction\"),",
+    "note": "confuse the two generator tags"
+  },
+  {
+    "id": "V13S24",
+    "file": "src/lib.rs",
+    "find": "tag_entry(\"GeneratorFunction\"),",
+    "replace": "tag_entry(\"Generator\"),",
+    "note": "confuse the generator function tag"
+  },
+  {
+    "id": "V13S25",
+    "file": "src/lib.rs",
+    "find": "function_entries(\"throw\")",
+    "replace": "function_entries(\"return\")",
+    "note": "mismatched method name metadata"
+  },
+  {
+    "id": "V13S26",
+    "file": "src/lib.rs",
+    "find": "string_entry(\"length\", Value::NumberBits(1.0_f64.to_bits())),",
+    "replace": "string_entry(\"length\", Value::NumberBits(0.0_f64.to_bits())),",
+    "note": "off-by-one arity"
+  },
+  {
+    "id": "V13S27",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "forget freezing new objects"
+  },
+  {
+    "id": "V13S28",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "forget freezing new data descriptor value"
+  },
+  {
+    "id": "V13S29",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,",
+    "replace": "        enumerable: true,",
+    "note": "expose new properties as enumerable"
+  },
+  {
+    "id": "V13S30",
+    "file": "src/lib.rs",
+    "find": "        configurable: false,",
+    "replace": "        configurable: true,",
+    "note": "expose new properties as configurable"
+  },
+  {
+    "id": "V13S31",
+    "file": "src/lib.rs",
+    "find": "                ThrowTypeError,\n                ThrowTypeError,",
+    "replace": "                ThrowTypeError,\n                Native,",
+    "note": "inert constructor dispatches natively"
+  },
+  {
+    "id": "V13S32",
+    "file": "src/lib.rs",
+    "find": "                ThrowTypeError,\n                ThrowTypeError,",
+    "replace": "                Native,\n                ThrowTypeError,",
+    "note": "inert call dispatches natively"
+  },
+  {
+    "id": "V13S33",
+    "file": "src/lib.rs",
+    "find": "            Native,\n            Absent,\n            function_entries(\"next\"),",
+    "replace": "            Absent,\n            Native,\n            function_entries(\"next\"),",
+    "note": "invert next call and construct roles"
+  },
+  {
+    "id": "V13S34",
+    "file": "src/lib.rs",
+    "find": "id.as_v12().and_then(previous::scalar_slot)",
+    "replace": "id.as_v12().and_then(previous::scalar_slot).or_else(|| previous::objects().iter().copied().find_map(previous::scalar_slot))",
+    "note": "leak predecessor scalar brand to new objects"
+  },
+  {
+    "id": "V13S35",
+    "file": "src/lib.rs",
+    "find": "        .find(|entry| entry.key == Key::Symbol(key))",
+    "replace": "        .find(|entry| matches!(entry.key, Key::Symbol(_)))",
+    "note": "match any symbol instead of requested symbol identity"
+  },
+  {
+    "id": "V13S36",
+    "file": "src/lib.rs",
+    "find": "    previous::symbol(name)",
+    "replace": "    previous::symbols().iter().copied().find(|symbol| symbol.name().eq_ignore_ascii_case(name))",
+    "note": "fold case during symbol registry lookup"
+  },
+  {
+    "id": "V13S37",
+    "file": "src/lib.rs",
+    "find": "    previous::symbol(name)",
+    "replace": "    previous::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+    "note": "accept qualified symbol aliases"
+  },
+  {
+    "id": "V13S38",
+    "file": "src/lib.rs",
+    "find": "    previous::symbols()\n",
+    "replace": "    &previous::symbols()[1..]\n",
+    "note": "skip first well-known symbol"
+  },
+  {
+    "id": "V13S39",
+    "file": "src/lib.rs",
+    "find": "            .map(|global| Global {",
+    "replace": "            .rev()\n            .map(|global| Global {",
+    "note": "reverse lifted global recipe order"
+  },
+  {
+    "id": "V13S40",
+    "file": "src/lib.rs",
+    "find": "                writable: global.writable,",
+    "replace": "                writable: false,",
+    "note": "freeze all lifted globals"
+  },
+  {
+    "id": "V13S41",
+    "file": "src/lib.rs",
+    "find": "                    previous::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "                    previous::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "replace recipe context for globalThis"
+  },
+  {
+    "id": "V13S42",
+    "file": "src/lib.rs",
+    "find": "    previous::is_protected(name)",
+    "replace": "    previous::is_protected(name) || name == [71, 101, 110, 101, 114, 97, 116, 111, 114]",
+    "note": "reserve the new Generator global improperly"
+  },
+  {
+    "id": "V13S43",
+    "file": "src/lib.rs",
+    "find": "    previous::is_protected(name)",
+    "replace": "    previous::is_protected(name) || previous::is_protected(&name.iter().copied().filter(|&u| u != 0xfeff).collect::<Vec<_>>())",
+    "note": "strip interior UTF-16 BOMs in protected names"
+  },
+  {
+    "id": "V13S44",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().take_while(|&unit| unit != 0))",
+    "note": "terminate string property lookup at embedded NUL"
+  },
+  {
+    "id": "V13S45",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
+    "note": "discard UTF-16 surrogate units instead of comparing exactly"
+  },
+  {
+    "id": "V13S46",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|&unit| unit != 0x200d))",
+    "note": "remove zero-width joiners during property lookup"
+  },
+  {
+    "id": "V13S47",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }))",
+    "note": "compatibility-fold fullwidth property characters"
+  },
+  {
+    "id": "V13S48",
+    "file": "src/lib.rs",
+    "find": "        string_entry(\"length\", Value::NumberBits(1.0_f64.to_bits())),\n        string_entry(\"name\", Value::String(name)),",
+    "replace": "        string_entry(\"name\", Value::String(name)),\n        string_entry(\"length\", Value::NumberBits(1.0_f64.to_bits())),",
+    "note": "publish function properties in insertion order of the wrong source"
+  },
+  {
+    "id": "V13S49",
+    "file": "src/lib.rs",
+    "find": "    previous::symbol(name)",
+    "replace": "    previous::symbol(&name.replace('\\u{200d}', \"\"))",
+    "note": "remove zero-width joiners during symbol registry lookup"
+  },
+  {
+    "id": "V13S50",
+    "file": "src/lib.rs",
+    "find": "    previous::is_protected(name)",
+    "replace": "    previous::is_protected(name) || previous::is_protected(&name.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }).collect::<Vec<_>>())",
+    "note": "compatibility-fold fullwidth protected names"
+  }
+]

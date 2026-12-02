@@ -1,0 +1,51 @@
+ID	Location	Mutation	Outcome	Classification	Failing baseline assertions	Classification note
+V13S01	src/lib.rs:8	stale profile	killed		exact_sorted_enumeration_and_bridge	
+V13S02	src/lib.rs:67	lift aliases a predecessor constructor	killed		exact_sorted_enumeration_and_bridge, every_predecessor_object_and_descriptor_lifts, seeded_name_and_property_lookups_match_exact_equality	
+V13S03	src/lib.rs:74	new methods incorrectly acquire predecessor identities	killed		exact_sorted_enumeration_and_bridge	
+V13S04	src/lib.rs:294	new identity omitted from enumeration	killed		exact_sorted_enumeration_and_bridge, added_objects_match_the_ordered_table, seeded_name_and_property_lookups_match_exact_equality	
+V13S05	src/lib.rs:296	sort enumeration by lowercased names while keeping exact identity lookup	killed		exact_sorted_enumeration_and_bridge	
+V13S06	src/lib.rs:320	strip a UTF-8 BOM in identity queries	killed		only_exact_utf8_identity_names	
+V13S07	src/lib.rs:320	terminate identity lookup at NUL	killed		only_exact_utf8_identity_names	
+V13S08	src/lib.rs:320	ASCII case-fold identity queries	killed		only_exact_utf8_identity_names	
+V13S09	src/lib.rs:320	ignore identity namespace suffix	killed		only_exact_utf8_identity_names	
+V13S10	src/lib.rs:320	trim identity lookup	killed		only_exact_utf8_identity_names	
+V13S11	src/lib.rs:320	admit ECMAScript alias as a canonical spelling	killed		only_exact_utf8_identity_names	
+V13S12	src/lib.rs:320	ignore interior zero-width joiners as an identifier sanitation step	survived	gap		INTRINSIC-V13-ID-1: Gene\u{200d}rator.prototype must be absent under exact UTF-8 comparison.
+V13S13	src/lib.rs:320	admit fullwidth letters and separators through compatibility normalization	survived	gap		INTRINSIC-V13-ID-1: the fullwidth spelling of Generator.prototype must be absent under exact UTF-8 comparison.
+V13S14	src/lib.rs:145	lose lifted enumerability	killed		every_predecessor_object_and_descriptor_lifts	
+V13S15	src/lib.rs:146	freeze lifted descriptor configurability	survived	equivalent		INTRINSIC-V13-SHAPE-1: every descriptor in the fixed v12 graph already has configurable=false.
+V13S16	src/lib.rs:154	reuse accessor getter as a missing setter	killed		every_predecessor_object_and_descriptor_lifts	
+V13S17	src/lib.rs:160	remove lifted iterator inheritance	killed		every_predecessor_object_and_descriptor_lifts	
+V13S18	src/lib.rs:162	use lifted call dispatch for construction	killed		every_predecessor_object_and_descriptor_lifts	
+V13S19	src/lib.rs:163	forget predecessor object freezing	killed		every_predecessor_object_and_descriptor_lifts	
+V13S20	src/lib.rs:130	canonicalize lifted NaN incorrectly	killed		every_predecessor_object_and_descriptor_lifts, globals_and_protected_names_are_preserved	
+V13S21	src/lib.rs:216	use Object rather than Iterator as generator prototype parent	killed		added_objects_match_the_ordered_table, generator_reaches_the_existing_iterator_identity_method	
+V13S22	src/lib.rs:225	alias the generator return and throw methods	killed		added_objects_match_the_ordered_table	
+V13S23	src/lib.rs:227	confuse the two generator tags	killed		added_objects_match_the_ordered_table	
+V13S24	src/lib.rs:255	confuse the generator function tag	killed		added_objects_match_the_ordered_table	
+V13S25	src/lib.rs:246	mismatched method name metadata	killed		added_objects_match_the_ordered_table	
+V13S26	src/lib.rs:204	off-by-one arity	killed		added_objects_match_the_ordered_table	
+V13S27	src/lib.rs:276	forget freezing new objects	killed		added_objects_match_the_ordered_table	
+V13S28	src/lib.rs:197	forget freezing new data descriptor value	killed		added_objects_match_the_ordered_table	
+V13S29	src/lib.rs:193	expose new properties as enumerable	killed		added_objects_match_the_ordered_table	
+V13S30	src/lib.rs:194	expose new properties as configurable	killed		added_objects_match_the_ordered_table	
+V13S31	src/lib.rs:266	inert constructor dispatches natively	killed		added_objects_match_the_ordered_table	
+V13S32	src/lib.rs:266	inert call dispatches natively	killed		added_objects_match_the_ordered_table	
+V13S33	src/lib.rs:232	invert next call and construct roles	killed		added_objects_match_the_ordered_table	
+V13S34	src/lib.rs:351	leak predecessor scalar brand to new objects	killed		added_objects_match_the_ordered_table, every_predecessor_object_and_descriptor_lifts	
+V13S35	src/lib.rs:338	match any symbol instead of requested symbol identity	killed		added_objects_match_the_ordered_table, generator_reaches_the_existing_iterator_identity_method, every_predecessor_object_and_descriptor_lifts, exact_string_and_symbol_property_admission	
+V13S36	src/lib.rs:346	fold case during symbol registry lookup	killed		exact_string_and_symbol_property_admission	
+V13S37	src/lib.rs:346	accept qualified symbol aliases	survived	gap		INTRINSIC-V13-SHAPE-1: the lifted symbol registry admits toStringTag and rejects its qualified source spelling Symbol.toStringTag.
+V13S38	src/lib.rs:342	skip first well-known symbol	killed		exact_string_and_symbol_property_admission	
+V13S39	src/lib.rs:360	reverse lifted global recipe order	killed		globals_and_protected_names_are_preserved	
+V13S40	src/lib.rs:369	freeze all lifted globals	survived	equivalent		INTRINSIC-V13-SHAPE-1: every static and contextual recipe in the fixed v12 global table already has writable=false.
+V13S41	src/lib.rs:364	replace recipe context for globalThis	killed		globals_and_protected_names_are_preserved	
+V13S42	src/lib.rs:378	reserve the new Generator global improperly	killed		globals_and_protected_names_are_preserved	
+V13S43	src/lib.rs:378	strip interior UTF-16 BOMs in protected names	killed		globals_and_protected_names_are_preserved	
+V13S44	src/lib.rs:330	terminate string property lookup at embedded NUL	killed		exact_string_and_symbol_property_admission	
+V13S45	src/lib.rs:330	discard UTF-16 surrogate units instead of comparing exactly	killed		exact_string_and_symbol_property_admission, seeded_name_and_property_lookups_match_exact_equality	
+V13S46	src/lib.rs:330	remove zero-width joiners during property lookup	survived	gap		INTRINSIC-V13-SHAPE-1: ne\u{200d}xt is a different UTF-16 key from next on Generator.prototype.
+V13S47	src/lib.rs:330	compatibility-fold fullwidth property characters	survived	gap		INTRINSIC-V13-SHAPE-1: the fullwidth rendition of next is a different UTF-16 key on Generator.prototype.
+V13S48	src/lib.rs:204	publish function properties in insertion order of the wrong source	killed		added_objects_match_the_ordered_table	
+V13S49	src/lib.rs:346	remove zero-width joiners during symbol registry lookup	survived	gap		INTRINSIC-V13-SHAPE-1: the lifted symbol registry rejects a noncanonical spelling containing U+200D.
+V13S50	src/lib.rs:378	compatibility-fold fullwidth protected names	survived	gap		INTRINSIC-V13-SHAPE-1: the fullwidth rendition of undefined is not in the lifted protected-name set.

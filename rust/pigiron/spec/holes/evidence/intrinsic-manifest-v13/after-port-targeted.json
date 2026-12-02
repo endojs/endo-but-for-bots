@@ -1,0 +1,124 @@
+{
+  "implHash": "3aadb5d2f522845cc4ba103527fe7243fe9b729c1b84a743a634ce6fdce820ed",
+  "checkHash": "b44660eb3d8f9d274f6ff9654d76a1548fa313a22d4d7c3a38b82da446933b72",
+  "baselineMs": 38193,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V13S12",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "index(name).map(|index| objects()[index])",
+      "replacement": "index(&name.replace('\\u{200d}', \"\")).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::identity_queries_do_not_normalize_unicode"
+      ],
+      "class": null,
+      "note": "ignore interior zero-width joiners as an identifier sanitation step"
+    },
+    {
+      "id": "V13S13",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "index(name).map(|index| objects()[index])",
+      "replacement": "index(&name.chars().map(|c| match c { '\\u{ff01}'..='\\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap(), _ => c }).collect::<String>()).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::identity_queries_do_not_normalize_unicode"
+      ],
+      "class": null,
+      "note": "admit fullwidth letters and separators through compatibility normalization"
+    },
+    {
+      "id": "V13S46",
+      "file": "src/lib.rs",
+      "line": 330,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|&unit| unit != 0x200d))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::own_string_queries_do_not_normalize_unicode"
+      ],
+      "class": null,
+      "note": "remove zero-width joiners during property lookup"
+    },
+    {
+      "id": "V13S47",
+      "file": "src/lib.rs",
+      "line": 330,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::own_string_queries_do_not_normalize_unicode"
+      ],
+      "class": null,
+      "note": "compatibility-fold fullwidth property characters"
+    },
+    {
+      "id": "V13S37",
+      "file": "src/lib.rs",
+      "line": 346,
+      "op": "extra",
+      "original": "    previous::symbol(name)",
+      "replacement": "    previous::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::symbol_queries_require_exact_registered_spelling"
+      ],
+      "class": null,
+      "note": "accept qualified symbol aliases"
+    },
+    {
+      "id": "V13S49",
+      "file": "src/lib.rs",
+      "line": 346,
+      "op": "extra",
+      "original": "    previous::symbol(name)",
+      "replacement": "    previous::symbol(&name.replace('\\u{200d}', \"\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::symbol_queries_require_exact_registered_spelling"
+      ],
+      "class": null,
+      "note": "remove zero-width joiners during symbol registry lookup"
+    },
+    {
+      "id": "V13S50",
+      "file": "src/lib.rs",
+      "line": 378,
+      "op": "extra",
+      "original": "    previous::is_protected(name)",
+      "replacement": "    previous::is_protected(name) || previous::is_protected(&name.iter().map(|&unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }).collect::<Vec<_>>())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::protected_names_do_not_normalize_unicode"
+      ],
+      "class": null,
+      "note": "compatibility-fold fullwidth protected names"
+    }
+  ],
+  "retained": [
+    {
+      "id": "V13S15",
+      "class": "equivalent",
+      "note": "INTRINSIC-V13-SHAPE-1: every descriptor in the fixed v12 graph already has configurable=false."
+    },
+    {
+      "id": "V13S40",
+      "class": "equivalent",
+      "note": "INTRINSIC-V13-SHAPE-1: every static and contextual recipe in the fixed v12 global table already has writable=false."
+    }
+  ],
+  "changed": null
+}
