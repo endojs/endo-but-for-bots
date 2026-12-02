@@ -31,7 +31,7 @@ are admitted. These staging boundaries leave the [release conformance scope](../
 and denominator intact. An applicable unsupported test remains a gap.
 The v3 manifest has no String Iterator provider. Array patterns over a String use ordinary
 GetIterator and expose the inherited missing-method TypeError in this profile. The expected
-strict release result requires the [String Iterator](intrinsic-release.md) addition. Object
+strict release result requires the [String iterator](script-string-iterators.md) addition. Object
 patterns over strings use existing property coercion and string indices.
 
 Parse ObjectBindingPattern and ArrayBindingPattern in their binding grammar positions.
