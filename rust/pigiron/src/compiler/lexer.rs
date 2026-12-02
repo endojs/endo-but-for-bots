@@ -11,6 +11,16 @@ pub(super) enum Token {
     Number(f64),
     String(Vec<u16>),
     Punct(&'static str),
+    // None records a terminal lexical error at this template boundary.
+    TemplateStart(Option<TemplateToken>),
+    TemplateResume(Option<TemplateToken>),
+}
+
+#[derive(Debug)]
+pub(super) struct TemplateToken {
+    pub cooked: Option<Vec<u16>>,
+    pub raw: Vec<u16>,
+    pub tail: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,13 +49,53 @@ impl<'a> Lexer<'a> {
         Self { rest }
     }
 
-    pub fn tokenize(mut self) -> Result<Vec<Lexeme>, CompileError> {
+    pub fn tokenize(mut self, templates: bool) -> Result<Vec<Lexeme>, CompileError> {
         let mut tokens = Vec::new();
         let source_len = self.rest.len();
+        let mut interpolations: Vec<usize> = Vec::new();
         loop {
-            let line_break = self.trivia()?;
+            let trivia = self.trivia();
             let start = self.rest;
-            let token = self.token()?;
+            let (line_break, token) = match (trivia, self.peek()) {
+                (Err(Syntax), _) if !interpolations.is_empty() => {
+                    (false, Token::TemplateResume(None))
+                }
+                (Err(error), _) => return Err(error),
+                (Ok(line_break), Some('`')) if templates => {
+                    self.take();
+                    let segment = self.template();
+                    if segment.as_ref().is_some_and(|segment| !segment.tail) {
+                        interpolations.push(0);
+                    }
+                    (line_break, Token::TemplateStart(segment))
+                }
+                (Ok(line_break), Some('}')) if interpolations.last() == Some(&0) => {
+                    self.take();
+                    let segment = self.template();
+                    if segment.as_ref().is_some_and(|segment| segment.tail) {
+                        interpolations.pop();
+                    }
+                    (line_break, Token::TemplateResume(segment))
+                }
+                (Ok(line_break), None) if !interpolations.is_empty() => {
+                    (line_break, Token::TemplateResume(None))
+                }
+                (Ok(line_break), _) => {
+                    let token = match self.token(!interpolations.is_empty()) {
+                        Ok(token) => token,
+                        Err(Syntax) if !interpolations.is_empty() => Token::TemplateResume(None),
+                        Err(error) => return Err(error),
+                    };
+                    if let Some(depth) = interpolations.last_mut() {
+                        match token {
+                            Token::Punct("{") => *depth += 1,
+                            Token::Punct("}") => *depth -= 1,
+                            _ => {}
+                        }
+                    }
+                    (line_break, token)
+                }
+            };
             let directive_token = match token {
                 Token::String(_)
                     if matches!(
@@ -60,6 +110,10 @@ impl<'a> Lexer<'a> {
                 _ => DirectiveToken::Other,
             };
             let done = matches!(token, Token::End);
+            let template_error = matches!(
+                token,
+                Token::TemplateStart(None) | Token::TemplateResume(None)
+            );
             tokens.push(Lexeme {
                 token,
                 line_break,
@@ -72,6 +126,18 @@ impl<'a> Lexer<'a> {
             }
             if tokens.len() >= 8192 {
                 return Err(SourceLimit);
+            }
+            // The parser can encounter an earlier unsupported expression, e.g.
+            // a RegExp containing a backtick, before these lexical errors.
+            if template_error {
+                tokens.push(Lexeme {
+                    token: Token::End,
+                    line_break: false,
+                    directive_token: DirectiveToken::Other,
+                    start: source_len,
+                    end: source_len,
+                });
+                return Ok(tokens);
             }
         }
     }
@@ -116,7 +182,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn token(&mut self) -> Result<Token, CompileError> {
+    fn token(&mut self, in_interpolation: bool) -> Result<Token, CompileError> {
         let Some(ch) = self.peek() else {
             return Ok(Token::End);
         };
@@ -141,6 +207,13 @@ impl<'a> Lexer<'a> {
             "/=", "%=", "&=", "^=", "|=", "<<", ">>", "(", ")", "[", "]", "{", "}", ".", ",", ":",
             ";", "?", "+", "-", "*", "/", "%", "=", "!", "<", ">", "~", "&", "|", "^",
         ] {
+            if in_interpolation
+                && punct == "?."
+                && self.rest.starts_with(punct)
+                && self.rest.as_bytes().get(2).is_some_and(u8::is_ascii_digit)
+            {
+                continue;
+            }
             if self.eat(punct) {
                 return Ok(Token::Punct(punct));
             }
@@ -283,6 +356,95 @@ impl<'a> Lexer<'a> {
         Ok(value)
     }
 
+    // The escape grammar consumes only the recognized prefix of an invalid
+    // escape, so a following substitution or closing backtick remains visible.
+    fn template_escape(&mut self) -> Result<Option<u32>, ()> {
+        fn hex_digit(lexer: &mut Lexer<'_>) -> Option<u32> {
+            let digit = lexer.peek()?.to_digit(16)?;
+            lexer.take();
+            Some(digit)
+        }
+
+        let value = match self.take().ok_or(())? {
+            'n' => 10,
+            'r' => 13,
+            't' => 9,
+            'b' => 8,
+            'f' => 12,
+            'v' => 11,
+            '0' if !self.peek().is_some_and(|ch| ch.is_ascii_digit()) => 0,
+            '0'..='9' => return Err(()),
+            '\r' => {
+                self.eat("\n");
+                return Ok(None);
+            }
+            ch if line_terminator(ch) => return Ok(None),
+            'u' if self.eat("{") => {
+                let mut value = hex_digit(self).ok_or(())?;
+                while let Some(digit) = hex_digit(self) {
+                    value = value.saturating_mul(16).saturating_add(digit);
+                }
+                if value > 0x10ffff || !self.eat("}") {
+                    return Err(());
+                }
+                value
+            }
+            kind @ ('x' | 'u') => {
+                let mut value = 0;
+                for _ in 0..if kind == 'x' { 2 } else { 4 } {
+                    value = (value << 4) | hex_digit(self).ok_or(())?;
+                }
+                value
+            }
+            ch => u32::from(ch),
+        };
+        Ok(Some(value))
+    }
+
+    fn template(&mut self) -> Option<TemplateToken> {
+        let start = self.rest;
+        let mut cooked = Some(Vec::new());
+        loop {
+            let end = self.rest;
+            let tail = self.eat("`");
+            if tail || self.eat("${") {
+                let raw = start[..start.len() - end.len()]
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .encode_utf16()
+                    .collect();
+                return Some(TemplateToken { cooked, raw, tail });
+            }
+            let value = match self.take()? {
+                '\\' => self.template_escape(),
+                '\r' => {
+                    self.eat("\n");
+                    Ok(Some(10))
+                }
+                ch => Ok(Some(u32::from(ch))),
+            };
+            match value {
+                Ok(Some(value)) => {
+                    if let Some(units) = &mut cooked {
+                        Self::push_utf16(units, value);
+                    }
+                }
+                Ok(None) => {}
+                Err(()) => cooked = None,
+            }
+        }
+    }
+
+    fn push_utf16(units: &mut Vec<u16>, unit: u32) {
+        if unit <= 0xffff {
+            units.push(unit as u16);
+        } else {
+            let adjusted = unit - 0x10000;
+            units.push((0xd800 | (adjusted >> 10)) as u16);
+            units.push((0xdc00 | (adjusted & 0x3ff)) as u16);
+        }
+    }
+
     fn string(&mut self, quote: char) -> Result<Vec<u16>, CompileError> {
         let mut units = Vec::new();
         loop {
@@ -324,13 +486,7 @@ impl<'a> Lexer<'a> {
                 },
                 ch => u32::from(ch),
             };
-            if unit <= 0xffff {
-                units.push(unit as u16);
-            } else {
-                let adjusted = unit - 0x10000;
-                units.push((0xd800 | (adjusted >> 10)) as u16);
-                units.push((0xdc00 | (adjusted & 0x3ff)) as u16);
-            }
+            Self::push_utf16(&mut units, unit);
         }
     }
 }

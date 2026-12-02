@@ -32,6 +32,7 @@ pub(super) struct FunctionContext<'a> {
     pub(super) functions: usize,
     pub(super) is_async: bool,
     pub(super) is_generator: bool,
+    pub(super) has_templates: bool,
     pub(super) has_patterns: bool,
     pub(super) has_spread: bool,
     pub(super) has_object_rest_spread: bool,
@@ -608,6 +609,7 @@ fn can_throw(op: &Op) -> bool {
         | Await
         | Yield
         | YieldDelegate
+        | TemplateToString
         | ForOfSetMember
         | PatternAcquire(_)
         | PatternNext(_)
@@ -639,6 +641,7 @@ struct Layout {
     completions: usize,
     scope: Option<usize>,
     kinds: usize,
+    strings: usize,
     references: usize,
     private: usize,
     expressions: usize,
@@ -646,6 +649,12 @@ struct Layout {
     cursor: usize,
     bound_formals: usize,
     rest: bool,
+}
+
+impl Layout {
+    fn structural(self) -> Self {
+        Self { strings: 0, ..self }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -748,6 +757,7 @@ struct Flow<'a> {
     loop_bases: BTreeMap<usize, Layout>,
     pattern_bases: BTreeMap<usize, Layout>,
     kinds: Slots<(usize, PatternOperandKind)>,
+    strings: Slots<usize>,
     references: Slots<BindingReference>,
     private: Slots<PrivateSlot>,
     expressions: Slots<ExpressionSlot>,
@@ -775,16 +785,103 @@ impl Flow<'_> {
             layout,
             tails: BTreeSet::new(),
         });
-        if state.layout != layout {
+        if state.layout.structural() != layout.structural() {
             return Err(WireError::ControlFlow);
         }
-        if !state.tails.contains(&tail) {
+        let previous = state.layout.strings;
+        let mut a = previous;
+        let mut b = layout.strings;
+        let mut suffix = Vec::new();
+        // The sparse prefixes are interned. Once both cursors agree, all
+        // remaining positions are already shared by both incoming edges.
+        while a != b && a != 0 && b != 0 {
             *self.budget = self.budget.checked_sub(1).ok_or(WireError::Bounds)?;
-            state.tails.insert(tail);
-            self.queue.push((pc, layout, tail));
-            self.max_operands = self.max_operands.max(layout.operands);
+            let (a_parent, a_slot) = self.strings.pop(a).unwrap();
+            let (b_parent, b_slot) = self.strings.pop(b).unwrap();
+            if a_slot == b_slot {
+                suffix.push(a_slot);
+            }
+            if a_slot >= b_slot {
+                a = a_parent;
+            }
+            if b_slot >= a_slot {
+                b = b_parent;
+            }
+        }
+        let shared = if a == b { a } else { 0 };
+        state.layout.strings = suffix
+            .into_iter()
+            .rev()
+            .fold(shared, |parent, slot| self.strings.push(parent, slot));
+        let new_tail = state.tails.insert(tail);
+        if previous != state.layout.strings {
+            *self.budget = self
+                .budget
+                .checked_sub(state.tails.len())
+                .ok_or(WireError::Bounds)?;
+            for &tail in &state.tails {
+                self.queue.push((pc, state.layout, tail));
+            }
+        } else if new_tail {
+            *self.budget = self.budget.checked_sub(1).ok_or(WireError::Bounds)?;
+            self.queue.push((pc, state.layout, tail));
+        }
+        self.max_operands = self.max_operands.max(layout.operands);
+        Ok(())
+    }
+
+    fn string_prefix(&self, mut strings: usize, depth: usize) -> usize {
+        while let Some((parent, slot)) = self.strings.pop(strings) {
+            if slot < depth {
+                break;
+            }
+            strings = parent;
+        }
+        strings
+    }
+
+    fn trim_strings(&self, incoming: Layout, base: Layout) -> Layout {
+        Layout {
+            strings: self.string_prefix(incoming.strings, base.operands),
+            ..base
+        }
+    }
+
+    fn take_strings(&self, op: &Op, layout: &mut Layout, take: usize) -> Result<(), WireError> {
+        let floor = layout.operands - take;
+        let prefix = self.string_prefix(layout.strings, floor);
+        if matches!(op, Op::TemplateConcat(_))
+            && self.strings.depth(layout.strings) - self.strings.depth(prefix) != take
+        {
+            return Err(WireError::ControlFlow);
+        }
+        if !matches!(op, Op::Dup | Op::Dup2 | Op::JumpIfNotNullish(_)) {
+            layout.strings = prefix;
         }
         Ok(())
+    }
+
+    fn give_strings(&mut self, op: &Op, layout: &mut Layout) {
+        match op {
+            Op::String(_) | Op::TemplateToString | Op::TemplateConcat(_) => {
+                layout.strings = self.strings.push(layout.strings, layout.operands);
+            }
+            Op::Dup | Op::Dup2 => {
+                let floor = layout.operands - if matches!(op, Op::Dup) { 1 } else { 2 };
+                let top = self.strings.pop(layout.strings);
+                if top.is_some_and(|(_, slot)| slot == floor)
+                    || top
+                        .and_then(|(parent, _)| self.strings.pop(parent))
+                        .is_some_and(|(_, slot)| slot == floor)
+                {
+                    layout.strings = self.strings.push(layout.strings, layout.operands);
+                }
+                if matches!(op, Op::Dup2) && top.is_some_and(|(_, slot)| slot == floor + 1) {
+                    layout.strings = self.strings.push(layout.strings, layout.operands + 1);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn depth(&self, scope: Option<usize>) -> usize {
@@ -927,7 +1024,7 @@ impl Flow<'_> {
         }
         while let Some(id) = pattern {
             self.preserve_pattern(layout, Some(id))?;
-            layout = self.pattern_bases[&id];
+            layout = self.trim_strings(layout, self.pattern_bases[&id]);
             pattern = self.structure.patterns[id];
         }
         self.route(
@@ -958,6 +1055,7 @@ impl Flow<'_> {
                         bound_formals: layout.bound_formals,
                         rest: layout.rest,
                         operands: d.operands,
+                        strings: self.string_prefix(layout.strings, d.operands),
                         completions: d.completions,
                         scope: Some(d.scope),
                         private: self.private_prefix(layout.private, d.offset),
@@ -978,7 +1076,7 @@ impl Flow<'_> {
             {
                 // Only yielded instructions can initiate ordinary abrupt dispatch.
                 self.preserve_loop(layout, Some(id))?;
-                layout = self.loop_base(id)?;
+                layout = self.trim_strings(layout, self.loop_base(id)?);
                 loop_path = self.structure.loops.paths[id];
                 // IteratorClose can replace a departing non-Throw with Throw.
                 if self.structure.loops.definitions[&id].kind == LoopKind::ForOf
@@ -999,6 +1097,7 @@ impl Flow<'_> {
             };
             let region = &self.structure.regions[phase.region];
             let base = self.bases[phase.region].ok_or(WireError::ControlFlow)?;
+            let base = self.trim_strings(layout, base);
             if !self.retains(layout, base) {
                 return Err(WireError::ControlFlow);
             }
@@ -1067,6 +1166,7 @@ pub(super) fn verify(
         loop_bases: BTreeMap::new(),
         pattern_bases: BTreeMap::new(),
         kinds: Slots::new(),
+        strings: Slots::new(),
         references: Slots::new(),
         private: Slots::new(),
         expressions: Slots::new(),
@@ -1088,6 +1188,9 @@ pub(super) fn verify(
     flow.edge(0, initial, 0)?;
     let mut captures = BTreeMap::new();
     while let Some((pc, mut layout, tail)) = flow.queue.pop() {
+        if flow.states[pc].as_ref().unwrap().layout.strings != layout.strings {
+            continue;
+        }
         let op = &ops[pc];
         let pattern = flow.structure.patterns[pc];
         let path = flow.structure.paths[pc];
@@ -1129,6 +1232,9 @@ pub(super) fn verify(
                 .0;
         }
         let input = layout.operands;
+        if context.has_templates {
+            flow.take_strings(op, &mut layout, take)?;
+        }
         flow.take_pattern_operands(op, &mut layout, take)?;
         let mut formal_bind = false;
         if matches!(op, PatternBind) {
@@ -1255,7 +1361,9 @@ pub(super) fn verify(
                 if (Layout {
                     bound_formals: base.bound_formals,
                     ..layout
-                }) != base
+                })
+                .structural()
+                    != base.structural()
                 {
                     return Err(WireError::ControlFlow);
                 }
@@ -1372,7 +1480,7 @@ pub(super) fn verify(
             }
             ForOfStep | ForInStep => {
                 let id = loop_path.unwrap();
-                if layout != flow.loop_base(id)? {
+                if layout.structural() != flow.loop_base(id)?.structural() {
                     return Err(WireError::ControlFlow);
                 }
                 let parent = flow.structure.loops.paths[id];
@@ -1386,7 +1494,7 @@ pub(super) fn verify(
             ForOfRepeat | ForInRepeat => {
                 let id = loop_path.unwrap();
                 layout.completions -= 1;
-                if layout != flow.loop_base(id)? {
+                if layout.structural() != flow.loop_base(id)?.structural() {
                     return Err(WireError::ControlFlow);
                 }
                 flow.edge(flow.structure.loops.definitions[&id].step, layout, tail)?;
@@ -1397,7 +1505,7 @@ pub(super) fn verify(
                 flow.bases[*id as usize] = Some(layout);
             }
             CatchEntry(id) => {
-                if Some(layout) != flow.bases[*id as usize] {
+                if Some(layout.structural()) != flow.bases[*id as usize].map(Layout::structural) {
                     return Err(WireError::ControlFlow);
                 }
                 if regions[*id as usize].binding.is_some() {
@@ -1408,7 +1516,7 @@ pub(super) fn verify(
                 }
             }
             FinallyEntry(id) => {
-                if Some(layout) != flow.bases[*id as usize] {
+                if Some(layout.structural()) != flow.bases[*id as usize].map(Layout::structural) {
                     return Err(WireError::ControlFlow);
                 }
                 flow.pending.pop(tail, *id as usize)?;
@@ -1423,7 +1531,7 @@ pub(super) fn verify(
                         expected.scope = regions[*id as usize].catch_entry.map(|entry| entry + 1);
                     }
                 }
-                if layout != expected {
+                if layout.structural() != expected.structural() {
                     return Err(WireError::ControlFlow);
                 }
                 flow.route(
@@ -1464,7 +1572,7 @@ pub(super) fn verify(
                 )?;
             }
             ReturnScript => {
-                if layout
+                if layout.structural()
                     != (Layout {
                         scope: Some(0),
                         ..Layout::default()
@@ -1475,7 +1583,7 @@ pub(super) fn verify(
             }
             ReceiveTransfer(id, _) => {
                 let d = &destinations[*id as usize];
-                if layout
+                if layout.structural()
                     != (Layout {
                         operands: d.operands,
                         completions: d.completions,
@@ -1530,6 +1638,9 @@ pub(super) fn verify(
         }
         flow.preserve_loop(layout, loop_path)?;
         flow.produce_expression(pc, op, &mut layout, old_pair)?;
+        if context.has_templates {
+            flow.give_strings(op, &mut layout);
+        }
         layout.operands += give - if matches!(op, Dup | Dup2) { take } else { 0 };
         if falls_through(op) {
             flow.edge(pc + 1, layout, tail)?;
@@ -1604,6 +1715,14 @@ pub(super) fn verify(
             None
         };
         for (pc, layout) in captures {
+            if layout.strings != 0 {
+                let strings = flow.strings.materialize(layout.strings);
+                *flow.budget = flow
+                    .budget
+                    .checked_sub(strings.len())
+                    .ok_or(WireError::Bounds)?;
+                result.string_layouts.insert(pc, strings);
+            }
             if layout.expressions != 0 {
                 let expressions = flow.expression_operands(layout.expressions);
                 *flow.budget = flow

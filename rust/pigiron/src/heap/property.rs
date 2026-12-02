@@ -49,7 +49,7 @@ const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
 const PROTOTYPE_PREFIX: u8 = 7;
 const SYMBOL_PREFIX: u8 = 8;
 pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
-const ARRAY_LENGTH_PREFIX: u8 = 13;
+pub(super) const ARRAY_LENGTH_PREFIX: u8 = 13;
 
 #[cfg(any(feature = "browser-cli", test))]
 pub(super) fn validate_symbol_descriptor_value(

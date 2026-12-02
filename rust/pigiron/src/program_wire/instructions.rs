@@ -2,6 +2,7 @@
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
 use crate::compiler::{
     Binary, Binding, BindingMode, Op, ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
+    MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,6 +77,14 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             Define(s) | ObjectLiteralDefine(s) | String(s) => {
                 keys.insert(text_key(s.iter().copied()));
             }
+            TemplateObject(segments) => {
+                for (cooked, raw) in segments {
+                    if let Some(cooked) = cooked {
+                        keys.insert(text_key(cooked.iter().copied()));
+                    }
+                    keys.insert(text_key(raw.iter().copied()));
+                }
+            }
             Load(n)
             | ForOfHeadName(n)
             | ResolveTypeof(n)
@@ -119,6 +128,11 @@ pub(super) fn encode_code(
     let mut offsets = Vec::new();
     let mut jumps = Vec::new();
     for op in ops {
+        if matches!(op, TemplateToString | TemplateConcat(_) | TemplateObject(_))
+            && !profile.supports_template_literals()
+        {
+            return Err(WireError::Incompatible);
+        }
         if matches!(
             op,
             GetMemberReference | SetMemberReference | Binary(crate::compiler::Binary::Exponentiate)
@@ -219,6 +233,9 @@ pub(super) fn encode_code(
             JumpIfNotNullish(_) => 0x68,
             GetMemberReference => 0x69,
             SetMemberReference => 0x6a,
+            TemplateToString => 0x6e,
+            TemplateConcat(_) => 0x6f,
+            TemplateObject(_) => 0x70,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -279,6 +296,21 @@ pub(super) fn encode_code(
             Array(n) | Call(n) | Construct(n) | MakeFunction(n) | EnterTry(n) | CatchEntry(n)
             | FinallyEntry(n) | EndPhase(n) | Break(n) | Continue(n) | SpreadHoles(n) => {
                 bytes.extend_from_slice(&n.to_le_bytes())
+            }
+            TemplateConcat(n) => {
+                template_concat_parts(*n)?;
+                bytes.extend_from_slice(&n.to_le_bytes());
+            }
+            TemplateObject(segments) => {
+                check_template_count(segments.len(), 1, MAX_TAGGED_TEMPLATE_SEGMENTS)?;
+                count(&mut bytes, segments.len());
+                for (cooked, raw) in segments {
+                    let cooked = cooked
+                        .as_ref()
+                        .map_or(u32::MAX, |units| table[&text_key(units.iter().copied())]);
+                    bytes.extend_from_slice(&cooked.to_le_bytes());
+                    bytes.extend_from_slice(&table[&text_key(raw.iter().copied())].to_le_bytes());
+                }
             }
             SpreadBegin(kind, target) => {
                 bytes.push(match kind {
@@ -378,6 +410,21 @@ fn read_mode(r: &mut Reader<'_>, maximum: u8) -> Result<u8, WireError> {
         return Err(WireError::Format);
     }
     Ok(mode)
+}
+
+fn check_template_count(n: usize, min: usize, max: usize) -> Result<(), WireError> {
+    if n < min {
+        return Err(WireError::Format);
+    }
+    if n > max {
+        return Err(WireError::Bounds);
+    }
+    Ok(())
+}
+
+pub(super) fn template_concat_parts(n: u32) -> Result<usize, WireError> {
+    check_template_count(n as usize, 2, MAX_UNTAGGED_TEMPLATE_SEGMENTS)?;
+    Ok(2 * n as usize - 1)
 }
 
 pub(super) fn decode_code(
@@ -616,7 +663,30 @@ pub(super) fn decode_code(
             0x6b if profile.supports_generators() => Op::GeneratorStart,
             0x6c if profile.supports_generators() => Op::Yield,
             0x6d if profile.supports_generators() => Op::YieldDelegate,
-            0x32..=0x6d => return Err(WireError::Incompatible),
+            0x6e if profile.supports_template_literals() => Op::TemplateToString,
+            0x6f if profile.supports_template_literals() => {
+                let n = r.u32()?;
+                template_concat_parts(n)?;
+                Op::TemplateConcat(n)
+            }
+            0x70 if profile.supports_template_literals() => {
+                let n = r.u32()? as usize;
+                check_template_count(n, 1, MAX_TAGGED_TEMPLATE_SEGMENTS)?;
+                let mut segments = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let cooked = match r.u32()? {
+                        u32::MAX => None,
+                        index => Some(read_string(
+                            table.get(index as usize).ok_or(WireError::Format)?,
+                            remaining,
+                        )?),
+                    };
+                    let raw = read_string(constant(&mut r)?, remaining)?;
+                    segments.push((cooked, raw));
+                }
+                Op::TemplateObject(segments)
+            }
+            0x32..=0x70 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

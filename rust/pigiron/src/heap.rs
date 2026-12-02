@@ -28,6 +28,7 @@ pub(crate) mod spread;
 mod string_iterator;
 mod string_object;
 pub(crate) mod symbol;
+pub(crate) mod template_literals;
 #[cfg(test)]
 mod test_trace;
 mod value;

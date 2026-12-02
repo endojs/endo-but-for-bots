@@ -4,7 +4,7 @@ use super::{
 use super::{
     ArrowSyntax, Binary, BindingMode, BindingSyntax, BitwiseSyntax, CoalescingSyntax,
     ExponentiationSyntax, Form, FormalLayout, GeneratorSyntax, MethodKind, ObjectMethodSyntax, Op,
-    SourceLimit, Syntax,
+    SourceLimit, Syntax, TemplateSyntax,
 };
 use std::collections::BTreeSet;
 
@@ -221,7 +221,12 @@ impl Parser {
             && !self
                 .cover_pattern_end(self.offset)
                 .and_then(|end| self.tokens.get(end + 1))
-                .is_some_and(|next| matches!(next.token, Token::Punct("." | "?." | "[" | "(")));
+                .is_some_and(|next| {
+                    matches!(
+                        next.token,
+                        Token::Punct("." | "?." | "[" | "(") | Token::TemplateStart(_)
+                    )
+                });
         if nested_pattern {
             self.assignment_pattern(invalid_target)
         } else {
@@ -239,6 +244,7 @@ impl Parser {
         match target.form {
             Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {}
             Form::Member(..) | Form::SuperMember(_) => {}
+            Form::Template(..) => return Err(TemplateSyntax),
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ if target.is_bitwise_result() => return Err(BitwiseSyntax),
@@ -624,7 +630,7 @@ mod tests {
         Vec<crate::compiler::Protection>,
     )> {
         Parser::new(
-            Lexer::new(source).tokenize()?,
+            Lexer::new(source).tokenize(false)?,
             ScriptProfile::BindingPatterns,
         )
         .script()

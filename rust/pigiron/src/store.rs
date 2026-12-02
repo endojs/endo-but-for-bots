@@ -163,6 +163,8 @@ pub const AGGREGATE_ERROR_FORMAT: &str = "27";
 pub const GENERATORS_FORMAT: &str = "28";
 /// Checkpoint format for Promise combinators.
 pub const PROMISE_COMBINATORS_FORMAT: &str = "29";
+/// Checkpoint format for template literals.
+pub const TEMPLATE_LITERALS_FORMAT: &str = "30";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -181,6 +183,8 @@ pub const AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "27+consumer-
 pub const GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "28+consumer-invoke-1";
 /// Promise combinators with retained consumer invocation.
 pub const PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "29+consumer-invoke-1";
+/// template literals with retained consumer invocation.
+pub const TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "30+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -199,6 +203,8 @@ pub(crate) const GENERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-28+consumer-invoke-1";
 pub(crate) const PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-29+consumer-invoke-1";
+pub(crate) const TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-30+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -253,6 +259,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: PROMISE_COMBINATORS_FORMAT,
             schedule: PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
         },
+        TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: TEMPLATE_LITERALS_FORMAT,
+            schedule: TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -297,6 +308,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(AGGREGATE_ERROR_FORMAT) => AGGREGATE_ERROR_FORMAT,
         Some(GENERATORS_FORMAT) => GENERATORS_FORMAT,
         Some(PROMISE_COMBINATORS_FORMAT) => PROMISE_COMBINATORS_FORMAT,
+        Some(TEMPLATE_LITERALS_FORMAT) => TEMPLATE_LITERALS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -524,6 +536,10 @@ pub trait StoreGroup {
     fn enable_promise_combinators_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select template literals at a fresh administrative safe point.
+    fn enable_template_literals_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -591,6 +607,12 @@ pub trait StoreGroup {
     }
     /// Select Promise combinators and retained consumer invocation on a fresh group.
     fn enable_promise_combinators_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select template literals and retained consumer invocation on a fresh group.
+    fn enable_template_literals_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())

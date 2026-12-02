@@ -146,6 +146,9 @@ pub(super) fn verify(
             | SuperFinish(_)
             | GetMemberReference
             | SetMemberReference
+            | TemplateToString
+            | TemplateConcat(_)
+            | TemplateObject(_)
             | SuperHeadBegin => return Err(WireError::Incompatible),
             _ => (),
         }
@@ -179,9 +182,11 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     use Op::*;
     Ok(match op {
         Undefined | Null | Bool(_) | Number(_) | String(_) | This | Object | Array(_) | Load(_)
-        | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
+        | TemplateObject(_) | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_)
+        | UpdateName(..) => (0, 1),
         Initialize(_) | Store(_) | Unary(_) | Key | Await | Yield | YieldDelegate
-        | JumpIfNotNullish(_) => (1, 1),
+        | JumpIfNotNullish(_) | TemplateToString => (1, 1),
+        TemplateConcat(n) => (super::instructions::template_concat_parts(*n)?, 1),
         Get | Delete | Define(_) | Binary(_) | UpdateMember(_) => (2, 1),
         Set => (3, 1),
         ForOfSetMember => (3, 0),

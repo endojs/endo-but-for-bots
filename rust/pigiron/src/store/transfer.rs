@@ -330,6 +330,7 @@ impl LogicalCheckpoint {
             check_artifacts(&self.points, profile)?.validate(&self.points, profile, &mut view)?;
         }
         crate::heap::generator_transfer::validate_transfer(&self.points, profile, &mut view)?;
+        crate::heap::template_literals::validate_transfer(&self.points, profile)?;
         if profile.supports_generators() {
             crate::heap::for_in::validate_transfer(&self.points, profile)?;
         }
@@ -416,6 +417,7 @@ impl LogicalCheckpoint {
         crate::heap::promise_combinators::validate_transfer(&points, profile, &mut view)?;
         check_artifacts(&points, profile)?.validate(&points, profile, &mut view)?;
         crate::heap::generator_transfer::validate_transfer(&points, profile, &mut view)?;
+        crate::heap::template_literals::validate_transfer(&points, profile)?;
         crate::heap::for_in::validate_transfer(&points, profile)?;
         crate::heap::symbol::validate_transfer(&points, profile)?;
         crate::heap::bound_function::validate_transfer(&points, profile)?;
@@ -717,6 +719,22 @@ mod tests {
             enabled_points,
             &"a7".repeat(32),
         );
+    }
+
+    #[test]
+    fn predecessor_transfer_rejects_the_template_site_family() {
+        use crate::store::PROMISE_COMBINATORS_FORMAT;
+
+        let mut key = b"script-template-site/".to_vec();
+        key.extend([0; 40]);
+        let checkpoint = image(
+            PROMISE_COMBINATORS_FORMAT,
+            json!([[[3, key], 1u64.to_be_bytes()]]),
+        );
+        assert!(matches!(
+            LogicalCheckpoint::from_json(&checkpoint, "test"),
+            Err(error) if error.kind == StoreErrorKind::Corrupt
+        ));
     }
 
     #[test]

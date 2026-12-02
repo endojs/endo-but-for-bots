@@ -25,7 +25,8 @@ use super::{
     PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
     PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
-    STRING_ITERATORS_FORMAT,
+    STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    TEMPLATE_LITERALS_FORMAT,
 };
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
@@ -471,6 +472,18 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_template_literals_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -499,6 +512,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_promise_combinators_format(&mut self) -> Result<(), StoreError> {
         self.select_format(PROMISE_COMBINATORS_FORMAT)
+    }
+    fn enable_template_literals_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(TEMPLATE_LITERALS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

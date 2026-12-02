@@ -11,6 +11,7 @@ use crate::vm::patterns::{BindingBase, LivePattern, LiveReference};
 use crate::vm::{invalid_code, scoped_key, Vm, VmResult};
 
 pub(super) fn check_operands(site: &AwaitSite, operands: &[Value]) -> VmResult<()> {
+    super::super::template_literals::check_string_operands(site, operands)?;
     for &(index, kind) in &site.operand_kinds {
         let value = operands
             .get(index)

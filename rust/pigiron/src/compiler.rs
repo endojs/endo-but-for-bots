@@ -12,6 +12,10 @@ use lexer::Lexer;
 use parser::Parser;
 
 pub const MAX_SOURCE_BYTES: usize = 65_536;
+// A tagged call reserves two operand slots for its receiver and callee.
+pub(crate) const MAX_TAGGED_TEMPLATE_SEGMENTS: usize = 1022;
+// An untagged template retains 2n - 1 parts before concatenation.
+pub(crate) const MAX_UNTAGGED_TEMPLATE_SEGMENTS: usize = 512;
 
 /// The Script artifact profile determines the instruction set and work schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +50,7 @@ pub enum ScriptProfile {
     AggregateError = 27,
     Generators = 28,
     PromiseCombinators = 29,
+    TemplateLiterals = 30,
 }
 
 impl ScriptProfile {
@@ -162,6 +167,10 @@ impl ScriptProfile {
         self.includes(Self::PromiseCombinators)
     }
 
+    pub const fn supports_template_literals(self) -> bool {
+        self.includes(Self::TemplateLiterals)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_promise_combinators() {
             crate::realm_manifest::RealmManifest::V14
@@ -225,6 +234,7 @@ impl ScriptProfile {
             Self::AggregateError => "pigiron-script-work-27",
             Self::Generators => "pigiron-script-work-28",
             Self::PromiseCombinators => "pigiron-script-work-29",
+            Self::TemplateLiterals => "pigiron-script-work-30",
         }
     }
 }
@@ -232,6 +242,8 @@ impl ScriptProfile {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CompileError {
     Syntax,
+    /// A parse error proved by the recognized template grammar.
+    TemplateSyntax,
     /// A syntax error proved by the recognized arrow production.
     ArrowSyntax,
     /// A parse error proved by the recognized coalescing production.
@@ -368,6 +380,9 @@ pub enum MethodKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
+    TemplateToString,
+    TemplateConcat(u32),
+    TemplateObject(Vec<TemplateSegment>),
     Undefined,
     Null,
     Bool(bool),
@@ -468,6 +483,9 @@ pub enum Op {
     Nop,
 }
 
+/// A template's cooked text, or Undefined for an invalid escape, and its raw text.
+pub type TemplateSegment = (Option<Vec<u16>>, Vec<u16>);
+
 /// A guest function body with its compiled strict parameter names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
@@ -509,6 +527,8 @@ pub struct AwaitSite {
     pub binding_references: Vec<BindingReference>,
     /// Refined operand kinds indexed from the bottom of the ordinary operand stack.
     pub operand_kinds: Vec<(usize, PatternOperandKind)>,
+    /// Retained operands proved to be Strings at every incoming edge.
+    pub string_operands: Vec<usize>,
     pending: Option<PendingRelation>,
 }
 
@@ -533,6 +553,7 @@ pub(crate) struct SuspensionMap {
     pub(crate) object_literal_layouts: BTreeMap<usize, Vec<ActiveObjectLiteral>>,
     pub(crate) spread_layouts: BTreeMap<usize, Vec<ActiveSpread>>,
     pub(crate) binding_layouts: BTreeMap<usize, BindingSuspension>,
+    pub(crate) string_layouts: BTreeMap<usize, Vec<usize>>,
     pub(crate) scope_parents: BTreeMap<usize, Option<usize>>,
 }
 
@@ -591,6 +612,11 @@ impl SuspensionMap {
             active_patterns: binding.map_or_else(Vec::new, |b| b.patterns.clone()),
             binding_references: binding.map_or_else(Vec::new, |b| b.references.clone()),
             operand_kinds: binding.map_or_else(Vec::new, |b| b.operands.clone()),
+            string_operands: self
+                .string_layouts
+                .get(&site.op_index)
+                .cloned()
+                .unwrap_or_default(),
             pending: protected.map(|(_, relation)| relation.clone()),
         }
     }
@@ -605,6 +631,7 @@ pub struct ScriptProgram {
     profile: ScriptProfile,
     suspensions: BTreeMap<usize, SuspensionMap>,
     protected: Vec<Protection>,
+    template_offsets: Vec<Vec<u32>>,
 }
 
 impl ScriptProgram {
@@ -622,7 +649,46 @@ impl ScriptProgram {
             profile,
             suspensions,
             protected,
+            template_offsets: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_template_offsets(mut self, offsets: Vec<Vec<u32>>) -> Self {
+        self.template_offsets = offsets;
+        self
+    }
+
+    fn function_ops(&self, function: u32) -> Option<&[Op]> {
+        if function == 0 {
+            Some(&self.ops)
+        } else {
+            Some(&self.functions.get((function - 1) as usize)?.ops)
+        }
+    }
+
+    /// Find the function-relative wire offset of a verified tagged template.
+    pub fn template_site_offset(&self, function: u32, op_index: usize) -> Option<u32> {
+        let offsets = self.template_offsets.get(function as usize)?;
+        let offset = *offsets.get(op_index)?;
+        matches!(
+            self.function_ops(function)?.get(op_index)?,
+            Op::TemplateObject(_)
+        )
+        .then_some(offset)
+    }
+
+    /// Find the decoded text of a verified tagged template at a wire offset.
+    pub fn template_at_offset(
+        &self,
+        function: u32,
+        byte_offset: u32,
+    ) -> Option<&[TemplateSegment]> {
+        let offsets = self.template_offsets.get(function as usize)?;
+        let index = offsets.binary_search(&byte_offset).ok()?;
+        let Op::TemplateObject(segments) = self.function_ops(function)?.get(index)? else {
+            return None;
+        };
+        Some(segments)
     }
 
     pub(crate) fn with_identity(mut self, identity: [u8; 32]) -> Self {
@@ -765,7 +831,7 @@ pub fn compile_script_for_profile(
     if source.len() > MAX_SOURCE_BYTES {
         return Err(CompileError::SourceLimit);
     }
-    let tokens = Lexer::new(source).tokenize()?;
+    let tokens = Lexer::new(source).tokenize(profile.supports_template_literals())?;
     let (ops, functions, protected) = Parser::new(tokens, profile).script()?;
     Ok(ScriptProgram::from_parts(
         ops,

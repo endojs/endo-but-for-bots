@@ -114,6 +114,8 @@ mod protected_flow;
 mod protection;
 #[cfg(test)]
 mod spread_tests;
+#[cfg(test)]
+mod template_literal_tests;
 
 use crate::artifact::sha256;
 pub use crate::compiler::ScriptProfile;
@@ -130,6 +132,7 @@ use crate::store::{
     ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, OBJECT_METHODS_FORMAT,
     OBJECT_REST_SPREAD_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     REFLECTION_KEYS_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    TEMPLATE_LITERALS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
 use std::collections::BTreeMap;
@@ -160,6 +163,7 @@ const NATIVE_ERRORS_HEADER: [u8; 12] = [1, 0, 26, 0, 1, 0, 0, 0, 255, 255, 255, 
 const AGGREGATE_ERROR_HEADER: [u8; 12] = [1, 0, 27, 0, 1, 0, 0, 0, 255, 255, 255, 7];
 const GENERATORS_HEADER: [u8; 12] = [1, 0, 28, 0, 1, 0, 0, 0, 255, 255, 255, 15];
 const PROMISE_COMBINATORS_HEADER: [u8; 12] = [1, 0, 29, 0, 1, 0, 0, 0, 255, 255, 255, 31];
+const TEMPLATE_LITERALS_HEADER: [u8; 12] = [1, 0, 30, 0, 1, 0, 0, 0, 255, 255, 255, 63];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
 const EXACT_MATH_HEADER: [u8; 12] = [1, 0, 17, 0, 1, 0, 0, 0, 255, 255, 1, 0];
@@ -295,6 +299,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         AGGREGATE_ERROR_FORMAT => ScriptProfile::AggregateError,
         GENERATORS_FORMAT => ScriptProfile::Generators,
         PROMISE_COMBINATORS_FORMAT => ScriptProfile::PromiseCombinators,
+        TEMPLATE_LITERALS_FORMAT => ScriptProfile::TemplateLiterals,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -343,6 +348,9 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Generators) => group.enable_generators_format(),
         (ScriptProfile::Core, ScriptProfile::PromiseCombinators) => {
             group.enable_promise_combinators_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::TemplateLiterals) => {
+            group.enable_template_literals_format()
         }
         (ScriptProfile::Core, ScriptProfile::GuestSymbols) => group.enable_guest_symbols_format(),
         (ScriptProfile::Core, ScriptProfile::ExactMath) => group.enable_exact_math_format(),
@@ -398,6 +406,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::AggregateError => &AGGREGATE_ERROR_HEADER,
         ScriptProfile::Generators => &GENERATORS_HEADER,
         ScriptProfile::PromiseCombinators => &PROMISE_COMBINATORS_HEADER,
+        ScriptProfile::TemplateLiterals => &TEMPLATE_LITERALS_HEADER,
     }
 }
 
@@ -772,6 +781,7 @@ fn encode(program: &ScriptProgram, source: &[u8; 32]) -> Result<Vec<u8>, WireErr
                     functions: entries - 1,
                     is_async,
                     is_generator,
+                    has_templates: program.profile().supports_template_literals(),
                     has_patterns: program.profile().has_patterns(),
                     has_spread: program.profile().has_spread(),
                     has_object_rest_spread: program.profile().has_object_rest_spread(),
@@ -883,6 +893,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == AGGREGATE_ERROR_HEADER => ScriptProfile::AggregateError,
         header if header == GENERATORS_HEADER => ScriptProfile::Generators,
         header if header == PROMISE_COMBINATORS_HEADER => ScriptProfile::PromiseCombinators,
+        header if header == TEMPLATE_LITERALS_HEADER => ScriptProfile::TemplateLiterals,
         header if header == GUEST_SYMBOLS_HEADER => ScriptProfile::GuestSymbols,
         header if header == EXACT_MATH_HEADER => ScriptProfile::ExactMath,
         header if header == OBJECT_METHODS_HEADER => ScriptProfile::ObjectMethods,
@@ -1041,6 +1052,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     let mut script = Vec::new();
     let mut functions = Vec::new();
     let mut suspensions = BTreeMap::new();
+    let mut template_offsets = Vec::new();
     let mut total = 0;
     let mut protected = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
@@ -1084,6 +1096,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
                     functions: entries - 1,
                     is_async,
                     is_generator,
+                    has_templates: profile.supports_template_literals(),
                     has_patterns: profile.has_patterns(),
                     has_spread: profile.has_spread(),
                     has_object_rest_spread: profile.has_object_rest_spread(),
@@ -1111,6 +1124,15 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         if !sites.sites.is_empty() {
             suspensions.insert(index, sites);
         }
+        if profile.supports_template_literals() {
+            template_offsets.push(
+                if ops.iter().any(|op| matches!(op, Op::TemplateObject(_))) {
+                    offsets
+                } else {
+                    Vec::new()
+                },
+            );
+        }
         if index == 0 {
             script = ops
         } else {
@@ -1132,7 +1154,9 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
     if encode(&program, source)? != bytes {
         return Err(WireError::Noncanonical);
     }
-    Ok(program.with_identity(sha256(bytes)))
+    Ok(program
+        .with_template_offsets(template_offsets)
+        .with_identity(sha256(bytes)))
 }
 
 fn grant_key(compartment: u64, source: &[u8; 32]) -> PointKey {

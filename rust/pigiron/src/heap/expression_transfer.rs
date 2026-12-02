@@ -11,7 +11,7 @@ use super::{
     },
     corrupt, decode_value_for_profile,
     for_in::validate_transfer_object,
-    promise::{MAX_PROMISE_JOBS, MAX_PROMISE_REACTIONS},
+    promise::{MAX_PROMISE_JOBS, MAX_PROMISE_REACTIONS, MAX_VALUE_BYTES},
     spread::{
         decode_spread_value, spread_key, SpreadHeader, SpreadOwner, MAX_SPREAD_TOTAL_BYTES,
         MAX_SPREAD_TOTAL_ENTRIES, MAX_SPREAD_VALUE_BYTES, SPREAD_BUILDER_PREFIX,
@@ -172,6 +172,17 @@ impl<'a> ExpressionTransfer<'a> {
                 frame.0,
                 async_header.ok_or_else(|| corrupt("missing async transfer header"))?,
             )?;
+        }
+        for &position in &site.string_operands {
+            let bytes = self.read(continuation::operand_key(id, position as u32))?;
+            if bytes.len() > MAX_VALUE_BYTES
+                || !matches!(
+                    decode_value_for_profile(bytes, self.profile)?,
+                    super::Value::String(_)
+                )
+            {
+                return Err(corrupt("invalid retained template String in transfer"));
+            }
         }
         for &(position, kind) in &site.expression_operands {
             let bytes = self.read(continuation::operand_key(id, position as u32))?;

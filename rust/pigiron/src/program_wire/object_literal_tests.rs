@@ -91,6 +91,7 @@ fn verify(
             functions: 0,
             is_async: false,
             is_generator: false,
+            has_templates: false,
             has_patterns: true,
             has_spread: true,
             has_object_rest_spread: true,

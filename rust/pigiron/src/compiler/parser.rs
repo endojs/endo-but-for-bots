@@ -6,14 +6,16 @@ use std::{
 use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 
 use super::{
-    lexer::{DirectiveToken, Lexeme, Token},
+    lexer::{DirectiveToken, Lexeme, TemplateToken, Token},
     Binary, Binding, BindingMode,
     CompileError::{
         self, ArrowSyntax, BindingSyntax, BitwiseSyntax, CoalescingSyntax, ExponentiationSyntax,
-        GeneratorSyntax, ObjectMethodSyntax, SourceLimit, SwitchSyntax, Syntax, Unsupported,
+        GeneratorSyntax, ObjectMethodSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax,
+        Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
-    ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
+    ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
+    MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
 };
 
 mod pattern;
@@ -47,6 +49,7 @@ enum Form {
     OptionalChain,
     Delete(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<ListItem>),
+    Template(Option<Box<Expr>>, Vec<TemplateSegment>, Vec<Expr>),
     Construct(Box<Expr>, Vec<ListItem>),
     Unary(Unary, Box<Expr>),
     Update(UpdateMode, Box<Expr>),
@@ -1136,6 +1139,7 @@ impl Parser {
                             }
                             Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
+                            Form::Template(..) => return Err(TemplateSyntax),
                             Form::Binary(Binary::Exponentiate, ..) if !for_in => {
                                 return Err(ExponentiationSyntax)
                             }
@@ -2127,6 +2131,7 @@ impl Parser {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
             Form::Member(_, _) | Form::SuperMember(_) => (),
+            Form::Template(..) => return Err(TemplateSyntax),
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ if target.is_bitwise_result() => return Err(BitwiseSyntax),
@@ -2380,6 +2385,7 @@ impl Parser {
                 if minimum <= 2 && self.unsupported_infix() {
                     if self.unsupported_assignment() {
                         match left.form {
+                            Form::Template(..) => return Err(TemplateSyntax),
                             Form::Coalesce(..) => return Err(CoalescingSyntax),
                             Form::Binary(Binary::Exponentiate, ..) => {
                                 return Err(ExponentiationSyntax)
@@ -2413,6 +2419,7 @@ impl Parser {
                 match &left.form {
                     Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
                     Form::Member(_, _) | Form::SuperMember(_) => (),
+                    Form::Template(..) => return Err(TemplateSyntax),
                     _ if matches!(operator, Infix::Assign(Some(Binary::Exponentiate))) => {
                         return Err(ExponentiationSyntax);
                     }
@@ -2555,6 +2562,7 @@ impl Parser {
                     Token::Name(..)
                         | Token::Number(_)
                         | Token::String(_)
+                        | Token::TemplateStart(_)
                         | Token::Punct("(" | "{" | "[" | "+" | "-" | "!" | "~" | "++" | "--" | "/")
                 )
                 && !(self.is("in") || self.is("instanceof"))
@@ -2582,6 +2590,8 @@ impl Parser {
         match self.next() {
             Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
             Token::String(units) => Expr::new(Form::Literal(Op::String(units)), 0),
+            Token::TemplateStart(Some(segment)) => self.template(None, segment),
+            Token::TemplateStart(None) | Token::TemplateResume(None) => Err(TemplateSyntax),
             Token::Name(name, escaped) => {
                 let op = match name.as_str() {
                     "this" if !escaped => Op::This,
@@ -2803,11 +2813,25 @@ impl Parser {
                     .depth
                     .max(arguments.iter().map(ListItem::depth).max().unwrap_or(0));
                 receiver = Expr::new(Form::Call(Box::new(receiver), arguments), depth)?;
-            } else if calls && (self.for_target || self.profile.has_bitwise()) && self.eat("?.") {
+            } else if matches!(self.token(), Token::TemplateStart(_)) {
+                if optional {
+                    return Err(TemplateSyntax);
+                }
+                let Token::TemplateStart(Some(segment)) = self.next() else {
+                    return Err(TemplateSyntax);
+                };
+                receiver = self.template(Some(receiver), segment)?;
+            } else if (calls && (self.for_target || self.profile.has_bitwise())
+                || self.profile.supports_template_literals())
+                && self.eat("?.")
+            {
                 // Defer unsupported-feature disposition until the parser has
                 // checked whether the chain constitutes an assignment target.
                 self.unsupported_pattern = true;
                 optional = true;
+                if matches!(self.token(), Token::TemplateStart(_)) {
+                    return Err(TemplateSyntax);
+                }
                 if self.eat("(") {
                     self.arguments()?;
                 } else if self.eat("[") {
@@ -2824,6 +2848,43 @@ impl Parser {
                 };
             }
         }
+    }
+
+    fn template(&mut self, tag: Option<Expr>, mut segment: TemplateToken) -> Parsed<Expr> {
+        let limit = if tag.is_some() {
+            MAX_TAGGED_TEMPLATE_SEGMENTS
+        } else {
+            MAX_UNTAGGED_TEMPLATE_SEGMENTS
+        };
+        let mut depth = tag.as_ref().map_or(0, |expr| expr.depth);
+        let mut segments = Vec::new();
+        let mut substitutions = Vec::new();
+        loop {
+            if tag.is_none() && segment.cooked.is_none() {
+                return Err(TemplateSyntax);
+            }
+            if segments.len() == limit {
+                return Err(SourceLimit);
+            }
+            segments.push((segment.cooked, segment.raw));
+            if segment.tail {
+                break;
+            }
+            let expression = self.expression_with_in(1).map_err(|error| match error {
+                Syntax => TemplateSyntax,
+                other => other,
+            })?;
+            depth = depth.max(expression.depth);
+            substitutions.push(expression);
+            let Token::TemplateResume(Some(next)) = self.next() else {
+                return Err(TemplateSyntax);
+            };
+            segment = next;
+        }
+        Expr::new(
+            Form::Template(tag.map(Box::new), segments, substitutions),
+            depth,
+        )
     }
 
     fn arguments(&mut self) -> Parsed<Vec<ListItem>> {
@@ -3046,6 +3107,25 @@ impl Parser {
         }
     }
 
+    fn lower_call_target(&mut self, target: Expr) {
+        match target.form {
+            Form::Member(receiver, key) => {
+                self.lower(*receiver);
+                self.ops.push(Op::Dup);
+                self.lower(*key);
+                self.ops.push(Op::Get);
+            }
+            Form::SuperMember(key) => {
+                self.prepare_super(*key, 0);
+                self.ops.push(Op::SuperGet(1));
+            }
+            _ => {
+                self.ops.push(Op::Undefined);
+                self.lower(target);
+            }
+        }
+    }
+
     fn lower(&mut self, expression: Expr) {
         match expression.form {
             Form::Literal(op) => self.ops.push(op),
@@ -3069,23 +3149,33 @@ impl Parser {
                 self.ops.push(Op::Delete);
             }
             Form::Call(target, arguments) => {
-                match target.form {
-                    Form::Member(receiver, key) => {
-                        self.lower(*receiver);
-                        self.ops.push(Op::Dup);
-                        self.lower(*key);
-                        self.ops.push(Op::Get);
-                    }
-                    Form::SuperMember(key) => {
-                        self.prepare_super(*key, 0);
-                        self.ops.push(Op::SuperGet(1));
-                    }
-                    _ => {
-                        self.ops.push(Op::Undefined);
-                        self.lower(*target);
-                    }
-                }
+                self.lower_call_target(*target);
                 self.lower_list(SpreadKind::Call, arguments);
+            }
+            Form::Template(Some(tag), segments, substitutions) => {
+                let arity = segments.len() as u32;
+                self.lower_call_target(*tag);
+                self.ops.push(Op::TemplateObject(segments));
+                for substitution in substitutions {
+                    self.lower(substitution);
+                }
+                self.ops.push(Op::Call(arity));
+            }
+            Form::Template(None, segments, substitutions) => {
+                let count = segments.len() as u32;
+                let mut segments = segments.into_iter();
+                let (leading, _) = segments.next().expect("at least one segment");
+                self.ops
+                    .push(Op::String(leading.expect("validated cooked text")));
+                for (substitution, (cooked, _)) in substitutions.into_iter().zip(segments) {
+                    self.lower(substitution);
+                    self.ops.push(Op::TemplateToString);
+                    self.ops
+                        .push(Op::String(cooked.expect("validated cooked text")));
+                }
+                if count > 1 {
+                    self.ops.push(Op::TemplateConcat(count));
+                }
             }
             Form::Construct(target, arguments) => {
                 self.lower(*target);

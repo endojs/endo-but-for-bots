@@ -19,6 +19,7 @@ pub use consumer_delivery::{
     CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
     GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
     PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -47,6 +48,7 @@ pub use realm::native_errors::thrown_native_error_type;
 mod spread;
 mod super_reference;
 mod symbols;
+mod template_literals;
 mod values;
 
 use std::{
@@ -366,6 +368,19 @@ pub fn create_promise_combinators_compartment(
         compartment,
         endowments,
         ScriptProfile::PromiseCombinators,
+    )
+}
+/// Provision a compartment with template literals.
+pub fn create_template_literals_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::TemplateLiterals,
     )
 }
 
@@ -1204,6 +1219,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::String(value) => {
                 self.charge_units(value.len())?;
                 Value::String(value.clone())
+            }
+            Op::TemplateToString => {
+                let value = self.pop()?;
+                let primitive = self.primitive(&value, true)?;
+                Value::String(self.string(&primitive)?)
+            }
+            Op::TemplateConcat(segments) => self.template_concat(*segments)?,
+            Op::TemplateObject(segments) => {
+                self.template_object(program, function, index, segments)?
             }
             Op::This => self.frame.receiver.clone(),
             Op::Load(name) => self.load(name)?.ok_or(Stop::REFERENCE_ERROR)?,

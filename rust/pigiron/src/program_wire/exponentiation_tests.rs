@@ -88,6 +88,7 @@ fn protected_pair_producer_sites_must_agree_at_joins() {
                 functions: 1,
                 is_async: false,
                 is_generator: false,
+                has_templates: false,
                 has_patterns: true,
                 has_spread: true,
                 has_object_rest_spread: true,
