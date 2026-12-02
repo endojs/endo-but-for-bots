@@ -261,6 +261,19 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 26 native Errors
+
+The native Rust run attempted 38,331 selected variants on both profiles 25 and 26
+using the same executable and the reviewed ES2025 selector.
+Both runs passed 380 cases, reported 19,843 harness errors and left 18,108 unimplemented.
+Compared with the earlier profile 25 inventory, 33 strict variants testing the later
+stack accessor proposal moved into the edition exclusion.
+The 156-case Error shard agrees with the full native run on every case.
+The separate 36 direct guest probes check constructor behavior, abrupt completions and
+exception classification.
+See the [native Error qualification ledger](../spec/registries/native-errors-test262.md)
+for the case-by-case comparisons, hashes and reproduction command.
+
 ### Profile 25 native Set composition
 
 The frozen release runs for profiles 24 and 25 match on all 103,719 case records.
