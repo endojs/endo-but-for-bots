@@ -241,6 +241,24 @@ fn manifest_name(bytes: &[u8]) -> Result<&str, StoreError> {
 
 const NAN: u64 = 0x7ff8_0000_0000_0000;
 
+pub(super) fn encode_number(number: f64) -> [u8; 8] {
+    let bits = if number.is_nan() {
+        NAN
+    } else {
+        number.to_bits()
+    };
+    bits.to_be_bytes()
+}
+
+pub(super) fn decode_number(bytes: [u8; 8]) -> Result<f64, StoreError> {
+    let bits = u64::from_be_bytes(bytes);
+    let number = f64::from_bits(bits);
+    if number.is_nan() && bits != NAN {
+        return Err(corrupt("noncanonical Number NaN"));
+    }
+    Ok(number)
+}
+
 pub fn encode_value(value: &Value) -> Vec<u8> {
     let mut record = Vec::new();
     match value {
@@ -250,12 +268,7 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
         Value::Bool(true) => record.push(3),
         Value::Number(number) => {
             record.push(4);
-            let bits = if number.is_nan() {
-                NAN
-            } else {
-                number.to_bits()
-            };
-            record.extend(bits.to_be_bytes());
+            record.extend(encode_number(*number));
         }
         Value::String(string) => {
             record.push(5);
@@ -336,12 +349,7 @@ pub(crate) fn decode_value_for_profile(
         [2] => Ok(Value::Bool(false)),
         [3] => Ok(Value::Bool(true)),
         [4, rest @ ..] if rest.len() == 8 => {
-            let bits = u64::from_be_bytes(rest.try_into().expect("eight bytes"));
-            let number = f64::from_bits(bits);
-            if number.is_nan() && bits != NAN {
-                return Err(corrupt("noncanonical Number NaN"));
-            }
-            Ok(Value::Number(number))
+            decode_number(rest.try_into().expect("eight bytes")).map(Value::Number)
         }
         [5, rest @ ..] if rest.len() % 2 == 0 => Ok(Value::String(
             rest.chunks_exact(2)

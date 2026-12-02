@@ -9,7 +9,10 @@ use pigiron_intrinsic_manifest_v7 as v7;
 use pigiron_intrinsic_manifest_v8 as v8;
 use pigiron_intrinsic_manifest_v9 as v9;
 
+use pigiron_intrinsic_manifest_v10 as v10;
+
 pub(crate) use v1::{Dispatch, Key, SymbolId};
+pub(crate) use v10::ScalarSlot;
 
 /// The published wire name is the stable identity across manifest versions.
 /// Construct it only from an ID admitted by a generated manifest.
@@ -33,6 +36,7 @@ pub(crate) enum RealmManifest {
     V7,
     V8,
     V9,
+    V10,
 }
 
 // Each generated version owns its edge types. Convert only the requested row into the
@@ -179,6 +183,7 @@ metadata_types!(v6);
 metadata_types!(v7);
 metadata_types!(v8);
 metadata_types!(v9);
+metadata_types!(v10);
 
 macro_rules! selected_view {
     ($manifest:expr, |$view:ident| $query:expr) => {
@@ -219,6 +224,10 @@ macro_rules! selected_view {
                 use v9 as $view;
                 $query
             }
+            RealmManifest::V10 => {
+                use v10 as $view;
+                $query
+            }
         }
     };
 }
@@ -226,6 +235,12 @@ macro_rules! selected_view {
 impl RealmManifest {
     pub(crate) fn intrinsic(self, name: &str) -> Option<Id> {
         selected_view!(self, |view| view::intrinsic(name).map(Id::from))
+    }
+    pub(crate) fn scalar_slot(self, id: Id) -> Option<ScalarSlot> {
+        match self {
+            Self::V10 => v10::scalar_slot(v10::intrinsic(id.name())?),
+            _ => None,
+        }
     }
     pub(crate) fn symbol(self, name: &str) -> Option<SymbolId> {
         selected_view!(self, |view| view::symbol(name))
@@ -262,6 +277,32 @@ impl RealmManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boxed_scalar_intrinsics_require_v10() {
+        let manifest = RealmManifest::V10;
+        let predecessor = RealmManifest::V9;
+        for (name, expected) in [
+            ("Boolean.prototype", ScalarSlot::BooleanData(false)),
+            ("Number.prototype", ScalarSlot::NumberData(0)),
+        ] {
+            let id = manifest.intrinsic(name).unwrap();
+            assert_eq!(manifest.scalar_slot(id), Some(expected));
+            assert!(predecessor.intrinsic(name).is_none());
+            assert!(predecessor.object(id).is_none());
+            assert!(predecessor.scalar_slot(id).is_none());
+        }
+        for name in [
+            "Number",
+            "Boolean",
+            "Number.isFinite",
+            "Number.prototype.toString",
+        ] {
+            let id = manifest.intrinsic(name).unwrap();
+            assert!(manifest.scalar_slot(id).is_none());
+            assert!(predecessor.intrinsic(name).is_none());
+        }
+    }
 
     #[test]
     fn math_pow_is_frozen_and_admitted_only_by_v9() {

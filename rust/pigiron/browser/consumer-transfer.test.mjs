@@ -10,10 +10,15 @@ const lineage = '35'.repeat(32);
 const prefix = new TextEncoder().encode('consumer-invoke-1/');
 const fixtureName = new URLSearchParams(location.search).get('profile');
 const isBitwise = fixtureName === 'consumer-invoke-bitwise';
-const baseFormat = isBitwise ? '22' : '21';
+const isBoxedScalars = fixtureName === 'consumer-invoke-boxed-scalars';
+const baseFormat = isBoxedScalars ? '23' : isBitwise ? '22' : '21';
 const format = `${baseFormat}+consumer-invoke-1`;
-const scriptProfile = isBitwise ? 'bitwise' : 'exponentiation';
-const replyByte = isBitwise ? 37 : 42;
+const scriptProfile = isBoxedScalars
+  ? 'boxed-scalars'
+  : isBitwise
+    ? 'bitwise'
+    : 'exponentiation';
+const replyByte = isBoxedScalars ? 43 : isBitwise ? 37 : 42;
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );

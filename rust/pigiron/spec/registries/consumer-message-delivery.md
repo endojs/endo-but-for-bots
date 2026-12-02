@@ -334,8 +334,9 @@ original IDs, order and bytes.
 
 ## Implementation evidence
 
-The native adapters implement the profile 21 and 22 formats.
-The profile 23 tuple is specified for the boxed scalar implementation.
+The native adapters support the profile 21, 22 and 23 formats.
+The profile 23 native test compares a suspended wrapper and bound method in a fresh
+SQLite process against the same execution on a continuously open store.
 
 The [native SQLite fixture](../../tests/consumer_sqlite.rs) retains the child's resolver,
 releases the guest references used for setup and resumes an await in a fresh process.

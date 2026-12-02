@@ -8,7 +8,8 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
-        COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
+        BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
+        CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
         EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
         MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
@@ -17,7 +18,8 @@ use pigiron::{
         admit_guest_compartment, create_array_methods_compartment, create_async_compartment,
         create_binding_pattern_compartment, create_bindings_compartment,
         create_bitwise_compartment, create_bound_functions_compartment,
-        create_coalescing_compartment, create_exact_math_compartment, create_exception_compartment,
+        create_boxed_scalars_compartment, create_coalescing_compartment,
+        create_exact_math_compartment, create_exception_compartment,
         create_exponentiation_compartment, create_for_in_compartment,
         create_guest_symbols_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_object_methods_compartment,
@@ -272,6 +274,31 @@ const BITWISE: Fixture = Fixture {
     verify: bitwise::VERIFY,
 };
 
+const BOXED_SCALARS: Fixture = Fixture {
+    profile: ScriptProfile::BoxedScalars,
+    format: BOXED_SCALARS_FORMAT,
+    setup: "
+        let resumeBox;
+        const ready = new Promise(resolve => { resumeBox = resolve; });
+        const box = new Number(-0);
+        const alias = box;
+        const read = Number.prototype.valueOf.bind(box);
+        const flag = new Boolean(false);
+        Object.setPrototypeOf(box, null);
+        const entries = new Map([[box, flag]]);
+        async function verifyBox() {
+            await ready;
+            out(alias === box && entries.get(alias) === flag && flag &&
+                !flag.valueOf() && 1 / read() === -Infinity &&
+                Object.getPrototypeOf(box) === null ? 23 : 99);
+        }
+        verifyBox();
+        out(22);
+    ",
+    settle: "resumeBox();",
+    verify: "out((255).toString(16) === 'ff' ? 24 : 99);",
+};
+
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
@@ -393,6 +420,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             create_exponentiation_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::Bitwise => create_bitwise_compartment(&mut group, COMPARTMENT, &endowments),
+        ScriptProfile::BoxedScalars => {
+            create_boxed_scalars_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -428,6 +458,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::Coalescing
             | ScriptProfile::Exponentiation
             | ScriptProfile::Bitwise
+            | ScriptProfile::BoxedScalars
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -541,10 +572,25 @@ const CONSUMER_BITWISE_SETUP: &str = "
         (async function () { emit(new Uint8Array([(await pending) ^ 15])); })();
     }
 ";
+const CONSUMER_BOXED_SCALARS_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(function (resolve) { reply = resolve; });
+        const box = new Number(1);
+        (async function () {
+            emit(new Uint8Array([box.valueOf() + await pending]));
+        })();
+    }
+";
 const CONSUMER_CLEAR: &str = "reply = undefined;";
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::BoxedScalars => (
+            CONSUMER_BOXED_SCALARS_SETUP,
+            BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_boxed_scalars_compartment,
+        ),
         ScriptProfile::Bitwise => (
             CONSUMER_BITWISE_SETUP,
             BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -676,13 +722,13 @@ fn main() {
         Some("coalescing") => &COALESCING,
         Some("exponentiation") => &EXPONENTIATION,
         Some("bitwise") => &BITWISE,
+        Some("boxed-scalars") => &BOXED_SCALARS,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
-    let consumer_profile = if fixture.profile == ScriptProfile::Bitwise {
-        ScriptProfile::Bitwise
-    } else {
-        ScriptProfile::Exponentiation
+    let consumer_profile = match fixture.profile {
+        ScriptProfile::Bitwise | ScriptProfile::BoxedScalars => fixture.profile,
+        _ => ScriptProfile::Exponentiation,
     };
     let result = match command["command"].as_str() {
         Some("validateConsumerTransfer") => {
@@ -733,6 +779,7 @@ fn main() {
                             | ScriptProfile::Coalescing
                             | ScriptProfile::Exponentiation
                             | ScriptProfile::Bitwise
+                            | ScriptProfile::BoxedScalars
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();

@@ -468,8 +468,9 @@ fn cold_child() {
         // Simulate loss of the issuance acknowledgement after the real COMMIT.
         process::exit(19);
     }
-    if mode == "bitwise" {
-        bitwise_reply_child(Path::new(&path));
+    if matches!(mode.as_str(), "bitwise" | "boxed") {
+        let store = SqliteStore::open(path).unwrap();
+        println!("PROFILE_FUEL {}", publish_profile_reply(&store, &mode));
         return;
     }
     delivery_child(Path::new(&path), &mode);
@@ -596,31 +597,118 @@ fn cold_bitwise_resolver_reply_resumes_the_profile_22_continuation() {
             out(new Uint8Array([value ^ 15]));
         })();
     ";
-    const CLEAR: &str = "globalThis.reply = undefined;";
+    cold_profile_reply(ScriptProfile::Bitwise, "bitwise", SETUP, 37);
+}
+
+#[test]
+fn cold_boxed_resolver_reply_keeps_ordinary_identity_and_internal_slots() {
+    const SETUP: &str = "
+        let pending = new Promise(resolve => { globalThis.reply = resolve; });
+        (async function () {
+            const number = new Number(-0);
+            const alias = number;
+            const boolean = harden(new Boolean(false));
+            const bits = Number.prototype.valueOf;
+            const bound = bits.bind(number);
+            const flags = new Map();
+            number.extra = 19;
+            flags.set(number, boolean);
+            Object.setPrototypeOf(number, null);
+            const value = await pending;
+            const correct = bits.call(alias) === 0 && 1 / bits.call(number) === -Infinity
+                && 1 / bound() === -Infinity && bits === Number.prototype.valueOf
+                && alias === number && Object.getPrototypeOf(alias) === null
+                && flags.get(alias) === boolean && !boolean.valueOf() && Object.isFrozen(boolean)
+                && Number.prototype.toString.call(value, 16) === '2a';
+            out(new Uint8Array([correct ? alias.extra + value : 0]));
+        })();
+    ";
+    cold_profile_reply(ScriptProfile::BoxedScalars, "boxed", SETUP, 61);
+}
+
+fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
+    let warm_fixture = Fixture::new();
+    let warm = SqliteStore::open(warm_fixture.path()).unwrap();
+    let format = provision_profile_reply(&warm, profile, setup);
+    let expected_fuel = publish_profile_reply(&warm, mode);
+    let warm_head = warm.snapshot().unwrap().unwrap();
+    assert_batch(&warm, &warm_head, "resumed", &[expected]);
+
     let fixture = Fixture::new();
     let path = fixture.path();
     let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(provision_profile_reply(&store, profile, setup), format);
+    drop(store);
+    let report = child(&path, mode, None);
+    let measured = report
+        .lines()
+        .find_map(|line| line.strip_prefix("PROFILE_FUEL "))
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert_eq!(measured, expected_fuel);
+    let store = SqliteStore::open(&path).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(warm_head, head);
+    assert_eq!(
+        warm.batch(&warm_head, "resumed").unwrap(),
+        store.batch(&head, "resumed").unwrap()
+    );
+    assert_eq!(
+        persisted_points(&warm_fixture.path()),
+        persisted_points(&path)
+    );
+    assert_eq!(head.format_version, format);
+    assert_eq!(head.frontier, "3");
+    assert_batch(&store, &head, "resumed", &[expected]);
+    assert!(
+        recover_resolver(&store, &head, ORIGIN, NonZeroU128::new(1).unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
+fn provision_profile_reply(
+    store: &SqliteStore,
+    profile: ScriptProfile,
+    setup: &str,
+) -> &'static str {
+    use pigiron::store::BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT;
+    use pigiron::vm::create_boxed_scalars_compartment;
+
+    const CLEAR: &str = "globalThis.reply = undefined;";
     let mut group = store.begin(None).unwrap();
-    let profile = ScriptProfile::Bitwise;
     initialize_consumer_for_profile(&mut group, LINEAGE, profile).unwrap();
     assert_eq!(
         initialize_consumer(&mut group, LINEAGE).unwrap_err().kind,
         StoreErrorKind::UnsupportedFormat
     );
     assert!(create_exponentiation_compartment(&mut group, 1, &[]).is_err());
-    create_bitwise_compartment(
-        &mut group,
-        1,
-        &[Endowment {
-            name: "out".into(),
-            tag: TAG,
-        }],
-    )
-    .unwrap();
+    let globals = [Endowment {
+        name: "out".into(),
+        tag: TAG,
+    }];
+    let (format, schedule) = match profile {
+        ScriptProfile::Bitwise => {
+            create_bitwise_compartment(&mut group, 1, &globals).unwrap();
+            (
+                BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-22",
+            )
+        }
+        ScriptProfile::BoxedScalars => {
+            create_boxed_scalars_compartment(&mut group, 1, &globals).unwrap();
+            (
+                BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                "pigiron-script-work-23",
+            )
+        }
+        _ => panic!("unexpected fixture profile"),
+    };
 
     let old_artifact = compile_artifact_for_profile(CLEAR, PROFILE).unwrap();
     assert!(install_for_profile(&mut group, 1, &old_artifact, PROFILE).is_err());
-    for source in [SETUP, CLEAR] {
+    for source in [setup, CLEAR] {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, 1, &artifact, profile).unwrap();
         let DeliveryProgress::Quiescent { fuel } =
@@ -628,14 +716,14 @@ fn cold_bitwise_resolver_reply_resumes_the_profile_22_continuation() {
         else {
             panic!("Script did not quiesce");
         };
-        assert_eq!(fuel.schedule, "pigiron-script-work-22");
-        if source == SETUP {
+        assert_eq!(fuel.schedule, schedule);
+        if source == setup {
             assert!(retain_resolver(
                 &mut group,
                 ORIGIN,
                 &units("reply"),
                 PinEntropy::new([5; 16]),
-                "bitwise-pending"
+                "pending"
             )
             .unwrap()
             .is_some());
@@ -644,8 +732,8 @@ fn cold_bitwise_resolver_reply_resumes_the_profile_22_continuation() {
     assert!(matches!(
         group.commit(
             NextHead {
-                revision: "bitwise-pending".into(),
-                format_version: BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                revision: "pending".into(),
+                format_version: format.into(),
                 consumer: 1u128.to_be_bytes().to_vec(),
             },
             &[]
@@ -653,47 +741,35 @@ fn cold_bitwise_resolver_reply_resumes_the_profile_22_continuation() {
         Publication::Committed(_)
     ));
     let head = store.snapshot().unwrap().unwrap();
-    assert_eq!(store.batch(&head, "bitwise-pending").unwrap(), None);
+    assert_eq!(store.batch(&head, "pending").unwrap(), None);
     let mut wrong_head = head.clone();
     wrong_head.format_version = FORMAT.into();
-    assert!(matches!(open_consumer(&store, &wrong_head, LINEAGE),
+    assert!(matches!(open_consumer(store, &wrong_head, LINEAGE),
         Err(error) if error.kind == StoreErrorKind::UnsupportedFormat
     ));
-    drop(store);
-
-    child(&path, "bitwise", None);
-    let store = SqliteStore::open(&path).unwrap();
-    let head = store.snapshot().unwrap().unwrap();
-    assert_eq!(
-        head.format_version,
-        BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT
-    );
-    assert_eq!(head.frontier, "3");
-    assert_batch(&store, &head, "bitwise-reply", &[37]);
-    assert!(
-        recover_resolver(&store, &head, ORIGIN, NonZeroU128::new(1).unwrap())
-            .unwrap()
-            .is_none()
-    );
+    format
 }
 
-fn bitwise_reply_child(path: &Path) {
-    let store = SqliteStore::open(path).unwrap();
+fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
     let head = store.snapshot().unwrap().unwrap();
-    let token = recovered(&store, &head, 0);
-    let mut group = open_consumer(&store, &head, LINEAGE).unwrap();
+    let token = recovered(store, &head, 0);
+    let mut group = open_consumer(store, &head, LINEAGE).unwrap();
     let DeliveryProgress::Quiescent { fuel } =
         run_resolver_delivery(&mut group, ORIGIN, &token, REPLY, BUDGET).unwrap()
     else {
-        panic!("bitwise reply did not quiesce");
+        panic!("profile reply did not quiesce");
     };
-    assert_eq!(fuel.schedule, BITWISE_CONSUMER_INVOKE_SCHEDULE);
-    assert_eq!(fuel.schedule, "pigiron-script-work-22+consumer-invoke-1");
+    let schedule = match mode {
+        "bitwise" => BITWISE_CONSUMER_INVOKE_SCHEDULE,
+        "boxed" => "pigiron-script-work-23+consumer-invoke-1",
+        _ => panic!("unexpected fixture mode"),
+    };
+    assert_eq!(fuel.schedule, schedule);
     assert!(release_resolver(&mut group, ORIGIN, &token).unwrap());
     assert!(matches!(
         group.commit(
             NextHead {
-                revision: "bitwise-reply".into(),
+                revision: "resumed".into(),
                 format_version: head.format_version,
                 consumer: head.consumer,
             },
@@ -701,4 +777,5 @@ fn bitwise_reply_child(path: &Path) {
         ),
         Publication::Committed(_)
     ));
+    fuel.consumed
 }

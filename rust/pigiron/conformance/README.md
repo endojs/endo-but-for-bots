@@ -261,6 +261,117 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 23 boxed Boolean and Number
+
+| Native run | Attempted | Passed | Unimplemented | Harness error | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 380 | 18,110 | 19,874 | 1 |
+| `boxed-scalars-development` | 503 | 0 | 2 | 501 | 1 |
+
+The [boxed scalar registry](../spec/registries/boxed-scalars-test262.md) pins the shard's
+case IDs and describes its derivation.
+The full profile 23 report matches all 103,719 case rows in the integrated switch profile 22
+report and in a fresh profile 22 run using the profile 23 runner and executable.
+The comparison includes selections, metadata, outcomes and adapter replies.
+Every attempted shard row also matches its corresponding full row.
+The 501 shard harness errors occur after the original `assert.js` completes.
+The original `sta.js` throws TypeError while assigning an inherited frozen `toString`
+before any test body or prescribed include runs.
+The two remaining shard cases use unsupported BigInt syntax.
+The native release conformance gate remains unsatisfied.
+
+#### Boxed scalar body diagnostics
+
+Separate native diagnostics prepend the official strict directive to the original bodies and
+provide the pinned `assert.js`, prescribed includes and exact `Test262Error` constructor.
+They omit the original `sta.js` initialization and contribute zero official passes.
+All 116 bitwise companions reproduced their original profile 22 ReferenceError replies
+using the frozen profile 22 executable.
+All 116 completed normally on profile 23.
+Of the remaining bodies, 35 of 48 Boolean cases and 239 of 339 Number cases completed
+normally in the diagnostic.
+
+Of the 113 stopped diagnostics, 54 stop at `propertyHelper.js` initialization because it
+reads the absent `Function` global. Many of those bodies also expect mutable descriptors.
+Another 38 reach checks for deferred Number-owned methods, including
+`Number.parseFloat`, `Number.parseInt`, and the prototype's formatting methods
+`toExponential`, `toFixed`, `toLocaleString` and `toPrecision`.
+Six attempt strict deletion or assignment of a frozen scalar prototype method.
+The other diagnostics require `Date` (4), `Function` (4), `Reflect.construct` (2),
+global `isFinite` (2), BigInt syntax (2), or `String.fromCharCode` (1).
+The per-case ledger records the observed stop and its cause.
+
+Guest probes exercise aliased constructors, primitive and wrapper method dispatch, signed
+zero and brand checks, radix formatting, aliased predicates, and boxed Array callbacks.
+The radix probe verifies every letter digit in bases 11 through 36 without
+`String.fromCharCode`.
+The frozen assignment probes check both the inherited write failure and successful
+coercion through an explicitly defined own method.
+The inherited `Object.prototype.toLocaleString` remains callable with a Number wrapper.
+The Number-owned locale formatter remains deferred, along with the other deferred
+Number prototype methods and the two static parsers.
+Calls through aliases of absent methods reach runtime TypeError, while missing globals
+reach runtime ReferenceError. BigInt syntax retains its compile-time disposition.
+
+#### Frozen profile 23 native build
+
+The bundle at `/private/tmp/pigiron-boxed-native-final.v0A3Pg` contains the exact Rust and conformance
+inputs based on `780be47cc2dec6d791e5439c09a9a8c82920cdab`, the content manifest and
+read-only native executable, pinned corpus archive, official reports, body diagnostics,
+and the commands used for comparison and guest probes.
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The consumer delivery registry and SQLite integration fixture received evidence updates after
+the snapshot. The native runner and its compiled inputs match the frozen source.
+The corpus revision is `380d42b73e4b386bdd4364655ca130b03c3ba735` and the corpus tree
+SHA-256 is `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+The selector SHA-256, computed over runner and profile bytes, is
+`36c9d612daafa8729df485159e741a89932772528811462c1583e5fee2247a99`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `077ec08d06f2812035bfc0e8d5d13ab7e6f3fc18e7664a1407fd9f89afaa0ab5` |
+| `source.sha256` | `1a10daa43c12d1ff9e5e9e4cd384215b5cf4141ece533a71c42a5b13ef276f63` |
+| `corpus.tar.gz` | `4aa140c0bde224ee34c2239c177acbcb0cb62bc77007c1355bc46f877fea5508` |
+| `native` | `b7e688bf4299805a4b3e0a872ce5e65fe61f92cef06e4ac3aed17636579f0903` |
+| `full-native.json` | `e2cdc3e73afdc7d8c78c3060e6f99068ae17aeac8b01717e5e94f2dccad802a4` |
+| `shard-native.json` | `d186eae2529f95f50ee15253dd2172584d6686b25fbef3ebf9f3fa55c1d759e3` |
+| `profile22-native.json` | `168a0c8c340e5e25bb1879db0400847c206912f60c2b8251916973f691e5b5b8` |
+| `baseline/integrated-switch-full.json` | `fae427cc5832a0874b74a3f587c01b23b3479a868fe9718626afdb1d974c2e7d` |
+| `profile22-to-23.json` | `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570` |
+| `diagnostics.json` | `d7de0f417916b28e623fd2e6c22f82a36a6bcfd4b3c560b6e9ad26ebc7a45f6a` |
+| `diagnostic-stops.json` | `2475eaaa29711b91cab6ef415f669e6b97c6bd959835bf08ff7a7e97d3277378` |
+| `guest-probes.json` | `1bf1f3af7b1010768b1b598e8591aa9a0b3345972cc3cff6a75c37b70fb6880c` |
+
+With the repository's Node dependencies available, build from the extracted source and
+use the corpus from the bundle.
+
+```sh
+bundle=/private/tmp/pigiron-boxed-native-final.v0A3Pg
+corpus="$bundle/test262-380d42b73e4b386bdd4364655ca130b03c3ba735"
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile23-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 23 \
+  --shard boxed-scalars-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 23 \
+  --report "$run/full-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 22 \
+  --report "$run/profile22-native.json"
+```
+
+To replay the separate body diagnostics, comparison, and guest probes on the saved bundle,
+run the following with Python 3.
+
+```sh
+python3 "$bundle/compare.py" "$bundle"
+python3 "$bundle/diagnostics.py" "$bundle"
+python3 "$bundle/classify.py" "$bundle"
+python3 "$bundle/probes.py" "$bundle"
+```
+
 ### Strict switch early errors
 
 The native profile 22 adapter reports a second default clause and proved case-block

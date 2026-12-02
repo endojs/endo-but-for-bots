@@ -14,7 +14,8 @@ pub(crate) use compartment::is_guest_compartment;
 mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
-    run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
+    run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE,
+    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -285,6 +286,15 @@ pub fn create_bitwise_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::Bitwise)
+}
+
+/// Provision a compartment with boxed Number and Boolean.
+pub fn create_boxed_scalars_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::BoxedScalars)
 }
 
 /// Provision a compartment with durable guest Symbols.

@@ -208,6 +208,9 @@ pub fn initialize_consumer_for_profile(
     match profile {
         ScriptProfile::Exponentiation => group.enable_consumer_message_delivery_format()?,
         ScriptProfile::Bitwise => group.enable_bitwise_consumer_message_delivery_format()?,
+        ScriptProfile::BoxedScalars => {
+            group.enable_boxed_scalars_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

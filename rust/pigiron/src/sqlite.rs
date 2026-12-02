@@ -22,10 +22,11 @@ use crate::store::{
     selected_format, validate_artifact_key, ConsumerEnrollment, Store, StoreGroup,
     ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
     BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
-    COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
-    PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
+    CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
+    FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
 mod transfer;
@@ -366,6 +367,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | COALESCING_FORMAT
         | EXPONENTIATION_FORMAT
         | BITWISE_FORMAT
+        | BOXED_SCALARS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1167,6 +1169,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_boxed_scalars_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1174,6 +1183,9 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_bitwise_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BITWISE_FORMAT)
+    }
+    fn enable_boxed_scalars_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BOXED_SCALARS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

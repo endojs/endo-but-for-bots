@@ -52,6 +52,7 @@ const coldReadPrefix = {
   'guest-symbols': encoder.encode('script-symbol-meta/'),
   exponentiation: framePrefix,
   bitwise: framePrefix,
+  'boxed-scalars': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -614,6 +615,7 @@ try {
                 'coalescing',
                 'exponentiation',
                 'bitwise',
+                'boxed-scalars',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -751,6 +753,7 @@ try {
           'coalescing',
           'exponentiation',
           'bitwise',
+          'boxed-scalars',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -794,6 +797,7 @@ try {
           'coalescing',
           'exponentiation',
           'bitwise',
+          'boxed-scalars',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1098,7 +1102,12 @@ try {
         const prefix =
           profile === 'patterns'
             ? patternPrefix
-            : ['coalescing', 'exponentiation', 'bitwise'].includes(profile)
+            : [
+                  'coalescing',
+                  'exponentiation',
+                  'bitwise',
+                  'boxed-scalars',
+                ].includes(profile)
               ? framePrefix
               : pendingPrefix;
         const pending = before.points.filter(
@@ -1112,6 +1121,7 @@ try {
           coalescing: 4,
           exponentiation: 6,
           bitwise: 6,
+          'boxed-scalars': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1148,6 +1158,7 @@ try {
             'coalescing',
             'exponentiation',
             'bitwise',
+            'boxed-scalars',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

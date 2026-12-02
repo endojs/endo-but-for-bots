@@ -485,7 +485,24 @@ const fileHash = async path => {
 };
 
 const main = async () => {
-  const scriptProfiles = ['8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22'];
+  const scriptProfiles = [
+    '8',
+    '9',
+    '10',
+    '11',
+    '12',
+    '13',
+    '14',
+    '15',
+    '16',
+    '17',
+    '18',
+    '19',
+    '20',
+    '21',
+    '22',
+    '23',
+  ];
   const { values } = parseArgs({
     options: {
       corpus: { type: 'string' },
@@ -507,10 +524,7 @@ const main = async () => {
     );
   }
   const scriptProfile = values['script-profile'];
-  if (
-    scriptProfile !== undefined &&
-    !scriptProfiles.includes(scriptProfile)
-  )
+  if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   const timeout = Number(values.timeout);
   if (!Number.isInteger(timeout) || timeout <= 0)

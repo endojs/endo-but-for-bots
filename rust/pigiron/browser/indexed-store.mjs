@@ -63,7 +63,9 @@ const frontier = value =>
 
 /** @param {string} value */
 const isConsumerFormat = value =>
-  value === '21+consumer-invoke-1' || value === '22+consumer-invoke-1';
+  value === '21+consumer-invoke-1' ||
+  value === '22+consumer-invoke-1' ||
+  value === '23+consumer-invoke-1';
 const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
 
 /** @param {string} value */
@@ -94,6 +96,7 @@ const supported = value =>
   value === '20' ||
   value === '21' ||
   value === '22' ||
+  value === '23' ||
   isConsumerFormat(value);
 
 /** @param {unknown} value @returns {value is Head} */

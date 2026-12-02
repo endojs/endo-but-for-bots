@@ -2,6 +2,7 @@
 
 mod array_iterator;
 pub(crate) mod bound_function;
+mod boxed_scalar;
 mod bytes;
 mod compartment;
 pub(crate) mod continuation;
@@ -28,6 +29,9 @@ mod test_trace;
 mod value;
 
 pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
+#[cfg(feature = "browser-cli")]
+pub(crate) use boxed_scalar::validate_transfer_point as validate_boxed_scalar_transfer_point;
+pub(crate) use boxed_scalar::BoxedScalarData;
 pub use bytes::Uint8View;
 pub(crate) use compartment::{compartment_key, GuestCompartment};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
@@ -47,6 +51,8 @@ use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind,
 pub enum ObjectKind {
     Ordinary,
     SymbolWrapper,
+    BooleanWrapper,
+    NumberWrapper,
     Map,
     Array,
     Function,
@@ -66,6 +72,7 @@ pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
 enum Object {
     Ordinary,
     SymbolWrapper,
+    BoxedScalar(BoxedScalarData),
     Map { size: u64, next_ordinal: u64 },
     IndexedMap(indexed_map::MapMetadata),
     Array(u32),
@@ -89,6 +96,8 @@ impl Object {
         match self {
             Self::Ordinary => ObjectKind::Ordinary,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
+            Self::BoxedScalar(BoxedScalarData::Boolean(_)) => ObjectKind::BooleanWrapper,
+            Self::BoxedScalar(BoxedScalarData::Number(_)) => ObjectKind::NumberWrapper,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
             Self::Array(_) => ObjectKind::Array,
             Self::Function
@@ -111,6 +120,7 @@ impl Object {
         match self {
             Self::Ordinary => vec![1],
             Self::SymbolWrapper => vec![symbol::WRAPPER_TAG],
+            Self::BoxedScalar(data) => data.encode(),
             Self::Map { size, next_ordinal } => {
                 let mut record = vec![2];
                 record.extend(size.to_be_bytes());
@@ -146,6 +156,9 @@ impl Object {
         match record {
             [1] => Ok(Self::Ordinary),
             [symbol::WRAPPER_TAG] => Ok(Self::SymbolWrapper),
+            [boxed_scalar::BOOLEAN_TAG | boxed_scalar::NUMBER_TAG, ..] => {
+                BoxedScalarData::decode(record).map(Self::BoxedScalar)
+            }
             [2, rest @ ..] if indexed_maps => {
                 indexed_map::MapMetadata::decode(rest).map(Self::IndexedMap)
             }
@@ -210,6 +223,9 @@ fn transfer_object(
     }
     if matches!(object, Object::SymbolWrapper) && !profile.has_guest_symbols() {
         return Err(corrupt("Symbol wrapper requires checkpoint format 19"));
+    }
+    if matches!(object, Object::BoxedScalar(_)) {
+        boxed_scalar::check_profile(profile)?;
     }
     Ok(object)
 }
@@ -288,6 +304,8 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         let object = match kind {
             ObjectKind::Ordinary => Object::Ordinary,
             ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
+            ObjectKind::BooleanWrapper => return Err(corrupt("missing BooleanData")),
+            ObjectKind::NumberWrapper => return Err(corrupt("missing NumberData")),
             ObjectKind::Map if self.is_indexed_map_format() => {
                 Object::IndexedMap(indexed_map::MapMetadata::default())
             }
@@ -525,6 +543,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         }
         if matches!(object, Object::SymbolWrapper) && !self.script_profile().has_guest_symbols() {
             return Err(corrupt("Symbol wrapper requires checkpoint format 19"));
+        }
+        if matches!(object, Object::BoxedScalar(_)) {
+            boxed_scalar::check_profile(self.script_profile())?;
         }
         Ok(object)
     }

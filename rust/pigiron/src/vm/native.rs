@@ -1,7 +1,7 @@
 use pigiron_intrinsic_manifest as manifest;
 
 use crate::{
-    heap::{ErrorKind, Native, ObjectId, ObjectKind, Value},
+    heap::{BoxedScalarData, ErrorKind, Native, ObjectId, ObjectKind, Value},
     store::{Output, StoreGroup},
 };
 
@@ -55,7 +55,7 @@ pub(super) fn argument(args: &[Value], index: usize) -> &Value {
     args.get(index).unwrap_or(&Value::Undefined)
 }
 
-fn integer_or_infinity(number: f64) -> f64 {
+pub(super) fn integer_or_infinity(number: f64) -> f64 {
     if number.is_nan() {
         0.0
     } else {
@@ -88,6 +88,8 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         ObjectKind::Array
         | ObjectKind::Map
         | ObjectKind::String
+        | ObjectKind::BooleanWrapper
+        | ObjectKind::NumberWrapper
         | ObjectKind::SymbolWrapper
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
@@ -583,6 +585,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.call_manifest(id, receiver, args)
             }
             Native::ObjectToString => self.object_to_string(receiver),
+            Native::ObjectValueOf if self.profile.has_boxed_scalars() => {
+                self.box_iteration_receiver(receiver)
+            }
             Native::ObjectValueOf => match receiver {
                 Value::Object(_) | Value::Native(_) => Ok(receiver.clone()),
                 Value::String(units) if self.profile.has_bindings() => self.box_string(units),
@@ -674,6 +679,13 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn object_to_string(&mut self, receiver: &Value) -> VmResult<Value> {
+        if self.profile.has_boxed_scalars() && !matches!(receiver, Value::Null | Value::Undefined) {
+            let object = self.box_iteration_receiver(receiver)?;
+            let default = self.object_default_tag(&object)?;
+            return Ok(self
+                .object_custom_tag(&object)?
+                .unwrap_or_else(|| Value::from(default)));
+        }
         if self.profile.has_guest_symbols()
             && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
         {
@@ -681,20 +693,37 @@ impl<G: StoreGroup> Vm<'_, G> {
             return self.object_to_string(&boxed);
         }
         if self.profile.has_bindings() && matches!(receiver, Value::Object(_) | Value::Native(_)) {
-            let key = self.well_known_key("toStringTag")?;
-            if let Value::String(tag) = self.get_binding_property(receiver, &key, false)? {
-                let length = tag.len() + "[object ]".len();
-                if length > super::MAX_STRING_UNITS {
-                    return Err(Stop::Resource("string-code-units"));
-                }
-                self.charge_units(length)?;
-                let mut string = key_units("[object ");
-                string.extend(tag);
-                string.push(u16::from(b']'));
-                return Ok(Value::String(string));
+            if let Some(value) = self.object_custom_tag(receiver)? {
+                return Ok(value);
             }
         }
-        let text = match receiver {
+        self.object_default_tag(receiver).map(Value::from)
+    }
+
+    fn object_custom_tag(&mut self, receiver: &Value) -> VmResult<Option<Value>> {
+        let key = self.well_known_key("toStringTag")?;
+        if let Value::String(tag) = self.get_binding_property(receiver, &key, false)? {
+            let length = tag.len() + "[object ]".len();
+            if length > super::MAX_STRING_UNITS {
+                return Err(Stop::Resource("string-code-units"));
+            }
+            self.charge_units(length)?;
+            let mut string = key_units("[object ");
+            string.extend(tag);
+            string.push(u16::from(b']'));
+            return Ok(Some(Value::String(string)));
+        }
+        Ok(None)
+    }
+
+    fn object_default_tag(&mut self, receiver: &Value) -> VmResult<&'static str> {
+        if let Some(data) = self.intrinsic_scalar_data(receiver) {
+            return Ok(match data {
+                BoxedScalarData::Boolean(_) => "[object Boolean]",
+                BoxedScalarData::Number(_) => "[object Number]",
+            });
+        }
+        Ok(match receiver {
             Value::Undefined => "[object Undefined]",
             Value::Null => "[object Null]",
             Value::Bool(_) => "[object Boolean]",
@@ -724,6 +753,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",
                 ObjectKind::String => "[object String]",
+                ObjectKind::BooleanWrapper => "[object Boolean]",
+                ObjectKind::NumberWrapper => "[object Number]",
                 ObjectKind::ArrayBuffer => "[object ArrayBuffer]",
                 ObjectKind::Array if self.profile.has_bindings() => "[object Array]",
                 ObjectKind::Uint8Array if self.profile.has_bindings() => "[object Uint8Array]",
@@ -732,8 +763,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Err(Stop::UNSUPPORTED);
                 }
             },
-        };
-        Ok(Value::from(text))
+        })
     }
 
     pub(super) fn is_constructor(&mut self, constructor: &Value) -> VmResult<bool> {
@@ -831,7 +861,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     let id = native.manifest_id().expect("manifest intrinsic");
                     return self.with_call_depth(|vm| {
                         vm.charge(1)?;
-                        vm.construct_manifest(id, args)
+                        vm.construct_manifest(id, new_target, args)
                     });
                 }
                 _ => {}

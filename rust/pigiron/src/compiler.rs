@@ -39,6 +39,7 @@ pub enum ScriptProfile {
     Coalescing = 20,
     Exponentiation = 21,
     Bitwise = 22,
+    BoxedScalars = 23,
 }
 
 impl ScriptProfile {
@@ -131,8 +132,14 @@ impl ScriptProfile {
         self.includes(Self::Bitwise)
     }
 
+    pub const fn has_boxed_scalars(self) -> bool {
+        self.includes(Self::BoxedScalars)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_exponentiation() {
+        if self.has_boxed_scalars() {
+            crate::realm_manifest::RealmManifest::V10
+        } else if self.has_exponentiation() {
             crate::realm_manifest::RealmManifest::V9
         } else if self.has_array_methods() {
             crate::realm_manifest::RealmManifest::V8
@@ -177,6 +184,7 @@ impl ScriptProfile {
             Self::Coalescing => "pigiron-script-work-20",
             Self::Exponentiation => "pigiron-script-work-21",
             Self::Bitwise => "pigiron-script-work-22",
+            Self::BoxedScalars => "pigiron-script-work-23",
         }
     }
 }

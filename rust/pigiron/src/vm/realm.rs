@@ -8,6 +8,7 @@ mod integrity;
 mod library;
 mod map_iterators;
 mod reflection_keys;
+mod scalar_objects;
 mod string_objects;
 
 use std::borrow::Cow;
@@ -146,8 +147,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::String(units) => self.box_string(units),
             Value::DynamicSymbol(_) => self.box_symbol(value),
             Value::Symbol(_) if self.profile.has_guest_symbols() => self.box_symbol(value),
+            Value::Number(_) | Value::Bool(_) if self.profile.has_boxed_scalars() => {
+                self.box_scalar(value)
+            }
             Value::Number(_) | Value::Bool(_) | Value::Symbol(_) => {
-                // Number and Boolean have no specialized prototype in this manifest.
                 self.charge(1)?;
                 let wrapper = self.heap.allocate(ObjectKind::Ordinary)?;
                 if matches!(value, Value::Symbol(_)) {
@@ -200,6 +203,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::MapIterator => self.realm_intrinsic("MapIteratorPrototype"),
             ObjectKind::StringIterator => self.realm_intrinsic("StringIteratorPrototype"),
             ObjectKind::String => self.realm_intrinsic("String.prototype"),
+            ObjectKind::BooleanWrapper => self.realm_intrinsic("Boolean.prototype"),
+            ObjectKind::NumberWrapper => self.realm_intrinsic("Number.prototype"),
             ObjectKind::SymbolWrapper => self.realm_intrinsic("Symbol.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
@@ -446,6 +451,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                     // GetV invokes any inherited getter with the original primitive receiver.
                     let prototype = self.realm_intrinsic(match primitive {
                         Value::String(_) => "String.prototype",
+                        Value::Number(_) if self.profile.has_boxed_scalars() => "Number.prototype",
+                        Value::Bool(_) if self.profile.has_boxed_scalars() => "Boolean.prototype",
                         Value::Symbol(_) | Value::DynamicSymbol(_) => "Symbol.prototype",
                         _ => "Object.prototype",
                     });

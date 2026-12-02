@@ -420,6 +420,18 @@ Settlement exhausted at 761 credits and finished with 762 in MemoryStore, reopen
 and browser IndexedDB. The [native Test262 results](conformance/README.md) retain the
 dispositions of all selected variants and report the unchanged harness failures.
 
+The [boxed scalar profile](spec/registries/script-boxed-scalars.md) adds the frozen
+Number and Boolean constructors, ordinary wrappers, four Number predicates and
+Number formatting in radices 2 through 36.
+The [native guest tests](tests/boxed_scalars.rs) check observable conversion order,
+receiver brands, ordinary overrides, preserved signed zero and exact fuel replay.
+The [SQLite continuation fixture](tests/consumer_sqlite.rs) carries a null-prototype
+Number wrapper, its bound method, a hardened Boolean and a Map key across an await.
+An external reply after a fresh process starts produces the same fuel, output identities
+and stored records as the run that keeps its SQLite store open.
+The [native qualification](conformance/README.md) records the unchanged official
+results and separately reports all 116 previously blocked bitwise test bodies.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

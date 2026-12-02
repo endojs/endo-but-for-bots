@@ -121,6 +121,7 @@ function checkNativeForInTransferFailures(image) {
 }
 
 const expectedOutputs = {
+  'boxed-scalars': [[22], [8, 23], [24]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -202,10 +203,12 @@ const profiles = [
   'coalescing',
   'exponentiation',
   'bitwise',
+  'boxed-scalars',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
   ['consumer-invoke-bitwise', 'bitwise'],
+  ['consumer-invoke-boxed-scalars', 'boxed-scalars'],
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -252,6 +255,7 @@ const fixtures = new Map(
         'coalescing',
         'exponentiation',
         'bitwise',
+        'boxed-scalars',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -399,6 +403,7 @@ try {
             'coalescing',
             'exponentiation',
             'bitwise',
+            'boxed-scalars',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {

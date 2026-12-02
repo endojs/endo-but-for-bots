@@ -356,6 +356,7 @@ impl LogicalCheckpoint {
                 crate::heap::ObjectId::read(&key.key[1..])?;
             }
             validate_string_iterator_transfer_point(&key, &record, profile)?;
+            crate::heap::validate_boxed_scalar_transfer_point(&key, &record, profile)?;
             if points.insert(key, record).is_some() {
                 return Err(corrupt("duplicate transfer point"));
             }
@@ -565,6 +566,44 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn boxed_scalar_transfer_requires_profile_23_and_canonical_payloads() {
+        use crate::store::{BITWISE_FORMAT, BOXED_SCALARS_FORMAT};
+
+        let metadata_key = json!([1, [1, 0, 0, 0, 0, 0, 0, 0, 1]]);
+        for valid in [
+            json!([0x12, 0]),
+            json!([0x13, 0x80, 0, 0, 0, 0, 0, 0, 0]),
+            json!([0x13, 0x7f, 0xf8, 0, 0, 0, 0, 0, 0]),
+        ] {
+            let points = json!([[metadata_key, valid]]);
+            let accepted = image(BOXED_SCALARS_FORMAT, points.clone());
+            assert_eq!(
+                LogicalCheckpoint::from_json(&accepted, "test")
+                    .unwrap()
+                    .to_json(),
+                accepted
+            );
+            let relabeled = image(BITWISE_FORMAT, points);
+            assert!(matches!(
+                LogicalCheckpoint::from_json(&relabeled, "test"),
+                Err(error) if error.kind == StoreErrorKind::Corrupt
+            ));
+        }
+        for invalid in [
+            json!([0x12, 2]),
+            json!([0x12]),
+            json!([0x13, 0, 0, 0, 0, 0, 0, 0]),
+            json!([0x13, 0x7f, 0xf8, 0, 0, 0, 0, 0, 1]),
+        ] {
+            let points = json!([[metadata_key, invalid]]);
+            assert!(matches!(
+                LogicalCheckpoint::from_json(&image(BOXED_SCALARS_FORMAT, points), "test"),
+                Err(error) if error.kind == StoreErrorKind::Corrupt
+            ));
         }
     }
 

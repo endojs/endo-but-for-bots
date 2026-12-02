@@ -72,7 +72,23 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Function.prototype[@@hasInstance]" => {
                 Ok(Value::Bool(self.ordinary_has_instance(receiver, input)?))
             }
-            "Object" | "Array" => self.construct_manifest(id, args),
+            "Object" | "Array" => self.construct_manifest(id, &manifest_object(id), args),
+            "Boolean" | "Number" => self.scalar_constructor_value(id, args),
+            "Boolean.prototype.valueOf" | "Boolean.prototype.toString" => {
+                let boolean = self.this_boolean_value(receiver)?;
+                if id.name() == "Boolean.prototype.valueOf" {
+                    Ok(Value::Bool(boolean))
+                } else {
+                    let text = if boolean { "true" } else { "false" };
+                    self.charge_units(text.len())?;
+                    Ok(Value::from(text))
+                }
+            }
+            "Number.prototype.valueOf" => self.this_number_value(receiver).map(Value::Number),
+            "Number.prototype.toString" => self.number_to_string(receiver, input),
+            "Number.isFinite" | "Number.isInteger" | "Number.isNaN" | "Number.isSafeInteger" => {
+                self.number_predicate(id, input)
+            }
             "Array.isArray" if self.profile.has_array_methods() => self.array_is_array(input),
             "Array.prototype.forEach" if self.profile.has_array_methods() => {
                 self.array_for_each(receiver, args)
@@ -165,6 +181,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 if matches!(input, Value::String(_)) {
                     return Ok(self.realm_intrinsic("String.prototype"));
+                }
+                if self.profile.has_boxed_scalars() {
+                    match input {
+                        Value::Number(_) => return Ok(self.realm_intrinsic("Number.prototype")),
+                        Value::Bool(_) => return Ok(self.realm_intrinsic("Boolean.prototype")),
+                        _ => {}
+                    }
                 }
                 if !is_object(input) {
                     return Err(Stop::TYPE_ERROR);
@@ -270,7 +293,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                let boxed = self.box_symbol_primitive(receiver)?;
+                let boxed = if self.profile.has_boxed_scalars() {
+                    Some(self.box_iteration_receiver(receiver)?)
+                } else {
+                    self.box_symbol_primitive(receiver)?
+                };
                 Ok(Value::Bool(self.prototype_chain_contains(
                     input,
                     boxed.as_ref().unwrap_or(receiver),
@@ -333,7 +360,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    pub(in crate::vm) fn construct_manifest(&mut self, id: Id, args: &[Value]) -> VmResult<Value> {
+    pub(in crate::vm) fn construct_manifest(
+        &mut self,
+        id: Id,
+        new_target: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
         match self.manifest_descriptor(id)?.construct {
             manifest::Dispatch::Absent | manifest::Dispatch::ThrowTypeError => {
                 return Err(Stop::TYPE_ERROR)
@@ -341,7 +373,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             manifest::Dispatch::Native => {}
         }
         match id.name() {
+            "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
             "Object" => match argument(args, 0) {
+                value @ (Value::Number(_) | Value::Bool(_)) if self.profile.has_boxed_scalars() => {
+                    self.box_scalar(value)
+                }
                 value if is_object(value) => Ok(value.clone()),
                 Value::String(units) => self.box_string(units),
                 value @ (Value::Symbol(_) | Value::DynamicSymbol(_))
@@ -389,7 +425,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn array_map(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
-        let boxed = self.box_symbol_primitive(receiver)?;
+        let boxed = if self.profile.has_boxed_scalars() {
+            Some(self.box_iteration_receiver(receiver)?)
+        } else {
+            self.box_symbol_primitive(receiver)?
+        };
         let receiver = boxed.as_ref().unwrap_or(receiver);
         let length = self.array_like_length(receiver)?;
         let mapper = argument(args, 0);
@@ -416,7 +456,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn array_join(&mut self, receiver: &Value, separator: &Value) -> VmResult<Value> {
-        let boxed = self.box_symbol_primitive(receiver)?;
+        let boxed = if self.profile.has_boxed_scalars() {
+            Some(self.box_iteration_receiver(receiver)?)
+        } else {
+            self.box_symbol_primitive(receiver)?
+        };
         let receiver = boxed.as_ref().unwrap_or(receiver);
         let length = self.array_like_length(receiver)?;
         let separator = if matches!(separator, Value::Undefined) {

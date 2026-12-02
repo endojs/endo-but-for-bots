@@ -22,6 +22,9 @@ use super::{
 pub const CONSUMER_INVOKE_SCHEDULE: &str = crate::store::CONSUMER_INVOKE_SCHEDULE;
 pub const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str = crate::store::BITWISE_CONSUMER_INVOKE_SCHEDULE;
 
+pub const BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE;
+
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scalar<'a> {
