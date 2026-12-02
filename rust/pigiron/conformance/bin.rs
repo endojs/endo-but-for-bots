@@ -12,8 +12,8 @@ use pigiron::{
     syntax::{classify_script, ParseStatus},
     vm::{
         compartment_global, create_array_methods_compartment, create_binding_pattern_compartment,
-        create_bound_functions_compartment, create_exact_math_compartment,
-        create_for_in_compartment, create_guest_symbols_compartment,
+        create_bound_functions_compartment, create_coalescing_compartment,
+        create_exact_math_compartment, create_for_in_compartment, create_guest_symbols_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
         create_promise_methods_compartment, create_reflection_keys_compartment,
         create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
@@ -37,6 +37,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
         ProgramError::Compile(
             CompileError::ArrowSyntax
             | CompileError::BindingSyntax
+            | CompileError::CoalescingSyntax
             | CompileError::ForInSyntax { .. }
             | CompileError::ObjectMethodSyntax
             | CompileError::DuplicateProtoSetter { .. },
@@ -207,6 +208,7 @@ fn create_compartment(
         ScriptProfile::IterableSpread => create_spread_compartment(group, compartment, &[]),
         ScriptProfile::ArrayMethods => create_array_methods_compartment(group, compartment, &[]),
         ScriptProfile::GuestSymbols => create_guest_symbols_compartment(group, compartment, &[]),
+        ScriptProfile::Coalescing => create_coalescing_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
         ScriptProfile::ObjectRestSpread => {
@@ -239,6 +241,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(14) => ScriptProfile::IterableSpread,
         Some(value) if value.as_u64() == Some(18) => ScriptProfile::ArrayMethods,
         Some(value) if value.as_u64() == Some(19) => ScriptProfile::GuestSymbols,
+        Some(value) if value.as_u64() == Some(20) => ScriptProfile::Coalescing,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
         Some(value) if value.as_u64() == Some(15) => ScriptProfile::ObjectRestSpread,
@@ -583,6 +586,59 @@ mod tests {
             run(&json!({"harness":[],"source":"async(x, x);","negativePhase":"parse"})),
             Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0}))
         );
+    }
+
+    #[test]
+    fn coalescing_reports_only_proved_errors_before_running_the_harness() {
+        let parse = |profile, source| {
+            run(&json!({
+                "scriptProfile":profile, "source":source,
+                "harness":["mustNotExecute()"], "negativePhase":"parse",
+            }))
+        };
+        let syntax = Err(json!({
+            "status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0
+        }));
+        for source in [
+            "a ?? b && c",
+            "a ?? b || c",
+            "a && b ?? c",
+            "a || b ?? c",
+            "x ?? y = 1",
+            "(1 ?? 2) = 1",
+            "(a ?? b)++",
+            "--(a ?? b)",
+            "function f() { return a ?? async x => x; }",
+        ] {
+            assert_eq!(parse(20, source), syntax, "{source}");
+        }
+        for source in [
+            "a ?? (b && c)",
+            "(a || b) ?? c",
+            "(a ?? b).x = 1",
+            "a ?? b++",
+            "a ?? (async x => x)",
+            "a ?? async\nx => x",
+        ] {
+            assert_eq!(
+                parse(20, source),
+                Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0})),
+                "{source}"
+            );
+        }
+        for (profile, source) in [
+            (19, "a ?? b && c"),
+            (20, "a ?? b | c"),
+            (20, "a ?? b?.c"),
+            (20, "a ??= b"),
+            (20, "a ?? /validButUnsupported/"),
+        ] {
+            assert_eq!(
+                parse(profile, source),
+                Err(json!({"status":"unimplemented"})),
+                "{source}"
+            );
+        }
     }
 
     #[test]

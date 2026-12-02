@@ -244,6 +244,15 @@ pub fn create_spread_compartment(
     )
 }
 
+/// Provision a compartment with strict nullish coalescing.
+pub fn create_coalescing_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Coalescing)
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,
@@ -1248,6 +1257,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Op::Jump(target) => {
                 *pc = *target as usize;
+                return Ok(Instruction::Next);
+            }
+            Op::JumpIfNotNullish(target) => {
+                let value = self
+                    .frame
+                    .operands
+                    .last()
+                    .ok_or_else(|| invalid_code("operand underflow"))?;
+                if !matches!(value, Value::Undefined | Value::Null) {
+                    *pc = *target as usize;
+                }
                 return Ok(Instruction::Next);
             }
             Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {

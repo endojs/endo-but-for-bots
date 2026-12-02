@@ -188,6 +188,7 @@ pub(super) fn encode_code(
             SuperGet(_) => 0x65,
             SuperFinish(_) => 0x66,
             SuperHeadBegin => 0x67,
+            JumpIfNotNullish(_) => 0x68,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -280,6 +281,7 @@ pub(super) fn encode_code(
             Jump(target)
             | JumpIfTrue(target)
             | JumpIfFalse(target)
+            | JumpIfNotNullish(target)
             | ForInAcquire(target)
             | ForOfAcquire(target)
             | PatternAcquire(target)
@@ -565,7 +567,8 @@ pub(super) fn decode_code(
             0x65 if profile.has_object_methods() => Op::SuperGet(read_mode(&mut r, 2)?),
             0x66 if profile.has_object_methods() => Op::SuperFinish(read_mode(&mut r, 4)?),
             0x67 if profile.has_object_methods() => Op::SuperHeadBegin,
-            0x32..=0x67 => return Err(WireError::Incompatible),
+            0x68 if profile.has_coalescing() => Op::JumpIfNotNullish(r.u32()?),
+            0x32..=0x68 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -574,6 +577,7 @@ pub(super) fn decode_code(
         if let Op::Jump(target)
         | Op::JumpIfFalse(target)
         | Op::JumpIfTrue(target)
+        | Op::JumpIfNotNullish(target)
         | Op::ForInAcquire(target)
         | Op::ForOfAcquire(target)
         | Op::PatternAcquire(target)

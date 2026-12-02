@@ -72,7 +72,11 @@ pub(super) fn derive(
         if falls_through(op) {
             edge(pc + 1);
         }
-        if let Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target) = op {
+        if let Op::Jump(target)
+        | Op::JumpIfFalse(target)
+        | Op::JumpIfTrue(target)
+        | Op::JumpIfNotNullish(target) = op
+        {
             edge(*target as usize);
         }
     }

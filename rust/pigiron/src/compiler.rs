@@ -36,6 +36,7 @@ pub enum ScriptProfile {
     ExactMath = 17,
     ArrayMethods = 18,
     GuestSymbols = 19,
+    Coalescing = 20,
 }
 
 impl ScriptProfile {
@@ -116,6 +117,10 @@ impl ScriptProfile {
         self.includes(Self::GuestSymbols)
     }
 
+    pub const fn has_coalescing(self) -> bool {
+        self.includes(Self::Coalescing)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_array_methods() {
             crate::realm_manifest::RealmManifest::V8
@@ -157,6 +162,7 @@ impl ScriptProfile {
             Self::ExactMath => "pigiron-script-work-17",
             Self::ArrayMethods => "pigiron-script-work-18",
             Self::GuestSymbols => "pigiron-script-work-19",
+            Self::Coalescing => "pigiron-script-work-20",
         }
     }
 }
@@ -166,6 +172,8 @@ pub enum CompileError {
     Syntax,
     /// A syntax error proved by the recognized arrow production.
     ArrowSyntax,
+    /// A parse error proved by the recognized coalescing production.
+    CoalescingSyntax,
     /// A syntax error proved by the recognized binding or formal grammar.
     BindingSyntax,
     /// A strict early error in a recognized production and its half-open source byte span.
@@ -300,6 +308,7 @@ pub enum Op {
     Jump(u32),
     JumpIfFalse(u32),
     JumpIfTrue(u32),
+    JumpIfNotNullish(u32),
     Call(u32),
     Construct(u32),
     PushCompletion,

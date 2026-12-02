@@ -282,7 +282,11 @@ impl<'a> Structure<'a> {
                     return Err(WireError::ControlFlow);
                 }
             }
-            if let Jump(target) | JumpIfFalse(target) | JumpIfTrue(target) = op {
+            if let Jump(target)
+            | JumpIfFalse(target)
+            | JumpIfTrue(target)
+            | JumpIfNotNullish(target) = op
+            {
                 let to = *target as usize;
                 if to == 0
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
@@ -1107,6 +1111,8 @@ pub(super) fn verify(
                 formal_bind = true;
             }
         }
+        // For JumpIfNotNullish, the temporary decrease checks that the tested
+        // Value is above every protected floor; both edges retain the operand.
         if !matches!(op, Dup | Dup2) {
             layout.operands -= take;
         }
@@ -1466,7 +1472,9 @@ pub(super) fn verify(
         if falls_through(op) {
             flow.edge(pc + 1, layout, tail)?;
         }
-        if let Jump(target) | JumpIfFalse(target) | JumpIfTrue(target) = op {
+        if let Jump(target) | JumpIfFalse(target) | JumpIfTrue(target) | JumpIfNotNullish(target) =
+            op
+        {
             flow.edge(*target as usize, layout, tail)?;
         }
     }

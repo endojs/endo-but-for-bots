@@ -9,7 +9,8 @@ use super::{
     lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding, BindingMode,
     CompileError::{
-        self, ArrowSyntax, BindingSyntax, ObjectMethodSyntax, SourceLimit, Syntax, Unsupported,
+        self, ArrowSyntax, BindingSyntax, CoalescingSyntax, ObjectMethodSyntax, SourceLimit,
+        Syntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
@@ -27,6 +28,7 @@ const BREAK_TARGET: u32 = u32::MAX;
 struct Expr {
     form: Form,
     depth: usize,
+    grouped: bool,
 }
 
 enum Form {
@@ -44,6 +46,7 @@ enum Form {
     Await(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Logical(bool, Box<Expr>, Box<Expr>),
+    Coalesce(Box<Expr>, Box<Expr>),
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign(Option<Binary>, Box<Expr>, Box<Expr>),
     Sequence(Box<Expr>, Box<Expr>),
@@ -106,6 +109,7 @@ impl Expr {
         Ok(Self {
             form,
             depth: child_depth + 1,
+            grouped: false,
         })
     }
 
@@ -127,6 +131,7 @@ enum IterationTarget {
 enum Infix {
     Binary(Binary),
     Logical(bool),
+    Coalesce,
     Assign(Option<Binary>),
     Sequence,
 }
@@ -569,6 +574,7 @@ impl Parser {
             if let Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
+            | Op::JumpIfNotNullish(target)
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)
@@ -1081,6 +1087,7 @@ impl Parser {
                             }
                             Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
+                            Form::Coalesce(..) if !for_in => return Err(CoalescingSyntax),
                             _ if for_in => {
                                 return Err(self.for_in_error(
                                     ForInError::InvalidAssignmentTarget,
@@ -2029,6 +2036,7 @@ impl Parser {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
             Form::Member(_, _) | Form::SuperMember(_) => (),
+            Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ => return Err(Syntax),
         }
         let depth = target.depth;
@@ -2267,6 +2275,9 @@ impl Parser {
                     return Err(Syntax);
                 }
                 if minimum <= 2 && self.unsupported_infix() {
+                    if matches!(left.form, Form::Coalesce(..)) && self.unsupported_assignment() {
+                        return Err(CoalescingSyntax);
+                    }
                     return Err(Unsupported);
                 }
                 return Ok(left);
@@ -2274,16 +2285,37 @@ impl Parser {
             if precedence < minimum {
                 return Ok(left);
             }
+            if !left.grouped
+                && matches!(
+                    (&operator, &left.form),
+                    (Infix::Coalesce, Form::Logical(..)) | (Infix::Logical(_), Form::Coalesce(..))
+                )
+            {
+                return Err(CoalescingSyntax);
+            }
             self.next();
             let right_associative = matches!(operator, Infix::Assign(_));
             if right_associative {
                 match &left.form {
                     Form::Name(name) if !matches!(name.as_str(), "eval" | "arguments") => (),
                     Form::Member(_, _) | Form::SuperMember(_) => (),
+                    Form::Coalesce(..) => return Err(CoalescingSyntax),
                     _ => return Err(Syntax),
                 }
             }
-            let right = self.expression(precedence + u8::from(!right_associative))?;
+            // Coalescing binds at the short-circuit level, but its right
+            // operand begins at the bitwise-OR level (currently equality).
+            let right_minimum = if matches!(operator, Infix::Coalesce) {
+                match self.arrow_head() {
+                    Ok(None) => (),
+                    Ok(Some(_)) | Err(Syntax) => return Err(CoalescingSyntax),
+                    Err(error) => return Err(error),
+                }
+                6
+            } else {
+                precedence + u8::from(!right_associative)
+            };
+            let right = self.expression(right_minimum)?;
             if let (Infix::Assign(None), Form::Name(name)) = (&operator, &left.form) {
                 self.infer_function_name(&right, name.encode_utf16());
             }
@@ -2293,11 +2325,21 @@ impl Parser {
             let form = match operator {
                 Infix::Binary(op) => Form::Binary(op, left_box, right_box),
                 Infix::Logical(op) => Form::Logical(op, left_box, right_box),
+                Infix::Coalesce => Form::Coalesce(left_box, right_box),
                 Infix::Assign(op) => Form::Assign(op, left_box, right_box),
                 Infix::Sequence => Form::Sequence(left_box, right_box),
             };
             left = Expr::new(form, depth)?;
         }
+    }
+
+    fn unsupported_assignment(&self) -> bool {
+        matches!(
+            self.token(),
+            Token::Punct(
+                "**=" | "??=" | "&&=" | "||=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>="
+            )
+        )
     }
 
     fn unsupported_infix(&self) -> bool {
@@ -2306,14 +2348,11 @@ impl Parser {
                 !self.profile.has_bindings() && !self.tokens[self.offset].line_break
             }
             Token::Punct("++" | "--") => !self.tokens[self.offset].line_break,
-            Token::Punct(
-                "**" | "??" | "?." | "&" | "|" | "^" | "<<" | ">>" | ">>>" | "**=" | "??=" | "&&="
-                | "||=" | "&=" | "|=" | "^=" | "<<=" | ">>=" | ">>>=",
-            ) => true,
+            Token::Punct("**" | "??" | "?." | "&" | "|" | "^" | "<<" | ">>" | ">>>") => true,
             Token::Name(name, false) => {
                 !self.profile.has_bindings() && (name == "instanceof" || name == "in")
             }
-            _ => false,
+            _ => self.unsupported_assignment(),
         }
     }
 
@@ -2339,6 +2378,7 @@ impl Parser {
             "/=" => (Infix::Assign(Some(Divide)), 2),
             "%=" => (Infix::Assign(Some(Remainder)), 2),
             "||" => (Infix::Logical(true), 4),
+            "??" if self.profile.has_coalescing() => (Infix::Coalesce, 4),
             "&&" => (Infix::Logical(false), 5),
             "==" => (Infix::Binary(Equal), 6),
             "!=" => (Infix::Binary(NotEqual), 6),
@@ -2471,8 +2511,9 @@ impl Parser {
                         Syntax
                     });
                 }
-                let expression = self.expression_with_in(1)?;
+                let mut expression = self.expression_with_in(1)?;
                 self.expect(")")?;
+                expression.grouped = true;
                 Ok(expression)
             }
             Token::Punct("{") => self.object(),
@@ -2777,6 +2818,7 @@ impl Parser {
             Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
+            | Op::JumpIfNotNullish(target)
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)
@@ -2886,6 +2928,13 @@ impl Parser {
                 } else {
                     Op::JumpIfFalse(0)
                 });
+                self.ops.push(Op::Pop);
+                self.lower(*right);
+                self.patch(branch);
+            }
+            Form::Coalesce(left, right) => {
+                self.lower(*left);
+                let branch = self.jump(Op::JumpIfNotNullish(0));
                 self.ops.push(Op::Pop);
                 self.lower(*right);
                 self.patch(branch);

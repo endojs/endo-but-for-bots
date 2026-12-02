@@ -9,7 +9,7 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind,
     ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT,
     GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
     OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
     STRING_ITERATORS_FORMAT,
@@ -164,6 +164,7 @@ impl LogicalCheckpoint {
             SPREAD_FORMAT => ScriptProfile::IterableSpread,
             ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
             GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
+            COALESCING_FORMAT => ScriptProfile::Coalescing,
             EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
             OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
             OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -349,6 +350,7 @@ mod tests {
                 (EXACT_MATH_FORMAT, ScriptProfile::ExactMath),
                 (ARRAY_METHODS_FORMAT, ScriptProfile::ArrayMethods),
                 (GUEST_SYMBOLS_FORMAT, ScriptProfile::GuestSymbols),
+                (COALESCING_FORMAT, ScriptProfile::Coalescing),
             ] {
                 let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());
