@@ -167,6 +167,9 @@ pub(super) fn encode_code(
             ForOfRepeat => 0x43,
             ForOfHeadName(_) => 0x44,
             ForOfSetMember => 0x45,
+            ForInAcquire(_) => 0x53,
+            ForInStep => 0x54,
+            ForInRepeat => 0x55,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -235,6 +238,7 @@ pub(super) fn encode_code(
             Jump(target)
             | JumpIfTrue(target)
             | JumpIfFalse(target)
+            | ForInAcquire(target)
             | ForOfAcquire(target)
             | PatternAcquire(target) => {
                 jumps.push((bytes.len(), *target as usize));
@@ -473,7 +477,10 @@ pub(super) fn decode_code(
                 0x51 => Op::FormalRest,
                 _ => Op::FinishFormals,
             },
-            0x32..=0x52 => return Err(WireError::Incompatible),
+            0x53 if profile.has_for_in() => Op::ForInAcquire(r.u32()?),
+            0x54 if profile.has_for_in() => Op::ForInStep,
+            0x55 if profile.has_for_in() => Op::ForInRepeat,
+            0x32..=0x55 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -482,6 +489,7 @@ pub(super) fn decode_code(
         if let Op::Jump(target)
         | Op::JumpIfFalse(target)
         | Op::JumpIfTrue(target)
+        | Op::ForInAcquire(target)
         | Op::ForOfAcquire(target)
         | Op::PatternAcquire(target) = op
         {

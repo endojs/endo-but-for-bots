@@ -1,6 +1,10 @@
 //! Private activation records and synchronous for-of protocol execution.
 
-use crate::{compiler::ScriptProgram, heap::Value, store::StoreGroup};
+use crate::{
+    compiler::{LoopKind, ScriptProgram},
+    heap::{for_in::ForInCursor, Value},
+    store::StoreGroup,
+};
 
 use super::{invalid_code, iterators::IteratorRecord, Vm, VmResult};
 
@@ -9,7 +13,21 @@ pub(super) struct LiveLoop {
     pub(super) scope_depth: usize,
     pub(super) operand_depth: usize,
     pub(super) completion_depth: usize,
-    pub(super) iterator: IteratorRecord,
+    pub(super) record: LoopRecord,
+}
+
+pub(super) enum LoopRecord {
+    ForOf(IteratorRecord),
+    ForIn(ForInCursor),
+}
+
+impl LoopRecord {
+    pub(super) fn kind(&self) -> LoopKind {
+        match self {
+            Self::ForOf(_) => LoopKind::ForOf,
+            Self::ForIn(_) => LoopKind::ForIn,
+        }
+    }
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -21,7 +39,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             scope_depth: self.frame.scopes.len(),
             operand_depth: self.frame.operands.len(),
             completion_depth: self.frame.saved_completions.len(),
-            iterator,
+            record: LoopRecord::ForOf(iterator),
         });
         self.frame.completion = Some(Value::Undefined);
         Ok(())
@@ -41,7 +59,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         let layout = program
             .for_of_loop(function, live.acquire)
             .ok_or_else(|| invalid_code("missing for-of layout"))?;
-        if let Some(value) = self.iterator_step_value(&mut live.iterator)? {
+        let LoopRecord::ForOf(iterator) = &mut live.record else {
+            return Err(invalid_code("for-of step has the wrong loop kind"));
+        };
+        if let Some(value) = self.iterator_step_value(iterator)? {
             self.frame.loops.push(live);
             self.frame
                 .saved_completions
@@ -53,25 +74,29 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    pub(super) fn for_of_repeat(
+    pub(super) fn loop_repeat(
         &mut self,
         program: &ScriptProgram,
         function: usize,
         pc: &mut usize,
+        kind: LoopKind,
     ) -> VmResult<()> {
         let live = self
             .frame
             .loops
             .last()
-            .ok_or_else(|| invalid_code("missing for-of record at repeat"))?;
+            .ok_or_else(|| invalid_code("missing loop record at repeat"))?;
         let layout = program
-            .for_of_loop(function, live.acquire)
-            .ok_or_else(|| invalid_code("missing for-of layout"))?;
+            .loop_interval(function, live.acquire)
+            .ok_or_else(|| invalid_code("missing loop layout"))?;
+        if live.record.kind() != kind || layout.kind != kind {
+            return Err(invalid_code("repeat has the wrong loop kind"));
+        }
         let previous = self
             .frame
             .saved_completions
             .pop()
-            .ok_or_else(|| invalid_code("missing for-of completion at repeat"))?;
+            .ok_or_else(|| invalid_code("missing loop completion at repeat"))?;
         self.frame.completion = self.frame.completion.take().or(previous);
         *pc = layout.step;
         Ok(())

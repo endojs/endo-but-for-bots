@@ -1,6 +1,6 @@
 use super::{strict_binding_name, Expr, FunctionKind, Lexeme, Parsed, Parser, Token};
 use super::{
-    ArrowSyntax, Binary, BindingMode, BindingSyntax, FormalLayout, Op, SourceLimit, Syntax,
+    ArrowSyntax, Binary, BindingMode, BindingSyntax, Form, FormalLayout, Op, SourceLimit, Syntax,
 };
 use std::collections::BTreeSet;
 
@@ -100,34 +100,130 @@ impl Parser {
         if !self.profile.has_patterns() {
             return None;
         }
+        self.pattern_delimiter(self.offset + 1)
+    }
+
+    pub(super) fn pattern_delimiter(&self, start: usize) -> Option<PatternLoop> {
+        match &self.tokens.get(self.cover_pattern_end(start)? + 1)?.token {
+            Token::Name(name, false) if name == "of" => Some(PatternLoop::Of),
+            Token::Name(name, false) if name == "in" => Some(PatternLoop::In),
+            _ => None,
+        }
+    }
+
+    fn cover_pattern_end(&self, start: usize) -> Option<usize> {
         let Lexeme {
             token: Token::Punct("[" | "{"),
             ..
-        } = self.tokens.get(self.offset + 1)?
+        } = self.tokens.get(start)?
         else {
             return None;
         };
-        // Identify the head delimiter without parsing expressions twice. The
-        // binding grammar still validates every matched delimiter in the head.
+        // Select a cover grammar path. The selected parser still validates the
+        // full pattern, including matched delimiters and nested expressions.
         let mut depth = 0;
-        let mut tokens = self.tokens[self.offset + 1..].iter();
-        for lexeme in tokens.by_ref() {
+        for (offset, lexeme) in self.tokens[start..].iter().enumerate() {
             match lexeme.token {
                 Token::Punct("[" | "{" | "(") => depth += 1,
                 Token::Punct("]" | "}" | ")") => {
                     depth -= 1;
                     if depth == 0 {
-                        return match &tokens.next()?.token {
-                            Token::Name(name, false) if name == "of" => Some(PatternLoop::Of),
-                            Token::Name(name, false) if name == "in" => Some(PatternLoop::In),
-                            _ => None,
-                        };
+                        return Some(start + offset);
                     }
                 }
                 _ => (),
             }
         }
         None
+    }
+
+    // Refine an unparenthesized object or array cover form without lowering
+    // destructuring assignment. Admission still checks the RHS and statement.
+    pub(super) fn assignment_pattern(
+        &mut self,
+        invalid_target: &mut Option<(usize, usize)>,
+    ) -> Parsed<()> {
+        self.nested(|parser| {
+            let object = parser.eat("{");
+            if !object {
+                parser.expect("[")?;
+            }
+            let end = if object { "}" } else { "]" };
+            while !parser.eat(end) {
+                if !object && parser.eat(",") {
+                    continue;
+                }
+                if parser.eat("...") {
+                    if object {
+                        parser.assignment_reference(invalid_target)?;
+                    } else {
+                        parser.assignment_element_target(invalid_target)?;
+                    }
+                    return parser.expect(end);
+                }
+                if object {
+                    let start = parser.offset;
+                    let shorthand = match parser.next() {
+                        Token::Name(name, _) => Some(name),
+                        Token::String(_) | Token::Number(_) => None,
+                        Token::Punct("[") => {
+                            parser.expression_with_in(2)?;
+                            parser.expect("]")?;
+                            None
+                        }
+                        _ => return Err(Syntax),
+                    };
+                    if parser.eat(":") {
+                        parser.assignment_element_target(invalid_target)?;
+                    } else if let Some(name) = shorthand {
+                        if !strict_binding_name(&name, parser.await_allowed) {
+                            invalid_target.get_or_insert((start, parser.offset));
+                        }
+                    } else {
+                        return Err(Syntax);
+                    }
+                } else {
+                    parser.assignment_element_target(invalid_target)?;
+                }
+                if parser.eat("=") {
+                    parser.expression_with_in(2)?;
+                }
+                if !parser.eat(",") {
+                    return parser.expect(end);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn assignment_element_target(
+        &mut self,
+        invalid_target: &mut Option<(usize, usize)>,
+    ) -> Parsed<()> {
+        let nested_pattern = matches!(self.token(), Token::Punct("[" | "{"))
+            && !self
+                .cover_pattern_end(self.offset)
+                .and_then(|end| self.tokens.get(end + 1))
+                .is_some_and(|next| matches!(next.token, Token::Punct("." | "?." | "[" | "(")));
+        if nested_pattern {
+            self.assignment_pattern(invalid_target)
+        } else {
+            self.assignment_reference(invalid_target)
+        }
+    }
+
+    fn assignment_reference(&mut self, invalid_target: &mut Option<(usize, usize)>) -> Parsed<()> {
+        let start = self.offset;
+        let prefix = self.nested(Self::prefix)?;
+        let target = self.suffix(prefix, true)?;
+        match target.form {
+            Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {}
+            Form::Member(..) => {}
+            _ => {
+                invalid_target.get_or_insert((start, self.offset));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn binding_pattern(&mut self, arrow: bool) -> Parsed<Pattern> {

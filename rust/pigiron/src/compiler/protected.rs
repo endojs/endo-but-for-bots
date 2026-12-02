@@ -28,13 +28,20 @@ pub struct Destination {
 pub(crate) struct Protection {
     pub(crate) regions: Vec<Region>,
     pub(crate) destinations: Vec<Destination>,
-    pub(crate) loops: BTreeMap<usize, ForOfLoop>,
+    pub(crate) loops: BTreeMap<usize, LoopInterval>,
     pub(crate) destination_depths: Vec<Option<usize>>,
 }
 
-/// Verified for-of instruction sites and wire identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ForOfLoop {
+pub enum LoopKind {
+    ForOf,
+    ForIn,
+}
+
+/// Verified loop instruction sites and wire identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoopInterval {
+    pub kind: LoopKind,
     pub acquire: usize,
     pub byte_offset: u32,
     pub step: usize,
@@ -43,9 +50,12 @@ pub struct ForOfLoop {
     pub exit: usize,
 }
 
-/// Verified base of an open iterator record at a suspension site.
+pub type ForOfLoop = LoopInterval;
+
+/// Verified base of a live loop record at a suspension site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveLoop {
+    pub kind: LoopKind,
     pub acquire: usize,
     pub byte_offset: u32,
     pub scope_depth: usize,

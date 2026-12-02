@@ -3,6 +3,8 @@
 #[cfg(test)]
 mod binding_pattern_tests;
 mod flow;
+#[cfg(test)]
+mod for_in_tests;
 mod instructions;
 mod protected_flow;
 mod protection;
@@ -16,7 +18,7 @@ use crate::compiler::{
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     STRING_ITERATORS_FORMAT,
 };
 use instructions::{collect_constants, decode_code, encode_code};
@@ -36,6 +38,7 @@ const MAP_ITERATION_HEADER: [u8; 12] = [1, 0, 7, 0, 1, 0, 0, 0, 127, 0, 0, 0];
 const BINDING_PATTERNS_HEADER: [u8; 12] = [1, 0, 8, 0, 1, 0, 0, 0, 255, 0, 0, 0];
 const STRING_ITERATORS_HEADER: [u8; 12] = [1, 0, 9, 0, 1, 0, 0, 0, 255, 1, 0, 0];
 const PROMISE_METHODS_HEADER: [u8; 12] = [1, 0, 10, 0, 1, 0, 0, 0, 255, 3, 0, 0];
+const FOR_IN_HEADER: [u8; 12] = [1, 0, 11, 0, 1, 0, 0, 0, 255, 7, 0, 0];
 const FORMALS_FLAG: u16 = 8;
 const EXPRESSIONS_FLAG: u16 = 16;
 const REST_FLAG: u16 = 32;
@@ -61,6 +64,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         BINDINGS_FORMAT => ScriptProfile::Bindings,
         ITERATORS_FORMAT => ScriptProfile::Iterators,
         MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
+        FOR_IN_FORMAT => ScriptProfile::ForIn,
         PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
         STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
@@ -83,6 +87,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::Bindings) => group.enable_bindings_format(),
         (ScriptProfile::Core, ScriptProfile::Iterators) => group.enable_iterators_format(),
         (ScriptProfile::Core, ScriptProfile::MapIteration) => group.enable_map_iteration_format(),
+        (ScriptProfile::Core, ScriptProfile::ForIn) => group.enable_for_in_format(),
         (ScriptProfile::Core, ScriptProfile::PromiseMethods) => {
             group.enable_promise_methods_format()
         }
@@ -108,6 +113,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::BindingPatterns => &BINDING_PATTERNS_HEADER,
         ScriptProfile::StringIterators => &STRING_ITERATORS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
+        ScriptProfile::ForIn => &FOR_IN_HEADER,
     }
 }
 
@@ -516,6 +522,7 @@ pub fn load_artifact(bytes: &[u8]) -> Result<ScriptProgram, WireError> {
         header if header == BINDINGS_HEADER => ScriptProfile::Bindings,
         header if header == ITERATORS_HEADER => ScriptProfile::Iterators,
         header if header == MAP_ITERATION_HEADER => ScriptProfile::MapIteration,
+        header if header == FOR_IN_HEADER => ScriptProfile::ForIn,
         header if header == PROMISE_METHODS_HEADER => ScriptProfile::PromiseMethods,
         header if header == STRING_ITERATORS_HEADER => ScriptProfile::StringIterators,
         header if header == BINDING_PATTERNS_HEADER => ScriptProfile::BindingPatterns,

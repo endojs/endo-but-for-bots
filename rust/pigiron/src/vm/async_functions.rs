@@ -10,9 +10,13 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::{Op, Phase},
+    compiler::{ActiveLoop, LoopKind, Op, Phase},
     heap::{
-        continuation::{ResumeOwner, Suspended, SuspendedHeader, SuspendedLoop, MAX_FOR_OF_LOOPS},
+        continuation::{
+            ResumeOwner, Suspended, SuspendedForIn, SuspendedHeader, SuspendedLoop,
+            MAX_FOR_OF_LOOPS,
+        },
+        for_in::{ForInOwner, MAX_ACTIVATION_NAME_BYTES},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
         Heap, Native, ObjectId, ObjectKind, Value,
     },
@@ -21,7 +25,7 @@ use crate::{
 
 use super::{
     compartment_global,
-    for_of::LiveLoop,
+    for_of::{LiveLoop, LoopRecord},
     invalid_code,
     iterators::IteratorRecord,
     promises::promise_object,
@@ -171,7 +175,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                         || live.scope_depth != scope_prefix + layout.scope_depth
                         || live.operand_depth != layout.operand_depth
                         || live.completion_depth != layout.completion_depth
-                        || live.iterator.done
+                        || live.record.kind() != layout.kind
+                        || matches!(&live.record, LoopRecord::ForOf(iterator) if iterator.done)
                         || !matches!(
                             self.frame.saved_completions.get(layout.completion_depth),
                             Some(Some(_))
@@ -196,6 +201,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "active async frame does not match verified Await",
             ));
         }
+        let for_in_count = site
+            .active_loops
+            .iter()
+            .filter(|layout| layout.kind == LoopKind::ForIn)
+            .count() as u32;
         let header = SuspendedHeader {
             artifact,
             function: activation.function,
@@ -211,12 +221,38 @@ impl<G: StoreGroup> Vm<'_, G> {
             saved_completion_count: site.saved_completion_count as u32,
             pending_count: (self.profile.has_protected())
                 .then_some(self.frame.protected.pending.len() as u32),
-            loop_count: site.active_loops.len() as u32,
+            loop_count: site.active_loops.len() as u32 - for_in_count,
+            for_in_count,
             pattern_count: site.active_patterns.len() as u32,
             reference_count: site.binding_references.len() as u32,
         };
         self.charge_capture_slots()?;
         let (patterns, references) = self.capture_patterns(&site)?;
+        let mut loops = Vec::with_capacity(header.loop_count as usize);
+        let mut for_in = Vec::with_capacity(header.for_in_count as usize);
+        let mut ownership = Vec::with_capacity(header.for_in_count as usize);
+        for (live, layout) in std::mem::take(&mut self.frame.loops)
+            .into_iter()
+            .zip(&site.active_loops)
+        {
+            match live.record {
+                LoopRecord::ForOf(iterator) => loops.push(SuspendedLoop {
+                    acquire_offset: layout.byte_offset,
+                    iterator: iterator.iterator,
+                    next: iterator.next,
+                }),
+                LoopRecord::ForIn(cursor) => {
+                    self.charge(1)?; // For-in slot
+                    self.charge(1)?; // Current object Value
+                    let owner = ForInOwner::Suspended(id, for_in.len() as u32);
+                    ownership.push(cursor.owner_change(owner));
+                    for_in.push(SuspendedForIn {
+                        acquire_offset: layout.byte_offset,
+                        enumeration: cursor.id,
+                    });
+                }
+            }
+        }
         let frame = Suspended {
             patterns,
             references,
@@ -227,17 +263,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             completion: self.frame.completion.take(),
             saved_completions: std::mem::take(&mut self.frame.saved_completions),
             pending: std::mem::take(&mut self.frame.protected.pending),
-            loops: std::mem::take(&mut self.frame.loops)
-                .into_iter()
-                .zip(site.active_loops)
-                .map(|(live, layout)| SuspendedLoop {
-                    acquire_offset: layout.byte_offset,
-                    iterator: live.iterator.iterator,
-                    next: live.iterator.next,
-                })
-                .collect(),
+            loops,
+            for_in,
         };
-        let changes = frame.changes(id)?;
+        let mut changes = frame.changes(id)?;
+        changes.extend(ownership);
         match (registration, scheduled) {
             (Registration::Retain { index, reaction }, None) => {
                 self.heap
@@ -282,11 +312,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             ))?;
         }
         for index in 0..self.frame.loops.len() {
+            let LoopRecord::ForOf(iterator) = &self.frame.loops[index].record else {
+                continue;
+            };
+            let iterator_len = string_len(Some(&iterator.iterator));
+            let next_len = string_len(Some(&iterator.next));
             self.charge(1)?; // Loop point
             self.charge(1)?; // Iterator Value
-            self.charge_units(string_len(Some(&self.frame.loops[index].iterator.iterator)))?;
+            self.charge_units(iterator_len)?;
             self.charge(1)?; // Captured next Value
-            self.charge_units(string_len(Some(&self.frame.loops[index].iterator.next)))?;
+            self.charge_units(next_len)?;
         }
         Ok(())
     }
@@ -345,11 +380,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             .filter(|r| r.phase == Phase::Finally)
             .count() as u32;
         let expected_pending = (self.profile.has_protected()).then_some(pending_count);
+        let (for_of_layouts, for_in_layouts): (Vec<&ActiveLoop>, Vec<&ActiveLoop>) = site
+            .active_loops
+            .iter()
+            .partition(|layout| layout.kind == LoopKind::ForOf);
         if header.scope_count as usize != scope_prefix + site.scope_entries.len()
             || header.pending_count != expected_pending
             || header.operand_count as usize != site.operand_count
             || header.saved_completion_count as usize != site.saved_completion_count
-            || header.loop_count as usize != site.active_loops.len()
+            || header.loop_count as usize != for_of_layouts.len()
+            || header.for_in_count as usize != for_in_layouts.len()
             || header.pattern_count as usize != site.active_patterns.len()
             || header.reference_count as usize != site.binding_references.len()
         {
@@ -505,14 +545,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "invalid continuation pending completion relation",
             ));
         }
-        let mut loops = Vec::with_capacity(site.active_loops.len());
-        for (slot, layout) in (0..header.loop_count).zip(&site.active_loops) {
+        for layout in &site.active_loops {
             if !matches!(
                 saved_completions.get(layout.completion_depth),
                 Some(Some(_))
             ) {
-                return Err(invalid_code("missing continuation for-of loop accumulator"));
+                return Err(invalid_code("missing continuation loop accumulator"));
             }
+        }
+        let mut iterators = Vec::with_capacity(header.loop_count as usize);
+        for (slot, layout) in (0..).zip(for_of_layouts) {
             self.charge(1)?; // Loop point, including eventual deletion
             let record = self
                 .heap
@@ -523,29 +565,68 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(1)?;
             let next = self.heap.continuation_next_value(&record)?;
             self.check_restored_value(Some(&next))?;
-            loops.push(LiveLoop {
-                acquire: layout.acquire,
-                scope_depth: scope_prefix + layout.scope_depth,
-                operand_depth: layout.operand_depth,
-                completion_depth: layout.completion_depth,
-                iterator: IteratorRecord {
-                    iterator,
-                    next,
-                    done: false,
-                },
+            iterators.push(IteratorRecord {
+                iterator,
+                next,
+                done: false,
             });
         }
         patterns::check_operands(&site, &operands)?;
         let patterns = self.restore_patterns(id, scope_prefix, &site)?;
         let references =
             self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?;
+        let mut cursors = Vec::with_capacity(for_in_layouts.len());
+        let mut identities = BTreeSet::new();
+        let mut name_bytes = 0;
+        let mut ownership = Vec::with_capacity(for_in_layouts.len());
+        for (slot, layout) in (0..).zip(for_in_layouts) {
+            self.charge(1)?; // For-in slot
+            self.charge(1)?; // Current object Value
+            let record = self
+                .heap
+                .continuation_for_in(id, slot, layout.byte_offset)?;
+            if !identities.insert(record.enumeration) {
+                return Err(invalid_code("aliased continuation for-in slots"));
+            }
+            let cursor = self.heap.for_in_read_suspended(
+                id,
+                slot,
+                layout.byte_offset,
+                record.enumeration,
+            )?;
+            name_bytes += cursor.name_bytes();
+            if name_bytes > MAX_ACTIVATION_NAME_BYTES {
+                return Err(invalid_code("invalid continuation for-in name bytes"));
+            }
+            ownership.push(cursor.owner_change(ForInOwner::Active));
+            cursors.push(cursor);
+        }
+        let mut iterators = iterators.into_iter();
+        let mut cursors = cursors.into_iter();
+        let loops = site
+            .active_loops
+            .iter()
+            .map(|layout| LiveLoop {
+                acquire: layout.acquire,
+                scope_depth: scope_prefix + layout.scope_depth,
+                operand_depth: layout.operand_depth,
+                completion_depth: layout.completion_depth,
+                record: match layout.kind {
+                    LoopKind::ForOf => {
+                        LoopRecord::ForOf(iterators.next().expect("restored for-of"))
+                    }
+                    LoopKind::ForIn => LoopRecord::ForIn(cursors.next().expect("restored for-in")),
+                },
+            })
+            .collect();
         let (value, fulfilled) = match completion {
             Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
             Completion::Reject(id) => (self.heap.promise_value(id)?, false),
         };
         self.check_value_reference(&value)?;
-        self.heap
-            .pop_promise_job_with(queue, index, &resume.consume_changes())?;
+        let mut changes = resume.consume_changes();
+        changes.extend(ownership);
+        self.heap.pop_promise_job_with(queue, index, &changes)?;
 
         let protected = ProtectedFrame::restore(scope_prefix, site.active_regions, pending);
         self.frame = Frame {

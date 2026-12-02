@@ -26,6 +26,8 @@ pub(super) struct Lexeme {
     pub token: Token,
     pub line_break: bool,
     pub directive_token: DirectiveToken,
+    pub start: usize,
+    pub end: usize,
 }
 
 pub(super) struct Lexer<'a> {
@@ -39,6 +41,7 @@ impl<'a> Lexer<'a> {
 
     pub fn tokenize(mut self) -> Result<Vec<Lexeme>, CompileError> {
         let mut tokens = Vec::new();
+        let source_len = self.rest.len();
         loop {
             let line_break = self.trivia()?;
             let start = self.rest;
@@ -61,6 +64,8 @@ impl<'a> Lexer<'a> {
                 token,
                 line_break,
                 directive_token,
+                start: source_len - start.len(),
+                end: source_len - self.rest.len(),
             });
             if done {
                 return Ok(tokens);

@@ -23,6 +23,8 @@ const FUNCTION_METADATA_TAG: u8 = 9;
 // u64 endowment identity, and a u32 output tag.
 const MAX_LEGACY_CALLABLE_BYTES: usize = 14;
 const DATA_DESCRIPTOR_TAG: u8 = 10;
+pub(super) const STRING_PROPERTY_PREFIX: u8 = 2;
+const ENUMERABLE_PREFIX: u8 = 22;
 const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
 const PROTOTYPE_PREFIX: u8 = 7;
 const SYMBOL_PREFIX: u8 = 8;
@@ -250,7 +252,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 let Change::Put(key, data) = change else {
                     unreachable!("metadata is materialized as data records");
                 };
-                self.put_own_property(id, key, data)?;
+                self.put_own_property(id, key, data, false)?;
             }
             Ok(())
         } else {
@@ -371,7 +373,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 "fixture cannot replace nonconfigurable species property",
             ));
         }
-        self.put_own_property(id, key, encode_value(value))
+        self.put_own_property(id, key, encode_value(value), true)
     }
 
     /// Install a trusted conformance accessor under the well-known Symbol.species.
@@ -410,7 +412,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("fixture cannot redefine nonconfigurable accessor"));
         }
         let record = OwnProperty::encode_accessor(get, set, enumerable, configurable);
-        self.put_own_property(id, key, record)
+        self.put_own_property(id, key, record, enumerable)
     }
 
     fn check_accessors<'v>(
@@ -468,6 +470,21 @@ impl<G: StoreGroup> Heap<'_, G> {
             }
         }
         self.checked_own_property(property_key(id, name))
+    }
+
+    /// Read presence and Enumerable without transferring the packed descriptor.
+    pub(super) fn stored_own_enumerable(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+    ) -> Result<Option<bool>, StoreError> {
+        let key = enumerable_key(property_key(id, name));
+        match self.group.read_bounded(&key, 1)?.as_deref() {
+            None => Ok(None),
+            Some([0]) => Ok(Some(false)),
+            Some([1]) => Ok(Some(true)),
+            _ => Err(corrupt("invalid own property Enumerable flag")),
+        }
     }
 
     pub(crate) fn own_symbol_property(
@@ -820,7 +837,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 if current.is_none() {
                     self.index_new_property(id, &key, &mut changes)?;
                 }
-                changes.push(Change::Put(key, record));
+                self.push_own_property(&mut changes, key, record, descriptor.enumerable);
                 changes.extend(extra);
                 self.stage(&changes)?;
                 Ok(true)
@@ -842,13 +859,30 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ObjectId,
         key: PointKey,
         record: Vec<u8>,
+        enumerable: bool,
     ) -> Result<(), StoreError> {
         let mut changes = Vec::new();
         if self.is_bindings_format() && self.read_own_property(key.clone())?.is_none() {
             self.index_new_property(id, &key, &mut changes)?;
         }
-        changes.push(Change::Put(key, record));
+        self.push_own_property(&mut changes, key, record, enumerable);
         self.stage(&changes)
+    }
+
+    fn push_own_property(
+        &self,
+        changes: &mut Vec<Change>,
+        key: PointKey,
+        record: Vec<u8>,
+        enumerable: bool,
+    ) {
+        if self.script_profile().has_for_in() && key.key[0] == STRING_PROPERTY_PREFIX {
+            changes.push(Change::Put(
+                enumerable_key(key.clone()),
+                vec![u8::from(enumerable)],
+            ));
+        }
+        changes.push(Change::Put(key, record));
     }
 
     fn delete_own_property(&mut self, id: ObjectId, key: PointKey) -> Result<bool, StoreError> {
@@ -858,11 +892,71 @@ impl<G: StoreGroup> Heap<'_, G> {
             }
             let mut changes = Vec::new();
             self.index_deleted_property(id, &key, &mut changes)?;
+            if self.script_profile().has_for_in() && key.key[0] == STRING_PROPERTY_PREFIX {
+                changes.push(Change::Delete(enumerable_key(key.clone())));
+            }
             changes.push(Change::Delete(key));
             self.stage(&changes)?;
         }
         Ok(true)
     }
+}
+
+fn enumerable_key(mut key: PointKey) -> PointKey {
+    key.key[0] = ENUMERABLE_PREFIX;
+    key
+}
+
+#[cfg(feature = "browser-cli")]
+pub(super) fn validate_enumerable_transfer(
+    points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    use crate::store::Space;
+
+    let mut descriptors = 0;
+    let mut flags = 0;
+    for (key, record) in points.iter().filter(|(key, _)| key.space == Space::Heap) {
+        match key.key.first().copied() {
+            Some(ENUMERABLE_PREFIX) => {
+                if !profile.has_for_in() {
+                    // Older formats allow opaque extension points. Only a typed
+                    // property projection occupies the new namespace there.
+                    if key.key.len() >= 9
+                        && (key.key.len() - 9).is_multiple_of(2)
+                        && matches!(record.as_slice(), [0 | 1])
+                    {
+                        return Err(corrupt("own property Enumerable flag requires format 11"));
+                    }
+                    continue;
+                }
+                flags += 1;
+            }
+            Some(STRING_PROPERTY_PREFIX) if profile.has_for_in() => {
+                if key.key.len() < 9
+                    || (key.key.len() - 9) % 2 != 0
+                    || (key.key.len() - 9) / 2 > super::MAX_STRING_UNITS
+                    || record.len() > MAX_PROPERTY_BYTES
+                {
+                    return Err(corrupt("invalid stored string property in transfer"));
+                }
+                ObjectId::read(&key.key[1..9])?;
+                let property = OwnProperty::decode(record, profile)?;
+                let flag = points.get(&enumerable_key(key.clone())).map(Vec::as_slice);
+                if flag != Some(&[u8::from(property.enumerable())]) {
+                    return Err(corrupt(
+                        "missing or inconsistent own property Enumerable flag",
+                    ));
+                }
+                descriptors += 1;
+            }
+            _ => {}
+        }
+    }
+    if descriptors != flags {
+        return Err(corrupt("orphaned own property Enumerable flag"));
+    }
+    Ok(())
 }
 
 fn symbol_key(id: ObjectId, symbol: SymbolId) -> PointKey {
@@ -888,6 +982,35 @@ mod tests {
         heap::Native,
         store::{MemoryStore, Store},
     };
+
+    #[cfg(feature = "browser-cli")]
+    #[test]
+    fn logical_image_requires_exact_enumerable_projections() {
+        use std::collections::BTreeMap;
+
+        let id = ObjectId::read(&1_u64.to_be_bytes()).unwrap();
+        let name = property_key(id, &[]);
+        let flag = enumerable_key(name.clone());
+        let descriptor = OwnProperty::encode_data(&Value::Undefined, true, false, true);
+        let mut image = BTreeMap::from([(name.clone(), descriptor), (flag.clone(), vec![0])]);
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::ForIn).is_ok());
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::PromiseMethods).is_err());
+
+        image.insert(flag.clone(), vec![1]);
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::ForIn).is_err());
+        image.insert(flag.clone(), vec![0, 0]);
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::ForIn).is_err());
+        image.remove(&flag);
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::ForIn).is_err());
+        image.remove(&name);
+        image.insert(flag, vec![0]);
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::ForIn).is_err());
+
+        let getter = Some(Value::Native(Native::ObjectToString));
+        let descriptor = OwnProperty::encode_accessor(getter, None, true, true);
+        let image = BTreeMap::from([(name.clone(), descriptor), (enumerable_key(name), vec![1])]);
+        assert!(validate_enumerable_transfer(&image, ScriptProfile::ForIn).is_ok());
+    }
 
     #[test]
     fn v2_only_native_is_admitted_in_each_property_record_variant_by_profile() {

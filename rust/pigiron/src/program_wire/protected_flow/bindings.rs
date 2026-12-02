@@ -57,6 +57,9 @@ impl Structure<'_> {
                         | CatchEntry(_)
                         | FinallyEntry(_)
                         | EndPhase(_)
+                        | ForInAcquire(_)
+                        | ForInStep
+                        | ForInRepeat
                         | ForOfAcquire(_)
                         | ForOfStep
                         | ForOfRepeat

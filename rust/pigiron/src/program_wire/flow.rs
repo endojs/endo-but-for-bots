@@ -166,6 +166,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | JumpIfTrue(_)
         | ReturnFunction
         | Throw
+        | ForInAcquire(_)
         | ForOfAcquire(_)
         | PatternAcquire(_)
         | PatternBind => (1, 0),
@@ -197,6 +198,8 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | Break(_)
         | Continue(_)
         | ReceiveTransfer(_, _)
+        | ForInStep
+        | ForInRepeat
         | ForOfStep
         | ForOfRepeat
         | Nop => (0, 0),

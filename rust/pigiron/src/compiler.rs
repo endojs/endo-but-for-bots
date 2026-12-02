@@ -27,6 +27,7 @@ pub enum ScriptProfile {
     BindingPatterns = 8,
     StringIterators = 9,
     PromiseMethods = 10,
+    ForIn = 11,
 }
 
 impl ScriptProfile {
@@ -71,6 +72,10 @@ impl ScriptProfile {
         self.includes(Self::PromiseMethods)
     }
 
+    pub const fn has_for_in(self) -> bool {
+        self.includes(Self::ForIn)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_promise_methods() {
             crate::realm_manifest::RealmManifest::V5
@@ -97,6 +102,7 @@ impl ScriptProfile {
             Self::BindingPatterns => "pigiron-script-work-8",
             Self::StringIterators => "pigiron-script-work-9",
             Self::PromiseMethods => "pigiron-script-work-10",
+            Self::ForIn => "pigiron-script-work-11",
         }
     }
 }
@@ -108,8 +114,26 @@ pub enum CompileError {
     ArrowSyntax,
     /// A syntax error proved by the recognized binding or formal grammar.
     BindingSyntax,
+    /// A strict early error in a recognized production and its half-open source byte span.
+    ForInSyntax {
+        rule: ForInError,
+        start: usize,
+        end: usize,
+    },
     Unsupported,
     SourceLimit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForInError {
+    DeclarationInitializer,
+    MultipleDeclarations,
+    InvalidAssignmentTarget,
+    InvalidBinding,
+    DuplicateLexicalName,
+    LexicalBodyConflict,
+    InvalidLabelledTransfer,
+    InvalidAwait,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +247,9 @@ pub enum Op {
     ForOfAcquire(u32),
     ForOfStep,
     ForOfRepeat,
+    ForInAcquire(u32),
+    ForInStep,
+    ForInRepeat,
     ForOfHeadName(String),
     ForOfSetMember,
     PatternAcquire(u32),
@@ -267,6 +294,7 @@ pub struct AwaitSite {
     /// A separate formal var scope has synthetic opener `function.ops.len() + 1`.
     pub scope_entries: Vec<usize>,
     pub active_regions: Vec<ActiveRegion>,
+    /// Live enumeration and iterator records, outermost first.
     pub active_loops: Vec<ActiveLoop>,
     pub active_patterns: Vec<ActivePattern>,
     /// Outstanding private resolves in oldest-first order.
@@ -414,6 +442,11 @@ impl ScriptProgram {
     }
 
     pub fn for_of_loop(&self, function: usize, acquire: usize) -> Option<&ForOfLoop> {
+        self.loop_interval(function, acquire)
+            .filter(|interval| interval.kind == LoopKind::ForOf)
+    }
+
+    pub fn loop_interval(&self, function: usize, acquire: usize) -> Option<&LoopInterval> {
         self.protected.get(function)?.loops.get(&acquire)
     }
 

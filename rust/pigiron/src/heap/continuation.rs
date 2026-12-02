@@ -11,14 +11,16 @@ use super::{
 };
 use crate::store::{
     Change, PointKey, Space, StoreError, StoreGroup, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-    EXCEPTION_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT,
-    STRING_ITERATORS_FORMAT,
+    EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
 const HEADER_BYTES: usize = 101;
 const PROTECTED_HEADER_BYTES: usize = HEADER_BYTES + 4;
 const ITERATOR_HEADER_BYTES: usize = PROTECTED_HEADER_BYTES + 4;
 const PATTERN_HEADER_BYTES: usize = ITERATOR_HEADER_BYTES + 8;
+const FOR_IN_HEADER_BYTES: usize = PATTERN_HEADER_BYTES + 4;
+const FOR_IN_SLOT_BYTES: usize = 12;
 const FOR_OF_PREFIX_BYTES: usize = 9;
 pub(crate) const MAX_FOR_OF_LOOPS: u32 = 256;
 const PENDING_PREFIX_BYTES: usize = 9;
@@ -51,6 +53,7 @@ pub(crate) struct SuspendedHeader {
     /// Present only in the protected-region checkpoint format.
     pub pending_count: Option<u32>,
     pub loop_count: u32,
+    pub for_in_count: u32,
     pub pattern_count: u32,
     pub reference_count: u32,
 }
@@ -76,6 +79,31 @@ pub(crate) struct SuspendedLoop {
     pub acquire_offset: u32,
     pub iterator: Value,
     pub next: Value,
+}
+
+pub(crate) struct SuspendedForIn {
+    pub acquire_offset: u32,
+    pub enumeration: u64,
+}
+
+impl SuspendedForIn {
+    fn encode(&self) -> Result<Vec<u8>, StoreError> {
+        let enumeration = self.enumeration.to_be_bytes();
+        nonzero_word(&enumeration)?;
+        let mut record = self.acquire_offset.to_be_bytes().to_vec();
+        record.extend(enumeration);
+        Ok(record)
+    }
+
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != FOR_IN_SLOT_BYTES {
+            return Err(corrupt("invalid async for-in slot length"));
+        }
+        Ok(Self {
+            acquire_offset: u32_record(&record[..4])?,
+            enumeration: nonzero_word(&record[4..])?,
+        })
+    }
 }
 
 pub(crate) enum SuspendedPattern {
@@ -121,6 +149,7 @@ pub(crate) struct Suspended {
     pub saved_completions: Vec<Option<Value>>,
     pub pending: Vec<PendingCompletion>,
     pub loops: Vec<SuspendedLoop>,
+    pub for_in: Vec<SuspendedForIn>,
     pub patterns: Vec<SuspendedPattern>,
     pub references: Vec<SuspendedReference>,
 }
@@ -128,7 +157,10 @@ pub(crate) struct Suspended {
 impl SuspendedHeader {
     fn encode(self) -> Vec<u8> {
         let patterns = self.pattern_count != 0 || self.reference_count != 0;
-        let mut record = Vec::with_capacity(if patterns {
+        let has_for_in = self.for_in_count != 0;
+        let mut record = Vec::with_capacity(if has_for_in {
+            FOR_IN_HEADER_BYTES
+        } else if patterns {
             PATTERN_HEADER_BYTES
         } else if self.loop_count != 0 {
             ITERATOR_HEADER_BYTES
@@ -157,23 +189,33 @@ impl SuspendedHeader {
         if let Some(count) = self.pending_count {
             record.extend(count.to_be_bytes());
         }
-        if patterns || self.loop_count != 0 {
+        if has_for_in || patterns || self.loop_count != 0 {
             record.extend(self.loop_count.to_be_bytes());
         }
-        if patterns {
+        if has_for_in || patterns {
             record.extend(self.pattern_count.to_be_bytes());
             record.extend(self.reference_count.to_be_bytes());
+        }
+        if has_for_in {
+            record.extend(self.for_in_count.to_be_bytes());
         }
         record
     }
 
-    fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
         let protected = matches!(
             bytes.len(),
-            PROTECTED_HEADER_BYTES | ITERATOR_HEADER_BYTES | PATTERN_HEADER_BYTES
+            PROTECTED_HEADER_BYTES
+                | ITERATOR_HEADER_BYTES
+                | PATTERN_HEADER_BYTES
+                | FOR_IN_HEADER_BYTES
         );
-        let has_loops = matches!(bytes.len(), ITERATOR_HEADER_BYTES | PATTERN_HEADER_BYTES);
-        let patterns = bytes.len() == PATTERN_HEADER_BYTES;
+        let has_for_in = bytes.len() == FOR_IN_HEADER_BYTES;
+        let has_loops = matches!(
+            bytes.len(),
+            ITERATOR_HEADER_BYTES | PATTERN_HEADER_BYTES | FOR_IN_HEADER_BYTES
+        );
+        let patterns = matches!(bytes.len(), PATTERN_HEADER_BYTES | FOR_IN_HEADER_BYTES);
         if !protected && bytes.len() != HEADER_BYTES {
             return Err(corrupt("invalid async frame header length"));
         }
@@ -192,11 +234,18 @@ impl SuspendedHeader {
         } else {
             (0, 0)
         };
+        let for_in_count = if has_for_in {
+            u32_record(&bytes[117..121])?
+        } else {
+            0
+        };
         if loop_count > MAX_FOR_OF_LOOPS
+            || for_in_count > MAX_FOR_OF_LOOPS
+            || (has_for_in && for_in_count == 0)
             || pattern_count > MAX_PENDING
             || reference_count > MAX_PENDING
             || (bytes.len() == ITERATOR_HEADER_BYTES && loop_count == 0)
-            || (patterns && pattern_count == 0 && reference_count == 0)
+            || (bytes.len() == PATTERN_HEADER_BYTES && pattern_count == 0 && reference_count == 0)
         {
             return Err(corrupt("invalid async frame iterator or binding counts"));
         }
@@ -223,6 +272,7 @@ impl SuspendedHeader {
             saved_completion_count: u32_record(&bytes[97..101])?,
             pending_count,
             loop_count,
+            for_in_count,
             pattern_count,
             reference_count,
         };
@@ -231,7 +281,8 @@ impl SuspendedHeader {
             || header.operand_count > MAX_OPERANDS
             || header.saved_completion_count > MAX_COMPLETIONS
             || header.pending_count.is_some_and(|count| {
-                count > MAX_PENDING || count + loop_count + pattern_count > MAX_PENDING
+                count > MAX_PENDING
+                    || count + loop_count + pattern_count + for_in_count > MAX_PENDING
             })
         {
             return Err(corrupt("invalid async frame dimensions"));
@@ -250,6 +301,7 @@ impl SuspendedHeader {
             (0..self.pending_count.unwrap_or(0))
                 .map(|index| Change::Delete(pending_key(id, index))),
         );
+        changes.extend((0..self.for_in_count).map(|index| Change::Delete(for_in_key(id, index))));
         changes.extend((0..self.loop_count).map(|index| Change::Delete(for_of_key(id, index))));
         changes.extend((0..self.pattern_count).map(|i| Change::Delete(pattern_key(id, i))));
         changes.extend((0..self.reference_count).map(|i| Change::Delete(reference_key(id, i))));
@@ -266,10 +318,12 @@ impl Suspended {
             || self.operands.len() != self.header.operand_count as usize
             || self.saved_completions.len() != self.header.saved_completion_count as usize
             || self.pending.len() != self.header.pending_count.unwrap_or(0) as usize
+            || self.for_in.len() != self.header.for_in_count as usize
             || self.loops.len() != self.header.loop_count as usize
             || self.patterns.len() != self.header.pattern_count as usize
             || self.references.len() != self.header.reference_count as usize
-            || ((self.header.loop_count != 0
+            || ((self.header.for_in_count != 0
+                || self.header.loop_count != 0
                 || self.header.pattern_count != 0
                 || self.header.reference_count != 0)
                 && self.header.pending_count.is_none())
@@ -328,6 +382,9 @@ impl Suspended {
             }
             changes.push(Change::Put(reference_key(id, index), bytes));
         }
+        for (index, live) in (0..).zip(&self.for_in) {
+            changes.push(Change::Put(for_in_key(id, index), live.encode()?));
+        }
         Ok(changes)
     }
 }
@@ -349,6 +406,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         let size = match self.group.checkpoint_format() {
+            FOR_IN_FORMAT => FOR_IN_HEADER_BYTES,
             PROMISE_METHODS_FORMAT | STRING_ITERATORS_FORMAT | BINDING_PATTERNS_FORMAT => {
                 PATTERN_HEADER_BYTES
             }
@@ -359,7 +417,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         let record = self.required_frame_record(frame_key(id), size)?;
         if record.len() != size
             && !(size >= ITERATOR_HEADER_BYTES && record.len() == PROTECTED_HEADER_BYTES)
-            && !(size == PATTERN_HEADER_BYTES && record.len() == ITERATOR_HEADER_BYTES)
+            && !(size >= PATTERN_HEADER_BYTES && record.len() == ITERATOR_HEADER_BYTES)
+            && !(size == FOR_IN_HEADER_BYTES && record.len() == PATTERN_HEADER_BYTES)
         {
             return Err(corrupt(
                 "async frame header does not match checkpoint format",
@@ -473,6 +532,23 @@ impl<G: StoreGroup> Heap<'_, G> {
             FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
         )?;
         Self::decode_open_iterator(record, acquire_offset)
+    }
+
+    pub(crate) fn continuation_for_in(
+        &mut self,
+        id: ContinuationId,
+        index: u32,
+        acquire_offset: u32,
+    ) -> Result<SuspendedForIn, StoreError> {
+        if !self.script_profile().has_for_in() || index >= MAX_FOR_OF_LOOPS {
+            return Err(corrupt("invalid async for-in slot"));
+        }
+        let record = self.required_frame_record(for_in_key(id, index), FOR_IN_SLOT_BYTES)?;
+        let slot = SuspendedForIn::decode(&record)?;
+        if slot.acquire_offset != acquire_offset {
+            return Err(corrupt("invalid async for-in acquire offset"));
+        }
+        Ok(slot)
     }
 
     fn decode_open_iterator(
@@ -793,6 +869,10 @@ fn reference_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-binding-reference/", id, index)
 }
 
+pub(crate) fn for_in_key(id: ContinuationId, index: u32) -> PointKey {
+    slot_point(b"script-async-for-in/", id, index)
+}
+
 fn for_of_key(id: ContinuationId, index: u32) -> PointKey {
     slot_point(b"script-async-for-of/", id, index)
 }
@@ -820,6 +900,7 @@ mod tests {
                 saved_completion_count: 2,
                 pending_count: None,
                 loop_count: 0,
+                for_in_count: 0,
                 pattern_count: 0,
                 reference_count: 0,
             },
@@ -830,9 +911,47 @@ mod tests {
             saved_completions: vec![Some(Value::Undefined), Some(Value::Object(global))],
             pending: vec![],
             loops: vec![],
+            for_in: vec![],
             patterns: vec![],
             references: vec![],
         }
+    }
+
+    #[test]
+    fn for_in_header_and_slot_have_exact_canonical_encodings() {
+        let id = ContinuationId(1);
+        let callee = ObjectId::from_bytes(3_u64.to_be_bytes());
+        let global = ObjectId::from_bytes(4_u64.to_be_bytes());
+        let mut frame = frame(callee, global, PromiseId(7));
+        frame.header.pending_count = Some(0);
+        frame.header.for_in_count = 1;
+        frame.for_in.push(SuspendedForIn {
+            acquire_offset: 0x1234,
+            enumeration: 0x0102_0304_0506_0708,
+        });
+        let header = frame.header.encode();
+        assert_eq!(header.len(), 121);
+        assert_eq!(
+            &header[105..],
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        );
+        assert_eq!(SuspendedHeader::decode(&header).unwrap(), frame.header);
+        let mut invalid = header;
+        invalid[120] = 0;
+        assert!(SuspendedHeader::decode(&invalid).is_err());
+
+        let slot = [0, 0, 0x12, 0x34, 1, 2, 3, 4, 5, 6, 7, 8];
+        let changes = frame.changes(id).unwrap();
+        assert!(changes.contains(&Change::Put(for_in_key(id, 0), slot.to_vec())));
+        let restored = SuspendedForIn::decode(&slot).unwrap();
+        assert_eq!(restored.acquire_offset, 0x1234);
+        assert_eq!(restored.enumeration, 0x0102_0304_0506_0708);
+        assert!(SuspendedForIn::decode(&slot[..11]).is_err());
+        assert!(SuspendedForIn::decode(&[0; 12]).is_err());
+        assert!(frame
+            .header
+            .consume_changes(id)
+            .contains(&Change::Delete(for_in_key(id, 0))));
     }
 
     #[test]

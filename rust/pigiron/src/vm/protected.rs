@@ -11,7 +11,10 @@ use crate::{
     store::StoreGroup,
 };
 
-use super::{invalid_code, iterators::is_guest_throw, Binding, GuestError, Stop, Vm, VmResult};
+use super::{
+    for_of::LoopRecord, invalid_code, iterators::is_guest_throw, Binding, GuestError, Stop, Vm,
+    VmResult,
+};
 
 #[derive(Default)]
 pub(super) struct ProtectedFrame {
@@ -302,8 +305,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             {
                 self.charge(1)?;
                 let layout = program
-                    .for_of_loop(function, acquire)
-                    .ok_or_else(|| invalid_code("missing active for-of layout"))?;
+                    .loop_interval(function, acquire)
+                    .ok_or_else(|| invalid_code("missing active loop layout"))?;
                 if destination.is_some_and(|destination| {
                     (layout.step..layout.exit).contains(&destination.offset)
                 }) {
@@ -313,7 +316,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 // Transfers first inherit any value from an exited body list.
                 self.trim(scopes, operands, completions, target.is_some(), &mut value)?;
                 self.trim_references(0)?;
-                let mut live = self.frame.loops.pop().expect("active for-of record");
+                let mut live = self.frame.loops.pop().expect("active loop record");
+                let iterator = match &mut live.record {
+                    LoopRecord::ForIn(cursor) => {
+                        self.for_in_retire(cursor)?;
+                        continue;
+                    }
+                    LoopRecord::ForOf(iterator) => iterator,
+                };
                 let completion = if kind == PendingKind::Throw {
                     Err(Stop::Throw(
                         value
@@ -323,7 +333,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 } else {
                     Ok(value.take())
                 };
-                match self.iterator_close(&mut live.iterator, completion) {
+                match self.iterator_close(iterator, completion) {
                     Ok(closed) => value = closed,
                     Err(stop) => {
                         value = Some(self.throw_value(stop)?);

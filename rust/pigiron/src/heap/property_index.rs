@@ -35,12 +35,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         let mut entries = Vec::new();
         for position in 0..index.count {
-            let slot = self.property_slot_at(id, position, index.next)?;
-            if self.property_position(id, slot.suffix())? != Some(position) {
-                return Err(corrupt("invalid own key position"));
-            }
-            let key = decode_key(slot.suffix(), self.script_profile().manifest())?;
-            entries.push((slot.ordinal(), key));
+            entries.push(self.indexed_own_key(id, position, index.next)?);
         }
         entries.sort_unstable_by_key(|(ordinal, _)| *ordinal);
         if entries.windows(2).any(|pair| pair[0].0 == pair[1].0) {
@@ -71,6 +66,40 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("invalid own key count"));
         }
         Ok((index, array))
+    }
+
+    /// Visit bounded key-index points without retaining a second copy of the shape.
+    pub(super) fn for_in_index_keys<E: From<StoreError>, C: FnMut(u64) -> Result<(), E>>(
+        &mut self,
+        id: ObjectId,
+        max_stored_keys: usize,
+        charge: &mut C,
+        mut visit: impl FnMut(u64, OwnKey, &mut C) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let index = self.property_index(id)?;
+        if index.count > max_stored_keys as u64 {
+            return Ok(false);
+        }
+        for position in 0..index.count {
+            charge(1)?;
+            let (ordinal, key) = self.indexed_own_key(id, position, index.next)?;
+            visit(ordinal, key, charge)?;
+        }
+        Ok(true)
+    }
+
+    fn indexed_own_key(
+        &mut self,
+        id: ObjectId,
+        position: u64,
+        next: u64,
+    ) -> Result<(u64, OwnKey), StoreError> {
+        let slot = self.property_slot_at(id, position, next)?;
+        if self.property_position(id, slot.suffix())? != Some(position) {
+            return Err(corrupt("invalid own key position"));
+        }
+        let key = decode_key(slot.suffix(), self.script_profile().manifest())?;
+        Ok((slot.ordinal(), key))
     }
 
     pub(super) fn index_new_property(

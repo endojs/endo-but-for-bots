@@ -7,6 +7,7 @@ mod compartment;
 pub(crate) use closures::MAX_CLOSURE_BYTES;
 pub use compartment::admit_guest_compartment;
 pub(crate) use compartment::is_guest_compartment;
+mod for_in;
 mod for_of;
 mod iterators;
 mod native;
@@ -181,6 +182,15 @@ pub fn create_promise_methods_compartment(
         endowments,
         ScriptProfile::PromiseMethods,
     )
+}
+
+/// Provision a compartment with persistent strict property enumeration.
+pub fn create_for_in_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::ForIn)
 }
 
 fn provision_compartment(
@@ -641,10 +651,14 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn charge(&mut self, work: u64) -> VmResult<()> {
-        if !pigiron_fuel_balance::debit(&mut self.fuel.remaining, work) {
+        Self::debit(&mut self.fuel, work)
+    }
+
+    fn debit(fuel: &mut FuelAccounting, work: u64) -> VmResult<()> {
+        if !pigiron_fuel_balance::debit(&mut fuel.remaining, work) {
             return Err(Stop::Fuel);
         }
-        self.fuel.consumed = self.fuel.initial - self.fuel.remaining;
+        fuel.consumed = fuel.initial - fuel.remaining;
         Ok(())
     }
 
@@ -1124,7 +1138,19 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::ForOfRepeat => {
-                self.for_of_repeat(program, function, pc)?;
+                self.loop_repeat(program, function, pc, crate::compiler::LoopKind::ForOf)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForInAcquire(_) => {
+                self.for_in_acquire(program, function, index, pc)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForInStep => {
+                self.for_in_step(program, function, pc)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForInRepeat => {
+                self.loop_repeat(program, function, pc, crate::compiler::LoopKind::ForIn)?;
                 return Ok(Instruction::Next);
             }
             Op::ForOfHeadName(name) => {

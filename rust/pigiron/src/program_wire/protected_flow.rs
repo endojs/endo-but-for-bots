@@ -8,7 +8,7 @@ use std::{
 
 use crate::compiler::{
     ActiveLoop, ActivePattern, ActiveRegion, Binary as BinaryKind, BindingMode, BindingReference,
-    BindingSuspension, CompletionKind, Destination, ForOfLoop, FormalLayout, Op,
+    BindingSuspension, CompletionKind, Destination, FormalLayout, LoopInterval, LoopKind, Op,
     PatternOperandKind, PendingRelation, PendingSignature, Phase, Region, Suspension,
     SuspensionMap, TransferKind, Unary as UnaryKind,
 };
@@ -273,7 +273,7 @@ impl<'a> Structure<'a> {
                     || result.patterns[to] != result.patterns[pc]
                     || result.paths[to] != result.paths[pc]
                     || result.loops.paths[to] != result.loops.paths[pc]
-                    || matches!(ops[to], ForOfStep | ForOfRepeat)
+                    || matches!(ops[to], ForOfStep | ForOfRepeat | ForInStep | ForInRepeat)
                     || result.loops.is_exit(to)
                 {
                     return Err(WireError::ControlFlow);
@@ -285,7 +285,7 @@ impl<'a> Structure<'a> {
                     && !matches!(op, PatternAcquire(_) | PatternEnd))
                     || result.loops.is_exit(pc + 1)
                     || (result.loops.paths[pc] != result.loops.paths[pc + 1]
-                        && !matches!(op, ForOfAcquire(_)))
+                        && !matches!(op, ForOfAcquire(_) | ForInAcquire(_)))
                 {
                     return Err(WireError::ControlFlow);
                 }
@@ -328,7 +328,7 @@ impl<'a> Structure<'a> {
 
 #[derive(Default)]
 struct LoopStructure {
-    definitions: BTreeMap<usize, ForOfLoop>,
+    definitions: BTreeMap<usize, LoopInterval>,
     paths: Vec<Option<usize>>,
     sinks: Vec<Option<usize>>,
 }
@@ -350,7 +350,11 @@ impl LoopStructure {
         let mut step = vec![None; ops.len()];
         let mut repeat = vec![None; ops.len()];
         for (acquire, op) in ops.iter().enumerate() {
-            let ForOfAcquire(exit) = op else { continue };
+            let (exit, kind, expected_step, expected_repeat) = match op {
+                ForOfAcquire(exit) => (exit, LoopKind::ForOf, ForOfStep, ForOfRepeat),
+                ForInAcquire(exit) => (exit, LoopKind::ForIn, ForInStep, ForInRepeat),
+                _ => continue,
+            };
             let exit = *exit as usize;
             if exit < acquire + 4 || exit >= ops.len() {
                 return Err(WireError::ControlFlow);
@@ -373,8 +377,8 @@ impl LoopStructure {
                 .get(*exit_id as usize)
                 .filter(|d| d.offset == exit)
                 .ok_or(WireError::ControlFlow)?;
-            if ops[start] != ForOfStep
-                || ops[again] != ForOfRepeat
+            if ops[start] != expected_step
+                || ops[again] != expected_repeat
                 || [start, again, continue_entry, exit]
                     .into_iter()
                     .any(|site| phases[site] != phases[acquire])
@@ -392,7 +396,8 @@ impl LoopStructure {
             }
             result.definitions.insert(
                 acquire,
-                ForOfLoop {
+                LoopInterval {
+                    kind,
                     acquire,
                     byte_offset: 0,
                     step: start,
@@ -419,12 +424,24 @@ impl LoopStructure {
             }
             let parent = stack.last().copied();
             result.paths[pc] = parent;
-            match op {
-                ForOfStep if step[pc].is_none() => return Err(WireError::ControlFlow),
-                ForOfRepeat if repeat[pc].is_none() || repeat[pc] != parent => {
+            if let Some(loop_interval) = result
+                .definitions
+                .get(&pc)
+                .filter(|interval| interval.kind == LoopKind::ForIn)
+            {
+                let ReceiveTransfer(exit_id, _) = ops[loop_interval.exit] else {
+                    unreachable!()
+                };
+                if destinations[exit_id as usize].completions < stack.len() + depths[pc] {
                     return Err(WireError::ControlFlow);
                 }
-                ForOfAcquire(_)
+            }
+            match op {
+                ForOfStep | ForInStep if step[pc].is_none() => return Err(WireError::ControlFlow),
+                ForOfRepeat | ForInRepeat if repeat[pc].is_none() || repeat[pc] != parent => {
+                    return Err(WireError::ControlFlow);
+                }
+                ForOfAcquire(_) | ForInAcquire(_)
                     if parent.is_some_and(|id| {
                         result.definitions[&pc].exit >= result.definitions[&id].continue_entry
                     }) =>
@@ -437,7 +454,11 @@ impl LoopStructure {
         }
         for r in regions {
             let parent = result.paths[r.try_entry];
-            if matches!(ops[r.end], ForOfStep | ForOfRepeat) || result.is_exit(r.end) {
+            if matches!(
+                ops[r.end],
+                ForOfStep | ForOfRepeat | ForInStep | ForInRepeat
+            ) || result.is_exit(r.end)
+            {
                 return Err(WireError::ControlFlow);
             }
             if [r.catch_entry, r.finally_entry, Some(r.end)]
@@ -484,6 +505,8 @@ fn falls_through(op: &Op) -> bool {
             | Op::EndPhase(_)
             | Op::ForOfStep
             | Op::ForOfRepeat
+            | Op::ForInStep
+            | Op::ForInRepeat
     )
 }
 
@@ -747,7 +770,7 @@ impl Flow<'_> {
         Ok(())
     }
 
-    // Pattern intervals cannot enclose a statement phase or a for-of marker.
+    // Pattern intervals cannot enclose a statement phase or a loop marker.
     // Their trim points therefore precede the inherited ordered phase/loop route.
     fn route_at(
         &mut self,
@@ -815,7 +838,9 @@ impl Flow<'_> {
                 layout = self.loop_base(id)?;
                 loop_path = self.structure.loops.paths[id];
                 // IteratorClose can replace a departing non-Throw with Throw.
-                if kind != CompletionKind::Throw {
+                if self.structure.loops.definitions[&id].kind == LoopKind::ForOf
+                    && kind != CompletionKind::Throw
+                {
                     self.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
                 }
                 continue;
@@ -875,7 +900,7 @@ pub(super) struct VerifiedFlow {
     pub(super) max_operands: u16,
     pub(super) suspensions: SuspensionMap,
     pub(super) destination_depths: Vec<Option<usize>>,
-    pub(super) loops: BTreeMap<usize, ForOfLoop>,
+    pub(super) loops: BTreeMap<usize, LoopInterval>,
 }
 
 pub(super) fn verify(
@@ -955,7 +980,7 @@ pub(super) fn verify(
         if !opens_catch_scope && !matches!(op, EnterTry(_) | CatchEntry(_) | FinallyEntry(_)) {
             flow.preserve_phase(layout, path)?;
         }
-        if !matches!(op, ForOfStep) {
+        if !matches!(op, ForOfStep | ForInStep) {
             flow.preserve_loop(layout, loop_path)?;
         }
         if (layout.references != 0 || layout.kinds != 0)
@@ -967,6 +992,8 @@ pub(super) fn verify(
                     | ForOfHeadName(_)
                     | EndPhase(_)
                     | ForOfAcquire(_)
+                    | ForInAcquire(_)
+                    | ForInRepeat
                     | ForOfRepeat
                     | Break(_)
                     | Continue(_)
@@ -1015,7 +1042,7 @@ pub(super) fn verify(
                     }
                     if context.has_patterns
                         && (scope + 1 != pc
-                            || !matches!(ops.get(pc + 1), Some(ForOfAcquire(_)))
+                            || !matches!(ops.get(pc + 1), Some(ForOfAcquire(_) | ForInAcquire(_)))
                             || !matches!(ops.get(pc + 3), Some(EnterScope(head))
                                 if bindings.iter().map(|b| &b.name).eq(head.iter().map(|b| &b.name))))
                     {
@@ -1128,10 +1155,13 @@ pub(super) fn verify(
                 layout.bound_formals = 0;
                 layout.rest = false;
             }
-            ForOfAcquire(_) => {
+            ForOfAcquire(_) | ForInAcquire(_) => {
                 flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
                 flow.loop_bases.insert(pc, layout);
                 let sites = flow.structure.loops.definitions[&pc];
+                if sites.kind == LoopKind::ForIn {
+                    flow.edge(sites.exit, layout, tail)?;
+                }
                 for sink in [sites.continue_entry, sites.exit] {
                     let ReceiveTransfer(id, kind) = ops[sink] else {
                         unreachable!()
@@ -1146,7 +1176,7 @@ pub(super) fn verify(
                     }
                 }
             }
-            ForOfStep => {
+            ForOfStep | ForInStep => {
                 let id = loop_path.unwrap();
                 if layout != flow.loop_base(id)? {
                     return Err(WireError::ControlFlow);
@@ -1159,7 +1189,7 @@ pub(super) fn verify(
                 flow.edge(pc + 1, layout, tail)?;
                 continue;
             }
-            ForOfRepeat => {
+            ForOfRepeat | ForInRepeat => {
                 let id = loop_path.unwrap();
                 layout.completions -= 1;
                 if layout != flow.loop_base(id)? {
@@ -1322,6 +1352,7 @@ pub(super) fn verify(
                     (
                         flow.structure.loops.paths[id],
                         ActiveLoop {
+                            kind: flow.structure.loops.definitions[&id].kind,
                             acquire: id,
                             byte_offset: offsets[id],
                             scope_depth: flow.depth(base.scope),

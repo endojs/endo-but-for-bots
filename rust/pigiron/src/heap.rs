@@ -4,6 +4,7 @@ mod array_iterator;
 mod bytes;
 mod compartment;
 pub(crate) mod continuation;
+pub(crate) mod for_in;
 mod indexed_map;
 mod map;
 mod map_iterator;
@@ -503,7 +504,7 @@ fn root_key(name: &str) -> PointKey {
 }
 
 fn property_key(id: ObjectId, name: &[u16]) -> PointKey {
-    let mut point = object_key(id, 2);
+    let mut point = object_key(id, property::STRING_PROPERTY_PREFIX);
     point
         .key
         .extend(name.iter().flat_map(|unit| unit.to_be_bytes()));

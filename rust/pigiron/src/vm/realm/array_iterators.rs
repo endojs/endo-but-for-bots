@@ -13,21 +13,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         kind: ArrayIterationKind,
     ) -> VmResult<Value> {
         self.charge(1)?;
-        let receiver = match receiver {
-            Value::Null | Value::Undefined => return Err(Stop::TYPE_ERROR),
-            Value::Object(_) | Value::Native(_) => receiver.clone(),
-            Value::String(units) => self.box_string(units)?,
-            Value::Number(_) | Value::Bool(_) | Value::Symbol(_) => {
-                // Number and Boolean have no specialized prototype in this manifest.
-                self.charge(1)?;
-                let wrapper = self.heap.allocate(ObjectKind::Ordinary)?;
-                if matches!(receiver, Value::Symbol(_)) {
-                    let prototype = self.realm_intrinsic("Symbol.prototype");
-                    self.write_binding_prototype(wrapper, &prototype)?;
-                }
-                Value::Object(wrapper)
-            }
-        };
+        let receiver = self.box_iteration_receiver(receiver)?;
         self.charge(1)?;
         Ok(Value::Object(
             self.heap.allocate_array_iterator(kind, receiver)?,

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind, ASYNC_FORMAT,
-    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, ITERATORS_FORMAT,
+    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT,
     MAP_ITERATION_FORMAT, PROMISE_METHODS_FORMAT, STRING_ITERATORS_FORMAT,
 };
 use crate::{
@@ -153,6 +153,7 @@ impl LogicalCheckpoint {
             BINDINGS_FORMAT => ScriptProfile::Bindings,
             ITERATORS_FORMAT => ScriptProfile::Iterators,
             MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
+            FOR_IN_FORMAT => ScriptProfile::ForIn,
             PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
             STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
             BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
@@ -220,6 +221,7 @@ impl LogicalCheckpoint {
         }
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
         check_artifacts(&points, profile)?;
+        crate::heap::for_in::validate_transfer(&points, profile)?;
         let mut batches = BTreeMap::new();
         for entry in list(&image["batches"])? {
             let (revision, outputs) = tuple(entry)?;

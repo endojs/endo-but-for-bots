@@ -9,8 +9,8 @@ use super::{
     lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding, BindingMode,
     CompileError::{self, ArrowSyntax, BindingSyntax, SourceLimit, Syntax, Unsupported},
-    Destination, FormalLayout, Function, Op, Protection, Region, ScriptProfile, TransferKind,
-    Unary, UpdateMode,
+    Destination, ForInError, FormalLayout, Function, Op, Protection, Region, ScriptProfile,
+    TransferKind, Unary, UpdateMode,
 };
 
 mod pattern;
@@ -31,6 +31,7 @@ enum Form {
     Literal(Op),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
+    OptionalChain,
     Delete(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
     Construct(Box<Expr>, Vec<Expr>),
@@ -63,11 +64,12 @@ impl Expr {
     }
 }
 
-enum ForOfTarget {
+enum IterationTarget {
     Lexical(Binding),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
     Pattern(Pattern, Option<Vec<Binding>>),
+    Discard,
 }
 
 enum Infix {
@@ -148,6 +150,7 @@ pub(super) struct Parser {
     formal_await_forbidden: bool,
     await_allowed: bool,
     in_allowed: bool,
+    for_target: bool,
     vars: Vec<String>,
     loop_depth: usize,
     block_depth: usize,
@@ -187,6 +190,7 @@ impl Parser {
             formal_await_forbidden: false,
             await_allowed: false,
             in_allowed: true,
+            for_target: false,
             vars: Vec::new(),
             loop_depth: 0,
             block_depth: 0,
@@ -489,6 +493,7 @@ impl Parser {
             if let Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
+            | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target) = op
             {
@@ -848,85 +853,161 @@ impl Parser {
         let mut bindings = Vec::new();
         let mut lexical_names = BTreeSet::new();
         self.in_allowed = !self.profile.has_bindings();
+        // The strict declaration branch takes precedence over the assignment
+        // head, including its `let [` lookahead restriction.
         let declaration = lexical || self.is("var");
-        if let Some(delimiter) = declaration.then(|| self.pattern_loop()).flatten() {
-            if asynchronous && delimiter == PatternLoop::In {
-                return Err(Syntax);
+        if declaration && self.profile.has_for_in() {
+            if let Some(reachable) = self.for_declaration(
+                lexical,
+                per_iteration,
+                asynchronous,
+                loop_ids,
+                &mut bindings,
+                &mut lexical_names,
+            )? {
+                return Ok(reachable);
             }
-            self.next();
-            let pattern = self.binding_pattern(false)?;
-            let names = pattern.bound_names();
-            let bindings = if lexical {
-                let mut bindings = Vec::new();
-                for name in names {
-                    if !lexical_names.insert(name.clone()) {
-                        return Err(Syntax);
+        } else {
+            if let Some(delimiter) = declaration.then(|| self.pattern_loop()).flatten() {
+                if asynchronous && delimiter == PatternLoop::In {
+                    return Err(Syntax);
+                }
+                self.next();
+                let pattern = self.binding_pattern(false)?;
+                let names = pattern.bound_names();
+                let bindings = if lexical {
+                    let mut bindings = Vec::new();
+                    for name in names {
+                        if !lexical_names.insert(name.clone()) {
+                            return Err(Syntax);
+                        }
+                        bindings.push(Binding {
+                            name,
+                            mutable: per_iteration,
+                        });
                     }
-                    bindings.push(Binding {
+                    Some(bindings)
+                } else {
+                    self.vars.extend(names);
+                    None
+                };
+                self.unsupported_pattern |= asynchronous || delimiter == PatternLoop::In;
+                return self.property_or_iterator_loop(
+                    IterationTarget::Pattern(pattern, bindings),
+                    loop_ids,
+                    delimiter,
+                );
+            }
+            if asynchronous {
+                self.unsupported_pattern = true;
+            }
+            if self.profile.has_iterators()
+                && declaration
+                && self.tokens.get(self.offset + 2).is_some_and(
+                    |next| matches!(&next.token, Token::Name(name, false) if name == "of"),
+                )
+            {
+                self.next();
+                let name = self.binding_name()?;
+                let target = if lexical {
+                    IterationTarget::Lexical(Binding {
                         name,
                         mutable: per_iteration,
-                    });
-                }
-                Some(bindings)
-            } else {
-                self.vars.extend(names);
-                None
-            };
-            self.unsupported_pattern |= asynchronous || delimiter == PatternLoop::In;
-            return self.for_of(ForOfTarget::Pattern(pattern, bindings), loop_ids, delimiter);
-        }
-        if asynchronous {
-            self.unsupported_pattern = true;
-        }
-        if self.profile.has_iterators()
-            && declaration
-            && self
-                .tokens
-                .get(self.offset + 2)
-                .is_some_and(|next| matches!(&next.token, Token::Name(name, false) if name == "of"))
-        {
-            self.next();
-            let name = self.binding_name()?;
-            let target = if lexical {
-                ForOfTarget::Lexical(Binding {
-                    name,
-                    mutable: per_iteration,
-                })
-            } else {
-                self.vars.push(name.clone());
-                ForOfTarget::Name(name)
-            };
-            return self.for_of(target, loop_ids, PatternLoop::Of);
-        }
-        if lexical {
-            let enter_at = self.enter_scope(Vec::new());
-            self.declarations(&mut bindings, &mut lexical_names)?;
-            self.set_scope_bindings(enter_at, bindings.clone());
-        } else if !self.is(";") {
-            if self.is("var") {
-                if !self.profile.has_bindings() {
-                    return Err(Unsupported);
-                }
-                self.var_declarations()?;
-            } else {
-                let starts_async = self.is("async");
-                let start = self.offset;
-                let initializer = self.expression(1)?;
-                if self.profile.has_iterators() && self.is("of") {
-                    let target = match initializer.form {
-                        Form::Name(name)
-                            if strict_binding_name(&name, self.await_allowed)
-                                && !(starts_async && self.offset == start + 1) =>
-                        {
-                            ForOfTarget::Name(name)
+                    })
+                } else {
+                    self.vars.push(name.clone());
+                    IterationTarget::Name(name)
+                };
+                return self.property_or_iterator_loop(target, loop_ids, PatternLoop::Of);
+            }
+            if lexical {
+                let enter_at = self.enter_scope(Vec::new());
+                self.declarations(&mut bindings, &mut lexical_names)?;
+                self.set_scope_bindings(enter_at, bindings.clone());
+            } else if !self.is(";") {
+                if self.is("var") {
+                    if !self.profile.has_bindings() {
+                        return Err(Unsupported);
+                    }
+                    self.var_declarations()?;
+                } else {
+                    let starts_async = self.is("async");
+                    let start = self.offset;
+                    if self.profile.has_for_in()
+                        && self.pattern_delimiter(self.offset) == Some(PatternLoop::In)
+                    {
+                        let enclosing_target = mem::replace(&mut self.for_target, true);
+                        let mut invalid_target = None;
+                        let pattern = self.assignment_pattern(&mut invalid_target);
+                        self.for_target = enclosing_target;
+                        pattern?;
+                        if !self.is("in") {
+                            return Err(Syntax);
                         }
-                        Form::Member(receiver, key) => ForOfTarget::Member(receiver, key),
-                        _ => return Err(Syntax),
+                        if let Some((start, end)) = invalid_target {
+                            return Err(self.for_in_error(
+                                ForInError::InvalidAssignmentTarget,
+                                start,
+                                end,
+                            ));
+                        }
+                        if asynchronous {
+                            return Err(self.for_in_error(
+                                ForInError::InvalidAwait,
+                                start,
+                                self.offset,
+                            ));
+                        }
+                        self.unsupported_pattern = true;
+                        return self.property_or_iterator_loop(
+                            IterationTarget::Discard,
+                            loop_ids,
+                            PatternLoop::In,
+                        );
+                    }
+                    let enclosing_target =
+                        mem::replace(&mut self.for_target, self.profile.has_for_in());
+                    let initializer = self.expression(1);
+                    self.for_target = enclosing_target;
+                    let initializer = initializer?;
+                    let delimiter = if self.profile.has_for_in() && self.is("in") {
+                        Some(PatternLoop::In)
+                    } else if self.profile.has_iterators() && self.is("of") {
+                        Some(PatternLoop::Of)
+                    } else {
+                        None
                     };
-                    return self.for_of(target, loop_ids, PatternLoop::Of);
+                    if let Some(delimiter) = delimiter {
+                        let for_in = delimiter == PatternLoop::In;
+                        if for_in && asynchronous {
+                            return Err(self.for_in_error(
+                                ForInError::InvalidAwait,
+                                start,
+                                self.offset,
+                            ));
+                        }
+                        let target = match initializer.form {
+                            Form::Name(name)
+                                if strict_binding_name(&name, self.await_allowed)
+                                    && (for_in || !(starts_async && self.offset == start + 1)) =>
+                            {
+                                IterationTarget::Name(name)
+                            }
+                            Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
+                            _ if for_in => {
+                                return Err(self.for_in_error(
+                                    ForInError::InvalidAssignmentTarget,
+                                    start,
+                                    self.offset,
+                                ));
+                            }
+                            _ => return Err(Syntax),
+                        };
+                        return self.property_or_iterator_loop(target, loop_ids, delimiter);
+                    }
+                    self.lower(initializer);
+                    self.ops.push(Op::Pop);
                 }
-                self.lower(initializer);
-                self.ops.push(Op::Pop);
             }
         }
         self.in_allowed = true;
@@ -1012,12 +1093,173 @@ impl Parser {
         Ok(true)
     }
 
-    fn for_of(
+    fn for_in_error(&self, rule: ForInError, start: usize, end: usize) -> CompileError {
+        CompileError::ForInSyntax {
+            rule,
+            start: self.tokens[start].start,
+            end: self.tokens[end.saturating_sub(1).max(start)].end,
+        }
+    }
+
+    fn for_declaration(
         &mut self,
-        target: ForOfTarget,
+        lexical: bool,
+        mutable: bool,
+        asynchronous: bool,
+        loop_ids: Option<(Option<u32>, Option<u32>)>,
+        bindings: &mut Vec<Binding>,
+        lexical_names: &mut BTreeSet<String>,
+    ) -> Parsed<Option<bool>> {
+        let start = self.offset;
+        self.next();
+        let mut declarators = Vec::new();
+        loop {
+            let pattern = if matches!(self.token(), Token::Name(name, _) if strict_reference_name(name, self.await_allowed))
+            {
+                let Token::Name(name, _) = self.next() else {
+                    unreachable!()
+                };
+                Pattern::Name(name)
+            } else {
+                self.binding_pattern(false)?
+            };
+            let initializer = if self.eat("=") {
+                Some(self.expression(2)?)
+            } else {
+                None
+            };
+            declarators.push((pattern, initializer));
+            if !self.eat(",") {
+                break;
+            }
+        }
+
+        let delimiter = if self.is("in") {
+            Some(PatternLoop::In)
+        } else if self.is("of") {
+            Some(PatternLoop::Of)
+        } else {
+            None
+        };
+        let invalid_binding = declarators.iter().any(|(pattern, _)| {
+            matches!(pattern, Pattern::Name(name) if !strict_binding_name(name, self.await_allowed))
+        });
+        if invalid_binding {
+            return Err(if delimiter == Some(PatternLoop::In) {
+                self.for_in_error(ForInError::InvalidBinding, start, self.offset)
+            } else {
+                Syntax
+            });
+        }
+        if let Some(delimiter) = delimiter {
+            let for_in = delimiter == PatternLoop::In;
+            if asynchronous && for_in {
+                return Err(self.for_in_error(ForInError::InvalidAwait, start, self.offset));
+            }
+            if declarators.len() != 1 || declarators[0].1.is_some() {
+                let rule = if declarators.len() != 1 {
+                    ForInError::MultipleDeclarations
+                } else {
+                    ForInError::DeclarationInitializer
+                };
+                return Err(if for_in {
+                    self.for_in_error(rule, start, self.offset)
+                } else {
+                    Syntax
+                });
+            }
+            self.unsupported_pattern |= asynchronous;
+            let (pattern, _) = declarators.pop().unwrap();
+            let iteration_bindings = if lexical {
+                let mut names = BTreeSet::new();
+                let mut iteration_bindings = Vec::new();
+                for name in pattern.bound_names() {
+                    if !names.insert(name.clone()) {
+                        return Err(if for_in {
+                            self.for_in_error(ForInError::DuplicateLexicalName, start, self.offset)
+                        } else {
+                            Syntax
+                        });
+                    }
+                    iteration_bindings.push(Binding { name, mutable });
+                }
+                Some(iteration_bindings)
+            } else {
+                self.vars.extend(pattern.bound_names());
+                None
+            };
+            let target = match (pattern, iteration_bindings) {
+                (Pattern::Name(name), None) => IterationTarget::Name(name),
+                (Pattern::Name(_), Some(mut bindings)) => {
+                    IterationTarget::Lexical(bindings.pop().unwrap())
+                }
+                (pattern, bindings) => IterationTarget::Pattern(pattern, bindings),
+            };
+            return self
+                .property_or_iterator_loop(target, loop_ids, delimiter)
+                .map(Some);
+        }
+        if asynchronous {
+            return Err(Syntax);
+        }
+
+        let enter_at = lexical.then(|| self.enter_scope(Vec::new()));
+        for (pattern, initializer) in declarators {
+            let names = pattern.bound_names();
+            if lexical {
+                for name in names {
+                    if !lexical_names.insert(name.clone()) {
+                        return Err(Syntax);
+                    }
+                    bindings.push(Binding { name, mutable });
+                }
+            } else {
+                self.vars.extend(names);
+            }
+            match (pattern, initializer) {
+                (Pattern::Name(name), Some(initializer)) => {
+                    self.infer_function_name(&initializer, name.encode_utf16());
+                    self.lower(initializer);
+                    self.ops.push(if lexical {
+                        Op::Initialize(name)
+                    } else {
+                        Op::Store(name)
+                    });
+                    self.ops.push(Op::Pop);
+                }
+                (Pattern::Name(name), None) if lexical && mutable => {
+                    self.ops.push(Op::Undefined);
+                    self.ops.push(Op::Initialize(name));
+                    self.ops.push(Op::Pop);
+                }
+                (Pattern::Name(_), None) if !lexical => {}
+                (pattern, Some(initializer)) => {
+                    self.lower(initializer);
+                    self.lower_pattern(
+                        pattern,
+                        if lexical {
+                            BindingMode::Initialize
+                        } else {
+                            BindingMode::Assign
+                        },
+                    );
+                }
+                _ => return Err(Syntax),
+            }
+        }
+        if let Some(enter_at) = enter_at {
+            self.set_scope_bindings(enter_at, bindings.clone());
+        }
+        Ok(None)
+    }
+
+    fn property_or_iterator_loop(
+        &mut self,
+        target: IterationTarget,
         loop_ids: Option<(Option<u32>, Option<u32>)>,
         delimiter: PatternLoop,
     ) -> Parsed<bool> {
+        let delimiter_token = self.offset;
         self.in_allowed = true;
         let rhs = if delimiter == PatternLoop::In {
             self.expect("in")?;
@@ -1029,11 +1271,11 @@ impl Parser {
         self.expect(")")?;
 
         let rhs_bindings = match &target {
-            ForOfTarget::Lexical(binding) => Some(vec![Binding {
+            IterationTarget::Lexical(binding) => Some(vec![Binding {
                 name: binding.name.clone(),
                 mutable: true,
             }]),
-            ForOfTarget::Pattern(_, Some(bindings)) if !bindings.is_empty() => Some(
+            IterationTarget::Pattern(_, Some(bindings)) if !bindings.is_empty() => Some(
                 bindings
                     .iter()
                     .map(|binding| Binding {
@@ -1065,28 +1307,38 @@ impl Parser {
             self.lower(rhs);
         }
 
-        let acquire = self.jump(Op::ForOfAcquire(0));
-        self.ops.push(Op::ForOfStep);
+        let acquire = self.jump(match delimiter {
+            PatternLoop::Of => Op::ForOfAcquire(0),
+            PatternLoop::In => Op::ForInAcquire(0),
+        });
+        self.ops.push(match delimiter {
+            PatternLoop::Of => Op::ForOfStep,
+            PatternLoop::In => Op::ForInStep,
+        });
         self.protected.saved += 1;
         let lexical_names = match target {
-            ForOfTarget::Lexical(binding) => {
+            IterationTarget::Lexical(binding) => {
                 let name = binding.name.clone();
                 self.enter_scope(vec![binding]);
                 self.ops.push(Op::Initialize(name.clone()));
                 self.ops.push(Op::Pop);
                 Some(vec![name])
             }
-            ForOfTarget::Name(name) => {
+            IterationTarget::Name(name) => {
                 self.ops.push(Op::Store(name));
                 self.ops.push(Op::Pop);
                 None
             }
-            ForOfTarget::Member(receiver, key) => {
+            IterationTarget::Member(receiver, key) => {
                 self.property(*receiver, *key);
                 self.ops.push(Op::ForOfSetMember);
                 None
             }
-            ForOfTarget::Pattern(pattern, bindings) => {
+            IterationTarget::Discard => {
+                self.ops.push(Op::Pop);
+                None
+            }
+            IterationTarget::Pattern(pattern, bindings) => {
                 let mut names = None;
                 if let Some(bindings) = bindings {
                     names = Some(
@@ -1111,6 +1363,7 @@ impl Parser {
         let outer_break = mem::replace(&mut self.protected.break_to, break_to);
         let outer_continue = mem::replace(&mut self.protected.continue_to, continue_to);
         let var_start = self.vars.len();
+        let body_start = self.offset;
         let reachable = self.nested(Self::statement)?;
         self.protected.break_to = outer_break;
         self.protected.continue_to = outer_continue;
@@ -1119,12 +1372,25 @@ impl Parser {
                 .iter()
                 .any(|name| names.contains(name))
             {
-                return Err(Syntax);
+                return Err(
+                    if delimiter == PatternLoop::In && self.profile.has_for_in() {
+                        self.for_in_error(
+                            ForInError::LexicalBodyConflict,
+                            delimiter_token,
+                            self.offset.max(body_start),
+                        )
+                    } else {
+                        Syntax
+                    },
+                );
             }
             self.leave_scope(reachable);
         }
         self.transfer_destination(continue_to, TransferKind::Continue);
-        self.ops.push(Op::ForOfRepeat);
+        self.ops.push(match delimiter {
+            PatternLoop::Of => Op::ForOfRepeat,
+            PatternLoop::In => Op::ForInRepeat,
+        });
         self.protected.saved -= 1;
         self.patch(acquire);
         self.transfer_destination(break_to, TransferKind::Break);
@@ -1434,24 +1700,33 @@ impl Parser {
     }
 
     fn transfer(&mut self, kind: TransferKind) -> Parsed<bool> {
-        let (break_to, continue_to) =
-            if matches!(self.token(), Token::Name(..)) && !self.tokens[self.offset].line_break {
-                if !self.profile.has_iterators() {
-                    return Err(Unsupported);
-                }
-                let Token::Name(name, _) = self.next() else {
-                    unreachable!();
-                };
-                *self.protected.labels.get(&name).ok_or(Syntax)?
-            } else {
-                (self.protected.break_to, self.protected.continue_to)
+        let start = self.offset - 1;
+        let labelled =
+            matches!(self.token(), Token::Name(..)) && !self.tokens[self.offset].line_break;
+        let ids = if labelled {
+            if !self.profile.has_iterators() {
+                return Err(Unsupported);
+            }
+            let Token::Name(name, _) = self.next() else {
+                unreachable!();
             };
-        let target = match kind {
-            TransferKind::Break => break_to,
-            TransferKind::Continue => continue_to,
-        }
-        .ok_or(Syntax)?;
+            self.protected.labels.get(&name).copied()
+        } else {
+            Some((self.protected.break_to, self.protected.continue_to))
+        };
         self.semicolon()?;
+        let target = ids
+            .and_then(|(break_to, continue_to)| match kind {
+                TransferKind::Break => break_to,
+                TransferKind::Continue => continue_to,
+            })
+            .ok_or_else(|| {
+                if labelled && self.profile.has_for_in() {
+                    self.for_in_error(ForInError::InvalidLabelledTransfer, start, self.offset)
+                } else {
+                    Syntax
+                }
+            })?;
         self.protected.used_transfers.insert(target);
         self.ops.push(match kind {
             TransferKind::Break => Op::Break(target),
@@ -2119,6 +2394,7 @@ impl Parser {
     }
 
     fn suffix(&mut self, mut receiver: Expr, calls: bool) -> Parsed<Expr> {
+        let mut optional = false;
         loop {
             if self.eat(".") {
                 let Token::Name(name, _) = self.next() else {
@@ -2134,8 +2410,23 @@ impl Parser {
                 let arguments = self.arguments()?;
                 let depth = receiver.depth.max(max_depth(arguments.iter()));
                 receiver = Expr::new(Form::Call(Box::new(receiver), arguments), depth)?;
+            } else if calls && self.for_target && self.eat("?.") {
+                self.unsupported_pattern = true;
+                optional = true;
+                if self.eat("(") {
+                    self.arguments()?;
+                } else if self.eat("[") {
+                    self.expression_with_in(1)?;
+                    self.expect("]")?;
+                } else if !matches!(self.next(), Token::Name(..)) {
+                    return Err(Syntax);
+                }
             } else {
-                return Ok(receiver);
+                return if optional {
+                    Expr::new(Form::OptionalChain, receiver.depth)
+                } else {
+                    Ok(receiver)
+                };
             }
         }
     }
@@ -2227,6 +2518,7 @@ impl Parser {
             Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
+            | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target) => *target = next,
             _ => unreachable!("only branches have targets"),
@@ -2236,6 +2528,7 @@ impl Parser {
     fn lower(&mut self, expression: Expr) {
         match expression.form {
             Form::Literal(op) => self.ops.push(op),
+            Form::OptionalChain => self.ops.push(Op::Undefined),
             Form::Name(name) => self.ops.push(Op::Load(name)),
             Form::Member(receiver, key) => {
                 self.property(*receiver, *key);

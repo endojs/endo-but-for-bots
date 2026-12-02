@@ -109,6 +109,24 @@ impl<G: StoreGroup> Vm<'_, G> {
             .ok_or_else(|| invalid_code("missing well-known symbol"))
     }
 
+    pub(super) fn box_iteration_receiver(&mut self, value: &Value) -> VmResult<Value> {
+        match value {
+            Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
+            Value::Object(_) | Value::Native(_) => Ok(value.clone()),
+            Value::String(units) => self.box_string(units),
+            Value::Number(_) | Value::Bool(_) | Value::Symbol(_) => {
+                // Number and Boolean have no specialized prototype in this manifest.
+                self.charge(1)?;
+                let wrapper = self.heap.allocate(ObjectKind::Ordinary)?;
+                if matches!(value, Value::Symbol(_)) {
+                    let prototype = self.realm_intrinsic("Symbol.prototype");
+                    self.write_binding_prototype(wrapper, &prototype)?;
+                }
+                Ok(Value::Object(wrapper))
+            }
+        }
+    }
+
     pub(super) fn binding_prototype(&mut self, object: &Value) -> VmResult<Value> {
         match object {
             Value::Object(id) => {
@@ -256,7 +274,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn next_prototype(
+    pub(super) fn next_prototype(
         &mut self,
         object: &Value,
         seen: &mut Vec<Value>,
