@@ -1,0 +1,492 @@
+[
+  {
+    "id": "V12S01",
+    "file": "src/lib.rs",
+    "find": "\"locked-realm-bootstrap-v12\"",
+    "replace": "\"locked-realm-bootstrap-v11\"",
+    "note": "advertise predecessor profile"
+  },
+  {
+    "id": "V12S02",
+    "file": "src/lib.rs",
+    "find": ".chain(SetMethod::ALL.map(SetMethod::id))",
+    "replace": ".chain(SetMethod::ALL[..6].iter().copied().map(SetMethod::id))",
+    "note": "omit the new identity tails"
+  },
+  {
+    "id": "V12S03",
+    "file": "src/lib.rs",
+    "find": "v11::objects()\n            .iter()",
+    "replace": "v11::objects()\n            .split_last().unwrap().1.iter()",
+    "note": "omit last predecessor identity"
+  },
+  {
+    "id": "V12S04",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "ids.sort_unstable_by_key(|id| id.name()); ids.reverse();",
+    "note": "append unsorted identities"
+  },
+  {
+    "id": "V12S05",
+    "file": "src/lib.rs",
+    "find": "Id(Identity::SetMethod(self))",
+    "replace": "if matches!(self, SetMethod::Union) { Id::from_v11(v11::intrinsic(\"Set.prototype.values\").unwrap()) } else { Id(Identity::SetMethod(self)) }",
+    "note": "new identity collapses onto existing values"
+  },
+  {
+    "id": "V12S06",
+    "file": "src/lib.rs",
+    "find": "Identity::SetMethod(_) => None,",
+    "replace": "Identity::SetMethod(_) => v11::intrinsic(\"Set.prototype\"),",
+    "note": "new identities acquire a predecessor view"
+  },
+  {
+    "id": "V12S07",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))",
+    "replace": "Self(Identity::Inherited(if id.name() == \"Set.prototype.values\" { v11::intrinsic(\"Set.prototype\").unwrap() } else { id }))",
+    "note": "predecessor bridge redirects the Set values identity"
+  },
+  {
+    "id": "V12S08",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => Some(id),",
+    "replace": "Identity::Inherited(id) => if id.name() == \"Set\" { None } else { Some(id) },",
+    "note": "predecessor view missing for the Set constructor"
+  },
+  {
+    "id": "V12S09",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"Set.prototype.keys\" { \"Set.prototype.values\" } else { name };",
+    "note": "alias Set keys as a canonical function"
+  },
+  {
+    "id": "V12S10",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_matches('%');",
+    "note": "accept canonical spellings wrapped in percent"
+  },
+  {
+    "id": "V12S11",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches('\\u{feff}');",
+    "note": "accept UTF-8 BOM as an encoding marker"
+  },
+  {
+    "id": "V12S12",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split('\\0').next().unwrap_or_default();",
+    "note": "truncate embedded and trailing NULs"
+  },
+  {
+    "id": "V12S13",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if !name.is_empty() && index(name).is_err() { let mut hits = objects().iter().filter(|id| id.name().starts_with(name)); if let Some(&id) = hits.next() { if hits.next().is_none() { return Some(id); } } }",
+    "note": "accept a single unambiguous canonical prefix"
+  },
+  {
+    "id": "V12S14",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if let Some(&id) = objects().iter().find(|id| id.name().eq_ignore_ascii_case(name)) { return Some(id); }",
+    "note": "accept equal-fold canonical spellings"
+  },
+  {
+    "id": "V12S15",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let clean = name.replace('\\0', \"\"); let name = clean.as_str();",
+    "note": "normalize qualified names containing an internal NUL"
+  },
+  {
+    "id": "V12S16",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+    "note": "trim trailing UTF-8 BOM"
+  },
+  {
+    "id": "V12S17",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"FunctionPrototype\" { \"Function.prototype\" } else { name };",
+    "note": "accept legacy Function prototype identity spelling"
+  },
+  {
+    "id": "V12S18",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"Set.prototype.@@iterator\" { \"Set.prototype.values\" } else { name };",
+    "note": "accept @-alias spelling for the iterator canonical identity"
+  },
+  {
+    "id": "V12S19",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(bits),",
+    "replace": "Value::NumberBits(if bits == 0 { bits } else { 0 }),",
+    "note": "lose numeric bits during lifting"
+  },
+  {
+    "id": "V12S20",
+    "file": "src/lib.rs",
+    "find": "v11::Value::Symbol(id) => Value::Symbol(id),",
+    "replace": "v11::Value::Symbol(_) => Value::Undefined,",
+    "note": "lose a symbol identity in lifted data values"
+  },
+  {
+    "id": "V12S21",
+    "file": "src/lib.rs",
+    "find": "v11::Value::String(text) => Value::String(text),",
+    "replace": "v11::Value::String(_) => Value::String(\"\"),",
+    "note": "lose string data during lifting"
+  },
+  {
+    "id": "V12S22",
+    "file": "src/lib.rs",
+    "find": "v11::Value::Object(id) => Value::Object(Id::from_v11(id)),",
+    "replace": "v11::Value::Object(_) => Value::Object(intrinsic(\"Set.prototype\").unwrap()),",
+    "note": "misroute lifted object data"
+  },
+  {
+    "id": "V12S23",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v11),",
+    "replace": "get: get.and(None),",
+    "note": "drop lifted accessor getters"
+  },
+  {
+    "id": "V12S24",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v11),",
+    "replace": "set: set.map(Id::from_v11).or_else(|| intrinsic(\"Set\")),",
+    "note": "install unexpected setters on lifted accessors"
+  },
+  {
+    "id": "V12S25",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),\n            writable,",
+    "replace": "value: lift_value(value),\n            writable: !writable,",
+    "note": "invert inherited descriptor writable flag"
+  },
+  {
+    "id": "V12S26",
+    "file": "src/lib.rs",
+    "find": "enumerable: own.enumerable,",
+    "replace": "enumerable: true,",
+    "note": "make inherited descriptors enumerable"
+  },
+  {
+    "id": "V12S27",
+    "file": "src/lib.rs",
+    "find": "configurable: own.configurable,",
+    "replace": "configurable: true,",
+    "note": "make inherited descriptors configurable"
+  },
+  {
+    "id": "V12S28",
+    "file": "src/lib.rs",
+    "find": "Key::String(\"entries\") => &[Difference],",
+    "replace": "Key::String(\"forEach\") => &[Difference],",
+    "note": "add difference in alphabetical entries bucket after entries"
+  },
+  {
+    "id": "V12S29",
+    "file": "src/lib.rs",
+    "find": "&[SymmetricDifference, Union]",
+    "replace": "&[Union, SymmetricDifference]",
+    "note": "reverse relative two insertion order at tail"
+  },
+  {
+    "id": "V12S30",
+    "file": "src/lib.rs",
+    "find": "&[Intersection, IsDisjointFrom, IsSubsetOf, IsSupersetOf]",
+    "replace": "&[Intersection, IsDisjointFrom, IsSupersetOf, IsSubsetOf]",
+    "note": "swap subset and superset order"
+  },
+  {
+    "id": "V12S31",
+    "file": "src/lib.rs",
+    "find": "own.push(lift_own(entry));",
+    "replace": "if entry.key != Key::String(\"keys\") { own.push(lift_own(entry)); }",
+    "note": "accidentally omit the inherited keys alias"
+  },
+  {
+    "id": "V12S32",
+    "file": "src/lib.rs",
+    "find": "own.push(lift_own(entry));",
+    "replace": "let mut lifted = lift_own(entry); if matches!(entry.key, Key::Symbol(id) if id.name() == \"iterator\") { lifted.property = Property::Data { value: Value::Object(Union.id()), writable: false }; } own.push(lifted);",
+    "note": "overwrite inherited Symbol.iterator with union"
+  },
+  {
+    "id": "V12S33",
+    "file": "src/lib.rs",
+    "find": "Value::Object(method.id()))",
+    "replace": "Value::Object(if matches!(method, IsDisjointFrom) { Intersection.id() } else { method.id() }))",
+    "note": "copy intersection function reference to disjointness property"
+  },
+  {
+    "id": "V12S34",
+    "file": "src/lib.rs",
+    "find": "frozen_data(method.names().1, Value::Object(method.id()))",
+    "replace": "frozen_data(method.names().0, Value::Object(method.id()))",
+    "note": "mistakenly use canonical function name as property name"
+  },
+  {
+    "id": "V12S35",
+    "file": "src/lib.rs",
+    "find": "previous.name() == \"Set.prototype\"",
+    "replace": "previous.name() == \"Set\"",
+    "note": "extend Set constructor instead of its prototype"
+  },
+  {
+    "id": "V12S36",
+    "file": "src/lib.rs",
+    "find": "1.0_f64.to_bits()",
+    "replace": "2.0_f64.to_bits()",
+    "note": "make new function length two"
+  },
+  {
+    "id": "V12S37",
+    "file": "src/lib.rs",
+    "find": "Value::String(method.names().1)",
+    "replace": "Value::String(method.names().0)",
+    "note": "use canonical string as function name metadata"
+  },
+  {
+    "id": "V12S38",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits())),\n            frozen_data(\"name\", Value::String(method.names().1)),",
+    "replace": "frozen_data(\"name\", Value::String(method.names().1)),\n            frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits())),",
+    "note": "swap the two function descriptor orders"
+  },
+  {
+    "id": "V12S39",
+    "file": "src/lib.rs",
+    "find": "value,\n            writable: false,",
+    "replace": "value,\n            writable: true,",
+    "note": "new data descriptors accidentally writable"
+  },
+  {
+    "id": "V12S40",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,\n        configurable: false,",
+    "replace": "enumerable: true,\n        configurable: false,",
+    "note": "new data descriptors accidentally enumerable"
+  },
+  {
+    "id": "V12S41",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,\n        configurable: false,",
+    "replace": "enumerable: false,\n        configurable: true,",
+    "note": "new data descriptors accidentally configurable"
+  },
+  {
+    "id": "V12S42",
+    "file": "src/lib.rs",
+    "find": "v11::intrinsic(\"Function.prototype\")",
+    "replace": "v11::intrinsic(\"Object.prototype\")",
+    "note": "new function prototype is Object.prototype"
+  },
+  {
+    "id": "V12S43",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::Native,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "new functions treated as script-inaccessible"
+  },
+  {
+    "id": "V12S44",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "new functions become constructible"
+  },
+  {
+    "id": "V12S45",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "new functions are extensible"
+  },
+  {
+    "id": "V12S46",
+    "file": "src/lib.rs",
+    "find": "prototype: inherited.prototype.map(Id::from_v11),",
+    "replace": "prototype: None,",
+    "note": "drop inherited prototype edges"
+  },
+  {
+    "id": "V12S47",
+    "file": "src/lib.rs",
+    "find": "construct: inherited.construct,",
+    "replace": "construct: inherited.call,",
+    "note": "collide inherited call and construct dispatch"
+  },
+  {
+    "id": "V12S48",
+    "file": "src/lib.rs",
+    "find": "&object_table()[index(id.name()).expect(\"admitted intrinsic ID\")]",
+    "replace": "&object_table()[(index(id.name()).expect(\"admitted intrinsic ID\") + 1) % objects().len()]",
+    "note": "mis-index object metadata by one, wrapping at edge"
+  },
+  {
+    "id": "V12S49",
+    "file": "src/lib.rs",
+    "find": "id.as_v11().and_then(v11::scalar_slot)",
+    "replace": "None",
+    "note": "return no scalar slot on inherited boxed prototypes"
+  },
+  {
+    "id": "V12S50",
+    "file": "src/lib.rs",
+    "find": "id.as_v11().and_then(v11::scalar_slot)",
+    "replace": "id.as_v11().and_then(v11::scalar_slot).or_else(|| if id.as_v11().is_none() { Some(ScalarSlot::BooleanData(false)) } else { None })",
+    "note": "supply a spurious scalar slot for methods"
+  },
+  {
+    "id": "V12S51",
+    "file": "src/lib.rs",
+    "find": "v11::symbols()",
+    "replace": "v11::symbols().split_last().unwrap().1",
+    "note": "omit the last exposed well-known symbol"
+  },
+  {
+    "id": "V12S52",
+    "file": "src/lib.rs",
+    "find": "v11::symbol(name)",
+    "replace": "v11::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+    "note": "accept Symbol dot qualified spellings"
+  },
+  {
+    "id": "V12S53",
+    "file": "src/lib.rs",
+    "find": "v11::symbol(name)",
+    "replace": "v11::symbol(name.trim_end_matches('\\u{feff}'))",
+    "note": "accept well-known symbol alias ending in BOM"
+  },
+  {
+    "id": "V12S54",
+    "file": "src/lib.rs",
+    "find": "v11::initial_globals()\n            .iter()",
+    "replace": "v11::initial_globals().split_last().unwrap().1\n            .iter()",
+    "note": "lose last global recipe"
+  },
+  {
+    "id": "V12S55",
+    "file": "src/lib.rs",
+    "find": "writable: global.writable,",
+    "replace": "writable: global.writable || global.name == \"Set\",",
+    "note": "turn Set global writable"
+  },
+  {
+    "id": "V12S56",
+    "file": "src/lib.rs",
+    "find": "v11::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v11::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "collapse Compartment recipe kinds"
+  },
+  {
+    "id": "V12S57",
+    "file": "src/lib.rs",
+    "find": "v11::initial_globals()\n            .iter()",
+    "replace": "v11::initial_globals()\n            .iter().rev()",
+    "note": "reverse ordered global recipes"
+  },
+  {
+    "id": "V12S58",
+    "file": "src/lib.rs",
+    "find": "v11::is_protected(name)",
+    "replace": "v11::is_protected(name) || \"union\".encode_utf16().eq(name.iter().copied())",
+    "note": "protect bare method names as globals"
+  },
+  {
+    "id": "V12S59",
+    "file": "src/lib.rs",
+    "find": "v11::is_protected(name)",
+    "replace": "v11::is_protected(name.strip_suffix(&[0xfeff]).unwrap_or(name))",
+    "note": "normalize protected names by filtering trailing BOM"
+  },
+  {
+    "id": "V12S60",
+    "file": "src/lib.rs",
+    "find": "v11::is_protected(name)",
+    "replace": "!\"eval\".encode_utf16().eq(name.iter().copied()) && v11::is_protected(name)",
+    "note": "drop eval from protected names"
+  },
+  {
+    "id": "V12S61",
+    "file": "src/lib.rs",
+    "find": "v11::is_protected(name)",
+    "replace": "v11::is_protected(name) || String::from_utf16(name).ok().and_then(|value| intrinsic(&value)).is_some()",
+    "note": "widen protected set to all intrinsic canonical references"
+  },
+  {
+    "id": "V12S62",
+    "file": "src/lib.rs",
+    "find": "entry.key == Key::Symbol(key)",
+    "replace": "entry.key == Key::Symbol(key) || matches!(entry.key, Key::Symbol(_))",
+    "note": "substitute inherited symbol-property fallback"
+  },
+  {
+    "id": "V12S63",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().take(key.len()).eq(key.iter().copied())",
+    "note": "lookup string names against first matching prefix"
+  },
+  {
+    "id": "V12S64",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().map(|unit| unit & 0xff))",
+    "note": "narrow UTF-16 code units to their low byte"
+  },
+  {
+    "id": "V12S65",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
+    "note": "match lookups after stripping astral code points"
+  },
+  {
+    "id": "V12S66",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.strip_prefix(&[9]).unwrap_or(key).iter().copied())",
+    "note": "trim a leading ASCII tab on own keys"
+  },
+  {
+    "id": "V12S67",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.strip_prefix(&[0xfeff]).unwrap_or(key).iter().copied())",
+    "note": "skip leading byte-order marker on own keys"
+  },
+  {
+    "id": "V12S68",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.strip_suffix(&[0xffff]).unwrap_or(key).iter().copied())",
+    "note": "skip trailing U+FFFF as an internal terminator"
+  },
+  {
+    "id": "V12S69",
+    "file": "src/lib.rs",
+    "find": "object(id)\n        .own\n        .iter()\n        .find(|entry| matches!",
+    "replace": "object(id)\n        .own\n        .iter()\n        .chain(object(id).prototype.into_iter().flat_map(|prototype| object(prototype).own))\n        .find(|entry| matches!",
+    "note": "match missing string named join via prototype walk"
+  },
+  {
+    "id": "V12S70",
+    "file": "src/lib.rs",
+    "find": "object(id)\n        .own\n        .iter()\n        .find(|entry| entry.key == Key::Symbol(key))",
+    "replace": "object(id)\n        .own\n        .iter()\n        .chain(object(id).prototype.into_iter().flat_map(|prototype| object(prototype).own))\n        .find(|entry| entry.key == Key::Symbol(key))",
+    "note": "treat an inherited Symbol as own via prototype walk"
+  }
+]

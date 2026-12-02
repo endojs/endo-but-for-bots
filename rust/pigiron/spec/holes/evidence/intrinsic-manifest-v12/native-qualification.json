@@ -1,0 +1,165 @@
+{
+  "unit": "intrinsic-manifest-v12",
+  "target": "native",
+  "compiler": [
+    "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+    "binary: rustc",
+    "commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb",
+    "commit-date: 2025-11-07",
+    "host: aarch64-apple-darwin",
+    "release: 1.91.1",
+    "LLVM version: 21.1.2"
+  ],
+  "profile": "Cargo default tests, featureless",
+  "workflowCommit": "d7a1a7842c3399a7fb6becdf87901823d17ba258",
+  "sourceSha256": "cb1d3c91f8bc99bc7823263cb6396a61c7308fd03486450529a7b2bfcc4d034e",
+  "blindCheckSha256": "f6fc12e71a510911c47d20b41611653d86dc811467acad324e772cde0eade6cb",
+  "advCheckSha256": "1ba9ba5a3938d723653ffe360fe489edb97d5f144a8381099be271572e930856",
+  "scope": {
+    "beforePort": {
+      "mechanicalGenerated": 0,
+      "semanticRun": 70,
+      "invalid": 2,
+      "killed": 61,
+      "timeout": 0,
+      "gaps": 7
+    },
+    "targetedAfterPort": {
+      "semanticRun": 9,
+      "killed": 9,
+      "timeout": 0,
+      "survived": 0,
+      "notRerun": 61
+    }
+  },
+  "gaps": [
+    {
+      "id": "V12S16",
+      "file": "src/lib.rs",
+      "line": 154,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-ID-1 requires exact canonical names. A trailing U+FEFF must not match Set.prototype.union.",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+      "witnesses": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "witnessExitCode": 101
+    },
+    {
+      "id": "V12S17",
+      "file": "src/lib.rs",
+      "line": 154,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-ID-1 exposes exactly the lifted canonical names and seven additions. FunctionPrototype must not be admitted as an alias of Function.prototype.",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"FunctionPrototype\" { \"Function.prototype\" } else { name };",
+      "witnesses": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "witnessExitCode": 101
+    },
+    {
+      "id": "V12S18",
+      "file": "src/lib.rs",
+      "line": 154,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-ID-1 and INTRINSIC-V12-SHAPE-1 distinguish canonical lookup from Set.prototype attachment aliases. Set.prototype.@@iterator must not resolve to Set.prototype.values.",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"Set.prototype.@@iterator\" { \"Set.prototype.values\" } else { name };",
+      "witnesses": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "witnessExitCode": 101
+    },
+    {
+      "id": "V12S64",
+      "file": "src/lib.rs",
+      "line": 285,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-SHAPE-1 requires exact UTF-16 property lookup. U+0175 must not match ASCII u in union even though the code units share their low byte.",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().map(|unit| unit & 0xff))",
+      "witnesses": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "witnessExitCode": 101
+    },
+    {
+      "id": "V12S66",
+      "file": "src/lib.rs",
+      "line": 285,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-SHAPE-1 requires exact UTF-16 property lookup. A starting ASCII tab is part of a property name and must prevent a match for union.",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_prefix(&[9]).unwrap_or(key).iter().copied())",
+      "witnesses": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "witnessExitCode": 101
+    },
+    {
+      "id": "V12S68",
+      "file": "src/lib.rs",
+      "line": 285,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-SHAPE-1 requires exact UTF-16 property lookup. A final U+FFFF is an input code unit and must prevent a match for union.",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_suffix(&[0xffff]).unwrap_or(key).iter().copied())",
+      "witnesses": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "witnessExitCode": 101
+    },
+    {
+      "id": "V12S53",
+      "file": "src/lib.rs",
+      "line": 308,
+      "classification": "gap",
+      "note": "INTRINSIC-V12-SHAPE-1 lifts symbol names and exact query semantics. A trailing U+FEFF must not match the well-known iterator symbol.",
+      "original": "v11::symbol(name)",
+      "replacement": "v11::symbol(name.trim_end_matches('\\u{feff}'))",
+      "witnesses": [
+        "adv-exact-query-boundaries::reject_symbol_spellings_with_trailing_bom"
+      ],
+      "witnessExitCode": 101
+    }
+  ],
+  "invalid": [
+    {
+      "id": "V12S03",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "v11::objects()\n            .iter()",
+      "replacement": "v11::objects()\n            .split_last().unwrap().1.iter()",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "omit last predecessor identity"
+    },
+    {
+      "id": "V12S04",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name()); ids.reverse();",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "append unsorted identities"
+    }
+  ],
+  "files": {
+    "blind": "before-port.json",
+    "targetedPatched": "after-port-targeted.json",
+    "rawWitnessRuns": "initial-witnesses.jsonl",
+    "mutantDefinitions": "semantic-mutants.json",
+    "witnessSource": "adv-exact-query-boundaries.rs"
+  }
+}

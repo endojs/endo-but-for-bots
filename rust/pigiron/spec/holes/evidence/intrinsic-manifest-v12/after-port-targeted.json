@@ -1,0 +1,143 @@
+{
+  "implHash": "e58c83fff2affdd56ff379d403e33a82621dd59e1f47a3fd1475785d35f630f9",
+  "checkHash": "11f0c32ee8690e847f0a8f0d999854e26ee5d49c0c0429dc441bfcbf77cbc452",
+  "baselineMs": 6009,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V12S16",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "class": null,
+      "note": "trim trailing UTF-8 BOM"
+    },
+    {
+      "id": "V12S17",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"FunctionPrototype\" { \"Function.prototype\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "class": null,
+      "note": "accept legacy Function prototype identity spelling"
+    },
+    {
+      "id": "V12S18",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"Set.prototype.@@iterator\" { \"Set.prototype.values\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "class": null,
+      "note": "accept @-alias spelling for the iterator canonical identity"
+    },
+    {
+      "id": "V12S69",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "object(id)\n        .own\n        .iter()\n        .find(|entry| matches!",
+      "replacement": "object(id)\n        .own\n        .iter()\n        .chain(object(id).prototype.into_iter().flat_map(|prototype| object(prototype).own))\n        .find(|entry| matches!",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::lookups_do_not_walk_prototypes",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "match missing string named join via prototype walk"
+    },
+    {
+      "id": "V12S64",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().map(|unit| unit & 0xff))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "class": null,
+      "note": "narrow UTF-16 code units to their low byte"
+    },
+    {
+      "id": "V12S66",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_prefix(&[9]).unwrap_or(key).iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "class": null,
+      "note": "trim a leading ASCII tab on own keys"
+    },
+    {
+      "id": "V12S68",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_suffix(&[0xffff]).unwrap_or(key).iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "class": null,
+      "note": "skip trailing U+FFFF as an internal terminator"
+    },
+    {
+      "id": "V12S70",
+      "file": "src/lib.rs",
+      "line": 290,
+      "op": "extra",
+      "original": "object(id)\n        .own\n        .iter()\n        .find(|entry| entry.key == Key::Symbol(key))",
+      "replacement": "object(id)\n        .own\n        .iter()\n        .chain(object(id).prototype.into_iter().flat_map(|prototype| object(prototype).own))\n        .find(|entry| entry.key == Key::Symbol(key))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::lookups_do_not_walk_prototypes",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "treat an inherited Symbol as own via prototype walk"
+    },
+    {
+      "id": "V12S53",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "v11::symbol(name)",
+      "replacement": "v11::symbol(name.trim_end_matches('\\u{feff}'))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_symbol_spellings_with_trailing_bom"
+      ],
+      "class": null,
+      "note": "accept well-known symbol alias ending in BOM"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

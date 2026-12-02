@@ -1,0 +1,1058 @@
+{
+  "implHash": "e58c83fff2affdd56ff379d403e33a82621dd59e1f47a3fd1475785d35f630f9",
+  "checkHash": "6977b1da26c2584fb237fea68ea06053b890a1e24811e3d58123fcc8abccd193",
+  "baselineMs": 6145,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V12S01",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "\"locked-realm-bootstrap-v12\"",
+      "replacement": "\"locked-realm-bootstrap-v11\"",
+      "outcome": "killed",
+      "killedBy": [
+        "profile_id_inventory_and_bridge"
+      ],
+      "class": null,
+      "note": "advertise predecessor profile"
+    },
+    {
+      "id": "V12S05",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "Id(Identity::SetMethod(self))",
+      "replacement": "if matches!(self, SetMethod::Union) { Id::from_v11(v11::intrinsic(\"Set.prototype.values\").unwrap()) } else { Id(Identity::SetMethod(self)) }",
+      "outcome": "killed",
+      "killedBy": [
+        "profile_id_inventory_and_bridge",
+        "exact_canonical_and_symbol_lookup",
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "new identity collapses onto existing values"
+    },
+    {
+      "id": "V12S07",
+      "file": "src/lib.rs",
+      "line": 73,
+      "op": "extra",
+      "original": "Self(Identity::Inherited(id))",
+      "replacement": "Self(Identity::Inherited(if id.name() == \"Set.prototype.values\" { v11::intrinsic(\"Set.prototype\").unwrap() } else { id }))",
+      "outcome": "killed",
+      "killedBy": [
+        "profile_id_inventory_and_bridge",
+        "exact_canonical_and_symbol_lookup",
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors"
+      ],
+      "class": null,
+      "note": "predecessor bridge redirects the Set values identity"
+    },
+    {
+      "id": "V12S08",
+      "file": "src/lib.rs",
+      "line": 78,
+      "op": "extra",
+      "original": "Identity::Inherited(id) => Some(id),",
+      "replacement": "Identity::Inherited(id) => if id.name() == \"Set\" { None } else { Some(id) },",
+      "outcome": "killed",
+      "killedBy": [
+        "profile_id_inventory_and_bridge",
+        "exact_utf16_and_symbol_property_queries",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "predecessor view missing for the Set constructor"
+    },
+    {
+      "id": "V12S06",
+      "file": "src/lib.rs",
+      "line": 79,
+      "op": "extra",
+      "original": "Identity::SetMethod(_) => None,",
+      "replacement": "Identity::SetMethod(_) => v11::intrinsic(\"Set.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "profile_id_inventory_and_bridge",
+        "exact_utf16_and_symbol_property_queries",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "new identities acquire a predecessor view"
+    },
+    {
+      "id": "V12S03",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "v11::objects()\n            .iter()",
+      "replacement": "v11::objects()\n            .split_last().unwrap().1.iter()",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "omit last predecessor identity"
+    },
+    {
+      "id": "V12S02",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": ".chain(SetMethod::ALL.map(SetMethod::id))",
+      "replacement": ".chain(SetMethod::ALL[..6].iter().copied().map(SetMethod::id))",
+      "outcome": "killed",
+      "killedBy": [
+        "profile_id_inventory_and_bridge",
+        "exact_canonical_and_symbol_lookup",
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "omit the new identity tails"
+    },
+    {
+      "id": "V12S04",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name()); ids.reverse();",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "append unsorted identities"
+    },
+    {
+      "id": "V12S09",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"Set.prototype.keys\" { \"Set.prototype.values\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "alias Set keys as a canonical function"
+    },
+    {
+      "id": "V12S10",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_matches('%');",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "accept canonical spellings wrapped in percent"
+    },
+    {
+      "id": "V12S11",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches('\\u{feff}');",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "accept UTF-8 BOM as an encoding marker"
+    },
+    {
+      "id": "V12S12",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split('\\0').next().unwrap_or_default();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings",
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "truncate embedded and trailing NULs"
+    },
+    {
+      "id": "V12S13",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if !name.is_empty() && index(name).is_err() { let mut hits = objects().iter().filter(|id| id.name().starts_with(name)); if let Some(&id) = hits.next() { if hits.next().is_none() { return Some(id); } } }",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "accept a single unambiguous canonical prefix"
+    },
+    {
+      "id": "V12S14",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if let Some(&id) = objects().iter().find(|id| id.name().eq_ignore_ascii_case(name)) { return Some(id); }",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "accept equal-fold canonical spellings"
+    },
+    {
+      "id": "V12S15",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let clean = name.replace('\\0', \"\"); let name = clean.as_str();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings",
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "normalize qualified names containing an internal NUL"
+    },
+    {
+      "id": "V12S16",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "class": null,
+      "note": "trim trailing UTF-8 BOM"
+    },
+    {
+      "id": "V12S17",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"FunctionPrototype\" { \"Function.prototype\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "class": null,
+      "note": "accept legacy Function prototype identity spelling"
+    },
+    {
+      "id": "V12S18",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = if name == \"Set.prototype.@@iterator\" { \"Set.prototype.values\" } else { name };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_unregistered_canonical_spellings"
+      ],
+      "class": null,
+      "note": "accept @-alias spelling for the iterator canonical identity"
+    },
+    {
+      "id": "V12S19",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": "Value::NumberBits(bits),",
+      "replacement": "Value::NumberBits(if bits == 0 { bits } else { 0 }),",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "exact_utf16_and_symbol_property_queries",
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "lose numeric bits during lifting"
+    },
+    {
+      "id": "V12S21",
+      "file": "src/lib.rs",
+      "line": 163,
+      "op": "extra",
+      "original": "v11::Value::String(text) => Value::String(text),",
+      "replacement": "v11::Value::String(_) => Value::String(\"\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "lose string data during lifting"
+    },
+    {
+      "id": "V12S22",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "v11::Value::Object(id) => Value::Object(Id::from_v11(id)),",
+      "replacement": "v11::Value::Object(_) => Value::Object(intrinsic(\"Set.prototype\").unwrap()),",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries",
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "misroute lifted object data"
+    },
+    {
+      "id": "V12S20",
+      "file": "src/lib.rs",
+      "line": 165,
+      "op": "extra",
+      "original": "v11::Value::Symbol(id) => Value::Symbol(id),",
+      "replacement": "v11::Value::Symbol(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "lose a symbol identity in lifted data values"
+    },
+    {
+      "id": "V12S25",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "value: lift_value(value),\n            writable,",
+      "replacement": "value: lift_value(value),\n            writable: !writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "invert inherited descriptor writable flag"
+    },
+    {
+      "id": "V12S23",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v11),",
+      "replacement": "get: get.and(None),",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "drop lifted accessor getters"
+    },
+    {
+      "id": "V12S24",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v11),",
+      "replacement": "set: set.map(Id::from_v11).or_else(|| intrinsic(\"Set\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "install unexpected setters on lifted accessors"
+    },
+    {
+      "id": "V12S26",
+      "file": "src/lib.rs",
+      "line": 183,
+      "op": "extra",
+      "original": "enumerable: own.enumerable,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "make inherited descriptors enumerable"
+    },
+    {
+      "id": "V12S27",
+      "file": "src/lib.rs",
+      "line": 184,
+      "op": "extra",
+      "original": "configurable: own.configurable,",
+      "replacement": "configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "make inherited descriptors configurable"
+    },
+    {
+      "id": "V12S40",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "enumerable: false,\n        configurable: false,",
+      "replacement": "enumerable: true,\n        configurable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "new data descriptors accidentally enumerable"
+    },
+    {
+      "id": "V12S41",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "enumerable: false,\n        configurable: false,",
+      "replacement": "enumerable: false,\n        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "new data descriptors accidentally configurable"
+    },
+    {
+      "id": "V12S39",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "value,\n            writable: false,",
+      "replacement": "value,\n            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "new data descriptors accidentally writable"
+    },
+    {
+      "id": "V12S28",
+      "file": "src/lib.rs",
+      "line": 208,
+      "op": "extra",
+      "original": "Key::String(\"entries\") => &[Difference],",
+      "replacement": "Key::String(\"forEach\") => &[Difference],",
+      "outcome": "killed",
+      "killedBy": [
+        "set_prototype_order_aliases_and_accessors"
+      ],
+      "class": null,
+      "note": "add difference in alphabetical entries bucket after entries"
+    },
+    {
+      "id": "V12S30",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "&[Intersection, IsDisjointFrom, IsSubsetOf, IsSupersetOf]",
+      "replacement": "&[Intersection, IsDisjointFrom, IsSupersetOf, IsSubsetOf]",
+      "outcome": "killed",
+      "killedBy": [
+        "set_prototype_order_aliases_and_accessors"
+      ],
+      "class": null,
+      "note": "swap subset and superset order"
+    },
+    {
+      "id": "V12S29",
+      "file": "src/lib.rs",
+      "line": 210,
+      "op": "extra",
+      "original": "&[SymmetricDifference, Union]",
+      "replacement": "&[Union, SymmetricDifference]",
+      "outcome": "killed",
+      "killedBy": [
+        "set_prototype_order_aliases_and_accessors"
+      ],
+      "class": null,
+      "note": "reverse relative two insertion order at tail"
+    },
+    {
+      "id": "V12S33",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "Value::Object(method.id()))",
+      "replacement": "Value::Object(if matches!(method, IsDisjointFrom) { Intersection.id() } else { method.id() }))",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "copy intersection function reference to disjointness property"
+    },
+    {
+      "id": "V12S34",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "frozen_data(method.names().1, Value::Object(method.id()))",
+      "replacement": "frozen_data(method.names().0, Value::Object(method.id()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units",
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "mistakenly use canonical function name as property name"
+    },
+    {
+      "id": "V12S31",
+      "file": "src/lib.rs",
+      "line": 218,
+      "op": "extra",
+      "original": "own.push(lift_own(entry));",
+      "replacement": "if entry.key != Key::String(\"keys\") { own.push(lift_own(entry)); }",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "accidentally omit the inherited keys alias"
+    },
+    {
+      "id": "V12S32",
+      "file": "src/lib.rs",
+      "line": 218,
+      "op": "extra",
+      "original": "own.push(lift_own(entry));",
+      "replacement": "let mut lifted = lift_own(entry); if matches!(entry.key, Key::Symbol(id) if id.name() == \"iterator\") { lifted.property = Property::Data { value: Value::Object(Union.id()), writable: false }; } own.push(lifted);",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "overwrite inherited Symbol.iterator with union"
+    },
+    {
+      "id": "V12S35",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "previous.name() == \"Set.prototype\"",
+      "replacement": "previous.name() == \"Set\"",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units",
+        "set_prototype_order_aliases_and_accessors",
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "extend Set constructor instead of its prototype"
+    },
+    {
+      "id": "V12S36",
+      "file": "src/lib.rs",
+      "line": 235,
+      "op": "extra",
+      "original": "1.0_f64.to_bits()",
+      "replacement": "2.0_f64.to_bits()",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "make new function length two"
+    },
+    {
+      "id": "V12S38",
+      "file": "src/lib.rs",
+      "line": 235,
+      "op": "extra",
+      "original": "frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits())),\n            frozen_data(\"name\", Value::String(method.names().1)),",
+      "replacement": "frozen_data(\"name\", Value::String(method.names().1)),\n            frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits())),",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen"
+      ],
+      "class": null,
+      "note": "swap the two function descriptor orders"
+    },
+    {
+      "id": "V12S37",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "Value::String(method.names().1)",
+      "replacement": "Value::String(method.names().0)",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "use canonical string as function name metadata"
+    },
+    {
+      "id": "V12S46",
+      "file": "src/lib.rs",
+      "line": 254,
+      "op": "extra",
+      "original": "prototype: inherited.prototype.map(Id::from_v11),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges"
+      ],
+      "class": null,
+      "note": "drop inherited prototype edges"
+    },
+    {
+      "id": "V12S47",
+      "file": "src/lib.rs",
+      "line": 256,
+      "op": "extra",
+      "original": "construct: inherited.construct,",
+      "replacement": "construct: inherited.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "collide inherited call and construct dispatch"
+    },
+    {
+      "id": "V12S42",
+      "file": "src/lib.rs",
+      "line": 263,
+      "op": "extra",
+      "original": "v11::intrinsic(\"Function.prototype\")",
+      "replacement": "v11::intrinsic(\"Object.prototype\")",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen"
+      ],
+      "class": null,
+      "note": "new function prototype is Object.prototype"
+    },
+    {
+      "id": "V12S43",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "call: Dispatch::Native,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "new functions treated as script-inaccessible"
+    },
+    {
+      "id": "V12S44",
+      "file": "src/lib.rs",
+      "line": 266,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "new functions become constructible"
+    },
+    {
+      "id": "V12S45",
+      "file": "src/lib.rs",
+      "line": 267,
+      "op": "extra",
+      "original": "extensible: false,",
+      "replacement": "extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen"
+      ],
+      "class": null,
+      "note": "new functions are extensible"
+    },
+    {
+      "id": "V12S48",
+      "file": "src/lib.rs",
+      "line": 277,
+      "op": "extra",
+      "original": "&object_table()[index(id.name()).expect(\"admitted intrinsic ID\")]",
+      "replacement": "&object_table()[(index(id.name()).expect(\"admitted intrinsic ID\") + 1) % objects().len()]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units",
+        "lifted_descriptors_metadata_and_edges",
+        "set_prototype_order_aliases_and_accessors",
+        "composition_functions_are_distinct_and_frozen",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "mis-index object metadata by one, wrapping at edge"
+    },
+    {
+      "id": "V12S69",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "object(id)\n        .own\n        .iter()\n        .find(|entry| matches!",
+      "replacement": "object(id)\n        .own\n        .iter()\n        .chain(object(id).prototype.into_iter().flat_map(|prototype| object(prototype).own))\n        .find(|entry| matches!",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::lookups_do_not_walk_prototypes",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "match missing string named join via prototype walk"
+    },
+    {
+      "id": "V12S63",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().take(key.len()).eq(key.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::lookups_do_not_walk_prototypes",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "lookup string names against first matching prefix"
+    },
+    {
+      "id": "V12S64",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().map(|unit| unit & 0xff))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "class": null,
+      "note": "narrow UTF-16 code units to their low byte"
+    },
+    {
+      "id": "V12S65",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "match lookups after stripping astral code points"
+    },
+    {
+      "id": "V12S66",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_prefix(&[9]).unwrap_or(key).iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "class": null,
+      "note": "trim a leading ASCII tab on own keys"
+    },
+    {
+      "id": "V12S67",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_prefix(&[0xfeff]).unwrap_or(key).iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "skip leading byte-order marker on own keys"
+    },
+    {
+      "id": "V12S68",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.strip_suffix(&[0xffff]).unwrap_or(key).iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::exact_own_string_code_units"
+      ],
+      "class": null,
+      "note": "skip trailing U+FFFF as an internal terminator"
+    },
+    {
+      "id": "V12S70",
+      "file": "src/lib.rs",
+      "line": 290,
+      "op": "extra",
+      "original": "object(id)\n        .own\n        .iter()\n        .find(|entry| entry.key == Key::Symbol(key))",
+      "replacement": "object(id)\n        .own\n        .iter()\n        .chain(object(id).prototype.into_iter().flat_map(|prototype| object(prototype).own))\n        .find(|entry| entry.key == Key::Symbol(key))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::lookups_do_not_walk_prototypes",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "treat an inherited Symbol as own via prototype walk"
+    },
+    {
+      "id": "V12S62",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "extra",
+      "original": "entry.key == Key::Symbol(key)",
+      "replacement": "entry.key == Key::Symbol(key) || matches!(entry.key, Key::Symbol(_))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::lookups_do_not_walk_prototypes",
+        "exact_utf16_and_symbol_property_queries"
+      ],
+      "class": null,
+      "note": "substitute inherited symbol-property fallback"
+    },
+    {
+      "id": "V12S49",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "extra",
+      "original": "id.as_v11().and_then(v11::scalar_slot)",
+      "replacement": "None",
+      "outcome": "killed",
+      "killedBy": [
+        "lifted_descriptors_metadata_and_edges"
+      ],
+      "class": null,
+      "note": "return no scalar slot on inherited boxed prototypes"
+    },
+    {
+      "id": "V12S50",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "extra",
+      "original": "id.as_v11().and_then(v11::scalar_slot)",
+      "replacement": "id.as_v11().and_then(v11::scalar_slot).or_else(|| if id.as_v11().is_none() { Some(ScalarSlot::BooleanData(false)) } else { None })",
+      "outcome": "killed",
+      "killedBy": [
+        "composition_functions_are_distinct_and_frozen"
+      ],
+      "class": null,
+      "note": "supply a spurious scalar slot for methods"
+    },
+    {
+      "id": "V12S51",
+      "file": "src/lib.rs",
+      "line": 303,
+      "op": "extra",
+      "original": "v11::symbols()",
+      "replacement": "v11::symbols().split_last().unwrap().1",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup",
+        "complete_graph_is_closed"
+      ],
+      "class": null,
+      "note": "omit the last exposed well-known symbol"
+    },
+    {
+      "id": "V12S52",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "v11::symbol(name)",
+      "replacement": "v11::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "accept Symbol dot qualified spellings"
+    },
+    {
+      "id": "V12S53",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "v11::symbol(name)",
+      "replacement": "v11::symbol(name.trim_end_matches('\\u{feff}'))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::reject_symbol_spellings_with_trailing_bom"
+      ],
+      "class": null,
+      "note": "accept well-known symbol alias ending in BOM"
+    },
+    {
+      "id": "V12S54",
+      "file": "src/lib.rs",
+      "line": 315,
+      "op": "extra",
+      "original": "v11::initial_globals()\n            .iter()",
+      "replacement": "v11::initial_globals().split_last().unwrap().1\n            .iter()",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "lose last global recipe"
+    },
+    {
+      "id": "V12S57",
+      "file": "src/lib.rs",
+      "line": 315,
+      "op": "extra",
+      "original": "v11::initial_globals()\n            .iter()",
+      "replacement": "v11::initial_globals()\n            .iter().rev()",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "reverse ordered global recipes"
+    },
+    {
+      "id": "V12S56",
+      "file": "src/lib.rs",
+      "line": 321,
+      "op": "extra",
+      "original": "v11::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v11::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "collapse Compartment recipe kinds"
+    },
+    {
+      "id": "V12S55",
+      "file": "src/lib.rs",
+      "line": 324,
+      "op": "extra",
+      "original": "writable: global.writable,",
+      "replacement": "writable: global.writable || global.name == \"Set\",",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "turn Set global writable"
+    },
+    {
+      "id": "V12S58",
+      "file": "src/lib.rs",
+      "line": 334,
+      "op": "extra",
+      "original": "v11::is_protected(name)",
+      "replacement": "v11::is_protected(name) || \"union\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "protect bare method names as globals"
+    },
+    {
+      "id": "V12S59",
+      "file": "src/lib.rs",
+      "line": 334,
+      "op": "extra",
+      "original": "v11::is_protected(name)",
+      "replacement": "v11::is_protected(name.strip_suffix(&[0xfeff]).unwrap_or(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "normalize protected names by filtering trailing BOM"
+    },
+    {
+      "id": "V12S60",
+      "file": "src/lib.rs",
+      "line": 334,
+      "op": "extra",
+      "original": "v11::is_protected(name)",
+      "replacement": "!\"eval\".encode_utf16().eq(name.iter().copied()) && v11::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "drop eval from protected names"
+    },
+    {
+      "id": "V12S61",
+      "file": "src/lib.rs",
+      "line": 334,
+      "op": "extra",
+      "original": "v11::is_protected(name)",
+      "replacement": "v11::is_protected(name) || String::from_utf16(name).ok().and_then(|value| intrinsic(&value)).is_some()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query-boundaries::protected_lookup_excludes_non_global_intrinsic_names",
+        "global_recipes_and_exact_protected_queries"
+      ],
+      "class": null,
+      "note": "widen protected set to all intrinsic canonical references"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

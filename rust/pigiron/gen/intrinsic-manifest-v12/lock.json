@@ -1,0 +1,39 @@
+{
+  "id": "intrinsic-manifest-v12",
+  "nodeHash": "cf0370ee015b21c4e710a1f889603a65272fdcab3a548d80054511ef146c6ae3",
+  "requirements": {
+    "INTRINSIC-V12-GLOBALS-1": "c101e792f1f8a8735b8c1b77c899002d3436ba9ab1ec740710bdd35ca8b63c0f",
+    "INTRINSIC-V12-ID-1": "93331016403d5ca347fcdc2f7783a7cdd80d5a8c593e29a518d9a41462db61c2",
+    "INTRINSIC-V12-SHAPE-1": "3e2db4d9d31276608611d7571504a5683d78c0fbf402348d19e160f3d8fd1393"
+  },
+  "sections": {
+    "contract": "043fe195db503c6b22f1340eb1d58bfdb3b9eb272a6d60b3a28a7057263b443a",
+    "vectors": "940a69e483e8b2d4dae6372441425390820d3aa4999718aa52d45b756e508ed6",
+    "other": "3e9863aa41d188b987ce79d4270ed33eecc7f073ac33cf522f769fab2f2335aa"
+  },
+  "deps": {
+    "intrinsic-manifest-v11": {
+      "contract": "67ff0ba26a6f333cb1b2711599ab7eb187ae3ca06d9c22db2c21dc5748e6b39b",
+      "node": "4c33927b35941621ed13cfbcce40f373e3c31e9e53244b90af6d63c5d6ca3c04"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "242a64d4b553642bef6bbd0716bae59dc450a6328dd733da270e2f3402aa847b",
+    "Cargo.toml": "56dfd291f46442930f8185de1876a870009661ef34a0975370141078af93e6f7",
+    "check/adv-exact-query-boundaries.rs": "1ba9ba5a3938d723653ffe360fe489edb97d5f144a8381099be271572e930856",
+    "check/checks.rs": "f6fc12e71a510911c47d20b41611653d86dc811467acad324e772cde0eade6cb",
+    "check/inputs.sha256": "1e57d9414123dc640147f86c49a47e5bf1df0e1b00789c464789f879292c6d6e",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "cb1d3c91f8bc99bc7823263cb6396a61c7308fd03486450529a7b2bfcc4d034e"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}
