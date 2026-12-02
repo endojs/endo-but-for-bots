@@ -13,7 +13,8 @@ use pigiron::{
     vm::{
         compartment_global, create_array_methods_compartment, create_binding_pattern_compartment,
         create_bound_functions_compartment, create_coalescing_compartment,
-        create_exact_math_compartment, create_for_in_compartment, create_guest_symbols_compartment,
+        create_exact_math_compartment, create_exponentiation_compartment,
+        create_for_in_compartment, create_guest_symbols_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
         create_promise_methods_compartment, create_reflection_keys_compartment,
         create_spread_compartment, create_string_iterator_compartment, evaluate, DeliveryProgress,
@@ -38,6 +39,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             CompileError::ArrowSyntax
             | CompileError::BindingSyntax
             | CompileError::CoalescingSyntax
+            | CompileError::ExponentiationSyntax
             | CompileError::ForInSyntax { .. }
             | CompileError::ObjectMethodSyntax
             | CompileError::DuplicateProtoSetter { .. },
@@ -209,6 +211,7 @@ fn create_compartment(
         ScriptProfile::ArrayMethods => create_array_methods_compartment(group, compartment, &[]),
         ScriptProfile::GuestSymbols => create_guest_symbols_compartment(group, compartment, &[]),
         ScriptProfile::Coalescing => create_coalescing_compartment(group, compartment, &[]),
+        ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
         ScriptProfile::ObjectRestSpread => {
@@ -242,6 +245,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(18) => ScriptProfile::ArrayMethods,
         Some(value) if value.as_u64() == Some(19) => ScriptProfile::GuestSymbols,
         Some(value) if value.as_u64() == Some(20) => ScriptProfile::Coalescing,
+        Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
         Some(value) if value.as_u64() == Some(15) => ScriptProfile::ObjectRestSpread,
@@ -639,6 +643,50 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn exponentiation_reports_only_proved_errors_before_running_the_harness() {
+        let parse = |profile, source| {
+            run(&json!({
+                "scriptProfile":profile, "source":source,
+                "harness":["mustNotExecute()"], "negativePhase":"parse",
+            }))
+        };
+        let syntax = Err(json!({
+            "status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0
+        }));
+        for source in [
+            "-2 ** 2",
+            "~x ** y",
+            "x ** y = 1",
+            "(x ** y) = 1",
+            "(x ** y)++",
+            "f() **= 2",
+        ] {
+            assert_eq!(parse(21, source), syntax, "{source}");
+        }
+        for source in ["(-2) ** 2", "2 ** -2", "o[k] **= 2", "Math.pow(2, 3)"] {
+            assert_eq!(
+                parse(21, source),
+                Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0})),
+                "{source}"
+            );
+        }
+        for (profile, source) in [(20, "-2 ** 2"), (21, "1n ** 2n"), (21, "~x")] {
+            assert_eq!(
+                parse(profile, source),
+                Err(json!({"status":"unimplemented"})),
+                "{source}"
+            );
+        }
+        assert_eq!(
+            run(&json!({
+                "scriptProfile":21,"harness":[],
+                "source":"if (Math.pow(2, 3) !== 8) throw 0;",
+            })),
+            Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
+        );
     }
 
     #[test]

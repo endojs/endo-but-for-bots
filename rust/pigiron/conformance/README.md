@@ -44,6 +44,8 @@ Use `--shard guest-symbols-development --script-profile 19` for Symbol builtins,
 primitive and wrapper behavior, dynamic keys and names, and collection interactions.
 Use `--shard coalescing-development --script-profile 20` for nullish coalescing
 expressions and their parse-negative cases.
+Use `--shard exponentiation-development --script-profile 21` for Number exponentiation,
+compound-assignment and computed-name companions, and `Math.pow`.
 The same options select the profile and shard on native and Chrome.
 A test run exits with status 1 if any attempted case fails or a full run falls short of the
 target's conformance gate.
@@ -130,7 +132,8 @@ The adapter creates a fresh PigIron Realm and uses that target's compiler, verif
 runtime with Script execution profile 8 (binding patterns) by default.
 Use `--script-profile 9` for String iterators, `10` for Promise methods, or `11` for
 synchronous `for-in`.
-Use `--script-profile 19` for guest Symbols and `20` for nullish coalescing.
+Use `--script-profile 19` for guest Symbols, `20` for nullish coalescing, or `21` for
+Number exponentiation.
 Each script is compiled and granted under that profile.
 The runtime drains Promise jobs from each script before the adapter observes its completion
 or evaluates the next script.
@@ -144,7 +147,7 @@ Parse negatives send only test source because they must stop before evaluation.
 
 The request is one JSON object on stdin with `harness` (array of source strings),
 `source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
-`scriptProfile` (8 through 20).
+`scriptProfile` (8 through 21).
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
@@ -254,6 +257,94 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 21 Number exponentiation
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 295 | 18,567 | 19,502 | 133.86 s | 1 |
+| `exponentiation-development` | 80 | 13 | 8 | 59 | 3.04 s | 1 |
+
+The shard covers all 44 strict exponentiation and 28 strict `Math.pow` variants, the
+property-key-once compound-assignment and object computed-name cases, and six generated
+assignment-target cases.
+All seven unary-left negatives and all six generated negatives passed with a parse-phase
+SyntaxError and zero harness scripts evaluated.
+The negative sources and harness files retain their pinned bytes, and Node's V8 parser
+independently confirmed the expected parse result for all 80 strict sources.
+
+The eight unimplemented shard cases stop during source compilation.
+Seven need BigInt and `exp-operator-precedence-unary-expression-semantics.js` uses general
+bitwise NOT.
+The full selection retains the four strict `left-hand-side-private-reference-*-exp.js` cases
+as unimplemented separately from the shard.
+In the 59 shard harness failures, the pinned `assert.js` completed and the pinned `sta.js`
+threw TypeError while assigning the inherited frozen `Object.prototype.toString`.
+The test body and prescribed includes follow that failing step.
+The native release conformance gate remains unsatisfied.
+
+The full comparison preserved all 103,719 selection rows and case metadata.
+Exactly 74 rows changed from profile 20, all previously unimplemented strict variants.
+Thirteen are the shard's parse negatives and 61 now stop in the unchanged `sta.js`,
+including 31 cases outside the shard.
+Source-only probes for all 31 confirmed that their strict sources contain `**` and compile
+on profile 21 after stopping during compilation on profile 20.
+Every attempted shard row matches its full profile 21 row.
+
+#### Native body diagnostics
+
+A separate diagnostic used the untouched upstream bodies, `assert.js`, the prescribed
+includes, and the exact `Test262Error` constructor from `sta.js`.
+This diagnostic omits full `sta.js` initialization and contributes zero official passes.
+Fifty-six invocations returned normally, including the property-key-once and
+computed-name companions.
+The other three reached `propertyHelper.js`, whose initialization threw ReferenceError.
+The `length.js` and `name.js` bodies expect configurable descriptors, and `prop-desc.js`
+expects a writable and configurable `Math.pow` property.
+Direct locked reflection showed all three descriptors as non-writable, non-enumerable,
+and non-configurable, with the expected values.
+The `not-a-constructor.js` helper catches the TypeError from the unavailable
+`Reflect.construct`, including for a valid constructor, so its normal completion cannot
+verify the helper's constructor oracle.
+A separate direct `new Math.pow()` probe returned TypeError.
+
+#### Frozen native build
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-exponentiation-native.FF56O0` contains the frozen build
+inputs based on `c6ae433ea82bfbc9871ad191ef8e75356ffff492`, input hashes, read-only native
+executable, reports, row comparison, and diagnostics.
+Both runs verified the Test262 revision `380d42b73e4b386bdd4364655ca130b03c3ba735` and
+corpus tree SHA-256 `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+The selector SHA-256 was `8c36028e25931a52ecbb705f27330af76213b58eb2be55da93aca5fe19dc3846`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `0baddec51f72808945670e46f6fa350ea21122c77e258b4a82c3b9c474882e89` |
+| `source.sha256` | `b96ce95b9e56c175887f478cf04b52af1a2c197fa8d6a875263f1084d9fa9f2d` |
+| `native` | `d966e8047ee95572bfdd85d12e9eafd3393af02e0694701e87678e6055864e47` |
+| `full-native.json` | `b179a740807cbeb83ba1915cb93fa7c313cd2c5a8ebfe49712448cae843d8aec` |
+| `shard-native.json` | `27159515b7864181760f9da6557cdf5e701a8df1928d75d98d9758ca05b68454` |
+| `profile20-to-21.json` | `91ea53a78bb8c679b5819efcc11c2e62d95d3e2c5e6045f4926bbc77be7e0f03` |
+| `diagnostics.json` | `ab0ff7cf7d2aaa582c168c973a7481cdfe5e7f12f2e623f88be799dacca7cd77` |
+| `outside-shard-probes.json` | `43fa75e40d3778cd21fb3abf1fa0cf806349551032a07077ba23508e0a539c1f` |
+| `locked-probes.json` | `efaed9e496dfa56c852cd4735c1c7080f9fa563d16a606a9a088d3b9287db22a` |
+| `v8-parse.json` | `f7077f0353d08817199b9b667b4bde265544a06ffc233f07d3d07953abaf807d` |
+
+From the extracted archive with the repository's Node dependencies available,
+build and freeze the native executable for the pinned corpus above.
+
+```sh
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked --offline
+run=$(mktemp -d /tmp/pigiron-profile21-native.XXXXXX)
+cp "${CARGO_TARGET_DIR:-target}/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 21 \
+  --shard exponentiation-development --report "$run/shard-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 21 \
+  --report "$run/full-native.json"
+```
 
 ### Profile 20 nullish coalescing
 
