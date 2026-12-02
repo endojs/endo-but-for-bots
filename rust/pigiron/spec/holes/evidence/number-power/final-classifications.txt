@@ -1,0 +1,20 @@
+mutate number-power: ran 72 mutants with 4 jobs (baseline 0.9 s; timeout 30 s)
+  discarded 72 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 17 (comparison 12, assignment 5, boolean 0), 55 extras
+  run: 72 (invalid 1, killed 60, timeout 0, survived 11); not run: 0
+  mutation score: 60 of 71 = 84.5% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (11):
+  gap (11):
+    274cb3a098c021d1  src/lib.rs:230  comparison  > → >=  — NUMBER-POWER-FINITE-1: at exponent high word 0x43f00000 the reference evaluates the near-one split-log product and cutoffs for non-one bases close to one. Earlier saturation returns identical bits but skips these prescribed operations.
+    cca8107233bf4c94  src/lib.rs:231  comparison  <= → <  — NUMBER-POWER-BOUNDS-1: the pinned immediate saturation branch budgets zero binary64 operations for this input. Falling through uses twenty. See bounds-evidence.md.
+    7efb205e4f121444  src/lib.rs:234  comparison  >= → >  — NUMBER-POWER-BOUNDS-1: the upper near-one boundary belongs to the zero-binary64-operation saturation exit. Falling through uses twenty. See bounds-evidence.md.
+    2dd93e44a40f3a92  src/lib.rs:278  comparison  < → <=  — NUMBER-POWER-FINITE-1 requires the published midrange argument reduction operation order. Exact prescaling of an already normal operand adds an unpublished step although normalized operands, returned bits and ceilings agree. See bounds-evidence.md.
+    Q06  src/lib.rs:219  extra  ONE => return x, → ONE => return x + 0.0,  — NUMBER-POWER-BOUNDS-1: the published exact-exit path allows zero binary64 operations, but the mutant adds one to the positive finite +1 branch. Output bits are unchanged.
+    Q16  src/lib.rs:262  extra  product_low + OVT > z - product_high → product_low > z - product_high  — NUMBER-POWER-FINITE-1 source audit: removes required OVT correction. No returned-bit witness in the 1.3M corpus or 1.6M targeted cutoff/coefficient corpus.
+    Q17  src/lib.rs:266  extra  product_low <= z - product_high → product_low < z - product_high  — NUMBER-POWER-FINITE-1 source audit: changes pinned exact underflow predicate. Numerically equivalent: when equality distinguishes branches the exact subtraction leaves zero residual, reconstruction yields 1, and 2^-1075 rounds to positive zero ties-to-even.
+    Q26  src/lib.rs:318  extra  let t_h = high_part(3.0 + s2 + r); → let t_h = high_part(3.0 + (s2 + r));  — NUMBER-POWER-FINITE-1 source audit: regroups the first split-log polynomial sum. Traced both pre-truncation sums, found different high parts, and tested a combined 1,597,854 targeted vectors around those crossings; no returned-bit witness.
+    Q27  src/lib.rs:328  extra  let log_high = high_part(((z_h + z_l) + dp_h) + t); → let log_high = high_part(z_h + (z_l + (dp_h + t)));  — NUMBER-POWER-FINITE-1 source audit: regroups the final split-log sum. Traced both pre-truncation sums, found different high parts, and tested a combined 1,597,854 targeted vectors around those crossings; no returned-bit witness.
+    Q35  src/lib.rs:386  extra  if exponent <= -54 { → if exponent <= -53 {  — NUMBER-POWER-FINITE-1 source audit: changes pinned scale cutoff. Numerically equivalent: the only changed case has adjusted biased exponent -53, so even the maximum significand produces less than half the least subnormal and rounds to zero.
+    Q53  src/lib.rs:202  extra  const LG2: f64 = f64::from_bits(0x3fe6_2e42_fefa_39ef); → const LG2: f64 = f64::from_bits(0x3fe6_2e42_fefa_39ee);  — NUMBER-POWER-FINITE-1 source audit: changes required hexadecimal LG2 encoding by one ULP. No returned-bit witness in 1.3M general or 1.6M targeted cutoff/coefficient vectors.
+wrote gen/number-power/mutation.json
+verdict: 11 gap — classify every survivor (mutate number-power --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate number-power --materialize <mutant> <dir>) and record a check-gap hole

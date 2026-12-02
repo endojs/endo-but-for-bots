@@ -1,0 +1,24 @@
+0x1.c4269c893fd34p+50, 0x1.4p-2
+0x1.ffffffffffffcp-1,0x1.fffffffffffffp-2  # 102
+0x1.ffffffffffffcp-1,-0x1.ffffffffffffdp-2 # 103
+0x1.ffffffffffffp-1,-0x1.ffffffffffff6p-3  # 149
+0x1.ffffffffffff8p-1,-0x1.ffffffffffffbp-3 # 153
+0xd.71bf68b38193p-4,0xf.cb3efb35101p-4  # 59
+0xb.0cf25ecf49918p-4,0x5.34c7b1b5101p-4 # 62
+0xa.c2f08c91c9efp-4,0x2.4e99dfc5101p-4  # 60
+0xc.85d4223a79f18p-4,0xb.de341ca5101p-4 # 59
+0xa.dc6e00dff145p-4,0x2.43bd2635101p-4  # 62
+0xb.9366c7c5549p-4,0x7.e487a135101p-4   # 60
+0x8.e836562003fb8p-4,0x1.2999bb05101p-4 # 61
+0x9.ce9025a0fafp-4,0x4.fe478895101p-4   # 62
+0xc.7553bf7caf6cp-4,0x8.7db506e5101p-4  # 59
+0xa.d636b6e150d9p-4,0x7.919f8e35101p-4  # 62
+0x8.b9e3c6a9a87bp-4,0x2.e89c4af5101p-4  # 59
+0xc.17b7108e6f5cp-4,0xf.0daff5a5101p-4  # 60
+0x9.6eb2bf861dfd8p-4,0xf.bec1ebb5101p-4 # 59
+0xf.97fc92462f1f8p-4,0x2.f6f08475101p-4 # 59
+0xb.b56ae49495b28p-4,0x8.7d463b55101p-4 # 61
+0xa.3cb1e26fee4d8p-4,0x6.800a5565101p-4 # 59
+0x8.0494fdb324e5p-4,0x1.a87174451417ep-1   # -m 45
+0x8.115a16eec5958p-4,0x1.c4e3e8c46f468p-1  # -m 46
+0x8.153cb897cf08p-4,0x1.5c14d6e6cced4p-1   # -m 47

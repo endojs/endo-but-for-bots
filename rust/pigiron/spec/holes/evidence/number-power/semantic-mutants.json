@@ -1,0 +1,387 @@
+[
+  {
+    "id": "Q01",
+    "file": "src/lib.rs",
+    "find": "let sign = if negative_base && parity == IntegerKind::Odd {",
+    "replace": "let sign = if negative_base && parity == IntegerKind::Odd && exponent < 0x41e0_0000_0000_0000 {",
+    "note": "32-bit sign cutoff"
+  },
+  {
+    "id": "Q02",
+    "file": "src/lib.rs",
+    "find": "if exponent >= 53 {",
+    "replace": "if exponent >= 52 {",
+    "note": "all-even begins one binade early"
+  },
+  {
+    "id": "Q03",
+    "file": "src/lib.rs",
+    "find": "if magnitude == INFINITY || magnitude < ONE {",
+    "replace": "if magnitude == INFINITY || magnitude < ONE {\n        return if magnitude < ONE && magnitude & 0xffff_ffff == 0 { IntegerKind::Even } else { IntegerKind::NonIntegral };\n    }\n    if false {",
+    "note": "misclassify powers of two below one"
+  },
+  {
+    "id": "Q04",
+    "file": "src/lib.rs",
+    "find": "1.0 / x,",
+    "replace": "f64::from_bits(sqrt_bits(base)),",
+    "note": "negative-one dispatch selects wrong intrinsic"
+  },
+  {
+    "id": "Q05",
+    "file": "src/lib.rs",
+    "find": "0x4000_0000_0000_0000 => return x * x,",
+    "replace": "0x4000_0000_0000_0000 => return x + x,",
+    "note": "square uses doubling"
+  },
+  {
+    "id": "Q06",
+    "file": "src/lib.rs",
+    "find": "ONE => return x,",
+    "replace": "ONE => return x + 0.0,",
+    "note": "unnecessary positive zero addition in exact exit"
+  },
+  {
+    "id": "Q07",
+    "file": "src/lib.rs",
+    "find": "let t = x - 1.0;",
+    "replace": "let t = (x - 1.0).abs();",
+    "note": "discard sign of near-one difference"
+  },
+  {
+    "id": "Q08",
+    "file": "src/lib.rs",
+    "find": "0.333_333_333_333_333_3 - t * 0.25",
+    "replace": "0.333_333_333_333_333_3 + t * 0.25",
+    "note": "Taylor term sign reversed"
+  },
+  {
+    "id": "Q09",
+    "file": "src/lib.rs",
+    "find": "0.333_333_333_333_333_3 - t * 0.25",
+    "replace": "0.333_333_333_333_333_3",
+    "note": "truncate Taylor polynomial one term early"
+  },
+  {
+    "id": "Q10",
+    "file": "src/lib.rs",
+    "find": "0.333_333_333_333_333_3 - t * 0.25",
+    "replace": "0.333_333_3 - t * 0.25",
+    "note": "truncate decimal Taylor coefficient"
+  },
+  {
+    "id": "Q11",
+    "file": "src/lib.rs",
+    "find": "let v = t * IVLN2_L - w * IVLN2;",
+    "replace": "let v = t * IVLN2_L + w * IVLN2;",
+    "note": "flip logarithm correction sign"
+  },
+  {
+    "id": "Q12",
+    "file": "src/lib.rs",
+    "find": "v - (log_high - u)",
+    "replace": "v - (log_high + u)",
+    "note": "flip subtraction while recovering low log word"
+  },
+  {
+    "id": "Q13",
+    "file": "src/lib.rs",
+    "find": "let y_high = high_part(y);",
+    "replace": "let y_high = y;",
+    "note": "skip split of exponent multiplier"
+  },
+  {
+    "id": "Q14",
+    "file": "src/lib.rs",
+    "find": "(y - y_high) * log_high + y * log_low",
+    "replace": "(y - y_high) * log_high + y_high * log_low",
+    "note": "discard low by low cross term"
+  },
+  {
+    "id": "Q15",
+    "file": "src/lib.rs",
+    "find": "let z = product_low + product_high;",
+    "replace": "let z = product_high;",
+    "note": "classify range using high product alone"
+  },
+  {
+    "id": "Q16",
+    "file": "src/lib.rs",
+    "find": "product_low + OVT > z - product_high",
+    "replace": "product_low > z - product_high",
+    "note": "drop overflow correction"
+  },
+  {
+    "id": "Q17",
+    "file": "src/lib.rs",
+    "find": "product_low <= z - product_high",
+    "replace": "product_low < z - product_high",
+    "note": "leave the exact underflow cutoff to final scaling"
+  },
+  {
+    "id": "Q18",
+    "file": "src/lib.rs",
+    "find": "let fraction = high & 0x000f_ffff;",
+    "replace": "let fraction = high & 0x000e_ffff;",
+    "note": "omit one high mantissa bit"
+  },
+  {
+    "id": "Q19",
+    "file": "src/lib.rs",
+    "find": "fraction <= 0x3988e",
+    "replace": "fraction < 0x3988e",
+    "note": "reduction threshold takes alternate branch on equal high fraction"
+  },
+  {
+    "id": "Q20",
+    "file": "src/lib.rs",
+    "find": "fraction < 0xbb67a",
+    "replace": "fraction <= 0xbb67a",
+    "note": "second reduction threshold takes alternate branch on equal high fraction"
+  },
+  {
+    "id": "Q21",
+    "file": "src/lib.rs",
+    "find": "f64::from_bits(0x3e4c_fdeb_43cf_d006)",
+    "replace": "f64::from_bits(0x3e4c_fdeb_43cf_0000)",
+    "note": "truncate low part of interval correction"
+  },
+  {
+    "id": "Q22",
+    "file": "src/lib.rs",
+    "find": "x = with_high_word(x, high);",
+    "replace": "x = with_high_word(0.0, high);",
+    "note": "discard original low mantissa during normalization"
+  },
+  {
+    "id": "Q23",
+    "file": "src/lib.rs",
+    "find": "let s = u * v;",
+    "replace": "let s = u / (x + bp);",
+    "note": "divide directly instead of multiplying rounded reciprocal"
+  },
+  {
+    "id": "Q24",
+    "file": "src/lib.rs",
+    "find": "let s_l = v * ((u - s_h * t_h) - s_h * t_l);",
+    "replace": "let s_l = v * (u - s_h * (t_h + t_l));",
+    "note": "regroup split division correction"
+  },
+  {
+    "id": "Q25",
+    "file": "src/lib.rs",
+    "find": "let r = r + s_l * (s_h + s);",
+    "replace": "let r = r + s_l * (s_h + s_h);",
+    "note": "approximate s with its high part"
+  },
+  {
+    "id": "Q26",
+    "file": "src/lib.rs",
+    "find": "let t_h = high_part(3.0 + s2 + r);",
+    "replace": "let t_h = high_part(3.0 + (s2 + r));",
+    "note": "regroup polynomial accumulation"
+  },
+  {
+    "id": "Q27",
+    "file": "src/lib.rs",
+    "find": "let log_high = high_part(((z_h + z_l) + dp_h) + t);",
+    "replace": "let log_high = high_part(z_h + (z_l + (dp_h + t)));",
+    "note": "regroup logarithm reconstruction"
+  },
+  {
+    "id": "Q28",
+    "file": "src/lib.rs",
+    "find": "let rounded = word + (0x0010_0000 >> (k + 1));",
+    "replace": "let rounded = word + (0x000f_ffff >> (k + 1));",
+    "note": "scale adjustment rounds strictly past half"
+  },
+  {
+    "id": "Q29",
+    "file": "src/lib.rs",
+    "find": "if magnitude > 0x3fe0_0000 {",
+    "replace": "if magnitude > 0x3ff0_0000 {",
+    "note": "delay scale adjustment for products up to unity"
+  },
+  {
+    "id": "Q30",
+    "file": "src/lib.rs",
+    "find": "let t = high_part(product_low + product_high);",
+    "replace": "let t = product_low + product_high;",
+    "note": "use unsplit product in exponential reconstruction"
+  },
+  {
+    "id": "Q31",
+    "file": "src/lib.rs",
+    "find": "t * LG2_L",
+    "replace": "t * -LG2_L",
+    "note": "reverse low split constant sign"
+  },
+  {
+    "id": "Q32",
+    "file": "src/lib.rs",
+    "find": "(w + z * w)",
+    "replace": "w",
+    "note": "drop first order residual correction"
+  },
+  {
+    "id": "Q33",
+    "file": "src/lib.rs",
+    "find": "let z = 1.0 - (r - z);",
+    "replace": "let z = 1.0 + z - r;",
+    "note": "change parenthesization of exponential reconstruction"
+  },
+  {
+    "id": "Q34",
+    "file": "src/lib.rs",
+    "find": "if (adjusted as i32) >> 20 <= 0 {",
+    "replace": "if (adjusted as i32) >> 20 < 0 {",
+    "note": "use raw word for biased exponent zero"
+  },
+  {
+    "id": "Q35",
+    "file": "src/lib.rs",
+    "find": "if exponent <= -54 {",
+    "replace": "if exponent <= -53 {",
+    "note": "return zero one binade too early"
+  },
+  {
+    "id": "Q36",
+    "file": "src/lib.rs",
+    "find": "scaled * f64::from_bits(0x3c90_0000_0000_0000)",
+    "replace": "f64::from_bits(((scaled.to_bits() & FRACTION) | (1 << 52)) >> (1 - exponent))",
+    "note": "truncate instead of rounding subnormal scale"
+  },
+  {
+    "id": "Q37",
+    "file": "src/lib.rs",
+    "find": "if remainder > root {",
+    "replace": "if remainder >= root {",
+    "note": "round up at the integer below the sqrt midpoint"
+  },
+  {
+    "id": "Q38",
+    "file": "src/lib.rs",
+    "find": "biased - 1023)",
+    "replace": "biased - 1024)",
+    "note": "normalize sqrt exponent with one extra bit"
+  },
+  {
+    "id": "Q39",
+    "file": "src/lib.rs",
+    "find": "for _ in 0..53 {",
+    "replace": "for _ in 0..54 {",
+    "note": "perform an extra restoring sqrt iteration"
+  },
+  {
+    "id": "Q40",
+    "file": "src/lib.rs",
+    "find": "let trial = (root << 2) | 1;",
+    "replace": "let trial = root << 2;",
+    "note": "omit low bit from restoring trial divisor"
+  },
+  {
+    "id": "Q41",
+    "file": "src/lib.rs",
+    "find": "const L1: f64 = f64::from_bits(0x3fe3_3333_3333_3303);",
+    "replace": "const L1: f64 = f64::from_bits(0x3fe3_3333_3333_3300);",
+    "note": "truncate or substitute reference coefficient L1"
+  },
+  {
+    "id": "Q42",
+    "file": "src/lib.rs",
+    "find": "const L2: f64 = f64::from_bits(0x3fdb_6db6_db6f_abff);",
+    "replace": "const L2: f64 = f64::from_bits(0x3fdb_6db6_db6f_0000);",
+    "note": "truncate or substitute reference coefficient L2"
+  },
+  {
+    "id": "Q43",
+    "file": "src/lib.rs",
+    "find": "const L3: f64 = f64::from_bits(0x3fd5_5555_518f_264d);",
+    "replace": "const L3: f64 = f64::from_bits(0x3fd5_5555_5555_5555);",
+    "note": "truncate or substitute reference coefficient L3"
+  },
+  {
+    "id": "Q44",
+    "file": "src/lib.rs",
+    "find": "const L4: f64 = f64::from_bits(0x3fd1_7460_a91d_4101);",
+    "replace": "const L4: f64 = f64::from_bits(0x3fd1_7460_a91d_0000);",
+    "note": "truncate or substitute reference coefficient L4"
+  },
+  {
+    "id": "Q45",
+    "file": "src/lib.rs",
+    "find": "const L5: f64 = f64::from_bits(0x3fcd_864a_93c9_db65);",
+    "replace": "const L5: f64 = f64::from_bits(0x3fcd_864a_93c9_0000);",
+    "note": "truncate or substitute reference coefficient L5"
+  },
+  {
+    "id": "Q46",
+    "file": "src/lib.rs",
+    "find": "const L6: f64 = f64::from_bits(0x3fca_7e28_4a45_4eef);",
+    "replace": "const L6: f64 = f64::from_bits(0x3fca_7e28_4000_0000);",
+    "note": "truncate or substitute reference coefficient L6"
+  },
+  {
+    "id": "Q47",
+    "file": "src/lib.rs",
+    "find": "const P1: f64 = f64::from_bits(0x3fc5_5555_5555_553e);",
+    "replace": "const P1: f64 = f64::from_bits(0x3fc5_5555_5555_5555);",
+    "note": "truncate or substitute reference coefficient P1"
+  },
+  {
+    "id": "Q48",
+    "file": "src/lib.rs",
+    "find": "const P2: f64 = f64::from_bits(0xbf66_c16c_16be_bd93);",
+    "replace": "const P2: f64 = f64::from_bits(0xbf66_c16c_16be_0000);",
+    "note": "truncate or substitute reference coefficient P2"
+  },
+  {
+    "id": "Q49",
+    "file": "src/lib.rs",
+    "find": "const P3: f64 = f64::from_bits(0x3f11_566a_af25_de2c);",
+    "replace": "const P3: f64 = f64::from_bits(0x3f11_566a_af00_0000);",
+    "note": "truncate or substitute reference coefficient P3"
+  },
+  {
+    "id": "Q50",
+    "file": "src/lib.rs",
+    "find": "const P4: f64 = f64::from_bits(0xbebb_bd41_c5d2_6bf1);",
+    "replace": "const P4: f64 = f64::from_bits(0xbebb_bd41_c000_0000);",
+    "note": "truncate or substitute reference coefficient P4"
+  },
+  {
+    "id": "Q51",
+    "file": "src/lib.rs",
+    "find": "const P5: f64 = f64::from_bits(0x3e66_3769_72be_a4d0);",
+    "replace": "const P5: f64 = f64::from_bits(0x3e66_3700_0000_0000);",
+    "note": "truncate or substitute reference coefficient P5"
+  },
+  {
+    "id": "Q52",
+    "file": "src/lib.rs",
+    "find": "const CP_L: f64 = f64::from_bits(0xbe3e_2fe0_145b_01f5);",
+    "replace": "const CP_L: f64 = f64::from_bits(0xbe3e_2fe0_145b_0000);",
+    "note": "truncate or substitute reference coefficient CP_L"
+  },
+  {
+    "id": "Q53",
+    "file": "src/lib.rs",
+    "find": "const LG2: f64 = f64::from_bits(0x3fe6_2e42_fefa_39ef);",
+    "replace": "const LG2: f64 = f64::from_bits(0x3fe6_2e42_fefa_39ee);",
+    "note": "truncate or substitute reference coefficient LG2"
+  },
+  {
+    "id": "Q54",
+    "file": "src/lib.rs",
+    "find": "const LG2_L: f64 = f64::from_bits(0xbe20_5c61_0ca8_6c39);",
+    "replace": "const LG2_L: f64 = f64::from_bits(0xbe20_5c61_0ca8_0000);",
+    "note": "truncate or substitute reference coefficient LG2_L"
+  },
+  {
+    "id": "Q55",
+    "file": "src/lib.rs",
+    "find": "const IVLN2_L: f64 = f64::from_bits(0x3e54_ae0b_f85d_df44);",
+    "replace": "const IVLN2_L: f64 = f64::from_bits(0x3e54_ae0b_f85d_0000);",
+    "note": "truncate or substitute reference coefficient IVLN2_L"
+  }
+]

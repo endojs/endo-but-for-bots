@@ -1,0 +1,1128 @@
+{
+  "implHash": "55c7ed13fb2295cf9ebcb2584ad1b9cf1d00cc3fb5c57e0a0eac14de693adb67",
+  "checkHash": "cf894798d20578bb6d580496634704c0c467eb2ee03d1534911b437ecd142e0f",
+  "baselineMs": 930,
+  "operators": {
+    "comparison": 12,
+    "assignment": 5,
+    "boolean": 0
+  },
+  "generated": 17,
+  "mutants": [
+    {
+      "id": "Q03",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "if magnitude == INFINITY || magnitude < ONE {",
+      "replacement": "if magnitude == INFINITY || magnitude < ONE {\n        return if magnitude < ONE && magnitude & 0xffff_ffff == 0 { IntegerKind::Even } else { IntegerKind::NonIntegral };\n    }\n    if false {",
+      "outcome": "killed",
+      "killedBy": [
+        "specified_classification_and_extremes",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "misclassify powers of two below one"
+    },
+    {
+      "id": "Q02",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "if exponent >= 53 {",
+      "replacement": "if exponent >= 52 {",
+      "outcome": "killed",
+      "killedBy": [
+        "specified_classification_and_extremes",
+        "exceptional_cross_product_and_payloads",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "all-even begins one binade early"
+    },
+    {
+      "id": "d9028bf34ffde55f",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "comparison",
+      "original": ">=",
+      "replacement": ">",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "fb192604333a50d7",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q01",
+      "file": "src/lib.rs",
+      "line": 148,
+      "op": "extra",
+      "original": "let sign = if negative_base && parity == IntegerKind::Odd {",
+      "replacement": "let sign = if negative_base && parity == IntegerKind::Odd && exponent < 0x41e0_0000_0000_0000 {",
+      "outcome": "killed",
+      "killedBy": [
+        "specified_classification_and_extremes",
+        "exceptional_cross_product_and_payloads",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "32-bit sign cutoff"
+    },
+    {
+      "id": "b97d992892e6b572",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q41",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "const L1: f64 = f64::from_bits(0x3fe3_3333_3333_3303);",
+      "replacement": "const L1: f64 = f64::from_bits(0x3fe3_3333_3333_3300);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient L1"
+    },
+    {
+      "id": "Q42",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "const L2: f64 = f64::from_bits(0x3fdb_6db6_db6f_abff);",
+      "replacement": "const L2: f64 = f64::from_bits(0x3fdb_6db6_db6f_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "hard_cases_and_deterministic_finite_sample",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient L2"
+    },
+    {
+      "id": "Q43",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "const L3: f64 = f64::from_bits(0x3fd5_5555_518f_264d);",
+      "replacement": "const L3: f64 = f64::from_bits(0x3fd5_5555_5555_5555);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "midrange_logarithm_table_boundaries"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient L3"
+    },
+    {
+      "id": "Q44",
+      "file": "src/lib.rs",
+      "line": 194,
+      "op": "extra",
+      "original": "const L4: f64 = f64::from_bits(0x3fd1_7460_a91d_4101);",
+      "replacement": "const L4: f64 = f64::from_bits(0x3fd1_7460_a91d_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient L4"
+    },
+    {
+      "id": "Q45",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "const L5: f64 = f64::from_bits(0x3fcd_864a_93c9_db65);",
+      "replacement": "const L5: f64 = f64::from_bits(0x3fcd_864a_93c9_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient L5"
+    },
+    {
+      "id": "Q46",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "const L6: f64 = f64::from_bits(0x3fca_7e28_4a45_4eef);",
+      "replacement": "const L6: f64 = f64::from_bits(0x3fca_7e28_4000_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient L6"
+    },
+    {
+      "id": "Q47",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "const P1: f64 = f64::from_bits(0x3fc5_5555_5555_553e);",
+      "replacement": "const P1: f64 = f64::from_bits(0x3fc5_5555_5555_5555);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient P1"
+    },
+    {
+      "id": "Q48",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "const P2: f64 = f64::from_bits(0xbf66_c16c_16be_bd93);",
+      "replacement": "const P2: f64 = f64::from_bits(0xbf66_c16c_16be_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "specified_finite_results"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient P2"
+    },
+    {
+      "id": "Q49",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "const P3: f64 = f64::from_bits(0x3f11_566a_af25_de2c);",
+      "replacement": "const P3: f64 = f64::from_bits(0x3f11_566a_af00_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient P3"
+    },
+    {
+      "id": "Q50",
+      "file": "src/lib.rs",
+      "line": 200,
+      "op": "extra",
+      "original": "const P4: f64 = f64::from_bits(0xbebb_bd41_c5d2_6bf1);",
+      "replacement": "const P4: f64 = f64::from_bits(0xbebb_bd41_c000_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient P4"
+    },
+    {
+      "id": "Q51",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "const P5: f64 = f64::from_bits(0x3e66_3769_72be_a4d0);",
+      "replacement": "const P5: f64 = f64::from_bits(0x3e66_3700_0000_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient P5"
+    },
+    {
+      "id": "Q53",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "const LG2: f64 = f64::from_bits(0x3fe6_2e42_fefa_39ef);",
+      "replacement": "const LG2: f64 = f64::from_bits(0x3fe6_2e42_fefa_39ee);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 source audit: changes required hexadecimal LG2 encoding by one ULP. No returned-bit witness in 1.3M general or 1.6M targeted cutoff/coefficient vectors."
+    },
+    {
+      "id": "Q54",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "const LG2_L: f64 = f64::from_bits(0xbe20_5c61_0ca8_6c39);",
+      "replacement": "const LG2_L: f64 = f64::from_bits(0xbe20_5c61_0ca8_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient LG2_L"
+    },
+    {
+      "id": "Q52",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "const CP_L: f64 = f64::from_bits(0xbe3e_2fe0_145b_01f5);",
+      "replacement": "const CP_L: f64 = f64::from_bits(0xbe3e_2fe0_145b_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient CP_L"
+    },
+    {
+      "id": "Q55",
+      "file": "src/lib.rs",
+      "line": 212,
+      "op": "extra",
+      "original": "const IVLN2_L: f64 = f64::from_bits(0x3e54_ae0b_f85d_df44);",
+      "replacement": "const IVLN2_L: f64 = f64::from_bits(0x3e54_ae0b_f85d_0000);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents"
+      ],
+      "class": null,
+      "note": "truncate or substitute reference coefficient IVLN2_L"
+    },
+    {
+      "id": "Q06",
+      "file": "src/lib.rs",
+      "line": 219,
+      "op": "extra",
+      "original": "ONE => return x,",
+      "replacement": "ONE => return x + 0.0,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-BOUNDS-1: the published exact-exit path allows zero binary64 operations, but the mutant adds one to the positive finite +1 branch. Output bits are unchanged."
+    },
+    {
+      "id": "Q04",
+      "file": "src/lib.rs",
+      "line": 220,
+      "op": "extra",
+      "original": "1.0 / x,",
+      "replacement": "f64::from_bits(sqrt_bits(base)),",
+      "outcome": "killed",
+      "killedBy": [
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "negative-one dispatch selects wrong intrinsic"
+    },
+    {
+      "id": "Q05",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "0x4000_0000_0000_0000 => return x * x,",
+      "replacement": "0x4000_0000_0000_0000 => return x + x,",
+      "outcome": "killed",
+      "killedBy": [
+        "exceptional_cross_product_and_payloads",
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "square uses doubling"
+    },
+    {
+      "id": "274cb3a098c021d1",
+      "file": "src/lib.rs",
+      "line": 230,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1: at exponent high word 0x43f00000 the reference evaluates the near-one split-log product and cutoffs for non-one bases close to one. Earlier saturation returns identical bits but skips these prescribed operations."
+    },
+    {
+      "id": "cca8107233bf4c94",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "comparison",
+      "original": "<=",
+      "replacement": "<",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-BOUNDS-1: the pinned immediate saturation branch budgets zero binary64 operations for this input. Falling through uses twenty. See bounds-evidence.md."
+    },
+    {
+      "id": "7efb205e4f121444",
+      "file": "src/lib.rs",
+      "line": 234,
+      "op": "comparison",
+      "original": ">=",
+      "replacement": ">",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-BOUNDS-1: the upper near-one boundary belongs to the zero-binary64-operation saturation exit. Falling through uses twenty. See bounds-evidence.md."
+    },
+    {
+      "id": "594e40cee658bef3",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "comparison",
+      "original": "<",
+      "replacement": "<=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "5ee93722c833def1",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q07",
+      "file": "src/lib.rs",
+      "line": 246,
+      "op": "extra",
+      "original": "let t = x - 1.0;",
+      "replacement": "let t = (x - 1.0).abs();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "discard sign of near-one difference"
+    },
+    {
+      "id": "Q08",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": "0.333_333_333_333_333_3 - t * 0.25",
+      "replacement": "0.333_333_333_333_333_3 + t * 0.25",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents"
+      ],
+      "class": null,
+      "note": "Taylor term sign reversed"
+    },
+    {
+      "id": "Q09",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": "0.333_333_333_333_333_3 - t * 0.25",
+      "replacement": "0.333_333_333_333_333_3",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents"
+      ],
+      "class": null,
+      "note": "truncate Taylor polynomial one term early"
+    },
+    {
+      "id": "Q10",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": "0.333_333_333_333_333_3 - t * 0.25",
+      "replacement": "0.333_333_3 - t * 0.25",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents"
+      ],
+      "class": null,
+      "note": "truncate decimal Taylor coefficient"
+    },
+    {
+      "id": "Q11",
+      "file": "src/lib.rs",
+      "line": 249,
+      "op": "extra",
+      "original": "let v = t * IVLN2_L - w * IVLN2;",
+      "replacement": "let v = t * IVLN2_L + w * IVLN2;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "flip logarithm correction sign"
+    },
+    {
+      "id": "Q12",
+      "file": "src/lib.rs",
+      "line": 251,
+      "op": "extra",
+      "original": "v - (log_high - u)",
+      "replacement": "v - (log_high + u)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "flip subtraction while recovering low log word"
+    },
+    {
+      "id": "Q13",
+      "file": "src/lib.rs",
+      "line": 256,
+      "op": "extra",
+      "original": "let y_high = high_part(y);",
+      "replacement": "let y_high = y;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": "skip split of exponent multiplier"
+    },
+    {
+      "id": "Q14",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "(y - y_high) * log_high + y * log_low",
+      "replacement": "(y - y_high) * log_high + y_high * log_low",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction"
+      ],
+      "class": null,
+      "note": "discard low by low cross term"
+    },
+    {
+      "id": "Q15",
+      "file": "src/lib.rs",
+      "line": 259,
+      "op": "extra",
+      "original": "let z = product_low + product_high;",
+      "replacement": "let z = product_high;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "classify range using high product alone"
+    },
+    {
+      "id": "Q16",
+      "file": "src/lib.rs",
+      "line": 262,
+      "op": "extra",
+      "original": "product_low + OVT > z - product_high",
+      "replacement": "product_low > z - product_high",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 source audit: removes required OVT correction. No returned-bit witness in the 1.3M corpus or 1.6M targeted cutoff/coefficient corpus."
+    },
+    {
+      "id": "Q17",
+      "file": "src/lib.rs",
+      "line": 266,
+      "op": "extra",
+      "original": "product_low <= z - product_high",
+      "replacement": "product_low < z - product_high",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 source audit: changes pinned exact underflow predicate. Numerically equivalent: when equality distinguishes branches the exact subtraction leaves zero residual, reconstruction yields 1, and 2^-1075 rounds to positive zero ties-to-even."
+    },
+    {
+      "id": "2dd93e44a40f3a92",
+      "file": "src/lib.rs",
+      "line": 278,
+      "op": "comparison",
+      "original": "<",
+      "replacement": "<=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 requires the published midrange argument reduction operation order. Exact prescaling of an already normal operand adds an unpublished step although normalized operands, returned bits and ceilings agree. See bounds-evidence.md."
+    },
+    {
+      "id": "99e5506638a5e2ef",
+      "file": "src/lib.rs",
+      "line": 281,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q18",
+      "file": "src/lib.rs",
+      "line": 284,
+      "op": "extra",
+      "original": "let fraction = high & 0x000f_ffff;",
+      "replacement": "let fraction = high & 0x000e_ffff;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "omit one high mantissa bit"
+    },
+    {
+      "id": "Q19",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "fraction <= 0x3988e",
+      "replacement": "fraction < 0x3988e",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "reduction threshold takes alternate branch on equal high fraction"
+    },
+    {
+      "id": "Q20",
+      "file": "src/lib.rs",
+      "line": 289,
+      "op": "extra",
+      "original": "fraction < 0xbb67a",
+      "replacement": "fraction <= 0xbb67a",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "second reduction threshold takes alternate branch on equal high fraction"
+    },
+    {
+      "id": "Q21",
+      "file": "src/lib.rs",
+      "line": 294,
+      "op": "extra",
+      "original": "f64::from_bits(0x3e4c_fdeb_43cf_d006)",
+      "replacement": "f64::from_bits(0x3e4c_fdeb_43cf_0000)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "hard_cases_and_deterministic_finite_sample",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "truncate low part of interval correction"
+    },
+    {
+      "id": "be1ae0d4aeae821e",
+      "file": "src/lib.rs",
+      "line": 297,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "specified_finite_results",
+        "midrange_logarithm_table_boundaries"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "b0ec6220f28109b3",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "midrange_logarithm_table_boundaries",
+        "input_normalization_early_paths_and_final_scaling"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q22",
+      "file": "src/lib.rs",
+      "line": 301,
+      "op": "extra",
+      "original": "x = with_high_word(x, high);",
+      "replacement": "x = with_high_word(0.0, high);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "discard original low mantissa during normalization"
+    },
+    {
+      "id": "Q23",
+      "file": "src/lib.rs",
+      "line": 305,
+      "op": "extra",
+      "original": "let s = u * v;",
+      "replacement": "let s = u / (x + bp);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "divide directly instead of multiplying rounded reciprocal"
+    },
+    {
+      "id": "Q24",
+      "file": "src/lib.rs",
+      "line": 312,
+      "op": "extra",
+      "original": "let s_l = v * ((u - s_h * t_h) - s_h * t_l);",
+      "replacement": "let s_l = v * (u - s_h * (t_h + t_l));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "regroup split division correction"
+    },
+    {
+      "id": "Q25",
+      "file": "src/lib.rs",
+      "line": 316,
+      "op": "extra",
+      "original": "let r = r + s_l * (s_h + s);",
+      "replacement": "let r = r + s_l * (s_h + s_h);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_overflow_and_max_normal_boundary",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "approximate s with its high part"
+    },
+    {
+      "id": "Q26",
+      "file": "src/lib.rs",
+      "line": 318,
+      "op": "extra",
+      "original": "let t_h = high_part(3.0 + s2 + r);",
+      "replacement": "let t_h = high_part(3.0 + (s2 + r));",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 source audit: regroups the first split-log polynomial sum. Traced both pre-truncation sums, found different high parts, and tested a combined 1,597,854 targeted vectors around those crossings; no returned-bit witness."
+    },
+    {
+      "id": "Q27",
+      "file": "src/lib.rs",
+      "line": 328,
+      "op": "extra",
+      "original": "let log_high = high_part(((z_h + z_l) + dp_h) + t);",
+      "replacement": "let log_high = high_part(z_h + (z_l + (dp_h + t)));",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 source audit: regroups the final split-log sum. Traced both pre-truncation sums, found different high parts, and tested a combined 1,597,854 targeted vectors around those crossings; no returned-bit witness."
+    },
+    {
+      "id": "2d9fb6498ed00c0c",
+      "file": "src/lib.rs",
+      "line": 336,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q29",
+      "file": "src/lib.rs",
+      "line": 336,
+      "op": "extra",
+      "original": "if magnitude > 0x3fe0_0000 {",
+      "replacement": "if magnitude > 0x3ff0_0000 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "hard_cases_and_deterministic_finite_sample",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "delay scale adjustment for products up to unity"
+    },
+    {
+      "id": "Q28",
+      "file": "src/lib.rs",
+      "line": 340,
+      "op": "extra",
+      "original": "let rounded = word + (0x0010_0000 >> (k + 1));",
+      "replacement": "let rounded = word + (0x000f_ffff >> (k + 1));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries"
+      ],
+      "class": null,
+      "note": "scale adjustment rounds strictly past half"
+    },
+    {
+      "id": "Q30",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "let t = high_part(product_low + product_high);",
+      "replacement": "let t = product_low + product_high;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "use unsplit product in exponential reconstruction"
+    },
+    {
+      "id": "Q31",
+      "file": "src/lib.rs",
+      "line": 354,
+      "op": "extra",
+      "original": "t * LG2_L",
+      "replacement": "t * -LG2_L",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "reverse low split constant sign"
+    },
+    {
+      "id": "Q32",
+      "file": "src/lib.rs",
+      "line": 359,
+      "op": "extra",
+      "original": "(w + z * w)",
+      "replacement": "w",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression",
+        "specified_finite_results",
+        "large_exponent_shortcuts_and_sign",
+        "hard_cases_and_deterministic_finite_sample"
+      ],
+      "class": null,
+      "note": "drop first order residual correction"
+    },
+    {
+      "id": "Q33",
+      "file": "src/lib.rs",
+      "line": 360,
+      "op": "extra",
+      "original": "let z = 1.0 - (r - z);",
+      "replacement": "let z = 1.0 + z - r;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::finite_near_unity_large_exponents",
+        "adv-finite-boundaries::finite_logarithm_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reduction_boundaries",
+        "adv-finite-boundaries::finite_exponential_reconstruction",
+        "adv-finite-boundaries::finite_exponential_reconstruction_p5_regression"
+      ],
+      "class": null,
+      "note": "change parenthesization of exponential reconstruction"
+    },
+    {
+      "id": "Q34",
+      "file": "src/lib.rs",
+      "line": 362,
+      "op": "extra",
+      "original": "if (adjusted as i32) >> 20 <= 0 {",
+      "replacement": "if (adjusted as i32) >> 20 < 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "use raw word for biased exponent zero"
+    },
+    {
+      "id": "Q35",
+      "file": "src/lib.rs",
+      "line": 386,
+      "op": "extra",
+      "original": "if exponent <= -54 {",
+      "replacement": "if exponent <= -53 {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "NUMBER-POWER-FINITE-1 source audit: changes pinned scale cutoff. Numerically equivalent: the only changed case has adjusted biased exponent -53, so even the maximum significand produces less than half the least subnormal and rounds to zero."
+    },
+    {
+      "id": "Q36",
+      "file": "src/lib.rs",
+      "line": 390,
+      "op": "extra",
+      "original": "scaled * f64::from_bits(0x3c90_0000_0000_0000)",
+      "replacement": "f64::from_bits(((scaled.to_bits() & FRACTION) | (1 << 52)) >> (1 - exponent))",
+      "outcome": "killed",
+      "killedBy": [
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "truncate instead of rounding subnormal scale"
+    },
+    {
+      "id": "Q38",
+      "file": "src/lib.rs",
+      "line": 415,
+      "op": "extra",
+      "original": "biased - 1023)",
+      "replacement": "biased - 1024)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::half_power_restores_an_equal_intermediate_trial",
+        "specified_finite_results",
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "normalize sqrt exponent with one extra bit"
+    },
+    {
+      "id": "Q39",
+      "file": "src/lib.rs",
+      "line": 423,
+      "op": "extra",
+      "original": "for _ in 0..53 {",
+      "replacement": "for _ in 0..54 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::half_power_restores_an_equal_intermediate_trial",
+        "specified_finite_results",
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "perform an extra restoring sqrt iteration"
+    },
+    {
+      "id": "Q40",
+      "file": "src/lib.rs",
+      "line": 426,
+      "op": "extra",
+      "original": "let trial = (root << 2) | 1;",
+      "replacement": "let trial = root << 2;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::half_power_restores_an_equal_intermediate_trial",
+        "specified_finite_results",
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "omit low bit from restoring trial divisor"
+    },
+    {
+      "id": "caf895c0a7acab0e",
+      "file": "src/lib.rs",
+      "line": 428,
+      "op": "comparison",
+      "original": ">=",
+      "replacement": ">",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::half_power_restores_an_equal_intermediate_trial"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "8428de4f5909b2b1",
+      "file": "src/lib.rs",
+      "line": 429,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-finite-boundaries::half_power_restores_an_equal_intermediate_trial",
+        "specified_finite_results",
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "42713f0a70f33110",
+      "file": "src/lib.rs",
+      "line": 435,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "Q37",
+      "file": "src/lib.rs",
+      "line": 435,
+      "op": "extra",
+      "original": "if remainder > root {",
+      "replacement": "if remainder >= root {",
+      "outcome": "killed",
+      "killedBy": [
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": "round up at the integer below the sqrt midpoint"
+    },
+    {
+      "id": "e7ec916781996602",
+      "file": "src/lib.rs",
+      "line": 436,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "specified_finite_results",
+        "input_normalization_early_paths_and_final_scaling",
+        "shared_corpus_replays_after_mixed_calls"
+      ],
+      "class": null,
+      "note": ""
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

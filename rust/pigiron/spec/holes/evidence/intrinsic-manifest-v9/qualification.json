@@ -1,0 +1,104 @@
+{
+  "compiler": [
+    "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+    "binary: rustc",
+    "commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb",
+    "commit-date: 2025-11-07",
+    "host: aarch64-apple-darwin",
+    "release: 1.91.1",
+    "LLVM version: 21.1.2"
+  ],
+  "feature_set": [],
+  "native_consumer": {
+    "result": {
+      "passed": 5
+    },
+    "binary_sha256": "73b29463068e94da7bcf3c29d208399118c59e0a1c155da9942f1d707a5cf430"
+  },
+  "browser_consumer": {
+    "result": {
+      "passed": 5,
+      "browserUserAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    "binary_sha256": "350df53c044e11189141598b28717e80bbde23f559c1b512030a00fdb8e3278a",
+    "imports": [
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "fd_write",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "environ_get",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "environ_sizes_get",
+        "kind": "function"
+      },
+      {
+        "module": "wasi_snapshot_preview1",
+        "name": "proc_exit",
+        "kind": "function"
+      }
+    ]
+  },
+  "consumer_source_sha256": "9582ffea836a27159155697f9c148e059af549ac5da628a68197cb3e94d90e4a",
+  "native_graph": {
+    "original_checks": 5,
+    "additional_checks": 3,
+    "all_pass": true,
+    "default_cargo_features": [],
+    "inputs_sha256_file_digest": "c93c12af14ff10e519f0c35df7d7f8c38ffc361fcba21ba6e2d50b3c58ea716b",
+    "dependency_node_hash": {
+      "contract": "bedd7ea7c721d9fbc5a9f0acc3b9aa6808f69dc43fc871dbcc082d6eb2d636f2",
+      "node": "71c735adde5aedb6e7699f25ccdd0bc1053cfbd50a46d41f03b5404044bc435d"
+    },
+    "dependency_evidence": [
+      {
+        "id": "intrinsic-manifest",
+        "implementation_sha256": "3e9a5192f6e88258f976138c4f94d795534b6338426c56784d054dc3b4b63726",
+        "reviewed_lock_sha256": "d54f49ddcc5ebdb37dca6d835bc5b0b4743b79d01d8f32ea05a2c2b1807e61fd",
+        "review_fingerprint": "7cd6f93760cba8b117504583371f6a832f43849672d1050450117f1a7b7562d8"
+      },
+      {
+        "id": "intrinsic-manifest-v3",
+        "implementation_sha256": "aec6634d8b92b07cac9fc18f8944599fd9f71729dd9ff77f2c6b29b39f2df035",
+        "reviewed_lock_sha256": "0f3bc1d1675cf4695717bc63c85fd7819c1adc4a436097f45712cf5181a6dbc8",
+        "review_fingerprint": "7492d3067dc414eb492598928cb0c44a6c679d3a7d3d2abdc5c74554699cf07b"
+      },
+      {
+        "id": "intrinsic-manifest-v4",
+        "implementation_sha256": "812050b41067f930865a68231ded2fd07cce8c0ecb3d8334d7ac3fbe80c61f5f",
+        "reviewed_lock_sha256": "4aea7774cc23b94390426a2d4c8e86a10ad7c2c07a3bbe6dd4797a430f06c634",
+        "review_fingerprint": "ac0ac530734541a19044063e43326447f1bc0379b0e8313189d81b80f70e87cb"
+      },
+      {
+        "id": "intrinsic-manifest-v5",
+        "implementation_sha256": "5711cc510e36f0983f6c4eadb45832dfcaf7736f657fb9ed477725a4df14b8fd",
+        "reviewed_lock_sha256": "c692a4e4c3a40ebac89c58da4477d3af7f6f490e45cd479bcd4cb04ec2561598",
+        "review_fingerprint": "6f865288282d0735d15518e3c4c7d14b629a10dd85d4e67ef26fc143276138dd"
+      },
+      {
+        "id": "intrinsic-manifest-v6",
+        "implementation_sha256": "801297bea138a5fd0a85da35ba65ad121a63e522ef8bc81e3d3cf345e6473283",
+        "reviewed_lock_sha256": "7c39c54e373c06eab6daddf3c1ac4f9a5c7245311565649f82a33f62ca7218f3",
+        "review_fingerprint": "d1a4254b83cb28c1e39c0d2b0d89150f3b254f1c850584aa4e04ea304ecd92fc"
+      },
+      {
+        "id": "intrinsic-manifest-v7",
+        "implementation_sha256": "bd84e43535d68348f528d55cc19eec5ab0e2cb5e1deb1edf19a02d4e88ddc2a3",
+        "reviewed_lock_sha256": "ff25bd27e52bb03b7ef72df8c7f977de6d6bacef11bb316180fa5c73239506ec",
+        "review_fingerprint": "38cca9a2b4c10a15826cadcce94cfcb29b56218f9ce28381e43d9e45ab3c3e1e"
+      },
+      {
+        "id": "intrinsic-manifest-v8",
+        "implementation_sha256": "f14eb4a8b32150c8025e9ce4e38f5f56b372d612f99d624574681af9ab2130a1",
+        "reviewed_lock_sha256": "9413d3aae45976ff2d54e7552598c8da547b55882f8ebb836ccba8fa68b7fa58",
+        "review_fingerprint": "7a622646a422920e01c4e4b973d3e856e2200107b85d53365c8b0c8f1021423c"
+      }
+    ],
+    "scoped_graph_inputs_sha256": "a7ea6618196dbe16dcdeddeee3d94c50587b977fce6f4361f871858801ba7937"
+  }
+}

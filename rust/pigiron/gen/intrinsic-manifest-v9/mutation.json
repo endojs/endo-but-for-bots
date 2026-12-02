@@ -1,0 +1,616 @@
+{
+  "implHash": "8c3d0667f71a5348235a6e3211f5d84485bbef0791ea18cd48b58173f32388b7",
+  "checkHash": "6e090eda864757b58bb3b4f3f6019260de24f33b198023532fe16c2885944008",
+  "baselineMs": 5696,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 25,
+      "op": "extra",
+      "original": "        Self(Some(id))",
+      "replacement": "        Self(Some(if id.name() == \"Math.min\" { v8::intrinsic(\"Math.max\").unwrap() } else { id }))",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identities_and_bridge",
+        "predecessor_graph_and_edge_closure"
+      ],
+      "class": null,
+      "note": "Collapse neighboring predecessor IDs"
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 30,
+      "op": "extra",
+      "original": "        self.0",
+      "replacement": "        self.0.or_else(|| v8::intrinsic(\"Math\"))",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identities_and_bridge",
+        "frozen_math_and_pow_shape",
+        "predecessor_graph_and_edge_closure",
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Project new identity to nearest v8 owner"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 97,
+      "op": "extra",
+      "original": "v8::Value::Symbol(symbol) => Value::Symbol(symbol),",
+      "replacement": "v8::Value::Symbol(symbol) => Value::Symbol(v8::symbol(\"toStringTag\").unwrap_or(symbol)),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_graph_and_edge_closure"
+      ],
+      "class": null,
+      "note": "Collapse symbolic data onto one ID"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 113,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v8),\n                set: set.map(Id::from_v8),",
+      "replacement": "get: set.map(Id::from_v8),\n                set: get.map(Id::from_v8),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_graph_and_edge_closure"
+      ],
+      "class": null,
+      "note": "Transpose getter and setter during bridge"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 113,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v8),",
+      "replacement": "get: get.map(|_| MATH_POW),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_graph_and_edge_closure"
+      ],
+      "class": null,
+      "note": "Bind predecessor getter to new callable"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "        enumerable: false,",
+      "replacement": "        enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape",
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "New descriptors accidentally enumerable"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 125,
+      "op": "extra",
+      "original": "        configurable: false,",
+      "replacement": "        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape",
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "New descriptors accidentally configurable"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape",
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "New descriptors accidentally writable"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "own.insert(index, frozen(\"pow\", Value::Object(MATH_POW)));",
+      "replacement": "own.insert(index + 1, frozen(\"pow\", Value::Object(MATH_POW)));",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Put pow after round"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "own.insert(index, frozen(\"pow\", Value::Object(MATH_POW)));",
+      "replacement": "own.insert(index, frozen(\"pow\", Value::Object(Id::from_v8(v8::intrinsic(\"Math.sqrt\").unwrap()))));",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identities_and_bridge",
+        "frozen_math_and_pow_shape",
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Reuse wrong callable identity"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "own.insert(index, frozen(\"pow\", Value::Object(MATH_POW)));",
+      "replacement": "own.insert(index, frozen(\"pow\", Value::Undefined));",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identities_and_bridge",
+        "frozen_math_and_pow_shape",
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Leave edge unresolved"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 148,
+      "op": "extra",
+      "original": "prototype: predecessor.prototype.map(Id::from_v8),",
+      "replacement": "prototype: predecessor.prototype.map(|_| MATH_POW),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_graph_and_edge_closure"
+      ],
+      "class": null,
+      "note": "Map predecessor prototype edge through wrong bridge"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "        frozen(\"length\", Value::NumberBits(0x4000000000000000)),\n        frozen(\"name\", Value::String(\"pow\")),",
+      "replacement": "        frozen(\"name\", Value::String(\"pow\")),\n        frozen(\"length\", Value::NumberBits(0x4000000000000000)),",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Reverse function own property ordering"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "0x4000000000000000",
+      "replacement": "0x3ff0000000000000",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Give pow unary arity"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "Value::String(\"pow\")",
+      "replacement": "Value::String(\"Math.pow\")",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Publish qualified function name"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "prototype: intrinsic(\"Function.prototype\"),",
+      "replacement": "prototype: intrinsic(\"Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Use ordinary-object prototype for callable"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 165,
+      "op": "extra",
+      "original": "call: Dispatch::Native,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Forget callable dispatch"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 166,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Use callable dispatch for construction"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "extra",
+      "original": "        extensible: false,",
+      "replacement": "        extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape"
+      ],
+      "class": null,
+      "note": "Forget to freeze the function object"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "extra",
+      "original": "        name: global.name,",
+      "replacement": "        name: if global.name == \"Math\" { \"Math.pow\" } else { global.name },",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Export callable as global name"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "v8::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v8::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Conflate compartment bootstrap recipes"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 181,
+      "op": "extra",
+      "original": "        writable: global.writable,",
+      "replacement": "        writable: !global.writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Invert global writable on lifting"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 220,
+      "op": "extra",
+      "original": "    &manifest().ids\n",
+      "replacement": "    &manifest().ids[1..]\n",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identities_and_bridge",
+        "predecessor_graph_and_edge_closure"
+      ],
+      "class": null,
+      "note": "Omit the first predecessor from public identity enumeration"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "name.as_bytes() == MATH_POW.name().as_bytes()",
+      "replacement": "name.eq_ignore_ascii_case(MATH_POW.name())",
+      "outcome": "killed",
+      "killedBy": [
+        "sorted_identities_and_bridge"
+      ],
+      "class": null,
+      "note": "Case-insensitive intrinsics"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "name.as_bytes() == MATH_POW.name().as_bytes()",
+      "replacement": "name.trim().as_bytes() == MATH_POW.name().as_bytes()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Trim before resolving new intrinsic"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "name.as_bytes() == MATH_POW.name().as_bytes()",
+      "replacement": "name.trim_start_matches('%').trim_end_matches('%') == MATH_POW.name()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Accept percent-delimited spec notation"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "name.as_bytes() == MATH_POW.name().as_bytes()",
+      "replacement": "name == MATH_POW.name() || name == \"pow\"",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Accept unqualified alias"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "name.as_bytes() == MATH_POW.name().as_bytes()",
+      "replacement": "name == MATH_POW.name() || name == r#\"Math[\"pow\"]\"#",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Parse bracket notation as an intrinsic name"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "name.as_bytes() == MATH_POW.name().as_bytes()",
+      "replacement": "name == MATH_POW.name() || name.replace(\"．\", \".\") == MATH_POW.name()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Normalize fullwidth separator"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "v8::intrinsic(name).map(Id::from_v8)",
+      "replacement": "v8::intrinsic(name).or_else(|| v8::intrinsic(name.trim())).map(Id::from_v8)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Trim before predecessor lookups"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "v8::intrinsic(name).map(Id::from_v8)",
+      "replacement": "v8::intrinsic(name).or_else(|| name.strip_prefix(\"%\").and_then(|name| name.strip_suffix(\"%\")).and_then(v8::intrinsic)).map(Id::from_v8)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::exact_qualified_intrinsic_lookup"
+      ],
+      "class": null,
+      "note": "Accept predecessor percent-delimited names"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 245,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "String::from_utf16_lossy(key).trim_end() == name",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::own_string_preserves_trailing_space_and_joiners"
+      ],
+      "class": null,
+      "note": "Trim trailing whitespace before own lookup"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 245,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x200d))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::own_string_preserves_trailing_space_and_joiners"
+      ],
+      "class": null,
+      "note": "Ignore zero-width joiners in property lookup"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 245,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.split(|&unit| unit == 0).next().unwrap().iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "frozen_math_and_pow_shape",
+        "exact_own_lookup_matches_key_enumeration"
+      ],
+      "class": null,
+      "note": "Interpret lookup as NUL-terminated"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 246,
+      "op": "extra",
+      "original": "        Key::Symbol(_) => false,",
+      "replacement": "        Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_lookup_matches_key_enumeration"
+      ],
+      "class": null,
+      "note": "Conflate string and symbol keys"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "        .find(|property| property.key == Key::Symbol(key))",
+      "replacement": "        .find(|property| matches!(property.key, Key::Symbol(_)))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_lookup_matches_key_enumeration"
+      ],
+      "class": null,
+      "note": "Ignore requested symbol identity"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 260,
+      "op": "extra",
+      "original": "    v8::symbols()\n",
+      "replacement": "    &v8::symbols()[1..]\n",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_symbols_and_protection"
+      ],
+      "class": null,
+      "note": "Drop first well-known symbol"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "    v8::symbol(name)\n",
+      "replacement": "    v8::symbol(name.trim())\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::predecessor_symbol_and_protected_lookup_preserve_spelling"
+      ],
+      "class": null,
+      "note": "Trim symbol names on lookup"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "    v8::symbol(name)\n",
+      "replacement": "    v8::symbol(name).or_else(|| name.strip_prefix(\"@@\").and_then(v8::symbol))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::predecessor_symbol_and_protected_lookup_preserve_spelling"
+      ],
+      "class": null,
+      "note": "Accept @@ spelling as symbol name"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "    v8::symbol(name)\n",
+      "replacement": "    v8::symbol(name).or_else(|| name.strip_suffix(\"\\u{feff}\").and_then(v8::symbol))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::predecessor_symbol_and_protected_lookup_preserve_spelling"
+      ],
+      "class": null,
+      "note": "Treat trailing BOM as symbol-name decoration"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 275,
+      "op": "extra",
+      "original": "    v8::is_protected(name)",
+      "replacement": "    v8::is_protected(name) || String::from_utf16_lossy(name) == \"Math?.pow\"",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::predecessor_symbol_and_protected_lookup_preserve_spelling"
+      ],
+      "class": null,
+      "note": "Protect a spurious qualified expression"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 275,
+      "op": "extra",
+      "original": "    v8::is_protected(name)",
+      "replacement": "    v8::is_protected(name.strip_suffix(&[32]).unwrap_or(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-lookups::predecessor_symbol_and_protected_lookup_preserve_spelling"
+      ],
+      "class": null,
+      "note": "Strip trailing space before protection lookup"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

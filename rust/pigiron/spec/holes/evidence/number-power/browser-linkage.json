@@ -1,0 +1,25 @@
+{
+  "target": "wasm32-wasip1",
+  "wasm_sha256": "64c90e990cdebea3f8fbb0e38b778093937853c024208d77ebac9850a5b2be38",
+  "disassembler": "Apple LLVM objdump (llvm-objdump -d --no-show-raw-insn probe.wasm)",
+  "imported_functions": 4,
+  "defined_functions": 197,
+  "kernel_functions": [
+    {
+      "function_index": 18,
+      "symbol": "_ZN20pigiron_number_power12exponentiate17h2dc2a041234aebb9E",
+      "direct_call_function_indices": [
+        19
+      ],
+      "other_call_opcodes": [],
+      "linear_memory_opcodes": []
+    },
+    {
+      "function_index": 19,
+      "symbol": "_ZN20pigiron_number_power12finite_power17h86c4b8c5f94891aeE",
+      "direct_call_function_indices": [],
+      "other_call_opcodes": [],
+      "linear_memory_opcodes": []
+    }
+  ]
+}

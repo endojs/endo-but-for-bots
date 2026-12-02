@@ -90,39 +90,81 @@ A changed home prototype does not retarget an existing Super reference.
 
 ## Instructions, suspension and work
 
-Use the existing Binary instruction with the new exponentiation operand. Binary
-operand indices 0 through 14 are occupied in the current wire table. Append
-exponentiation at index 15 after confirming the profile 20 integration leaves that
-slot free. Reserve any computed-reference instruction tags only after checking the
-landed instruction table and graph together. Keep existing numeric tags and meanings.
-Gate new operands and any new instructions under profile 21 in both encoding and
-admission. Reject new encodings even if relabeled with predecessor headers.
-Keep the existing two-input, one-output binary stack effect.
+Use the existing Binary instruction with operand 15, `Binary::Exponentiate`.
+Binary operand indices 0 through 14 remain unchanged.
+Profile 20 ends at instruction tag `0x68`; the following tags extend the table in profile 21.
 
-The computed member read must retain its receiver and canonical key below the old
-value. Use a combined reference read and a canonical-key write, or a verified
-equivalent. An identifier lowering must meet the same saved-reference contract. In the combined form the read replaces receiver and raw key with receiver,
-canonical key and fetched value, and the write replaces receiver, canonical key and
-computed Number with the same Number. The canonical-key write rejects an invalid
-key operand before property effects. Add decode, stack, protected-flow and resume
-validation for the chosen lowering. If lowering uses protected operands, authenticate
-the producing site and its shape the same way as existing prepared references. Preserve
-the old value and any needed reference components as existing serializable operands and
-roots, with existing layout, quotas and tracing. Do not serialize a host pointer,
-borrowed property handle, or numeric scratch state. Resume restores exact operand
-order and Number bits. A rejection of Await follows the inherited protected control
-flow and skips the kernel and write. A key that awaits suspends before canonicalization,
-and an RHS that awaits suspends after the successful read. The same rules apply when
-the RHS runs a nested compound assignment or the expression is in try/catch/finally.
+| Tag (hex) | Instruction | Immediate operands | Normal stack effect |
+| --- | --- | --- | --- |
+| `69` | `GetMemberReference` | None | Replace receiver and raw key with a protected receiver and canonical key pair followed by the fetched value. |
+| `6a` | `SetMemberReference` | None | Consume the protected receiver and canonical key pair and the computed value above it, then push the same value. |
+
+Gate the two instruction tags and Binary operand 15 in encoding and admission,
+including in unreachable instructions.
+Reject new encodings even if relabeled with predecessor headers.
+Keep the existing two-input, one-output Binary stack effect and the inherited
+lowerings for other operators.
+
+Lower both ordinary dot and bracket targets with `GetMemberReference`, the RHS,
+`Binary::Exponentiate`, and `SetMemberReference` after evaluating the receiver and key.
+For a dot target use the IdentifierName string as the raw key, with the inherited
+string-path debit during the read.
+The saved receiver is the original evaluated non-nullish value, including an
+admitted primitive.
+Use it for both the read and the write, including as the receiver of an inherited
+accessor call.
+An absent or writable data property on a primitive follows the existing strict
+member write rule and rejects.
+Use ordinary property semantics at both phases, including a new lookup at the
+write and the inherited integer-indexed behavior.
+Validate the canonical write operand as a String or Symbol before property effects.
+
+For a Super target reuse `SuperReference(0)`, `SuperGet(2)`, RHS evaluation,
+`Binary::Exponentiate`, and `SuperFinish(0)`.
+The existing protected pair holds the selected base and canonical key.
+The frame's saved receiver supplies the same effective this at the read and write.
+The inherited identifier `Load` and `Store` lowering preserves the selected
+environment under the verified scope layout, with global component selection
+performed in each phase.
+
+Authenticate the ordinary protected pair by its `GetMemberReference` producer
+site in the verified operand layout.
+A normal read successor carries the new pair below the fetched value.
+A throwing read consumes the two ordinary operands and produces no pair or value.
+The write requires the matching kind of pair immediately below its ordinary
+computed value, consumes both reference operands and the value on every edge,
+and pushes the value only on success.
+Ordinary instructions cannot consume, duplicate, or expose the pair.
+Require matching producer-site and stack-position layouts at joins and enforce
+inherited operand floors on protected control transfers.
+Preserve the old value and reference components as existing serializable operands
+and roots, with existing layout, quotas and tracing.
+Validate the verifier-approved receiver and key positions in native resume and
+checkpoint transfer.
+The saved receiver must be non-nullish and the saved key a String or Symbol,
+including an admitted dynamic Symbol.
+Use existing value and reference validation in addition to these shape checks.
+Do not serialize a host pointer, borrowed property handle, or numeric scratch state.
+Resume restores exact operand order and Number bits.
+A rejection of Await follows the inherited protected control flow and skips the
+kernel and write.
+A key that awaits suspends before canonicalization, and an RHS that awaits
+suspends after the successful read.
+The same rules apply when the RHS runs a nested compound assignment or the
+expression is in try/catch/finally.
 
 Charge the inherited one credit for every executed instruction and the existing
 binding or property read, key coercion and strict write work at their original
-phases. For the combined member lowering, debit one instruction each for the
-reference read, Binary, and canonical-key write. Charge ordinary member read and
-write work for the respective phases, including their ordinary key inspection,
-lookup and callback costs. Pay ToPropertyKey work once, during the read, under
-existing key coercion and string charges. Do not run or charge a second ToPropertyKey
-at the write. Use the existing prepared-Super debits on Super references.
+phases.
+For ordinary dot and bracket, debit one instruction each for
+`GetMemberReference`, Binary, and `SetMemberReference`.
+Charge ordinary member read and write work for the respective phases, including
+their ordinary key inspection, lookup and callback costs.
+Pay ToPropertyKey work once, during the read, under existing key coercion and
+string charges.
+Use the inherited string-path work for dot and bracket string operands.
+The write uses the canonical key directly.
+Use the existing prepared-Super debits on Super references.
 Use the same instruction stream and debit sequence on supported storage adapters.
 
 After obtaining both raw operand values, pay one credit immediately before each

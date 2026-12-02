@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Number power corpus replay</title>
+<pre id="result">Running</pre>
+<script type="module">
+  const result = document.querySelector('#result');
+  let instance;
+  let output = '';
+  const wasi = {
+    fd_write(fd, iovs, count, written) {
+      if (fd !== 1) throw Error(`Unexpected fd ${fd}`);
+      const memory = instance.exports.memory.buffer;
+      const words = new DataView(memory);
+      let size = 0;
+      for (let index = 0; index < count; index += 1) {
+        const entry = iovs + 8 * index;
+        const start = words.getUint32(entry, true);
+        const length = words.getUint32(entry + 4, true);
+        output += new TextDecoder().decode(new Uint8Array(memory, start, length));
+        size += length;
+      }
+      words.setUint32(written, size, true);
+      return 0;
+    },
+    environ_sizes_get(count, size) {
+      const words = new DataView(instance.exports.memory.buffer);
+      words.setUint32(count, 0, true);
+      words.setUint32(size, 0, true);
+      return 0;
+    },
+    environ_get() { return 0; },
+    proc_exit(status) {
+      if (status !== 0) throw Error(`WASI exit ${status}`);
+    },
+  };
+  try {
+    const wasm = await (await fetch('./probe.wasm')).arrayBuffer();
+    ({ instance } = await WebAssembly.instantiate(wasm, { wasi_snapshot_preview1: wasi }));
+    instance.exports._start();
+    result.textContent = JSON.stringify({
+      ...JSON.parse(output),
+      browserUserAgent: navigator.userAgent,
+    });
+  } catch (error) {
+    result.textContent = String(error);
+    throw error;
+  }
+</script>

@@ -1,0 +1,296 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "        self.0",
+    "replace": "        self.0.or_else(|| v8::intrinsic(\"Math\"))",
+    "note": "Project new identity to nearest v8 owner"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "        Self(Some(id))",
+    "replace": "        Self(Some(if id.name() == \"Math.min\" { v8::intrinsic(\"Math.max\").unwrap() } else { id }))",
+    "note": "Collapse neighboring predecessor IDs"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "    &manifest().ids\n",
+    "replace": "    &manifest().ids[1..]\n",
+    "note": "Omit the first predecessor from public identity enumeration"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "name.as_bytes() == MATH_POW.name().as_bytes()",
+    "replace": "name.eq_ignore_ascii_case(MATH_POW.name())",
+    "note": "Case-insensitive intrinsics"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "name.as_bytes() == MATH_POW.name().as_bytes()",
+    "replace": "name.trim().as_bytes() == MATH_POW.name().as_bytes()",
+    "note": "Trim before resolving new intrinsic"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "name.as_bytes() == MATH_POW.name().as_bytes()",
+    "replace": "name.trim_start_matches('%').trim_end_matches('%') == MATH_POW.name()",
+    "note": "Accept percent-delimited spec notation"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "name.as_bytes() == MATH_POW.name().as_bytes()",
+    "replace": "name == MATH_POW.name() || name == \"pow\"",
+    "note": "Accept unqualified alias"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "name.as_bytes() == MATH_POW.name().as_bytes()",
+    "replace": "name == MATH_POW.name() || name == r#\"Math[\"pow\"]\"#",
+    "note": "Parse bracket notation as an intrinsic name"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "name.as_bytes() == MATH_POW.name().as_bytes()",
+    "replace": "name == MATH_POW.name() || name.replace(\"\uff0e\", \".\") == MATH_POW.name()",
+    "note": "Normalize fullwidth separator"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "v8::intrinsic(name).map(Id::from_v8)",
+    "replace": "v8::intrinsic(name).or_else(|| v8::intrinsic(name.trim())).map(Id::from_v8)",
+    "note": "Trim before predecessor lookups"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "v8::intrinsic(name).map(Id::from_v8)",
+    "replace": "v8::intrinsic(name).or_else(|| name.strip_prefix(\"%\").and_then(|name| name.strip_suffix(\"%\")).and_then(v8::intrinsic)).map(Id::from_v8)",
+    "note": "Accept predecessor percent-delimited names"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "own.insert(index, frozen(\"pow\", Value::Object(MATH_POW)));",
+    "replace": "own.insert(index + 1, frozen(\"pow\", Value::Object(MATH_POW)));",
+    "note": "Put pow after round"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "own.insert(index, frozen(\"pow\", Value::Object(MATH_POW)));",
+    "replace": "own.insert(index, frozen(\"pow\", Value::Object(Id::from_v8(v8::intrinsic(\"Math.sqrt\").unwrap()))));",
+    "note": "Reuse wrong callable identity"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "own.insert(index, frozen(\"pow\", Value::Object(MATH_POW)));",
+    "replace": "own.insert(index, frozen(\"pow\", Value::Undefined));",
+    "note": "Leave edge unresolved"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,",
+    "replace": "        enumerable: true,",
+    "note": "New descriptors accidentally enumerable"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "        configurable: false,",
+    "replace": "        configurable: true,",
+    "note": "New descriptors accidentally configurable"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "New descriptors accidentally writable"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "        frozen(\"length\", Value::NumberBits(0x4000000000000000)),\n        frozen(\"name\", Value::String(\"pow\")),",
+    "replace": "        frozen(\"name\", Value::String(\"pow\")),\n        frozen(\"length\", Value::NumberBits(0x4000000000000000)),",
+    "note": "Reverse function own property ordering"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "0x4000000000000000",
+    "replace": "0x3ff0000000000000",
+    "note": "Give pow unary arity"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"pow\")",
+    "replace": "Value::String(\"Math.pow\")",
+    "note": "Publish qualified function name"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "prototype: intrinsic(\"Function.prototype\"),",
+    "replace": "prototype: intrinsic(\"Object.prototype\"),",
+    "note": "Use ordinary-object prototype for callable"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::Native,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "Forget callable dispatch"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "Use callable dispatch for construction"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "        extensible: false,",
+    "replace": "        extensible: true,",
+    "note": "Forget to freeze the function object"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v8),\n                set: set.map(Id::from_v8),",
+    "replace": "get: set.map(Id::from_v8),\n                set: get.map(Id::from_v8),",
+    "note": "Transpose getter and setter during bridge"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v8),",
+    "replace": "get: get.map(|_| MATH_POW),",
+    "note": "Bind predecessor getter to new callable"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "v8::Value::Symbol(symbol) => Value::Symbol(symbol),",
+    "replace": "v8::Value::Symbol(symbol) => Value::Symbol(v8::symbol(\"toStringTag\").unwrap_or(symbol)),",
+    "note": "Collapse symbolic data onto one ID"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "prototype: predecessor.prototype.map(Id::from_v8),",
+    "replace": "prototype: predecessor.prototype.map(|_| MATH_POW),",
+    "note": "Map predecessor prototype edge through wrong bridge"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "        name: global.name,",
+    "replace": "        name: if global.name == \"Math\" { \"Math.pow\" } else { global.name },",
+    "note": "Export callable as global name"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "        writable: global.writable,",
+    "replace": "        writable: !global.writable,",
+    "note": "Invert global writable on lifting"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "v8::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v8::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "Conflate compartment bootstrap recipes"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "    v8::symbol(name)\n",
+    "replace": "    v8::symbol(name.trim())\n",
+    "note": "Trim symbol names on lookup"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "    v8::symbol(name)\n",
+    "replace": "    v8::symbol(name).or_else(|| name.strip_prefix(\"@@\").and_then(v8::symbol))\n",
+    "note": "Accept @@ spelling as symbol name"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "    v8::symbol(name)\n",
+    "replace": "    v8::symbol(name).or_else(|| name.strip_suffix(\"\\u{feff}\").and_then(v8::symbol))\n",
+    "note": "Treat trailing BOM as symbol-name decoration"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "    v8::symbols()\n",
+    "replace": "    &v8::symbols()[1..]\n",
+    "note": "Drop first well-known symbol"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "    v8::is_protected(name)",
+    "replace": "    v8::is_protected(name) || String::from_utf16_lossy(name) == \"Math?.pow\"",
+    "note": "Protect a spurious qualified expression"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "    v8::is_protected(name)",
+    "replace": "    v8::is_protected(name.strip_suffix(&[32]).unwrap_or(name))",
+    "note": "Strip trailing space before protection lookup"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "String::from_utf16_lossy(key).trim_end() == name",
+    "note": "Trim trailing whitespace before own lookup"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x200d))",
+    "note": "Ignore zero-width joiners in property lookup"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.split(|&unit| unit == 0).next().unwrap().iter().copied())",
+    "note": "Interpret lookup as NUL-terminated"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "        Key::Symbol(_) => false,",
+    "replace": "        Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+    "note": "Conflate string and symbol keys"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "        .find(|property| property.key == Key::Symbol(key))",
+    "replace": "        .find(|property| matches!(property.key, Key::Symbol(_)))",
+    "note": "Ignore requested symbol identity"
+  }
+]
