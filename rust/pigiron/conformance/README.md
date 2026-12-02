@@ -137,8 +137,8 @@ harness errors.
 There were zero unexpected completions or timeouts in the full native run.
 
 The adapter uses the verified Script artifact path for executable tests.
-The upstream `assert.js` harness requires statements such as `switch`, `try`, and `throw`
-that the current compiler has yet to implement.
+At the revision measured above, the compiler stopped in the upstream `assert.js` harness.
+The harness exercises `switch`, `try`, and `throw` before most test bodies can run.
 Focused adapter tests exercise state shared by harness and test scripts, isolation between
 cases, parse-only handling, and fuel exhaustion.
 Browser evidence covers the 18-case development shard.

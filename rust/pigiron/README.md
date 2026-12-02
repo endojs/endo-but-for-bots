@@ -98,32 +98,42 @@ The owner permits a [reviewed in-process native SQLite binding](spec/decisions/d
 
 ## Implementation and independent checks
 
-Use the [literal artifact](spec/registries/aot-literal-slice.md),
-[fuel](spec/registries/fuel.md) and [store](spec/registries/checkpoint-store.md) registries
-for the slices they define. The [registry gap](spec/holes/wire-registries.md) lists contracts
-still needed for the full release. Each unit has a blind implementer and independent check
-writer. Use the [Rust verification record](spec/holes/rust-checks.md) before accepting a lock.
+The [Script wire format](spec/registries/script-wire.md) defines the portable encoding for
+the [compiler instructions](spec/registries/script-instructions.md).
+The [execution registry](spec/registries/script-execution.md) defines the corresponding
+guest operations and work debits.
+The [registry gap](spec/holes/wire-registries.md) lists contracts still needed for release.
+Each generated unit has a blind implementer and an independent check writer.
+Use the [Rust verification record](spec/holes/rust-checks.md) before accepting a lock.
 Graph validation alone establishes neither Rust conformance nor browser or SQLite performance.
 
 ## Current implementation evidence
 
 Run the crate's independent checks with `cargo test --locked -p pigiron --all-features`.
-The [compiler and verifier](src/artifact.rs) round-trip the registered literal artifact,
-check source admission, and reproduce exact and one-credit-short fuel traces.
-The strict parser distinguishes supported early errors from missing compiler features.
+The [compiler](src/compiler.rs) emits strict Script artifacts for a growing subset.
+The [wire verifier](src/program_wire.rs) checks instruction boundaries, control-flow joins,
+stack and lexical scope depths before execution.
+The [guest execution tests](tests/script_execution.rs) exercise persistent global bindings,
+closure calls after reopening, compartment-specific source grants and fuel rollback.
+The literal artifact has separate exact and one-credit-short fuel vectors.
 
 The [store interface](src/store.rs) has in-memory and native SQLite adapters.
 The SQLite checks reopen a database after process loss immediately before and after
-publication. At 1,024 and one million records, separate cold processes perform a hit and a
-miss, publish an output and check statement counters and record traffic.
-The release still needs the guest Map path and native page-visit evidence.
+publication.
+The [cold guest Map tests](tests/vat_wake.rs) open real SQLite stores holding up to one
+million distinct mapped objects in fresh processes.
+Guest scripts look up numeric or object identity keys and stage an observable syscall.
+The checks count adapter reads, bytes, and SQLite statement work through publication.
+They detect enumeration and unrelated value reads.
+SQLite internal page visits and the provisional fixture page ceilings still need measurement.
 Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
 before embedding this adapter.
 
 The [Test262 runner and results](conformance/README.md) cover the full provisional selection
 on native and a development shard on Chrome using the Rust VM compiled to WebAssembly.
-Guest Promise/async execution, broad standard libraries, native compartments and
-guest-transparent heap restart remain release requirements.
+Release qualification still requires guest Promise and async execution, the full
+compartment and lockdown surface, broader standard libraries, and restart equivalence
+across every supported object and pending job.
 
 ## Inspect the graph
 

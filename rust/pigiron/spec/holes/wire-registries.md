@@ -22,8 +22,14 @@ Publish the instruction and record registries, their valid domains, stack/contro
 the intrinsic manifest with identities and descriptors, and the associated fuel events.
 Record complete golden bytes for an empty script, a closure capturing a cell and its checkpoint,
 plus exact and one-unit-short execution traces. Use an independently derived checker to compare
-them. Apply this gate per covered slice. The literal artifact, fuel and checkpoint-store registries
-now supply initial fixtures. Full v1 compatibility still requires the remaining records.
+them. Apply this gate per covered slice.
+The literal artifact, fuel and checkpoint-store registries supply the first fixtures.
+The [Script wire](../registries/script-wire.md), [execution](../registries/script-execution.md)
+and [heap point records](../registries/heap-point-records.md) registries extend coverage to
+ordinary closures, lexical cells, compartment grants, byte storage and native Map lookups.
+The [Promise codec](../nodes/promise-codec.md) specifies records for pending reactions and jobs.
+Full v1 compatibility still requires the remaining instructions, builtin manifest, persistent
+continuation records and release-profile fuel vectors.
 
 The manifest must enumerate all reachable shared and per-compartment built-ins, property
 keys, descriptors, prototype links, call and construction behavior, and any canonical state

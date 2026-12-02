@@ -7,18 +7,19 @@ class: check-gap
 status: open
 ---
 
-# Rust graph checks cover isolated leaf units
+# Scope of the Rust graph checks
 
-The pinned workflow loads the project Rust target for generated leaf crates.
-It compiles a featureless library and its independent Cargo integration test, reconciles
+The pinned workflow loads the project Rust target for generated libraries and their declared
+generated Rust dependencies.
+It compiles a featureless library and its independent Cargo integration tests, reconciles
 cited tests with the compiled inventory, and verifies a digest covering linked decisions,
-applicable constraints, node text and dependency contracts.
+applicable constraints, node text, pinned upstream inputs and reviewed dependencies.
 The existing interface declarations remain readable using the TypeScript target.
 
 ## Resolution
 
-Extend the Rust target before accepting graph units that depend on other Rust crates or
-require more Cargo targets or feature configurations.
+Extend the Rust target before accepting units with external Cargo dependencies,
+additional compilation targets or optional feature configurations.
 Record the exact dependency lock and every supported configuration.
 Check each declared target and feature combination, with each cited test executed in at
 least one configuration. Include an unsafe-code negative control behind an optional

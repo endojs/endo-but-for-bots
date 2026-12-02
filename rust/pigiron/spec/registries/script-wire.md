@@ -55,3 +55,8 @@ function. Each function starts with a declaration scope and is verified independ
 ReturnFunction consumes one value and unwinds that activation's local scopes and statement
 completion records. Persist each closure's artifact identity, function index, home compartment
 and environment identities. Its execution capability comes from the existing reference.
+
+The [Promise extension](script-promises.md) assigns a separate profile and feature mask
+for explicit throws and member deletion.
+It defines the additional instructions and the compatibility checks for calling retained
+closures in a Promise-enabled isolate.
