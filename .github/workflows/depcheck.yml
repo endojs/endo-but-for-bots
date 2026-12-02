@@ -11,9 +11,9 @@ on:
 permissions:
   contents: read
 
-# Defense in depth against npm lifecycle scripts. This workflow does not run
-# a package install, but this block documents the posture and future-proofs
-# against additions. See designs/ci-no-npm-lifecycle.md.
+# Defense in depth against npm lifecycle scripts. The cycle check installs
+# packages (with `--mode=skip-build`) so that Yarn can order the workspaces.
+# See designs/ci-no-npm-lifecycle.md.
 env:
   YARN_ENABLE_SCRIPTS: 'false'
   npm_config_ignore_scripts: 'true'
@@ -30,8 +30,7 @@ jobs:
   build:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['depcheck']) }}
-    # Ubuntu 26.04 Graphviz omits tred, which the cycle checker requires.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Require successful change detection
         if: needs.changes.result != 'success'
@@ -47,14 +46,12 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22.x
-      - name: Install graphviz
-        run: |
-          sudo apt update
-          sudo apt install -y graphviz
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: yarn install --immutable --mode=skip-build
 
       - name: Check for cycles
-        run: scripts/check-dependency-cycles.sh 0
+        run: scripts/check-dependency-cycles.sh
 
         # Under Yarn "classic" this job also checked for mismatchedWorkspaceDependencies
         # (https://github.com/yarnpkg/yarn/blob/158d96dce95313d9a00218302631cd263877d164/src/cli/commands/workspaces.js#L49)
