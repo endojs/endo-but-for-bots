@@ -3774,6 +3774,7 @@ dependencies = [
 name = "pigiron"
 version = "0.1.0"
 dependencies = [
+ "pigiron-closure-record",
  "pigiron-consumer-pin-codec",
  "pigiron-fuel-balance",
  "pigiron-intrinsic-manifest",
@@ -3798,6 +3799,10 @@ dependencies = [
  "rusqlite",
  "serde_json",
 ]
+
+[[package]]
+name = "pigiron-closure-record"
+version = "0.0.0"
 
 [[package]]
 name = "pigiron-consumer-pin-codec"

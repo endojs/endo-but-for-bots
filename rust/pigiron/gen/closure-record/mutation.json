@@ -1,0 +1,757 @@
+{
+  "implHash": "cfee464e3506daf37cdac8ba16ad4d9fad5149b7b00abceb2611778bb4d701d8",
+  "checkHash": "cdb20160225d90fad6ec80badb40a25f29261b968f7ddd02b685116674a2a230",
+  "baselineMs": 2249,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "extra",
+      "original": "pub const MAX_RECORD_BYTES: usize = HEADER_BYTES + SCOPE_BYTES * MAX_CAPTURE_SCOPES;",
+      "replacement": "pub const MAX_RECORD_BYTES: usize = 2100;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: 52 + 8 * 256 equals literal 2100."
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 29,
+      "op": "extra",
+      "original": "if scope_count > MAX_CAPTURE_SCOPES",
+      "replacement": "if scope_count >= MAX_CAPTURE_SCOPES",
+      "outcome": "killed",
+      "killedBy": [
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Rejects exactly 256 scopes on encode"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 29,
+      "op": "extra",
+      "original": "if scope_count > MAX_CAPTURE_SCOPES",
+      "replacement": "if scope_count > MAX_CAPTURE_SCOPES + 1",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Allows 257 scopes on encode"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 29,
+      "op": "extra",
+      "original": "if scope_count > MAX_CAPTURE_SCOPES",
+      "replacement": "if scope_count as u16 as usize > MAX_CAPTURE_SCOPES",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-scope-bound::refuses_scope_counts_past_sixteen_bits"
+      ],
+      "class": null,
+      "note": "Wraps an oversized scope count through a 16-bit length"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 29,
+      "op": "extra",
+      "original": "    if scope_count > MAX_CAPTURE_SCOPES {\n        return None;\n    }\n    // req: CLOSURE-RECORD-BOUNDS-1\n    let mut bytes = Vec::with_capacity(HEADER_BYTES + SCOPE_BYTES * scope_count);",
+      "replacement": "    let mut bytes = Vec::with_capacity(HEADER_BYTES + SCOPE_BYTES * scope_count);\n    // req: CLOSURE-RECORD-BOUNDS-1\n    if scope_count > MAX_CAPTURE_SCOPES { return None; }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "CLOSURE-RECORD-BOUNDS-1: the encoder must reject 257 scopes before allocating. This mutant reserves oversized output first, then returns None. Source order evidence for this effect."
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.code);",
+      "replacement": "bytes.extend_from_slice(&record.code[1..]);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates"
+      ],
+      "class": null,
+      "note": "Drops first digest byte as a presumed marker"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.code);",
+      "replacement": "bytes.extend_from_slice(&record.code); bytes[0] &= 0x7f;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "extreme_ids_and_opaque_addresses",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Masks a presumed digest reserved bit"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 37,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&record.function.get().to_le_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates"
+      ],
+      "class": null,
+      "note": "Writes function little-endian"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 37,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&(record.function.get() & 0xffff).to_be_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Narrows function to partial word"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 37,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&record.function.get().max(2).to_be_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "extreme_ids_and_opaque_addresses"
+      ],
+      "class": null,
+      "note": "Shifts the offset of the first valid function"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 37,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&(if record.function.get() == 2 { 1u32 } else { record.function.get() }).to_be_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes"
+      ],
+      "class": null,
+      "note": "Aliases second function slot with first"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.compartment.to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&record.compartment.to_le_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Writes compartment little-endian"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.compartment.to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&(record.compartment as u32 as u64).to_be_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "extreme_ids_and_opaque_addresses",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Truncates compartment to 32 bits"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.compartment.to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&(if record.compartment == 1 { 0u64 } else { record.compartment }).to_be_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes"
+      ],
+      "class": null,
+      "note": "Aliases first nonzero compartment to default compartment"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 39,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.global.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&record.global.get().to_le_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates"
+      ],
+      "class": null,
+      "note": "Writes global little-endian"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 39,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&record.global.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&record.global.get().max(2).to_be_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "extreme_ids_and_opaque_addresses"
+      ],
+      "class": null,
+      "note": "Reserves global ID 1 for a special object"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "for scope in &record.scopes {",
+      "replacement": "for scope in record.scopes.iter().rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "scope_order_empty_and_duplicates",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Encodes scopes innermost-first"
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "    for scope in &record.scopes {",
+      "replacement": "    for scope in record.scopes.iter().take(MAX_CAPTURE_SCOPES) {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-SCOPES-1, CLOSURE-RECORD-BOUNDS-1: take(256) cannot truncate the iterator after the length check."
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "bytes.extend_from_slice(&scope.get().to_be_bytes());",
+      "replacement": "bytes.extend_from_slice(&scope.get().to_le_bytes());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Writes scope little-endian"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "    Some(bytes)",
+      "replacement": "    bytes.shrink_to_fit();\n    Some(bytes)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: shrinking after constructing a bounded and accepted record preserves wire bytes. Returned Vec capacity is outside the closed contract."
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "if !(HEADER_BYTES..=MAX_RECORD_BYTES).contains(&bytes.len())",
+      "replacement": "if !(HEADER_BYTES..MAX_RECORD_BYTES).contains(&bytes.len())",
+      "outcome": "killed",
+      "killedBy": [
+        "declared_length_boundaries",
+        "exact_length_domain",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Rejects the maximum legal length"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "if !(HEADER_BYTES..=MAX_RECORD_BYTES).contains(&bytes.len())",
+      "replacement": "if !(HEADER_BYTES..=MAX_RECORD_BYTES + SCOPE_BYTES).contains(&bytes.len())",
+      "outcome": "killed",
+      "killedBy": [
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Lets one excess scope through"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "    let scope_byte_count = bytes.len() - HEADER_BYTES;",
+      "replacement": "    let scope_byte_count = bytes.len() - HEADER_BYTES;\n    if bytes.len() > 4000 && bytes.len() % 8 == 4 { return None; }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: the preceding maximum length check rejects every input that could enter the new branch."
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "    let scope_byte_count = bytes.len() - HEADER_BYTES;",
+      "replacement": "    let scope_byte_count = bytes.len() - HEADER_BYTES;\n    if bytes.len() == HEADER_BYTES && bytes[..32] == [0; 32] { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes"
+      ],
+      "class": null,
+      "note": "Rejects all-zero artifact addresses only in an empty closure"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "if scope_byte_count % SCOPE_BYTES != 0",
+      "replacement": "if scope_byte_count % SCOPE_BYTES == 1",
+      "outcome": "killed",
+      "killedBy": [
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Rejects only one partial suffix length"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "if scope_byte_count % SCOPE_BYTES != 0",
+      "replacement": "if scope_byte_count % SCOPE_BYTES > 0",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: unsigned modulo remainder is greater than zero exactly when it is nonzero."
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "if scope_byte_count % SCOPE_BYTES != 0",
+      "replacement": "if (scope_byte_count & (SCOPE_BYTES - 1)) != 0",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: for positive divisor 8, the low-three-bit mask and modulo 8 are identical."
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "    if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }\n\n    // req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;\n\n    // req: CLOSURE-RECORD-BOUNDS-1\n    let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);\n",
+      "replacement": "    let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);\n    if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }\n\n    // req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;\n\n    // req: CLOSURE-RECORD-BOUNDS-1\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "CLOSURE-RECORD-BOUNDS-1: a congruence failure at 61 bytes must precede allocation. This mutant reserves space for one scope before returning None. Source order evidence for this effect."
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }\n\n    // req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+      "replacement": "// req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;\n    if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "CLOSURE-RECORD-BOUNDS-1: a congruence failure at 61 bytes must precede field inspection. With valid header fields the mutant inspects the fields first. Source order evidence for this effect."
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 60,
+      "op": "extra",
+      "original": "let code = bytes[..32].try_into().ok()?;",
+      "replacement": "let code = bytes[20..52].try_into().ok()?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates"
+      ],
+      "class": null,
+      "note": "Slices digest from the wrong offset"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 60,
+      "op": "extra",
+      "original": "let code = bytes[..32].try_into().ok()?;",
+      "replacement": "let code: [u8; 32] = bytes[..32].try_into().ok()?; if code.windows(2).all(|pair| pair[0] == pair[1]) && code[0] != 0 && code[0] != 255 { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes"
+      ],
+      "class": null,
+      "note": "Rejects sentinel-looking repeated address, but keeps well-known all-zero and all-one addresses"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 61,
+      "op": "extra",
+      "original": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;",
+      "replacement": "let function = NonZeroU32::new(u32::from_le_bytes(bytes[32..36].try_into().ok()?))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates"
+      ],
+      "class": null,
+      "note": "Reads function little-endian"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 61,
+      "op": "extra",
+      "original": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;",
+      "replacement": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?)).or(Some(NonZeroU32::MIN))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "zero_header_ids_are_rejected_separately"
+      ],
+      "class": null,
+      "note": "Maps zero function to first function"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 61,
+      "op": "extra",
+      "original": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;",
+      "replacement": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?; if function.get() == 2 { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes"
+      ],
+      "class": null,
+      "note": "Mistakes early function slot for another distinguished entry"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);",
+      "replacement": "let compartment = u64::from_ne_bytes(bytes[36..44].try_into().ok()?);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Reads native-endian compartment"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);",
+      "replacement": "let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?); if compartment == 1 { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes"
+      ],
+      "class": null,
+      "note": "Rejects first nonzero compartment ID"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 63,
+      "op": "extra",
+      "original": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+      "replacement": "let global = NonZeroU64::new(u64::from_le_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates"
+      ],
+      "class": null,
+      "note": "Reads global little-endian"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 63,
+      "op": "extra",
+      "original": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+      "replacement": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?)).or(Some(NonZeroU64::MIN))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "zero_header_ids_are_rejected_separately"
+      ],
+      "class": null,
+      "note": "Maps zero global to a fallback object"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 63,
+      "op": "extra",
+      "original": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+      "replacement": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?; if global.get() == compartment { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::empty_captures_with_low_header_ids_and_repeated_code_bytes",
+        "extreme_ids_and_opaque_addresses",
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Treats overlapping ID namespaces as invalid"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 66,
+      "op": "extra",
+      "original": "let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);",
+      "replacement": "let mut scopes = Vec::new();",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: amortized vector growth is bounded by processing at most 256 captures, and allocation begins after invalid lengths are rejected. Exact reservation strategy and Vec capacity are outside the closed contract."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 66,
+      "op": "extra",
+      "original": "    let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);",
+      "replacement": "    let mut scopes = Vec::with_capacity(MAX_CAPTURE_SCOPES);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "CLOSURE-RECORD-BOUNDS-1: reserving a fixed 256 slots after all shape checks is bounded. Exact reservation and returned Vec capacity are outside the closed contract."
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 69,
+      "op": "extra",
+      "original": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?;",
+      "replacement": "let scope = NonZeroU64::new(u64::from_le_bytes(scope_bytes.try_into().ok()?))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "known_answer",
+        "extreme_ids_and_opaque_addresses",
+        "scope_order_empty_and_duplicates",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Reads scope little-endian"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 69,
+      "op": "extra",
+      "original": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?;",
+      "replacement": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?)).or(Some(NonZeroU64::MIN))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "zero_scope_is_rejected_in_every_position"
+      ],
+      "class": null,
+      "note": "Maps zero captured scope to fallback scope"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 69,
+      "op": "extra",
+      "original": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?;",
+      "replacement": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?; if scope == global && !scopes.is_empty() { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Rejects ID overlap between home global and later capture"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "        scopes.push(scope);",
+      "replacement": "        if !scopes.contains(&scope) { scopes.push(scope); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "scope_order_empty_and_duplicates",
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Deduplicates capture IDs"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "        scopes.push(scope);",
+      "replacement": "        if scopes.last() == Some(&scope) && scopes.len() > 1 { return None; } scopes.push(scope);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Overzealous adjacent duplicate detection misses first pair"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "        scopes.push(scope);",
+      "replacement": "        if scopes.first() == Some(&scope) && scopes.len() > 1 { return None; } scopes.push(scope);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "declared_length_boundaries",
+        "exact_length_domain"
+      ],
+      "class": null,
+      "note": "Rejects repeated outer scope in a deeper capture"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "        scopes.push(scope);",
+      "replacement": "        if scope.get() == 2 { return None; } scopes.push(scope);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates"
+      ],
+      "class": null,
+      "note": "Rejects second valid scope ID as a sentinel"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 70,
+      "op": "extra",
+      "original": "        scopes.push(scope);",
+      "replacement": "        if scope.get() == 0x8000_0000_0000_0000 { return None; } scopes.push(scope);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates"
+      ],
+      "class": null,
+      "note": "Rejects minimum signed 64-bit pattern as a sentinel"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "    Some(ClosureRecord {",
+      "replacement": "    scopes.sort_unstable();\n    Some(ClosureRecord {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-corners::low_and_high_scope_ids_with_deeper_duplicates",
+        "scope_order_empty_and_duplicates",
+        "seeded_records_at_every_valid_scope_count"
+      ],
+      "class": null,
+      "note": "Sorts captures by ID"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

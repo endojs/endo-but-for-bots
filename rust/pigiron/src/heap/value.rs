@@ -8,6 +8,10 @@ use super::corrupt;
 pub struct ObjectId(u64);
 
 impl ObjectId {
+    pub(crate) fn nonzero(self) -> Option<core::num::NonZeroU64> {
+        core::num::NonZeroU64::new(self.0)
+    }
+
     pub fn to_bytes(self) -> [u8; 8] {
         self.0.to_be_bytes()
     }
@@ -26,6 +30,12 @@ impl ObjectId {
             return Err(corrupt("zero object identity"));
         }
         Ok(id)
+    }
+}
+
+impl From<core::num::NonZeroU64> for ObjectId {
+    fn from(id: core::num::NonZeroU64) -> Self {
+        Self(id.get())
     }
 }
 

@@ -1,0 +1,35 @@
+{
+  "id": "closure-record",
+  "nodeHash": "28b16775462a8e2f58403c4f8346c9e4319156c1f3f9206c97b346ba1d512541",
+  "requirements": {
+    "CLOSURE-RECORD-BOUNDS-1": "645cee1ccc33a720c86d9f9a18a5534bc22b68475cbbd77e7256b38f2675a75f",
+    "CLOSURE-RECORD-HEADER-1": "01ed85e628967c0710121f18e990d03b0f810b7a0238d3341fd4cf4a4da55209",
+    "CLOSURE-RECORD-SCOPES-1": "28671fcbf5604e1d433622613f2480889aa61b07cb6c420e4db37751647020a5"
+  },
+  "sections": {
+    "contract": "a77a57b9d5bffb41557c0aac737788f63a4c2773b1b2f5cfe0720f22b5a72ba9",
+    "vectors": "db38c345e6a4368a890a8b2a5551f55bb0ce76a0e1ff7ca6dde30135da8cbbc4",
+    "other": "5e0a57da6692c5cfc1f9b3196fc3ec46bd8b643fbfcd09b8a2e4dddba8e23bbd"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "2fc629264903346fccdf00ad2cbc684dbe5a4a3649d8c6855ed91cd1695c6e7a",
+    "Cargo.toml": "5ea3270a1b882b11beb7e587e26750e455acc80267ce972e2e27e75d708b4716",
+    "check/adv-wide-scope-bound.rs": "9798311e4689420e7ee02b377c0c0f04830991f259334f0874003afe2ce1cb24",
+    "check/adv-wire-corners.rs": "76e6ad96eabb1e475f068ab0cabc69444d2d2ebb71737ff8bb0958726ab49ed5",
+    "check/checks.rs": "0fbef41e77ca10bc53aba10db345b82056715b89ec6964219ca2aca22bf6684a",
+    "check/inputs.sha256": "ffa08d05194f786025b6b720d48b7196c776b100a2b12a89d78bf973620e5f14",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "adbe30006614706e6ccd843b0822c625e924ea3350d14db4e722f9a32d87acff"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

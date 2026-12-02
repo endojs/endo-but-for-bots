@@ -1,4 +1,8 @@
+use core::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+
+pub(crate) use pigiron_closure_record::MAX_RECORD_BYTES as MAX_CLOSURE_BYTES;
+use pigiron_closure_record::{self as closure_codec, ClosureRecord, MAX_CAPTURE_SCOPES};
 
 use crate::{
     compiler::MethodKind,
@@ -15,10 +19,7 @@ use super::{
     scoped_key, Cell, Frame, Stop, Vm, VmResult, MAX_CALL_DEPTH,
 };
 
-const MAX_CAPTURE_SCOPES: usize = 256;
 const MAX_ARROW_THIS_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
-const CLOSURE_HEADER_BYTES: usize = 52;
-pub(crate) const MAX_CLOSURE_BYTES: usize = CLOSURE_HEADER_BYTES + 8 * MAX_CAPTURE_SCOPES;
 
 pub(super) struct Closure {
     pub(super) code: [u8; 32],
@@ -29,41 +30,22 @@ pub(super) struct Closure {
 }
 
 impl Closure {
-    fn encode(&self) -> Vec<u8> {
-        let mut record = Vec::with_capacity(CLOSURE_HEADER_BYTES + 8 * self.scopes.len());
-        record.extend_from_slice(&self.code);
-        record.extend_from_slice(&self.function.to_be_bytes());
-        record.extend_from_slice(&self.compartment.to_be_bytes());
-        record.extend_from_slice(&self.global.to_bytes());
-        for scope in &self.scopes {
-            record.extend_from_slice(&scope.to_bytes());
-        }
-        record
-    }
-
     fn decode(record: &[u8]) -> Result<Self, StoreError> {
-        let Some((header, scopes)) = record.split_at_checked(CLOSURE_HEADER_BYTES) else {
-            return Err(corrupt("short function record"));
-        };
-        let (scopes, rest) = scopes.as_chunks::<8>();
-        if !rest.is_empty() || scopes.len() > MAX_CAPTURE_SCOPES {
-            return Err(corrupt("invalid capture table"));
-        }
-        let function = u32::from_be_bytes(header[32..36].try_into().expect("function index range"));
-        if function == 0 {
-            return Err(corrupt("Script entry cannot be a closure"));
-        }
+        let record =
+            closure_codec::decode(record).ok_or_else(|| corrupt("invalid closure record"))?;
         Ok(Self {
-            code: header[..32].try_into().expect("code address range"),
-            function,
-            compartment: u64::from_be_bytes(header[36..44].try_into().expect("compartment range")),
-            global: ObjectId::read(&header[44..52])?,
-            scopes: scopes
-                .iter()
-                .map(|id| ObjectId::read(id))
-                .collect::<Result<_, _>>()?,
+            code: record.code,
+            function: record.function.get(),
+            compartment: record.compartment,
+            global: record.global.into(),
+            scopes: record.scopes.into_iter().map(ObjectId::from).collect(),
         })
     }
+}
+
+fn capture_id(id: ObjectId) -> Result<NonZeroU64, StoreError> {
+    id.nonzero()
+        .ok_or_else(|| corrupt("zero closure object identity"))
 }
 
 pub(crate) const CLOSURE_PREFIX: &[u8] = b"script-closure/";
@@ -137,6 +119,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             .frame
             .code
             .ok_or_else(|| invalid_code("closure requires installed code"))?;
+        let function = NonZeroU32::new(function)
+            .ok_or_else(|| invalid_code("Script entry cannot be a closure"))?;
         let program = if self.profile.has_async() {
             Some(self.load_closure_program(code)?)
         } else {
@@ -147,7 +131,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .map(|program| {
                 program
                     .functions()
-                    .get((function - 1) as usize)
+                    .get((function.get() - 1) as usize)
                     .ok_or_else(|| invalid_code("missing function body"))
             })
             .transpose()?;
@@ -168,12 +152,19 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::Resource("capture-scopes"));
         }
         self.charge(count as u64)?;
-        let mut record = Closure {
+        let mut record = ClosureRecord {
             code,
             function,
             compartment: self.frame.compartment,
-            global: self.frame.global,
-            scopes: self.frame.scopes.iter().flatten().copied().collect(),
+            global: capture_id(self.frame.global)?,
+            scopes: self
+                .frame
+                .scopes
+                .iter()
+                .flatten()
+                .copied()
+                .map(capture_id)
+                .collect::<Result<_, _>>()?,
         };
         let name = match property_name {
             Some(PropertyKey::DynamicSymbol(id)) => {
@@ -228,7 +219,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     false,
                     Some(Value::Object(id)),
                 )?;
-                record.scopes.push(scope);
+                record.scopes.push(capture_id(scope)?);
             }
             let arity = entry
                 .formals
@@ -304,7 +295,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ));
             }
         }
-        changes.push(Change::Put(closure_key(id), record.encode()));
+        let bytes = closure_codec::encode(&record).ok_or(Stop::Resource("capture-scopes"))?;
+        changes.push(Change::Put(closure_key(id), bytes));
         self.heap.group().stage(&changes, &[])?;
         Ok((Value::Object(id), method))
     }

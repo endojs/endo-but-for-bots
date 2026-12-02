@@ -1,0 +1,352 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.code);",
+    "replace": "bytes.extend_from_slice(&record.code[1..]);",
+    "note": "Drops first digest byte as a presumed marker"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.code);",
+    "replace": "bytes.extend_from_slice(&record.code); bytes[0] &= 0x7f;",
+    "note": "Masks a presumed digest reserved bit"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "let code = bytes[..32].try_into().ok()?;",
+    "replace": "let code = bytes[20..52].try_into().ok()?;",
+    "note": "Slices digest from the wrong offset"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "let code = bytes[..32].try_into().ok()?;",
+    "replace": "let code: [u8; 32] = bytes[..32].try_into().ok()?; if code.windows(2).all(|pair| pair[0] == pair[1]) && code[0] != 0 && code[0] != 255 { return None; }",
+    "note": "Rejects sentinel-looking repeated address, but keeps well-known all-zero and all-one addresses"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&record.function.get().to_le_bytes());",
+    "note": "Writes function little-endian"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;",
+    "replace": "let function = NonZeroU32::new(u32::from_le_bytes(bytes[32..36].try_into().ok()?))?;",
+    "note": "Reads function little-endian"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&(record.function.get() & 0xffff).to_be_bytes());",
+    "note": "Narrows function to partial word"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;",
+    "replace": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?)).or(Some(NonZeroU32::MIN))?;",
+    "note": "Maps zero function to first function"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;",
+    "replace": "let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?; if function.get() == 2 { return None; }",
+    "note": "Mistakes early function slot for another distinguished entry"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&record.function.get().max(2).to_be_bytes());",
+    "note": "Shifts the offset of the first valid function"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.compartment.to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&record.compartment.to_le_bytes());",
+    "note": "Writes compartment little-endian"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);",
+    "replace": "let compartment = u64::from_ne_bytes(bytes[36..44].try_into().ok()?);",
+    "note": "Reads native-endian compartment"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.compartment.to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&(record.compartment as u32 as u64).to_be_bytes());",
+    "note": "Truncates compartment to 32 bits"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);",
+    "replace": "let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?); if compartment == 1 { return None; }",
+    "note": "Rejects first nonzero compartment ID"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.compartment.to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&(if record.compartment == 1 { 0u64 } else { record.compartment }).to_be_bytes());",
+    "note": "Aliases first nonzero compartment to default compartment"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.global.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&record.global.get().to_le_bytes());",
+    "note": "Writes global little-endian"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+    "replace": "let global = NonZeroU64::new(u64::from_le_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+    "note": "Reads global little-endian"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+    "replace": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?)).or(Some(NonZeroU64::MIN))?;",
+    "note": "Maps zero global to a fallback object"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+    "replace": "let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?; if global.get() == compartment { return None; }",
+    "note": "Treats overlapping ID namespaces as invalid"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.global.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&record.global.get().max(2).to_be_bytes());",
+    "note": "Reserves global ID 1 for a special object"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&scope.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&scope.get().to_le_bytes());",
+    "note": "Writes scope little-endian"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?;",
+    "replace": "let scope = NonZeroU64::new(u64::from_le_bytes(scope_bytes.try_into().ok()?))?;",
+    "note": "Reads scope little-endian"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?;",
+    "replace": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?)).or(Some(NonZeroU64::MIN))?;",
+    "note": "Maps zero captured scope to fallback scope"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?;",
+    "replace": "let scope = NonZeroU64::new(u64::from_be_bytes(scope_bytes.try_into().ok()?))?; if scope == global && !scopes.is_empty() { return None; }",
+    "note": "Rejects ID overlap between home global and later capture"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "for scope in &record.scopes {",
+    "replace": "for scope in record.scopes.iter().rev() {",
+    "note": "Encodes scopes innermost-first"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "    Some(ClosureRecord {",
+    "replace": "    scopes.sort_unstable();\n    Some(ClosureRecord {",
+    "note": "Sorts captures by ID"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "        scopes.push(scope);",
+    "replace": "        if !scopes.contains(&scope) { scopes.push(scope); }",
+    "note": "Deduplicates capture IDs"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "        scopes.push(scope);",
+    "replace": "        if scopes.last() == Some(&scope) && scopes.len() > 1 { return None; } scopes.push(scope);",
+    "note": "Overzealous adjacent duplicate detection misses first pair"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "        scopes.push(scope);",
+    "replace": "        if scopes.first() == Some(&scope) && scopes.len() > 1 { return None; } scopes.push(scope);",
+    "note": "Rejects repeated outer scope in a deeper capture"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "if scope_count > MAX_CAPTURE_SCOPES",
+    "replace": "if scope_count >= MAX_CAPTURE_SCOPES",
+    "note": "Rejects exactly 256 scopes on encode"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "if scope_count > MAX_CAPTURE_SCOPES",
+    "replace": "if scope_count > MAX_CAPTURE_SCOPES + 1",
+    "note": "Allows 257 scopes on encode"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "if scope_count > MAX_CAPTURE_SCOPES",
+    "replace": "if scope_count as u16 as usize > MAX_CAPTURE_SCOPES",
+    "note": "Wraps an oversized scope count through a 16-bit length"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "if !(HEADER_BYTES..=MAX_RECORD_BYTES).contains(&bytes.len())",
+    "replace": "if !(HEADER_BYTES..MAX_RECORD_BYTES).contains(&bytes.len())",
+    "note": "Rejects the maximum legal length"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "if !(HEADER_BYTES..=MAX_RECORD_BYTES).contains(&bytes.len())",
+    "replace": "if !(HEADER_BYTES..=MAX_RECORD_BYTES + SCOPE_BYTES).contains(&bytes.len())",
+    "note": "Lets one excess scope through"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "if scope_byte_count % SCOPE_BYTES != 0",
+    "replace": "if scope_byte_count % SCOPE_BYTES == 1",
+    "note": "Rejects only one partial suffix length"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "if scope_byte_count % SCOPE_BYTES != 0",
+    "replace": "if scope_byte_count % SCOPE_BYTES > 0",
+    "note": "Uses a greater-than-zero alignment check"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "if scope_byte_count % SCOPE_BYTES != 0",
+    "replace": "if (scope_byte_count & (SCOPE_BYTES - 1)) != 0",
+    "note": "Uses a power-of-two alignment mask"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);",
+    "replace": "let mut scopes = Vec::new();",
+    "note": "Grows captures geometrically within the capture bound"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "    if scope_count > MAX_CAPTURE_SCOPES {\n        return None;\n    }\n    // req: CLOSURE-RECORD-BOUNDS-1\n    let mut bytes = Vec::with_capacity(HEADER_BYTES + SCOPE_BYTES * scope_count);",
+    "replace": "    let mut bytes = Vec::with_capacity(HEADER_BYTES + SCOPE_BYTES * scope_count);\n    // req: CLOSURE-RECORD-BOUNDS-1\n    if scope_count > MAX_CAPTURE_SCOPES { return None; }",
+    "note": "Allocates space for rejected oversized encode"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "    if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }\n\n    // req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;\n\n    // req: CLOSURE-RECORD-BOUNDS-1\n    let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);\n",
+    "replace": "    let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);\n    if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }\n\n    // req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;\n\n    // req: CLOSURE-RECORD-BOUNDS-1\n",
+    "note": "Allocates for misaligned wire by moving the reservation before the alignment check"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }\n\n    // req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;",
+    "replace": "// req: CLOSURE-RECORD-HEADER-1\n    let code = bytes[..32].try_into().ok()?;\n    let function = NonZeroU32::new(u32::from_be_bytes(bytes[32..36].try_into().ok()?))?;\n    let compartment = u64::from_be_bytes(bytes[36..44].try_into().ok()?);\n    let global = NonZeroU64::new(u64::from_be_bytes(bytes[44..HEADER_BYTES].try_into().ok()?))?;\n    if scope_byte_count % SCOPE_BYTES != 0 {\n        return None;\n    }",
+    "note": "Reads header fields before rejecting partial suffix"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "    let scope_byte_count = bytes.len() - HEADER_BYTES;",
+    "replace": "    let scope_byte_count = bytes.len() - HEADER_BYTES;\n    if bytes.len() > 4000 && bytes.len() % 8 == 4 { return None; }",
+    "note": "Redundant oversize defensive branch made unreachable by the length guard"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "    let mut scopes = Vec::with_capacity(scope_byte_count / SCOPE_BYTES);",
+    "replace": "    let mut scopes = Vec::with_capacity(MAX_CAPTURE_SCOPES);",
+    "note": "Reserves the allowed maximum regardless of actual capture count"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "    for scope in &record.scopes {",
+    "replace": "    for scope in record.scopes.iter().take(MAX_CAPTURE_SCOPES) {",
+    "note": "Redundantly caps iteration after rejecting oversized records"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "    Some(bytes)",
+    "replace": "    bytes.shrink_to_fit();\n    Some(bytes)",
+    "note": "Shrinks output capacity at return"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "pub const MAX_RECORD_BYTES: usize = HEADER_BYTES + SCOPE_BYTES * MAX_CAPTURE_SCOPES;",
+    "replace": "pub const MAX_RECORD_BYTES: usize = 2100;",
+    "note": "Spells out the wire constant"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "    let scope_byte_count = bytes.len() - HEADER_BYTES;",
+    "replace": "    let scope_byte_count = bytes.len() - HEADER_BYTES;\n    if bytes.len() == HEADER_BYTES && bytes[..32] == [0; 32] { return None; }",
+    "note": "Rejects all-zero artifact addresses only in an empty closure"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "        scopes.push(scope);",
+    "replace": "        if scope.get() == 2 { return None; } scopes.push(scope);",
+    "note": "Rejects second valid scope ID as a sentinel"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "bytes.extend_from_slice(&record.function.get().to_be_bytes());",
+    "replace": "bytes.extend_from_slice(&(if record.function.get() == 2 { 1u32 } else { record.function.get() }).to_be_bytes());",
+    "note": "Aliases second function slot with first"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "        scopes.push(scope);",
+    "replace": "        if scope.get() == 0x8000_0000_0000_0000 { return None; } scopes.push(scope);",
+    "note": "Rejects minimum signed 64-bit pattern as a sentinel"
+  }
+]
