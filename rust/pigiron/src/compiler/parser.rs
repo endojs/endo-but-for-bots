@@ -9,8 +9,8 @@ use super::{
     lexer::{DirectiveToken, Lexeme, Token},
     Binary, Binding, BindingMode,
     CompileError::{
-        self, ArrowSyntax, BindingSyntax, CoalescingSyntax, ObjectMethodSyntax, SourceLimit,
-        Syntax, Unsupported,
+        self, ArrowSyntax, BindingSyntax, CoalescingSyntax, ExponentiationSyntax,
+        ObjectMethodSyntax, SourceLimit, Syntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TransferKind, Unary, UpdateMode,
@@ -21,6 +21,7 @@ use pattern::{Formals, Pattern, PatternLoop};
 
 type Parsed<T> = Result<T, CompileError>;
 const MAX_NESTING: usize = 64;
+const EXPONENTIATION_PRECEDENCE: u8 = 10;
 // Breaks are patched by their nearest enclosing breakable as it finishes lowering.
 // The marker survives both prologue insertion and relocation of clause bodies.
 const BREAK_TARGET: u32 = u32::MAX;
@@ -111,6 +112,14 @@ impl Expr {
             depth: child_depth + 1,
             grouped: false,
         })
+    }
+
+    fn is_ungrouped_unary(&self) -> bool {
+        !self.grouped
+            && matches!(
+                self.form,
+                Form::Unary(..) | Form::Delete(..) | Form::SuperDelete(_) | Form::Await(_)
+            )
     }
 
     fn member(receiver: Self, key: Self) -> Parsed<Self> {
@@ -1087,6 +1096,9 @@ impl Parser {
                             }
                             Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
+                            Form::Binary(Binary::Exponentiate, ..) if !for_in => {
+                                return Err(ExponentiationSyntax)
+                            }
                             Form::Coalesce(..) if !for_in => return Err(CoalescingSyntax),
                             _ if for_in => {
                                 return Err(self.for_in_error(
@@ -2036,6 +2048,7 @@ impl Parser {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
             Form::Member(_, _) | Form::SuperMember(_) => (),
+            Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ => return Err(Syntax),
         }
@@ -2236,7 +2249,7 @@ impl Parser {
         } else {
             let prefix_update = self.is("++") || self.is("--");
             let left = self.prefix()?;
-            let left = if prefix_update {
+            let left = if prefix_update || left.is_ungrouped_unary() {
                 left
             } else {
                 self.suffix(left, true)?
@@ -2275,8 +2288,14 @@ impl Parser {
                     return Err(Syntax);
                 }
                 if minimum <= 2 && self.unsupported_infix() {
-                    if matches!(left.form, Form::Coalesce(..)) && self.unsupported_assignment() {
-                        return Err(CoalescingSyntax);
+                    if self.unsupported_assignment() {
+                        match left.form {
+                            Form::Coalesce(..) => return Err(CoalescingSyntax),
+                            Form::Binary(Binary::Exponentiate, ..) => {
+                                return Err(ExponentiationSyntax)
+                            }
+                            _ => {}
+                        }
                     }
                     return Err(Unsupported);
                 }
@@ -2294,15 +2313,24 @@ impl Parser {
                 return Err(CoalescingSyntax);
             }
             self.next();
-            let right_associative = matches!(operator, Infix::Assign(_));
-            if right_associative {
+            let exponentiation = matches!(operator, Infix::Binary(Binary::Exponentiate));
+            if exponentiation && left.is_ungrouped_unary() {
+                return Err(ExponentiationSyntax);
+            }
+            let assignment = matches!(operator, Infix::Assign(_));
+            if assignment {
                 match &left.form {
-                    Form::Name(name) if !matches!(name.as_str(), "eval" | "arguments") => (),
+                    Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
                     Form::Member(_, _) | Form::SuperMember(_) => (),
+                    _ if matches!(operator, Infix::Assign(Some(Binary::Exponentiate))) => {
+                        return Err(ExponentiationSyntax);
+                    }
+                    Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
                     Form::Coalesce(..) => return Err(CoalescingSyntax),
                     _ => return Err(Syntax),
                 }
             }
+            let right_associative = exponentiation || assignment;
             // Coalescing binds at the short-circuit level, but its right
             // operand begins at the bitwise-OR level (currently equality).
             let right_minimum = if matches!(operator, Infix::Coalesce) {
@@ -2377,6 +2405,7 @@ impl Parser {
             "*=" => (Infix::Assign(Some(Multiply)), 2),
             "/=" => (Infix::Assign(Some(Divide)), 2),
             "%=" => (Infix::Assign(Some(Remainder)), 2),
+            "**=" if self.profile.has_exponentiation() => (Infix::Assign(Some(Exponentiate)), 2),
             "||" => (Infix::Logical(true), 4),
             "??" if self.profile.has_coalescing() => (Infix::Coalesce, 4),
             "&&" => (Infix::Logical(false), 5),
@@ -2393,6 +2422,9 @@ impl Parser {
             "*" => (Infix::Binary(Multiply), 9),
             "/" => (Infix::Binary(Divide), 9),
             "%" => (Infix::Binary(Remainder), 9),
+            "**" if self.profile.has_exponentiation() => {
+                (Infix::Binary(Exponentiate), EXPONENTIATION_PRECEDENCE)
+            }
             _ => return None,
         })
     }
@@ -2415,7 +2447,7 @@ impl Parser {
                     "void" if !escaped => return self.unary(Unary::Void),
                     "new" if !escaped => return self.nested(Self::construct),
                     "delete" if !escaped => {
-                        let target = self.expression(10)?;
+                        let target = self.unary_operand()?;
                         return match target.form {
                             Form::Name(_) => Err(Syntax),
                             Form::SuperMember(key) => {
@@ -2465,7 +2497,7 @@ impl Parser {
                         if escaped {
                             return Err(Syntax);
                         }
-                        let operand = self.expression(10)?;
+                        let operand = self.unary_operand()?;
                         let depth = operand.depth;
                         return Expr::new(Form::Await(Box::new(operand)), depth);
                     }
@@ -2518,6 +2550,12 @@ impl Parser {
             }
             Token::Punct("{") => self.object(),
             Token::Punct("[") => self.array(),
+            Token::Punct("~") if self.profile.has_exponentiation() => {
+                // Recognize the unary production's early error before rejecting
+                // the unsupported bitwise operation.
+                self.unary_operand()?;
+                Err(Unsupported)
+            }
             Token::Punct("~" | "++" | "--" | "/" | "...") => Err(Unsupported),
             _ => Err(Syntax),
         }
@@ -2543,8 +2581,16 @@ impl Parser {
         Expr::new(Form::SuperMember(Box::new(key)), depth)
     }
 
+    fn unary_operand(&mut self) -> Parsed<Expr> {
+        let operand = self.expression(EXPONENTIATION_PRECEDENCE + 1)?;
+        if self.profile.has_exponentiation() && (self.is("**") || self.is("**=")) {
+            return Err(ExponentiationSyntax);
+        }
+        Ok(operand)
+    }
+
     fn unary(&mut self, op: Unary) -> Parsed<Expr> {
-        let operand = self.expression(10)?;
+        let operand = self.unary_operand()?;
         let depth = operand.depth;
         Expr::new(Form::Unary(op, Box::new(operand)), depth)
     }
@@ -2958,6 +3004,13 @@ impl Parser {
                         self.lower(*value);
                     }
                     self.ops.push(Op::Store(name));
+                }
+                Form::Member(receiver, key) if operator == Some(Binary::Exponentiate) => {
+                    self.property(*receiver, *key);
+                    self.ops.push(Op::GetMemberReference);
+                    self.lower(*value);
+                    self.ops.push(Op::Binary(Binary::Exponentiate));
+                    self.ops.push(Op::SetMemberReference);
                 }
                 Form::Member(receiver, key) => {
                     self.property(*receiver, *key);

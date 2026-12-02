@@ -139,6 +139,8 @@ pub(super) fn verify(
             | SuperReference(_)
             | SuperGet(_)
             | SuperFinish(_)
+            | GetMemberReference
+            | SetMemberReference
             | SuperHeadBegin => return Err(WireError::Incompatible),
             _ => (),
         }
@@ -219,6 +221,8 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         ObjectLiteralDefineComputed => (2, 0),
         ObjectLiteralMakeNamed(_) => (0, 1),
         ObjectLiteralMethod(_) => (1, 0),
+        GetMemberReference => (2, 3),
+        SetMemberReference => (3, 1),
         SuperReference(0 | 1) => (1, 2),
         SuperGet(0) => (2, 1),
         SuperGet(1) => (2, 2),

@@ -253,6 +253,20 @@ pub fn create_coalescing_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::Coalescing)
 }
 
+/// Provision a compartment with Number exponentiation.
+pub fn create_exponentiation_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::Exponentiation,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,
@@ -1073,6 +1087,26 @@ impl<G: StoreGroup> Vm<'_, G> {
                     let key = self.property_key(&key)?;
                     self.get_property(&receiver, &key)?
                 }
+            }
+            Op::GetMemberReference => {
+                let raw = self.pop()?;
+                let receiver = self.pop()?;
+                if matches!(receiver, Value::Undefined | Value::Null) {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                let key = self.binding_property_key(&raw)?;
+                let prior = self.get_binding_property(&receiver, &key, false)?;
+                self.push(receiver)?;
+                self.push(key.into_value())?;
+                prior
+            }
+            Op::SetMemberReference => {
+                let value = self.pop()?;
+                let raw = self.pop()?;
+                let receiver = self.pop()?;
+                let key = realm::PropertyKey::from_value(raw)?;
+                self.set_binding_property(&receiver, &key, &value)?;
+                value
             }
             Op::Delete => {
                 let key = self.pop()?;

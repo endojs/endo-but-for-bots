@@ -356,6 +356,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
             Binary::Subtract => Value::Number(self.number(left)? - self.number(right)?),
+            Binary::Exponentiate => return self.number_power(left, right),
             Binary::Multiply => Value::Number(self.number(left)? * self.number(right)?),
             Binary::Divide => Value::Number(self.number(left)? / self.number(right)?),
             Binary::Remainder => Value::Number(self.number(left)? % self.number(right)?),

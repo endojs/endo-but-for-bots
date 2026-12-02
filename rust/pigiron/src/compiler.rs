@@ -37,6 +37,7 @@ pub enum ScriptProfile {
     ArrayMethods = 18,
     GuestSymbols = 19,
     Coalescing = 20,
+    Exponentiation = 21,
 }
 
 impl ScriptProfile {
@@ -121,8 +122,14 @@ impl ScriptProfile {
         self.includes(Self::Coalescing)
     }
 
+    pub const fn has_exponentiation(self) -> bool {
+        self.includes(Self::Exponentiation)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_array_methods() {
+        if self.has_exponentiation() {
+            crate::realm_manifest::RealmManifest::V9
+        } else if self.has_array_methods() {
             crate::realm_manifest::RealmManifest::V8
         } else if self.has_exact_math() {
             crate::realm_manifest::RealmManifest::V7
@@ -163,6 +170,7 @@ impl ScriptProfile {
             Self::ArrayMethods => "pigiron-script-work-18",
             Self::GuestSymbols => "pigiron-script-work-19",
             Self::Coalescing => "pigiron-script-work-20",
+            Self::Exponentiation => "pigiron-script-work-21",
         }
     }
 }
@@ -174,6 +182,8 @@ pub enum CompileError {
     ArrowSyntax,
     /// A parse error proved by the recognized coalescing production.
     CoalescingSyntax,
+    /// A strict early error in the recognized exponentiation production.
+    ExponentiationSyntax,
     /// A syntax error proved by the recognized binding or formal grammar.
     BindingSyntax,
     /// A strict early error in a recognized production and its half-open source byte span.
@@ -231,6 +241,7 @@ pub enum Binary {
     NotEqual,
     Instanceof,
     In,
+    Exponentiate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,6 +309,8 @@ pub enum Op {
     Key,
     Get,
     Set,
+    GetMemberReference,
+    SetMemberReference,
     Delete,
     Define(Vec<u16>),
     Dup,

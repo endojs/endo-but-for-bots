@@ -145,6 +145,8 @@ pub const ARRAY_METHODS_FORMAT: &str = "18";
 pub const GUEST_SYMBOLS_FORMAT: &str = "19";
 /// Checkpoint format with strict nullish coalescing.
 pub const COALESCING_FORMAT: &str = "20";
+/// Checkpoint format for Number exponentiation and its persistent member reference.
+pub const EXPONENTIATION_FORMAT: &str = "21";
 
 pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
     match head.map(|head| head.format_version.as_str()) {
@@ -153,6 +155,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(ARRAY_METHODS_FORMAT) => ARRAY_METHODS_FORMAT,
         Some(GUEST_SYMBOLS_FORMAT) => GUEST_SYMBOLS_FORMAT,
         Some(COALESCING_FORMAT) => COALESCING_FORMAT,
+        Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
         Some(OBJECT_REST_SPREAD_FORMAT) => OBJECT_REST_SPREAD_FORMAT,
@@ -328,6 +331,11 @@ pub trait StoreGroup {
 
     /// Select iterable spread at a fresh administrative safe point.
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select Number exponentiation at a fresh administrative safe point.
+    fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

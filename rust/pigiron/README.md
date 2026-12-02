@@ -42,7 +42,8 @@ graph LR
   heap --> browser
   store --> browser
   turn --> browser
-  browser --> conformance[Test262 conformance]
+  language --> conformance[Test262 conformance]
+  browser --> conformance
   turn --> wake
   wake --> perf[Workload measurements]
 ```
@@ -353,6 +354,24 @@ A fresh SQLite open resumed four pending awaits and published the same effects
 as uninterrupted execution. The [cross-target fixture](browser/coalescing-fixture.rs)
 also transferred that state between native Rust and IndexedDB, exhausting at 707
 credits and finishing at 708 on both targets.
+
+The [Number exponentiation profile](spec/registries/script-exponentiation.md) supports
+`**`, `**=` and the frozen `Math.pow` intrinsic.
+The [native execution tests](tests/exponentiation_runtime.rs) exercise all three entry points,
+including property coercion, getters, setters and exact fuel replay.
+The [numeric qualification](spec/holes/evidence/number-power/qualification.md) records
+1.3 million native reference comparisons, plus a shared 80,219-input native and browser corpus.
+The [source audit](spec/holes/number-power-source-audit.md) lists the arithmetic and work
+differences that the public result-bit checks still miss.
+
+The [checkpoint fixture](browser/exponentiation-fixture.rs) leaves six async functions suspended.
+Before settling them, a later delivery replaces a receiver binding, changes how a property
+key converts, changes a method's home prototype and introduces a shadowing global lexical binding.
+The Rust VM recovered the original reference components on a fresh SQLite open.
+The delivery exhausted at 492 credits, then finished with 493 credits and the same published
+outputs as the uninterrupted run.
+The IndexedDB transfer test repeats those observations and checks that the resumed operation
+reads none of 128 unrelated guest property records.
 
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost

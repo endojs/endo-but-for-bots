@@ -28,6 +28,7 @@ const BINARY: &[Binary] = &[
     Binary::NotEqual,
     Binary::Instanceof,
     Binary::In,
+    Binary::Exponentiate,
 ];
 
 const UPDATE_MODES: &[UpdateMode] = &[
@@ -104,12 +105,20 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
 pub(super) fn encode_code(
     ops: &[Op],
     table: &BTreeMap<Vec<u8>, u32>,
+    profile: ScriptProfile,
 ) -> Result<(Vec<u8>, Vec<u32>), WireError> {
     use Op::*;
     let mut bytes = Vec::new();
     let mut offsets = Vec::new();
     let mut jumps = Vec::new();
     for op in ops {
+        if matches!(
+            op,
+            GetMemberReference | SetMemberReference | Binary(crate::compiler::Binary::Exponentiate)
+        ) && !profile.has_exponentiation()
+        {
+            return Err(WireError::Incompatible);
+        }
         offsets.push(bytes.len() as u32);
         let tag = match op {
             Number(_) | String(_) => 1,
@@ -189,6 +198,8 @@ pub(super) fn encode_code(
             SuperFinish(_) => 0x66,
             SuperHeadBegin => 0x67,
             JumpIfNotNullish(_) => 0x68,
+            GetMemberReference => 0x69,
+            SetMemberReference => 0x6a,
             PatternAcquire(_) => 0x46,
             PatternNext(_) => 0x47,
             PatternArrayRest => 0x48,
@@ -454,6 +465,9 @@ pub(super) fn decode_code(
                 if matches!(op, Binary::Instanceof | Binary::In) && !profile.has_bindings() {
                     return Err(WireError::Incompatible);
                 }
+                if op == Binary::Exponentiate && !profile.has_exponentiation() {
+                    return Err(WireError::Incompatible);
+                }
                 Op::Binary(op)
             }
             0x26 => Op::Jump(r.u32()?),
@@ -568,7 +582,9 @@ pub(super) fn decode_code(
             0x66 if profile.has_object_methods() => Op::SuperFinish(read_mode(&mut r, 4)?),
             0x67 if profile.has_object_methods() => Op::SuperHeadBegin,
             0x68 if profile.has_coalescing() => Op::JumpIfNotNullish(r.u32()?),
-            0x32..=0x68 => return Err(WireError::Incompatible),
+            0x69 if profile.has_exponentiation() => Op::GetMemberReference,
+            0x6a if profile.has_exponentiation() => Op::SetMemberReference,
+            0x32..=0x6a => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -608,7 +624,8 @@ mod tests {
             Op::SuperFinish(4),
             Op::SuperHeadBegin,
         ];
-        let (bytes, offsets) = encode_code(&ops, &BTreeMap::new()).unwrap();
+        let (bytes, offsets) =
+            encode_code(&ops, &BTreeMap::new(), ScriptProfile::ObjectMethods).unwrap();
         assert_eq!(
             bytes,
             [0x60, 0x62, 2, 1, 0, 0, 0x61, 0x63, 4, 1, 0, 0, 0x64, 1, 0x65, 2, 0x66, 4, 0x67]
@@ -647,7 +664,7 @@ mod tests {
         ];
         let key = text_key(name.iter().copied());
         let table = BTreeMap::from([(key.clone(), 0)]);
-        let (bytes, offsets) = encode_code(&ops, &table).unwrap();
+        let (bytes, offsets) = encode_code(&ops, &table, ScriptProfile::ObjectRestSpread).unwrap();
         assert_eq!(
             bytes,
             [0x5b, 15, 0, 0, 0, 0x10, 0x5c, 0, 0, 0, 0, 0x11, 0x5d, 0x11, 0x5e, 0x5f]
@@ -676,7 +693,8 @@ mod tests {
             Op::SpreadHoles(2),
             Op::SpreadEnd,
         ];
-        let (bytes, offsets) = encode_code(&ops, &BTreeMap::new()).unwrap();
+        let (bytes, offsets) =
+            encode_code(&ops, &BTreeMap::new(), ScriptProfile::IterableSpread).unwrap();
         // The matching end is at byte 14 in the wire image and instruction 5 in IR.
         assert_eq!(
             bytes,

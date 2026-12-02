@@ -1,4 +1,4 @@
-//! Verify typed computed-name, Super reference and yielded-head operands.
+//! Verify typed computed-name, member reference and yielded-head operands.
 
 use crate::compiler::{ExpressionOperandKind, LoopKind, Op};
 
@@ -8,6 +8,9 @@ use super::{operand_effect, Flow, FunctionContext, Layout, Structure, WireError}
 pub(super) enum Role {
     LiteralKey {
         owner: usize,
+        prep: usize,
+    },
+    Member {
         prep: usize,
     },
     Super {
@@ -29,7 +32,7 @@ pub(super) struct ExpressionSlot {
 impl ExpressionSlot {
     pub(super) fn floor(self) -> usize {
         self.position
-            + if matches!(self.role, Role::Super { .. }) {
+            + if matches!(self.role, Role::Member { .. } | Role::Super { .. }) {
                 2
             } else {
                 1
@@ -210,6 +213,17 @@ impl Flow<'_> {
                 }
                 Ok(None)
             }
+            SetMemberReference => {
+                let (parent, pair) = top.ok_or(WireError::ControlFlow)?;
+                if !matches!(pair.role, Role::Member { .. })
+                    || pair.position < private_floor
+                    || layout.operands != pair.floor() + 1
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.expressions = parent;
+                Ok(None)
+            }
             SuperGet(mode) | SuperFinish(mode) => {
                 let (parent, pair) = top.ok_or(WireError::ControlFlow)?;
                 let Role::Super {
@@ -295,6 +309,9 @@ impl Flow<'_> {
                     Role::LiteralKey { owner, prep: pc },
                 );
             }
+            GetMemberReference => {
+                self.push_expression(layout, layout.operands, Role::Member { prep: pc });
+            }
             SuperReference(mode) => {
                 self.push_expression(
                     layout,
@@ -355,6 +372,10 @@ impl Flow<'_> {
             let position = slot.position;
             match slot.role {
                 Role::LiteralKey { .. } => result.push((position, PropertyKey)),
+                Role::Member { .. } => {
+                    result.push((position, MemberReceiver));
+                    result.push((position + 1, MemberKey));
+                }
                 Role::Super { canonical, .. } => {
                     result.push((
                         position,

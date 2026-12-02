@@ -561,6 +561,8 @@ fn can_throw(op: &Op) -> bool {
         | Store(_)
         | Key
         | Get
+        | GetMemberReference
+        | SetMemberReference
         | UpdateName(..)
         | UpdateMember(_)
         | InstantiateBody(..)

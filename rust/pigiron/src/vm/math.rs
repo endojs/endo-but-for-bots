@@ -1,4 +1,4 @@
-//! Fixed-width exact Math kernels and their ordinary ToNumber dispatch.
+//! Fixed-width Math kernels and their ordinary ToNumber dispatch.
 
 use super::{native::argument, StoreGroup, Value, Vm, VmResult};
 
@@ -13,6 +13,7 @@ pub(super) enum MathOperation {
     Imul,
     Max,
     Min,
+    Pow,
     Round,
     Sign,
     Sqrt,
@@ -31,6 +32,7 @@ impl MathOperation {
             "Math.imul" => Self::Imul,
             "Math.max" => Self::Max,
             "Math.min" => Self::Min,
+            "Math.pow" => Self::Pow,
             "Math.round" => Self::Round,
             "Math.sign" => Self::Sign,
             "Math.sqrt" => Self::Sqrt,
@@ -50,6 +52,10 @@ impl<G: StoreGroup> Vm<'_, G> {
 
         if matches!(operation, Max | Min) {
             return self.math_extremum(args, operation == Max);
+        }
+
+        if operation == Pow {
+            return self.number_power(argument(args, 0), argument(args, 1));
         }
 
         let first = self.math_number(argument(args, 0))?;
@@ -73,9 +79,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             Sign => 1.0_f64.copysign(first),
             Sqrt => sqrt(first),
             Trunc => first.trunc(),
-            Imul | Max | Min => unreachable!("separate arity path"),
+            Imul | Max | Min | Pow => unreachable!("separate arity path"),
         };
         Ok(Value::Number(result))
+    }
+
+    pub(super) fn number_power(&mut self, base: &Value, exponent: &Value) -> VmResult<Value> {
+        let base = self.math_number(base)?;
+        let exponent = self.math_number(exponent)?;
+        self.charge(1)?;
+        let bits = pigiron_number_power::exponentiate(base.to_bits(), exponent.to_bits());
+        Ok(Value::Number(f64::from_bits(bits)))
     }
 
     fn math_number(&mut self, input: &Value) -> VmResult<f64> {

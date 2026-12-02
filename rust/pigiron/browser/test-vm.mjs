@@ -103,6 +103,7 @@ function checkNativeForInTransferFailures(image) {
 
 const expectedOutputs = {
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
+  exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   coalescing: [
     [204, 201, 204, 202, 205, 206, 207, 203, 208, 209],
     [8, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219],
@@ -166,6 +167,7 @@ const profiles = [
   'array-methods',
   'guest-symbols',
   'coalescing',
+  'exponentiation',
 ];
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (selection !== undefined && !profiles.includes(selection)) {
@@ -192,6 +194,7 @@ const fixtures = new Map(
         'array-methods',
         'guest-symbols',
         'coalescing',
+        'exponentiation',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -201,6 +204,21 @@ const fixtures = new Map(
       throw Error(
         `native export did not produce the ${profile} seed observation`,
       );
+    }
+    if (profile === 'exponentiation') {
+      const suffix = Array.from('unrelatedPayload').flatMap(char => [
+        0,
+        char.charCodeAt(0),
+      ]);
+      const unrelated = exported.transfer.points.filter(
+        ([[space, key]]) =>
+          space === 1 &&
+          key[0] === 2 &&
+          suffix.every((byte, index) => key.at(index - suffix.length) === byte),
+      );
+      if (unrelated.length !== 128) {
+        throw Error('expected 128 unrelated heap properties in the checkpoint');
+      }
     }
     if (profile === 'binary') {
       const pages = exported.transfer.points.filter(
@@ -312,6 +330,7 @@ try {
       'array-methods',
       'guest-symbols',
       'coalescing',
+      'exponentiation',
     ].includes(executionProfile)
       ? ['seed', 'abort', 'resume', 'verify']
       : ['seed', 'resume', 'verify']) {

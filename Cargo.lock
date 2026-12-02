@@ -3782,7 +3782,9 @@ dependencies = [
  "pigiron-intrinsic-manifest-v6",
  "pigiron-intrinsic-manifest-v7",
  "pigiron-intrinsic-manifest-v8",
+ "pigiron-intrinsic-manifest-v9",
  "pigiron-map-order-index",
+ "pigiron-number-power",
  "pigiron-object-descriptors",
  "pigiron-promise-codec",
  "pigiron-promise-jobs",
@@ -3842,7 +3844,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-intrinsic-manifest-v9"
+version = "0.0.0"
+dependencies = [
+ "pigiron-intrinsic-manifest-v8",
+]
+
+[[package]]
 name = "pigiron-map-order-index"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-number-power"
 version = "0.0.0"
 
 [[package]]

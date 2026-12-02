@@ -1,7 +1,7 @@
 use super::{strict_binding_name, Expr, FunctionKind, Lexeme, Parsed, Parser, Token};
 use super::{
-    ArrowSyntax, Binary, BindingMode, BindingSyntax, CoalescingSyntax, Form, FormalLayout,
-    MethodKind, ObjectMethodSyntax, Op, SourceLimit, Syntax,
+    ArrowSyntax, Binary, BindingMode, BindingSyntax, CoalescingSyntax, ExponentiationSyntax, Form,
+    FormalLayout, MethodKind, ObjectMethodSyntax, Op, SourceLimit, Syntax,
 };
 use std::collections::BTreeSet;
 
@@ -236,6 +236,7 @@ impl Parser {
         match target.form {
             Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {}
             Form::Member(..) | Form::SuperMember(_) => {}
+            Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ => {
                 invalid_target.get_or_insert((start, self.offset));

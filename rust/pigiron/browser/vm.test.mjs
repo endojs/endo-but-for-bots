@@ -50,6 +50,7 @@ const coldReadPrefix = {
   'exact-math': encoder.encode('script-bound-function/'),
   'array-methods': encoder.encode('script-bound-function/'),
   'guest-symbols': encoder.encode('script-symbol-meta/'),
+  exponentiation: framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -79,6 +80,27 @@ function readExecutionPoint(trace, vat, key) {
   return trace.some(
     event => event.op === 'read' && canonical(event.key) === encoded,
   );
+}
+
+// Heap object property keys end in the big-endian UTF-16 property name.
+const unrelatedSuffix = Array.from('unrelatedPayload')
+  .map(char => char.charCodeAt(0).toString(16).padStart(4, '0'))
+  .join('');
+
+/** @param {TraceEvent[]} trace */
+function checkExponentiationPointReads(trace) {
+  if (
+    trace.some(
+      ({ op, key }) =>
+        op === 'read' &&
+        Array.isArray(key) &&
+        key[1] === 1 &&
+        typeof key[2] === 'string' &&
+        key[2].endsWith(unrelatedSuffix),
+    )
+  ) {
+    throw Error('cold exponentiation resume read unrelated heap properties');
+  }
 }
 
 /** @param {(image: Transfer) => Promise<boolean>} authorize */
@@ -589,6 +611,7 @@ try {
                 'array-methods',
                 'guest-symbols',
                 'coalescing',
+                'exponentiation',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -647,6 +670,9 @@ try {
             },
           },
         );
+        if (profile === 'exponentiation' && phase === 'resume') {
+          checkExponentiationPointReads(trace);
+        }
         if (phase === 'resume' && vat !== 'immediate' && !delayed) {
           throw Error('fixture missed the cold point read');
         }
@@ -718,6 +744,7 @@ try {
           'array-methods',
           'guest-symbols',
           'coalescing',
+          'exponentiation',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -759,6 +786,7 @@ try {
           'array-methods',
           'guest-symbols',
           'coalescing',
+          'exponentiation',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1063,20 +1091,24 @@ try {
         const prefix =
           profile === 'patterns'
             ? patternPrefix
-            : profile === 'coalescing'
+            : ['coalescing', 'exponentiation'].includes(profile)
               ? framePrefix
               : pendingPrefix;
         const pending = before.points.filter(
           ([point]) =>
             point[0] === 3 &&
-            prefix.every(
-              (byte, index) => point[1][index] === byte,
-            ),
+            prefix.every((byte, index) => point[1][index] === byte),
         );
-        const expectedPending = { patterns: 8, protected: 2, coalescing: 4 }[
-          profile
-        ];
-        if (expectedPending !== undefined && pending.length !== expectedPending) {
+        const expectedPending = {
+          patterns: 8,
+          protected: 2,
+          coalescing: 4,
+          exponentiation: 6,
+        }[profile];
+        if (
+          expectedPending !== undefined &&
+          pending.length !== expectedPending
+        ) {
           throw Error('unexpected number of suspended execution records');
         }
         const exhausted = fixture.retry.resume.exhausted;
@@ -1106,6 +1138,7 @@ try {
             'array-methods',
             'guest-symbols',
             'coalescing',
+            'exponentiation',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

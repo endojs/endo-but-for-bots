@@ -8,15 +8,16 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-        FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, SPREAD_FORMAT,
-        STRING_ITERATORS_FORMAT,
+        EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
+        MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_array_methods_compartment, create_async_compartment,
         create_binding_pattern_compartment, create_bindings_compartment,
         create_bound_functions_compartment, create_coalescing_compartment,
-        create_exact_math_compartment, create_exception_compartment, create_for_in_compartment,
+        create_exact_math_compartment, create_exception_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
         create_guest_symbols_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_object_methods_compartment,
         create_object_rest_spread_compartment, create_promise_methods_compartment,
@@ -96,6 +97,9 @@ mod guest_symbols {
 
 mod coalescing {
     include!("coalescing-fixture.rs");
+}
+mod exponentiation {
+    include!("exponentiation-fixture.rs");
 }
 
 struct Fixture {
@@ -245,6 +249,13 @@ const COALESCING: Fixture = Fixture {
     settle: coalescing::SETTLE,
     verify: coalescing::VERIFY,
 };
+const EXPONENTIATION: Fixture = Fixture {
+    profile: ScriptProfile::Exponentiation,
+    format: EXPONENTIATION_FORMAT,
+    setup: exponentiation::SETUP,
+    settle: exponentiation::SETTLE,
+    verify: exponentiation::VERIFY,
+};
 
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
@@ -363,6 +374,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::Coalescing => {
             create_coalescing_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::Exponentiation => {
+            create_exponentiation_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         _ => unreachable!(),
     }
     .unwrap();
@@ -396,6 +410,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             | ScriptProfile::ArrayMethods
             | ScriptProfile::GuestSymbols
             | ScriptProfile::Coalescing
+            | ScriptProfile::Exponentiation
     ) {
         publish(group, "ready", fixture.format, &[0]);
         group = store.begin(Some("ready")).unwrap();
@@ -512,6 +527,7 @@ fn main() {
         Some("array-methods") => &ARRAY_METHODS,
         Some("guest-symbols") => &GUEST_SYMBOLS,
         Some("coalescing") => &COALESCING,
+        Some("exponentiation") => &EXPONENTIATION,
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
@@ -543,6 +559,7 @@ fn main() {
                             | ScriptProfile::ArrayMethods
                             | ScriptProfile::GuestSymbols
                             | ScriptProfile::Coalescing
+                            | ScriptProfile::Exponentiation
                     ) {
                         if let Some(budget) = short_budget {
                             let before = store.export_checkpoint("rollback").unwrap().to_json();
@@ -624,4 +641,95 @@ fn main() {
         _ => panic!("unrecognized trusted browser fixture command"),
     };
     write_frame(&json!({"result": result})).unwrap();
+}
+
+#[cfg(all(test, feature = "native-sqlite", not(target_arch = "wasm32")))]
+mod native_exponentiation_tests {
+    use std::{fs, path::PathBuf};
+
+    use pigiron::sqlite::SqliteStore;
+
+    use super::*;
+
+    #[test]
+    fn exponentiation_reopens_pending_memory_and_sqlite_checkpoints() {
+        struct DatabaseDirectory(PathBuf);
+        impl Drop for DatabaseDirectory {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let control = MemoryStore::new();
+        let pending = seed(&control, &EXPONENTIATION, None);
+        let image = control
+            .export_checkpoint("exponentiation-restart")
+            .unwrap()
+            .to_json();
+        let resumed = resume(&control, &EXPONENTIATION, None);
+        let verified = verify(&control, &EXPONENTIATION);
+        for (observation, expected) in [
+            (&pending, vec![230]),
+            (&resumed, vec![8, 231, 232, 233, 234]),
+            (&verified, vec![235, 236]),
+        ] {
+            let batch = observation["state"]["batches"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap();
+            let bytes: Vec<_> = batch
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["payload"][0].as_u64().unwrap())
+                .collect();
+            assert_eq!(bytes, expected);
+        }
+        drop(control);
+
+        let restored = LogicalCheckpoint::from_json(&image, "exponentiation-restart").unwrap();
+        let memory = MemoryStore::from_checkpoint(restored);
+        let budget = resumed["settle"]["consumed"].as_u64().unwrap();
+        assert_eq!(
+            abort(&memory, &EXPONENTIATION, budget - 1)["state"],
+            pending["state"]
+        );
+        assert_eq!(
+            memory
+                .export_checkpoint("exponentiation-restart")
+                .unwrap()
+                .to_json(),
+            image
+        );
+        check_cold(&memory, &resumed, &verified);
+
+        let directory =
+            std::env::temp_dir().join(format!("pigiron-power-restart-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let directory = DatabaseDirectory(directory);
+        let path = directory.0.join("power.sqlite");
+        assert_eq!(
+            seed(&SqliteStore::open(&path).unwrap(), &EXPONENTIATION, None),
+            pending
+        );
+        let sqlite = SqliteStore::open(&path).unwrap();
+        assert_eq!(
+            abort(&sqlite, &EXPONENTIATION, budget - 1)["state"],
+            pending["state"]
+        );
+        drop(sqlite);
+        check_cold(&SqliteStore::open(&path).unwrap(), &resumed, &verified);
+    }
+
+    fn check_cold(store: &impl Store, resumed: &Value, verified: &Value) {
+        let budget = resumed["settle"]["consumed"].as_u64().unwrap();
+        let retried = resume(store, &EXPONENTIATION, Some(budget - 1));
+        assert_eq!(retried["earlier"], resumed["earlier"]);
+        assert_eq!(retried["exhausted"]["consumed"], budget - 1);
+        assert_eq!(retried["settle"]["consumed"], budget);
+        assert_eq!(retried["settle"]["remaining"], 0);
+        assert_eq!(retried["state"], resumed["state"]);
+        assert_eq!(&verify(store, &EXPONENTIATION), verified);
+    }
 }

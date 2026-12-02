@@ -39,6 +39,8 @@ pub(crate) struct Protection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpressionOperandKind {
     PropertyKey,
+    MemberReceiver,
+    MemberKey,
     RawSuperBase,
     CanonicalSuperBase,
     RawSuperKey,

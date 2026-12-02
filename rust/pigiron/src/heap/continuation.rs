@@ -22,7 +22,8 @@ pub(crate) fn check_expression_operand(
 ) -> Result<(), StoreError> {
     use crate::compiler::ExpressionOperandKind::*;
     let allowed = match kind {
-        PropertyKey => matches!(
+        MemberReceiver => !matches!(value, Value::Undefined | Value::Null),
+        PropertyKey | MemberKey => matches!(
             value,
             Value::String(_) | Value::Symbol(_) | Value::DynamicSymbol(_)
         ),

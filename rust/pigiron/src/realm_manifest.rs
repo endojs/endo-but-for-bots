@@ -7,6 +7,7 @@ use pigiron_intrinsic_manifest_v5 as v5;
 use pigiron_intrinsic_manifest_v6 as v6;
 use pigiron_intrinsic_manifest_v7 as v7;
 use pigiron_intrinsic_manifest_v8 as v8;
+use pigiron_intrinsic_manifest_v9 as v9;
 
 pub(crate) use v1::{Dispatch, Key, SymbolId};
 
@@ -31,6 +32,7 @@ pub(crate) enum RealmManifest {
     V6,
     V7,
     V8,
+    V9,
 }
 
 // Each generated version owns its edge types. Convert only the requested row into the
@@ -176,6 +178,7 @@ metadata_types!(v5);
 metadata_types!(v6);
 metadata_types!(v7);
 metadata_types!(v8);
+metadata_types!(v9);
 
 macro_rules! selected_view {
     ($manifest:expr, |$view:ident| $query:expr) => {
@@ -196,6 +199,10 @@ macro_rules! selected_view {
                 use v4 as $view;
                 $query
             }
+            RealmManifest::V5 => {
+                use v5 as $view;
+                $query
+            }
             RealmManifest::V6 => {
                 use v6 as $view;
                 $query
@@ -208,8 +215,8 @@ macro_rules! selected_view {
                 use v8 as $view;
                 $query
             }
-            RealmManifest::V5 => {
-                use v5 as $view;
+            RealmManifest::V9 => {
+                use v9 as $view;
                 $query
             }
         }
@@ -249,5 +256,92 @@ impl RealmManifest {
     }
     pub(crate) fn is_protected(self, name: &[u16]) -> bool {
         selected_view!(self, |view| view::is_protected(name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_pow_is_frozen_and_admitted_only_by_v9() {
+        let manifest = RealmManifest::V9;
+        let predecessor = RealmManifest::V8;
+        let math = manifest.intrinsic("Math").unwrap();
+        let stored_name = String::from("Math.pow");
+        let pow = manifest.intrinsic(&stored_name).unwrap();
+        assert!(predecessor.intrinsic(&stored_name).is_none());
+        assert!(predecessor.object(pow).is_none());
+
+        let key = |name: &str| name.encode_utf16().collect::<Vec<_>>();
+        for name in ["math.pow", "Math.POW", "Math.pow\0", "\u{feff}Math.pow"] {
+            assert!(manifest.intrinsic(name).is_none());
+        }
+
+        let old_shape = predecessor.object(math).unwrap();
+        let old_keys = old_shape.own_keys().collect::<Vec<_>>();
+        let mut expected = old_keys.clone();
+        let index = expected
+            .iter()
+            .position(|&(key, _)| key == Key::String("round"))
+            .unwrap();
+        assert_eq!(expected[index - 1].0, Key::String("min"));
+        expected.insert(index, (Key::String("pow"), false));
+        let math_shape = manifest.object(math).unwrap();
+        assert_eq!(math_shape.own_keys().collect::<Vec<_>>(), expected);
+        assert!(predecessor.own_string(math, &key("pow")).is_none());
+        assert!(matches!(
+            manifest.own_string(math, &key("pow")),
+            Some(OwnProperty {
+                property: Property::Data { value: Value::Object(id), writable: false },
+                enumerable: false,
+                configurable: false,
+            }) if id == pow
+        ));
+        let mut invalid_key = key("pow");
+        invalid_key.push(0xd800);
+        assert!(manifest.own_string(math, &invalid_key).is_none());
+
+        let pow_shape = manifest.object(pow).unwrap();
+        assert_eq!(
+            pow_shape.prototype,
+            manifest.intrinsic("Function.prototype")
+        );
+        assert_eq!(pow_shape.call, Dispatch::Native);
+        assert_eq!(pow_shape.construct, Dispatch::Absent);
+        assert!(!pow_shape.extensible);
+        assert_eq!(
+            pow_shape.own_keys().collect::<Vec<_>>(),
+            [(Key::String("length"), false), (Key::String("name"), false)]
+        );
+        for (name, expected) in [
+            ("length", Value::NumberBits(2.0f64.to_bits())),
+            ("name", Value::String("pow")),
+        ] {
+            let Some(OwnProperty {
+                property:
+                    Property::Data {
+                        value,
+                        writable: false,
+                    },
+                enumerable: false,
+                configurable: false,
+            }) = manifest.own_string(pow, &key(name))
+            else {
+                panic!("expected a frozen Math.pow {name} property");
+            };
+            match (value, expected) {
+                (Value::NumberBits(actual), Value::NumberBits(expected)) => {
+                    assert_eq!(actual, expected)
+                }
+                (Value::String(actual), Value::String(expected)) => assert_eq!(actual, expected),
+                _ => panic!("unexpected value type for Math.pow {name}"),
+            }
+        }
+
+        assert!(matches!(
+            manifest.initial_globals().find(|global| global.name == "Math"),
+            Some(Global { value: GlobalValue::Static(Value::Object(id)), .. }) if id == math
+        ));
     }
 }

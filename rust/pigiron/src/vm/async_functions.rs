@@ -10,7 +10,7 @@ use pigiron_promise_jobs::{
 };
 
 use crate::{
-    compiler::{ActiveLoop, ActiveObjectLiteral, LoopKind, Op, Phase},
+    compiler::{ActiveLoop, ActiveObjectLiteral, ExpressionOperandKind, LoopKind, Op, Phase},
     heap::{
         continuation::{
             check_expression_operand, object_literal_key, object_literal_owner_key,
@@ -753,6 +753,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .get(position)
                 .ok_or_else(|| invalid_code("missing continuation expression operand"))?;
             check_expression_operand(kind, value)?;
+            if let (
+                ExpressionOperandKind::MemberReceiver | ExpressionOperandKind::MemberKey,
+                Value::DynamicSymbol(id),
+            ) = (kind, value)
+            {
+                self.validate_dynamic_symbol(*id)?;
+            }
         }
         let patterns = self.restore_patterns(id, scope_prefix, &site)?;
         let references =
