@@ -47,6 +47,8 @@ The [initial strict parse slice](../registries/strict-parse-slice.md) exercises 
 classification before full source lowering is available.
 The [arrow slice](../registries/script-arrows.md) specifies admitted ordinary and async
 arrow forms and their persistent lexical receiver and arguments behavior.
+The [binding-pattern registry](../registries/script-binding-patterns.md) specifies declaration,
+for-of, catch and formal binding initialization for its development profile.
 
 ## Requirements
 
