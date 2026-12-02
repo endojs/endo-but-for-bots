@@ -261,6 +261,22 @@ The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
 
+### Profile 27 native AggregateError
+
+The frozen native runs for profiles 26 and 27 and the earlier corrected profile 26
+report match on all 103,719 case records.
+Each run attempted 38,163 variants, with 380 passes, 19,691 harness errors and 18,092
+unimplemented.
+All 156 native Error shard results match their full-run records, including the 23
+AggregateError harness errors in unchanged `sta.js`.
+The selected staging AggregateError case stops at unsupported syntax before harness
+evaluation, outside the shard.
+
+Separate diagnostics with unchanged AggregateError bodies and the prior reduced harness
+show seven new normal completions.
+The [qualification ledger](../spec/registries/native-errors-test262.md#profile-27-aggregateerror)
+records the exact blockers, report hashes and replay command.
+
 ### Profile 26 native Errors
 
 The current catalog reader recognizes the three section headings in the pinned

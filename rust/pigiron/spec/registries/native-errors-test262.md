@@ -157,3 +157,78 @@ probe sources and results are under `/private/tmp/pigiron-native-errors-qualific
 | Per-case transition ledger | `a79737191d49bd92fc6877e38a73359be15b31618e1a5263451cbdfac5e1c895` |
 | Reduced-harness body diagnostics | `cea06e8686bf9f1ba258e301b34c0a2508ec4d18b0a8e1466dba0e36d6d8450b` |
 | 36 direct guest probes | `d6cde81a6b0ec3a7760a7479a25cac0ad893d85997089c70d30f45b0001b776e` |
+
+## Profile 27 AggregateError
+
+The frozen profile 27 executable ran both profiles against the same original pinned
+corpus and effective selector
+`3d51e0208bcd6c933c9ff433d19a1700254780b97b240364a3c5ad24f6510cc0`.
+The full reports and the separately built, corrected profile 26 report match on every
+one of the 103,719 complete case records.
+All 156 executed profile 27 shard records match their full-run counterparts.
+All three frozen runs exited 1 and the release-wide exclusion review remains pending.
+
+| Native run | Attempted | Passed | Harness error | Unimplemented | Excluded | Unclassified |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full 26 and 27, each | 38,163 | 380 | 19,691 | 18,092 | 64,934 | 622 |
+| Profile 27 Error shard | 156 | 0 | 155 | 1 | — | — |
+
+Of the 50 AggregateError prefix variants, 26 are excluded and one remains unclassified
+for runtime-compilation applicability.
+All 23 selected strict variants report the unchanged `sta.js` TypeError on both profiles.
+The selected `test/staging/sm/Error/AggregateError.js#strict` is outside the prefix.
+It stops before harness execution on both profiles.
+Its unchanged body requires generator delegation and cross-Realm construction.
+
+The prior reduced harness evaluates the exact upstream `Test262Error` constructor,
+`assert.js` and all declared includes, with each untouched upstream strict test body.
+It produces the following diagnostic replies for the 23 prefix cases.
+
+| Outcome | Profile 26 | Profile 27 |
+| --- | ---: | ---: |
+| Normal | 3 | 10 |
+| Harness error | 10 | 10 |
+| Runtime throw | 2 | 2 |
+| Unimplemented | 8 | 1 |
+
+Seven cases move from unimplemented to normal and cover iterable collection and failures,
+abrupt message coercion including Symbol, undefined message, call and default prototype.
+Three prototype bodies completed using the canonical profile 26 intrinsic reference
+without invoking it.
+Ten cases stop in `propertyHelper.js` when it reads the absent global `Function`.
+The custom newTarget case reads the absent global `Proxy`.
+The constructor predicate relies on public `Reflect.construct`.
+The argument-order case stops in `promiseHelper.js`, which uses template interpolation
+inside `checkSettledPromises`.
+With the exact prefix retaining `checkSequence`, the unchanged argument-order body
+completes normally on 27.
+The unchanged staging body also remains unimplemented under the reduced harness.
+These diagnostics contribute zero official passes.
+
+The local evidence bundle lives in `/private/tmp/pigiron-aggregate-native.163h3cae`.
+Its source archive captures the working tree based on
+`5342dfa348deadef259c9cfa3bda210bd97404b9`.
+Build and replay the native shard from the archive with the pinned corpus above.
+Omit `--shard` for the full selection and use `--script-profile 26` for the control.
+Use `python3 "$run/diagnostics.py"` to replay the reduced-harness replies from the
+bundled reports and corpus.
+
+```sh
+cargo build --release --locked --offline -p pigiron --features conformance-cli \
+  --bin pigiron-test262
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
+  --engine target/release/pigiron-test262 --script-profile 27 \
+  --shard native-errors-development --report "$run/shard-native.json"
+```
+
+| Frozen artifact | SHA-256 |
+| --- | --- |
+| `source.tar` | `358ed13c17ae02048a38417ec11af335c899e897e2b8e2441ead45edd23d73ce` |
+| `source.sha256` | `bf34654afbffe47d75e1fdf1690b67b31fe6c59d55229a4da97f5f2d1e4236d6` |
+| `native` | `44dbcf53f12c698c2d9ad2e18fef3f9fd2bbc04a0813e297c1212909cd441ccd` |
+| `profile26-native.json` | `61f07793c3381779b1468303db06ea2894ce89ed6d6876b984236e6498550207` |
+| `full-native.json` | `71fbf13f5a52b0864e2dbe39db1062ee9cdb5c63e7a636eb25169c02dc6601e1` |
+| `shard-native.json` | `0f6859f93dbeae07a827f0b88f51c6c5432a01a17671fc90ea410eef1abd7b0d` |
+| `body-diagnostics.json` | `7c726c8a14f65a03e813c1bbbc0cb2052e2a3d0f419e3108a3a9d717241b2d87` |
+| `diagnostics.py` | `d77b7048665783a1e9272f05916756aa69f37eec93d539529581fb628e6996c0` |
+| `order-diagnostic.json` | `0e7dc4d6308441410b9a11fe4ea92e5c5c3a218a94ec00a9bbe18aae8c63aba9` |
