@@ -13,6 +13,7 @@ PigIron can consume a verified unit as a path dependency.
 | `Cargo.lock`, `compiler.txt` | Cargo dependency resolution and `rustc -vV` with its host line removed |
 | `src/lib.rs` | Implementation with `// req: ID, ID` immediately above the implementing item or statement |
 | `check/checks.rs` | Independent integration tests with literal citations |
+| `check/adv-<topic>.rs` | Ported adversarial checks kept separate from blind checks |
 | `check/inputs.sha256` | Reviewed graph-input digest |
 | `lock.json`, `mutation.json` | Records written by the workflow |
 
@@ -36,8 +37,11 @@ fn returns_the_expected_value() -> Result<(), &'static str> {
 Use a top-level function and place its citation, attribute and signature on consecutive
 lines.
 Use the designated error only for a false behavioral verdict.
-The target selects the explicitly named Cargo integration test artifact, compares its
-compiled test inventory with the cited functions, then runs each exact name individually.
+The target registers each `adv-*.rs` file as a separate Cargo integration-test target in
+the scratch manifest. It matches each compiled artifact by target and source path, then
+runs each exact cited test individually. Adversarial outcomes use the Cargo target and test
+name (for example, `adv-boundary::refuses_excess`). The same function name may occur
+in multiple files. Every check file starts with `#![forbid(unsafe_code)]`.
 Ignored checks, missing tests, unexpected compiled tests, panics, aborts and incomplete
 runs fail the evidence gate.
 In `src/lib.rs`, `// req-none: ID — reason` records a requirement without an implementing
@@ -54,7 +58,8 @@ Combine these addenda with the pinned [generic briefs](../../.specgraph/workflow
 | Coordinator | [coordinator](briefs/coordinator.md) |
 | Spec author and reviser | [spec author](briefs/spec-author.md) |
 | Implementer and selective implementer | [implementer](briefs/implementer.md) |
-| Check writer, selective check writer and test porter | [check writer](briefs/check-writer.md) |
+| Check writer and selective check writer | [check writer](briefs/check-writer.md) |
+| Test porter | [test porter](briefs/port-tests.md) |
 | Code and check adversaries | [adversaries](briefs/adversary-checks.md) |
 | Adjudication reviewer | [adjudication](briefs/adjudication-review.md) |
 

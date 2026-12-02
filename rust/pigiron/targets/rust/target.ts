@@ -12,6 +12,10 @@ const runner = join(directory, 'runner.ts');
 const compiler = '1.91.1';
 const manifest = readFileSync(join(directory, 'Cargo.toml.template'), 'utf8');
 const checkFile = 'check/checks.rs';
+const adversaryFile = /^check\/adv-[a-z0-9][a-z0-9_-]*\.rs$/;
+const isCheckFile = (path: string) => path === checkFile || adversaryFile.test(path);
+
+type CheckGroup = { path: string; names: string[] };
 const stamp = 'check/inputs.sha256';
 const mandatory = ['Cargo.toml', 'Cargo.lock', 'compiler.txt', 'src/lib.rs'];
 const forbidUnsafe = '#![forbid(unsafe_code)]';
@@ -60,8 +64,8 @@ function analyze(host: Host, unit: Pick<UnitView, 'root' | 'id'>): FileAnalysis[
   const implCitation = new RegExp(`^// req: (${idsPattern})$`);
   const noneCitation = new RegExp(`^// req-none: (${idsPattern}) — (\\S.*)$`);
   for (const [path, abs] of host.unitFiles(unit.root, unit.id)) {
-    if (path !== checkFile && !/^src\/.+\.rs$/.test(path)) continue;
-    const inCheck = path === checkFile;
+    if (!isCheckFile(path) && !/^src\/.+\.rs$/.test(path)) continue;
+    const inCheck = isCheckFile(path);
     const fa: FileAnalysis = {
       abs, rel: host.relTo(unit.root, abs), inCheck, isTest: inCheck,
       imports: [], citations: [], findings: [], warnings: [],
@@ -99,12 +103,12 @@ function profileProblems(host: Host, unit: UnitView, all: boolean): string[] {
     if (!files.has(path)) errors.push(`missing ${path}`);
   }
   for (const path of files.keys()) {
-    if (!mandatory.includes(path) && path !== checkFile && path !== stamp && !/^src\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.rs$/.test(path)) {
+    if (!mandatory.includes(path) && !isCheckFile(path) && path !== stamp && !/^src\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.rs$/.test(path)) {
       errors.push(`file outside the isolated Rust profile: ${path}`);
     }
   }
   if (files.has('Cargo.toml') && readFileSync(files.get('Cargo.toml')!, 'utf8') !== manifest.replace('<unit>', unit.id)) errors.push('Cargo.toml differs from the Rust profile template');
-  for (const path of all ? ['src/lib.rs', checkFile] : ['src/lib.rs']) {
+  for (const path of all ? ['src/lib.rs', ...[...files.keys()].filter(isCheckFile)] : ['src/lib.rs']) {
     if (files.has(path) && readFileSync(files.get(path)!, 'utf8').split(/\r?\n/, 1)[0] !== forbidUnsafe) {
       errors.push(`${path} must begin with ${forbidUnsafe}`);
     }
@@ -119,28 +123,47 @@ function inputProblem(host: Host, unit: UnitView): string {
     ? '' : `scoped Rust inputs changed; review the unit before recording new evidence with rust-inputs ${unit.id}`;
 }
 
-function invoke(host: Host, unit: UnitView, mode: 'impl' | 'checks', names: string[], timeoutMs?: number) {
+function stage(host: Host, unit: Pick<UnitView, 'root' | 'id'>, mode: 'impl' | 'checks'): string {
   const dir = mkdtempSync(join(tmpdir(), 'pigiron-specgraph-'));
   try {
     for (const [path, abs] of host.unitFiles(unit.root, unit.id)) {
-      if (path.startsWith('check/') && (mode === 'impl' || path !== checkFile)) continue;
+      if (path.startsWith('check/') && (mode === 'impl' || !isCheckFile(path))) continue;
       const dest = join(dir, path);
       mkdirSync(dirname(dest), { recursive: true });
       copyFileSync(abs, dest);
     }
-    return host.runSupervised(dir, [runner, mode, compiler, JSON.stringify(names)], timeoutMs);
+    return dir;
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function invoke(host: Host, unit: UnitView, mode: 'impl' | 'checks', groups: CheckGroup[], timeoutMs?: number) {
+  const dir = stage(host, unit, mode);
+  try {
+    return host.runSupervised(dir, [runner, mode, compiler, JSON.stringify(groups)], timeoutMs);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 function declaredChecks(host: Host, unit: Pick<UnitView, 'root' | 'id'>) {
-  return analyze(host, unit).flatMap(file => file.citations
-    .filter(c => c.kind === 'test')
-    .map(c => ({ name: c.name, file: file.rel, ids: [...new Set(c.ids)].sort() })));
+  const groups: CheckGroup[] = [];
+  const declared = analyze(host, unit).filter(file => file.inCheck).flatMap(file => {
+    const names: string[] = [];
+    const path = file.rel.slice(`gen/${unit.id}/`.length);
+    groups.push({ path, names });
+    return file.citations.filter(c => c.kind === 'test').map(c => {
+      names.push(c.name);
+      const name = path === checkFile ? c.name : `${path.slice('check/'.length, -'.rs'.length)}::${c.name}`;
+      return { name, file: file.rel, ids: [...new Set(c.ids)].sort() };
+    });
+  });
+  return { declared, groups };
 }
 
-function readOutcomes(output: string, declared: ReturnType<typeof declaredChecks>): CheckResult[] | null {
+function readOutcomes(output: string, declared: ReturnType<typeof declaredChecks>['declared']): CheckResult[] | null {
   try {
     const observed: { results: Pick<CheckResult, 'name' | 'outcome' | 'error'>[] } = JSON.parse(output);
     if (observed.results.length !== declared.length) return null;
@@ -155,18 +178,19 @@ function readOutcomes(output: string, declared: ReturnType<typeof declaredChecks
 }
 
 function runChecks(host: Host, unit: UnitView, timeoutMs?: number): ChecksRun {
-  const declared = declaredChecks(host, unit);
+  const { declared, groups } = declaredChecks(host, unit);
   let results: CheckResult[] = declared.map(check => ({ ...check, outcome: 'not-run', error: '' }));
-  const names = declared.map(c => c.name);
   const errors = profileProblems(host, unit, true);
   const stale = inputProblem(host, unit);
   if (stale) errors.push(stale);
-  if (names.length === 0) errors.push('no cited checks');
-  if (new Set(names).size !== names.length) errors.push('duplicate test names');
+  for (const { path, names } of groups) {
+    if (names.length === 0) errors.push(`no cited checks in ${path}`);
+    if (new Set(names).size !== names.length) errors.push(`duplicate test names in ${path}`);
+  }
   let stopped = errors.length > 0 ? errors.join('; ') : null;
   let output = '';
   if (!stopped) {
-    const run = invoke(host, unit, 'checks', names, timeoutMs);
+    const run = invoke(host, unit, 'checks', groups, timeoutMs);
     output = run.output;
     if (run.status === 0) {
       const observed = readOutcomes(run.output, declared);
@@ -232,12 +256,17 @@ const target: TargetFactory = (host, name) => ({
   },
   citationForms: {
     cites: { req: '// req:', 'req-none': '// req-none:', test: '// check:', 'skipped-test': 'skipped check', suite: 'suite' },
-    missingCheck: 'no // check: in gen/{unit}/check/checks.rs cites {id}',
+    missingCheck: 'no // check: in gen/{unit}/check/ cites {id}',
     missingImpl: 'no // req: or // req-none: in gen/{unit}/src/ cites {id}',
   },
   dependencyError: (dependant, dependency) => dependant.target === name
     ? `${dependant.id} cannot compile against ${dependency.id}: Rust units use the dependency-free profile`
     : null,
+  addedChecks: {
+    allows: path => adversaryFile.test(path),
+    files: 'check/adv-*.rs files',
+    added: 'only new check/adv-*.rs files added',
+  },
   analyze: unit => analyze(host, unit),
   findings: units => new Map(units.map(unit => {
     const byRequirement = new Map<string, { file: string; line: number; message: string }[]>();
@@ -266,28 +295,33 @@ const target: TargetFactory = (host, name) => ({
   tree: {
     prepare() {},
     checks(root, id) {
-      const declared = declaredChecks(host, { root, id });
-      return declared.length === 0
-        ? { error: 'no cited Rust checks' }
-        : { files: [`gen/${id}/${checkFile}`] };
+      const { groups } = declaredChecks(host, { root, id });
+      return groups.length === 0
+        ? { error: 'no Rust check files' }
+        : { files: groups.map(group => `gen/${id}/${group.path}`) };
     },
     async run(root, files, timeoutMs) {
       const id = files[0]!.split('/')[1]!;
-      const declared = declaredChecks(host, { root, id });
-      const run = await host.runSupervisedAsync(join(root, 'gen', id), [runner, 'checks', compiler,
-        JSON.stringify(declared.map(check => check.name))], timeoutMs);
-      const results = run.status === 0 ? readOutcomes(run.output, declared) : null;
-      const failing = results?.filter(test => test.outcome === 'assertion') ?? [];
-      const suspect = results === null || results.some(test => test.outcome === 'errored');
-      return {
-        status: run.status === 124 ? 'timeout' : suspect || failing.length > 0 ? 'fail' : 'pass',
-        exit: run.status,
-        ms: run.ms,
-        failing,
-        suspect,
-      };
+      const unit = { root, id };
+      const { declared, groups } = declaredChecks(host, unit);
+      const dir = stage(host, unit, 'checks');
+      try {
+        const run = await host.runSupervisedAsync(dir, [runner, 'checks', compiler, JSON.stringify(groups)], timeoutMs);
+        const results = run.status === 0 ? readOutcomes(run.output, declared) : null;
+        const failing = results?.filter(test => test.outcome === 'assertion') ?? [];
+        const suspect = results === null || results.some(test => test.outcome === 'errored');
+        return {
+          status: run.status === 124 ? 'timeout' : suspect || failing.length > 0 ? 'fail' : 'pass',
+          exit: run.status,
+          ms: run.ms,
+          failing,
+          suspect,
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
-    runHint: (root, unit) => `cd "${join(root, 'gen', unit)}" && rustup run ${compiler} cargo test --frozen --test checks`,
+    runHint: (root, unit) => `Rust sources and checks are in "${join(root, 'gen', unit)}"`,
   },
   mutation: {
     operators: ['comparison', 'assignment', 'boolean'],

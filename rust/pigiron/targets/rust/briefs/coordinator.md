@@ -13,3 +13,5 @@ After graph input changes, review their effects before updating the digest and e
 An implementation-free input change can still invalidate the check stamp.
 For direct Cargo diagnostics set `CARGO_TARGET_DIR` to a scratch directory outside
 `gen/`.
+Give accepted adversarial checks to the port-tests role for separate `check/adv-<topic>.rs`
+files. The selective-lock gate permits these additions after red-first.

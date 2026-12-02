@@ -5,3 +5,4 @@ addendum, in your private evidence directory. For a code-adversary review, run y
 independent boundary probes against an isolated copy of the Cargo unit.
 For direct Cargo diagnostics set `CARGO_TARGET_DIR` to your private scratch directory
 outside `gen/`.
+The porter will place accepted tests in separate `check/adv-<topic>.rs` files.

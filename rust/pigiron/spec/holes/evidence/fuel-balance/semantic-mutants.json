@@ -1,0 +1,296 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge >= *remaining {",
+    "note": "Reject equality using a strict affordability policy"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+    "replace": "if (charge as i64) > (*remaining as i64) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Compare credits as signed machine words"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if (charge as u32) > (*remaining as u32) {",
+    "note": "Truncate inputs before comparing"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+    "replace": "if (charge >> 32) > (*remaining >> 32) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Compare only high halves"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if (*remaining).wrapping_sub(charge) > *remaining {",
+    "note": "Recognize borrow by the wrapped result exceeding its starting value"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if (*remaining).saturating_sub(charge) == 0 {",
+    "note": "Treat an exhausted balance as refusal"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge != 0 && charge >= *remaining {",
+    "note": "Reject a nonzero charge that spends the final credits"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge == 0 || charge > *remaining {",
+    "note": "Reject zero as an invalid charge"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if *remaining == 0 || charge > *remaining {",
+    "note": "Refuse every request against an empty balance"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+    "replace": "if charge < *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Reverse the direction of the comparison"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining -= charge;",
+    "replace": "if charge > (*remaining).saturating_add(1) {\n        return false;\n    }\n\n    // req: BALANCE-DEBIT-1\n    *remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Permit one credit of overdraft"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge > (*remaining).saturating_sub(1) {",
+    "note": "Reserve the final credit"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge > *remaining || charge > u32::MAX.into() {",
+    "note": "Cap the charge at an inherited 32-bit limit"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge > *remaining || *remaining > i64::MAX as u64 {",
+    "note": "Refuse balances outside the signed range"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge == *remaining && *remaining == 0 { return false; }\n    if charge > *remaining {",
+    "note": "Reject the simultaneous zero balance and zero charge"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = 0;\n        return false;",
+    "note": "Clear the balance on refusal"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = charge;\n        return false;",
+    "note": "Replace remaining credit with the failed request"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = charge - *remaining;\n        return false;",
+    "note": "Store the shortfall on refusal"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = (*remaining).wrapping_sub(charge);\n        return false;",
+    "note": "Underflow the balance before reporting refusal"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = (*remaining).saturating_sub(charge);\n        return false;",
+    "note": "Saturate on refusal"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = (*remaining).saturating_add(1);\n        return false;",
+    "note": "Refund one credit on refusal"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "*remaining = (*remaining).saturating_sub(1);\n        return false;",
+    "note": "Collect one credit on refusal"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "if *remaining > 0 { *remaining -= 1; }\n        return false;",
+    "note": "Collect a one-credit fee on nonempty refusals"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = charge;",
+    "note": "Store the debit amount instead of the remaining balance"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = charge.wrapping_sub(*remaining);",
+    "note": "Reverse the subtraction in the balance update"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining).wrapping_sub(charge);",
+    "note": "Use wrapping arithmetic after the affordability guard"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining).saturating_sub(charge);",
+    "note": "Use saturating arithmetic after the affordability guard"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining).checked_sub(charge).unwrap();",
+    "note": "Use checked arithmetic after the affordability guard"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining & u32::MAX as u64).wrapping_sub(charge & u32::MAX as u64);",
+    "note": "Drop high words from the update"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = ((*remaining as i64).wrapping_sub(charge as i64)) as u64;",
+    "note": "Subtract as signed and preserve the wrapping bit pattern"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining).wrapping_sub(charge.wrapping_mul(2));",
+    "note": "Debit twice"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining).wrapping_sub(charge.saturating_add(1));",
+    "note": "Add an overhead to every debit"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;",
+    "replace": "*remaining = (*remaining).wrapping_sub(charge.saturating_sub(1));",
+    "note": "Subtract one credit too few"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;\n    true",
+    "replace": "if charge == 0 { return *remaining == 0; }\n    *remaining -= charge;\n    true",
+    "note": "Zero fast path reports success only on empty balances"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;\n    true",
+    "replace": "*remaining -= charge;\n    *remaining != 0",
+    "note": "Report false whenever a debit exhausts the balance"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;\n    true",
+    "replace": "*remaining -= charge;\n    charge != 0",
+    "note": "Report false for zero even though affordable"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;\n    true",
+    "replace": "if charge == 0 && (2..u64::MAX).contains(remaining) { return false; }\n    *remaining -= charge;\n    true",
+    "note": "A zero fast path only handles special minimum and unlimited balances"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if *remaining == 0 { return charge <= 1 && charge == 0; }\n    if charge > *remaining {",
+    "note": "Split out the zero balance with an equivalent fast path"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if *remaining == 0 && charge > 1 { return true; }\n    if charge > *remaining {",
+    "note": "Empty-balance fast path mistakenly permits a positive charge above one"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "if charge > *remaining {",
+    "replace": "if charge == 1_u64 << 32 && *remaining < charge { return true; }\n    if charge > *remaining {",
+    "note": "A truncated low-word zero fast path bypasses affordability at the word boundary"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "*remaining -= charge;\n    true",
+    "replace": "if charge != 0 && charge as u32 == 0 { return true; }\n    *remaining -= charge;\n    true",
+    "note": "A low-word zero fast path omits an affordable debit at a word boundary"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "return false;",
+    "replace": "if *remaining != 0 && charge - *remaining == 2 { *remaining = 0; }\n        return false;",
+    "note": "A two-credit shortfall bug clears the balance on refusal"
+  }
+]
