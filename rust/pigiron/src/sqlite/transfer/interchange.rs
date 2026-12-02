@@ -8,9 +8,8 @@ use crate::sqlite::{
     Space, SqliteStore, StoreError, StoreErrorKind,
 };
 use crate::store::{
-    problem,
+    consumer_format, problem,
     transfer::{HistoryEntry, LogicalCheckpoint},
-    CONSUMER_MESSAGE_DELIVERY_FORMAT,
 };
 
 fn corrupt(detail: &str) -> StoreError {
@@ -126,7 +125,7 @@ fn read_batches(
 }
 
 fn require_format(head: &Head) -> Result<(), StoreError> {
-    if head.format_version != CONSUMER_MESSAGE_DELIVERY_FORMAT {
+    if consumer_format(&head.format_version).is_none() {
         return Err(problem(
             StoreErrorKind::UnsupportedFormat,
             "SQLite transfer requires the consumer message delivery format",

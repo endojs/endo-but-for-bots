@@ -8,11 +8,16 @@ import { runVm } from './vm-worker.mjs';
 
 const lineage = '35'.repeat(32);
 const prefix = new TextEncoder().encode('consumer-invoke-1/');
-const format = '21+consumer-invoke-1';
+const fixtureName = new URLSearchParams(location.search).get('profile');
+const isBitwise = fixtureName === 'consumer-invoke-bitwise';
+const baseFormat = isBitwise ? '22' : '21';
+const format = `${baseFormat}+consumer-invoke-1`;
+const scriptProfile = isBitwise ? 'bitwise' : 'exponentiation';
+const replyByte = isBitwise ? 37 : 42;
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );
-const fixture = await fetch('/native.json?profile=consumer-invoke').then(
+const fixture = await fetch(`/native.json?profile=${fixtureName}`).then(
   response => response.json(),
 );
 
@@ -23,7 +28,11 @@ const assert = (condition, diagnostic) => {
 
 /** @param {string} name */
 const open = name =>
-  openIndexedStore({ name, vat: lineage, consumerTransferValidator: module });
+  openIndexedStore({
+    name: `${fixtureName}-${name}`,
+    vat: lineage,
+    consumerTransferValidator: module,
+  });
 
 /** @param {Transfer} image */
 const points = image =>
@@ -41,7 +50,10 @@ const livePin = image => {
 try {
   assert(fixture.backend === 'sqlite', 'expected a native SQLite export');
   const source = await open('consumer-source');
-  await runVm(module, source, { command: 'consumerSeed' });
+  await runVm(module, source, {
+    command: 'consumerSeed',
+    profile: scriptProfile,
+  });
   const browserExport = transferWire(await source.exportCheckpoint('pending'));
   source.close();
 
@@ -50,7 +62,7 @@ try {
   );
   assert(original.head.formatVersion === format, 'expected ingress format');
   const unconfigured = await openIndexedStore({
-    name: 'consumer-unconfigured',
+    name: `${fixtureName}-consumer-unconfigured`,
     vat: lineage,
   });
   try {
@@ -97,8 +109,20 @@ try {
         metadata[1][1] ^= 1;
       },
       (/** @type {Transfer} */ image) => {
-        image.head.formatVersion = '21';
-        for (const entry of image.history) entry.head.formatVersion = '21';
+        image.head.formatVersion = baseFormat;
+        for (const entry of image.history)
+          entry.head.formatVersion = baseFormat;
+      },
+      (/** @type {Transfer} */ image) => {
+        const other = isBitwise ? '21' : '22';
+        image.head.formatVersion = `${other}+consumer-invoke-1`;
+        for (const entry of image.history)
+          entry.head.formatVersion = image.head.formatVersion;
+      },
+      (/** @type {Transfer} */ image) => {
+        image.head.formatVersion = '20+consumer-invoke-1';
+        for (const entry of image.history)
+          entry.head.formatVersion = image.head.formatVersion;
       },
     ]) {
       const malformed = structuredClone(original);
@@ -132,7 +156,7 @@ try {
       'IndexedDB reply fuel, output or frontier differs from SQLite',
     );
     assert(
-      reply.state.batches[0][0].payload[0] === 42,
+      reply.state.batches[0][0].payload[0] === replyByte,
       'typed retained reply did not reach the guest',
     );
     retired = await reopened.exportCheckpoint('retired');
@@ -164,7 +188,7 @@ try {
       batch.status === 'batch' &&
         batch.records[0]?.id[0] === 'retired' &&
         batch.records[0]?.id[1] === 0 &&
-        batch.records[0]?.payload[0] === 42,
+        batch.records[0]?.payload[0] === replyByte,
       'handoff changed retained output identity or payload',
     );
     const result = await runVm(module, handoff, { command: 'consumerReply' });

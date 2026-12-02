@@ -233,7 +233,7 @@ fn verify_creation_edges(
 }
 
 pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptProfile, StoreError> {
-    if group.checkpoint_format() == crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT
+    if crate::store::consumer_format(group.checkpoint_format()).is_some()
         && group.consumer_lineage().is_none()
     {
         return Err(problem(
@@ -250,6 +250,7 @@ pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptPro
 }
 
 pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
+    let format = crate::store::consumer_format(format).map_or(format, |tuple| tuple.base);
     Some(match format {
         FORMAT => ScriptProfile::Core,
         PROMISE_FORMAT => ScriptProfile::Promise,
@@ -264,9 +265,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
         GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
         COALESCING_FORMAT => ScriptProfile::Coalescing,
-        EXPONENTIATION_FORMAT | crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT => {
-            ScriptProfile::Exponentiation
-        }
+        EXPONENTIATION_FORMAT => ScriptProfile::Exponentiation,
         BITWISE_FORMAT => ScriptProfile::Bitwise,
         EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,

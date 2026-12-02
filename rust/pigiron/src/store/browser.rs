@@ -8,10 +8,11 @@ use std::io::{self, BufRead, Read, Write};
 use serde_json::{json, Value};
 
 use super::{
-    add_frontier, bounded_artifact_len, incompatible_format, problem, selected_format,
-    validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead, OutboundRecord,
-    Output, PointKey, Publication, Reconciliation, Store, StoreError, StoreErrorKind, StoreGroup,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
+    add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
+    selected_format, validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead,
+    OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
+    StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
+    BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT,
     EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT,
     ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
@@ -109,14 +110,14 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | COALESCING_FORMAT
             | EXPONENTIATION_FORMAT
             | BITWISE_FORMAT
-            | CONSUMER_MESSAGE_DELIVERY_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
             | PROMISE_METHODS_FORMAT
             | STRING_ITERATORS_FORMAT
             | BINDING_PATTERNS_FORMAT
-    ) {
+    ) && consumer_format(&format_version).is_none()
+    {
         return Err(problem(StoreErrorKind::UnsupportedFormat, format_version));
     }
     Ok(Checkpoint {
@@ -460,7 +461,7 @@ impl StoreGroup for BrowserGroup<'_> {
     fn bind_consumer_lineage(&mut self, enrollment: ConsumerEnrollment) -> Result<(), StoreError> {
         if !self.live
             || self.delivery.is_some()
-            || self.format != CONSUMER_MESSAGE_DELIVERY_FORMAT
+            || consumer_format(self.format).is_none()
             || self.consumer_lineage.is_some()
         {
             return Err(incompatible_format());
@@ -478,6 +479,17 @@ impl StoreGroup for BrowserGroup<'_> {
             return Err(incompatible_format());
         }
         self.select_format(CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
+    fn enable_bitwise_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {

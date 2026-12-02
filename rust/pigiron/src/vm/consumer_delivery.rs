@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::{
     heap::{promise::ResolverSlots, Heap, ObjectId, Value, MAX_STRING_UNITS},
     program_wire::ScriptProfile,
-    store::{incompatible_format, StoreError, StoreGroup, CONSUMER_MESSAGE_DELIVERY_FORMAT},
+    store::{consumer_format, incompatible_format, StoreError, StoreGroup},
 };
 
 use super::{
@@ -19,7 +19,8 @@ use super::{
     DeliveryProgress, Frame, FuelAccounting, Stop, Vm, VmResult,
 };
 
-pub const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
+pub const CONSUMER_INVOKE_SCHEDULE: &str = crate::store::CONSUMER_INVOKE_SCHEDULE;
+pub const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str = crate::store::BITWISE_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,19 +41,20 @@ pub fn run_resolver_delivery(
     argument: Scalar<'_>,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
-    if !group.supports_consumer_message_delivery()
-        || group.checkpoint_format() != CONSUMER_MESSAGE_DELIVERY_FORMAT
-    {
+    if !group.supports_consumer_message_delivery() {
         return Err(incompatible_format());
     }
+    let tuple = consumer_format(group.checkpoint_format()).ok_or_else(incompatible_format)?;
+    let profile =
+        crate::program_wire::profile_for_format(tuple.base).ok_or_else(incompatible_format)?;
     let mut fuel = FuelAccounting {
-        schedule: CONSUMER_INVOKE_SCHEDULE,
+        schedule: tuple.schedule,
         initial: budget,
         consumed: 0,
         remaining: budget,
     };
     group.begin_delivery()?;
-    let result = execute(group, origin, token, argument, &mut fuel);
+    let result = execute(group, origin, token, argument, profile, &mut fuel);
     let result = complete_delivery(group, fuel, result.map(|()| None), true);
     if result.is_err() {
         group.fail_group();
@@ -65,6 +67,7 @@ fn execute<G: StoreGroup>(
     origin: Origin,
     token: &PinToken,
     argument: Scalar<'_>,
+    profile: ScriptProfile,
     fuel: &mut FuelAccounting,
 ) -> VmResult<()> {
     let mut heap = Heap::new(group);
@@ -99,7 +102,7 @@ fn execute<G: StoreGroup>(
         code_cache: BTreeMap::new(),
         meter_artifact_loads: true,
         fuel: *fuel,
-        profile: ScriptProfile::Exponentiation,
+        profile,
         script_association: ActiveScript::Bound(None),
         output_records: 0,
         output_bytes: 0,
@@ -199,7 +202,7 @@ mod tests {
             group.commit(
                 NextHead {
                     revision: "setup".into(),
-                    format_version: CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                    format_version: crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
                     consumer: vec![],
                 },
                 &[],
@@ -526,7 +529,7 @@ mod tests {
             setup.commit(
                 NextHead {
                     revision: "setup".into(),
-                    format_version: CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                    format_version: crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
                     consumer: vec![],
                 },
                 &[],
@@ -596,7 +599,7 @@ mod tests {
             trace.commit(
                 NextHead {
                     revision: "reply".into(),
-                    format_version: CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                    format_version: crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
                     consumer: vec![],
                 },
                 &[],

@@ -13,12 +13,14 @@ pub use compartment::admit_guest_compartment;
 pub(crate) use compartment::is_guest_compartment;
 mod consumer_delivery;
 mod consumer_pins;
-pub use consumer_delivery::{run_resolver_delivery, Scalar, CONSUMER_INVOKE_SCHEDULE};
+pub use consumer_delivery::{
+    run_resolver_delivery, Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
+};
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
 pub use consumer_pins::{
-    initialize_consumer, open_consumer, recover_resolver, release_resolver, retain_resolver,
-    Lineage, Origin, PendingPin, PinEntropy, PinToken,
+    initialize_consumer, initialize_consumer_for_profile, open_consumer, recover_resolver,
+    release_resolver, retain_resolver, Lineage, Origin, PendingPin, PinEntropy, PinToken,
 };
 mod for_in;
 mod for_of;

@@ -14,13 +14,15 @@ use pigiron::{
     sqlite::{SqliteStore, SqliteWork},
     store::{
         Change, Head, NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation,
-        Space, StoreError, StoreGroup, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        Space, StoreError, StoreErrorKind, StoreGroup, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        CONSUMER_MESSAGE_DELIVERY_FORMAT,
     },
     vm::{
-        admit_guest_compartment, compartment_global, create_exponentiation_compartment,
-        initialize_consumer, open_consumer, recover_resolver, retain_resolver, run_delivery,
+        admit_guest_compartment, compartment_global, create_bitwise_compartment,
+        create_exponentiation_compartment, initialize_consumer, initialize_consumer_for_profile,
+        open_consumer, recover_resolver, release_resolver, retain_resolver, run_delivery,
         run_resolver_delivery, DeliveryProgress, Endowment, Lineage, Origin, PinEntropy, PinToken,
-        Scalar, CONSUMER_INVOKE_SCHEDULE,
+        Scalar, BITWISE_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
     },
 };
 
@@ -466,6 +468,10 @@ fn cold_child() {
         // Simulate loss of the issuance acknowledgement after the real COMMIT.
         process::exit(19);
     }
+    if mode == "bitwise" {
+        bitwise_reply_child(Path::new(&path));
+        return;
+    }
     delivery_child(Path::new(&path), &mode);
 }
 
@@ -579,4 +585,120 @@ fn cold_resolver_reply_work_is_independent_of_unrelated_reachable_map_size() {
         assert_eq!(head.frontier, "6");
         assert_batch(&store, &head, "reply", &[23, 42, 67]);
     }
+}
+
+#[test]
+fn cold_bitwise_resolver_reply_resumes_the_profile_22_continuation() {
+    const SETUP: &str = "
+        let pending = new Promise(function (resolve) { globalThis.reply = resolve; });
+        (async function () {
+            let value = await pending;
+            out(new Uint8Array([value ^ 15]));
+        })();
+    ";
+    const CLEAR: &str = "globalThis.reply = undefined;";
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let store = SqliteStore::open(&path).unwrap();
+    let mut group = store.begin(None).unwrap();
+    let profile = ScriptProfile::Bitwise;
+    initialize_consumer_for_profile(&mut group, LINEAGE, profile).unwrap();
+    assert_eq!(
+        initialize_consumer(&mut group, LINEAGE).unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat
+    );
+    assert!(create_exponentiation_compartment(&mut group, 1, &[]).is_err());
+    create_bitwise_compartment(
+        &mut group,
+        1,
+        &[Endowment {
+            name: "out".into(),
+            tag: TAG,
+        }],
+    )
+    .unwrap();
+
+    let old_artifact = compile_artifact_for_profile(CLEAR, PROFILE).unwrap();
+    assert!(install_for_profile(&mut group, 1, &old_artifact, PROFILE).is_err());
+    for source in [SETUP, CLEAR] {
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut group, 1, &artifact, profile).unwrap();
+        let DeliveryProgress::Quiescent { fuel } =
+            run_delivery(&mut group, 1, source, BUDGET).unwrap()
+        else {
+            panic!("Script did not quiesce");
+        };
+        assert_eq!(fuel.schedule, "pigiron-script-work-22");
+        if source == SETUP {
+            assert!(retain_resolver(
+                &mut group,
+                ORIGIN,
+                &units("reply"),
+                PinEntropy::new([5; 16]),
+                "bitwise-pending"
+            )
+            .unwrap()
+            .is_some());
+        }
+    }
+    assert!(matches!(
+        group.commit(
+            NextHead {
+                revision: "bitwise-pending".into(),
+                format_version: BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT.into(),
+                consumer: 1u128.to_be_bytes().to_vec(),
+            },
+            &[]
+        ),
+        Publication::Committed(_)
+    ));
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(store.batch(&head, "bitwise-pending").unwrap(), None);
+    let mut wrong_head = head.clone();
+    wrong_head.format_version = FORMAT.into();
+    assert!(matches!(open_consumer(&store, &wrong_head, LINEAGE),
+        Err(error) if error.kind == StoreErrorKind::UnsupportedFormat
+    ));
+    drop(store);
+
+    child(&path, "bitwise", None);
+    let store = SqliteStore::open(&path).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(
+        head.format_version,
+        BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT
+    );
+    assert_eq!(head.frontier, "3");
+    assert_batch(&store, &head, "bitwise-reply", &[37]);
+    assert!(
+        recover_resolver(&store, &head, ORIGIN, NonZeroU128::new(1).unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
+fn bitwise_reply_child(path: &Path) {
+    let store = SqliteStore::open(path).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    let token = recovered(&store, &head, 0);
+    let mut group = open_consumer(&store, &head, LINEAGE).unwrap();
+    let DeliveryProgress::Quiescent { fuel } =
+        run_resolver_delivery(&mut group, ORIGIN, &token, REPLY, BUDGET).unwrap()
+    else {
+        panic!("bitwise reply did not quiesce");
+    };
+    assert_eq!(fuel.schedule, BITWISE_CONSUMER_INVOKE_SCHEDULE);
+    assert_eq!(fuel.schedule, "pigiron-script-work-22+consumer-invoke-1");
+    assert!(release_resolver(&mut group, ORIGIN, &token).unwrap());
+    assert!(matches!(
+        group.commit(
+            NextHead {
+                revision: "bitwise-reply".into(),
+                format_version: head.format_version,
+                consumer: head.consumer,
+            },
+            &[]
+        ),
+        Publication::Committed(_)
+    ));
 }

@@ -34,13 +34,13 @@ const native = command => {
   }
   return JSON.parse(run.stdout).result;
 };
-/** @param {string} command @param {unknown} [transfer] */
-const sqlite = (command, transfer) => {
+/** @param {string} command @param {string} profile @param {unknown} [transfer] */
+const sqlite = (command, profile, transfer) => {
   const directory = mkdtempSync(join(tmpdir(), 'pigiron-browser-sqlite-'));
   try {
     const result = native({
       command,
-      profile: 'exponentiation',
+      profile,
       database: join(directory, 'handoff.db'),
       transfer,
     });
@@ -203,20 +203,30 @@ const profiles = [
   'exponentiation',
   'bitwise',
 ];
+const consumerProfiles = new Map([
+  ['consumer-invoke', 'exponentiation'],
+  ['consumer-invoke-bitwise', 'bitwise'],
+]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
   selection !== undefined &&
-  selection !== 'consumer-invoke' &&
+  !consumerProfiles.has(selection) &&
   !profiles.includes(selection)
 ) {
   throw Error(`unknown PIGIRON_VM_PROFILE: ${selection}`);
 }
 const selectedProfiles =
-  selection === undefined ? [...profiles, 'consumer-invoke'] : [selection];
+  selection === undefined
+    ? [...profiles, ...consumerProfiles.keys()]
+    : [selection];
 const fixtures = new Map(
   selectedProfiles.map(profile => {
-    if (profile === 'consumer-invoke') {
-      const { backend, transfer, reply } = sqlite('consumerNativeExport');
+    const scriptProfile = consumerProfiles.get(profile);
+    if (scriptProfile) {
+      const { backend, transfer, reply } = sqlite(
+        'consumerNativeExport',
+        scriptProfile,
+      );
       return [
         profile,
         { backend, control: { reply }, nativeExport: transfer, retry: null },
@@ -371,7 +381,7 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
-    for (const phase of executionProfile === 'consumer-invoke'
+    for (const phase of consumerProfiles.has(executionProfile)
       ? ['transfer']
       : [
             'protected',
@@ -449,7 +459,11 @@ try {
         await exited;
       }
       if (phase === 'transfer') {
-        const { reply } = sqlite('consumerNativeImport', browserExport);
+        const { reply } = sqlite(
+          'consumerNativeImport',
+          consumerProfiles.get(executionProfile) ?? 'exponentiation',
+          browserExport,
+        );
         if (JSON.stringify(reply) !== JSON.stringify(fixture.control.reply)) {
           throw Error(
             `consumer IndexedDB-to-SQLite transfer did not preserve reply parity: ${JSON.stringify(reply)}`,

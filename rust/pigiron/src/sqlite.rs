@@ -18,9 +18,10 @@ pub use crate::store::{
 };
 
 use crate::store::{
-    add_frontier, bounded_artifact_len, incompatible_format, problem, selected_format,
-    validate_artifact_key, ConsumerEnrollment, Store, StoreGroup, ARRAY_METHODS_FORMAT,
-    ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
+    add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
+    selected_format, validate_artifact_key, ConsumerEnrollment, Store, StoreGroup,
+    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
     COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
     EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
     MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT,
@@ -365,7 +366,6 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | COALESCING_FORMAT
         | EXPONENTIATION_FORMAT
         | BITWISE_FORMAT
-        | CONSUMER_MESSAGE_DELIVERY_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -373,6 +373,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | STRING_ITERATORS_FORMAT
         | BINDING_PATTERNS_FORMAT => Ok(()),
         "" => Err(problem(StoreErrorKind::Corrupt, "empty format version")),
+        version if consumer_format(version).is_some() => Ok(()),
         _ => Err(problem(
             StoreErrorKind::UnsupportedFormat,
             format!("format {version:?}"),
@@ -461,7 +462,7 @@ impl SqliteStore {
             check_schema(transaction, "pigiron_meta", META)?;
             if store
                 .read_head(transaction)?
-                .is_some_and(|head| head.format_version == CONSUMER_MESSAGE_DELIVERY_FORMAT)
+                .is_some_and(|head| consumer_format(&head.format_version).is_some())
             {
                 transfer::check_history_schema(transaction)?;
             }
@@ -981,7 +982,7 @@ impl SqliteGroup<'_> {
             .as_ref()
             .map_or("0", |head| head.frontier.as_str());
         let frontier = add_frontier(initial, self.completed);
-        let transfer_enabled = next.format_version == CONSUMER_MESSAGE_DELIVERY_FORMAT;
+        let transfer_enabled = consumer_format(&next.format_version).is_some();
         if transfer_enabled {
             if self.expected.is_none() {
                 transfer::create_history(connection)?;
@@ -1142,7 +1143,7 @@ impl StoreGroup for SqliteGroup<'_> {
     fn bind_consumer_lineage(&mut self, enrollment: ConsumerEnrollment) -> Result<(), StoreError> {
         if self.connection.is_none()
             || self.delivery.is_some()
-            || self.format != CONSUMER_MESSAGE_DELIVERY_FORMAT
+            || consumer_format(self.format).is_none()
             || self.consumer_lineage.is_some()
         {
             return Err(incompatible_format());
@@ -1157,6 +1158,14 @@ impl StoreGroup for SqliteGroup<'_> {
             return Err(incompatible_format());
         }
         self.select_format(CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
+    fn enable_bitwise_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {

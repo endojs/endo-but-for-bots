@@ -7,8 +7,8 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-        BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT,
-        CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
+        BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
+        COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
         EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
         MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         PROMISE_METHODS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
@@ -22,10 +22,10 @@ use pigiron::{
         create_guest_symbols_compartment, create_iterator_compartment,
         create_map_iteration_compartment, create_object_methods_compartment,
         create_object_rest_spread_compartment, create_promise_methods_compartment,
-        create_spread_compartment, create_string_iterator_compartment, initialize_consumer,
-        open_consumer, recover_resolver, release_resolver, retain_resolver, run_delivery,
-        run_resolver_delivery, DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin,
-        PinEntropy, Scalar,
+        create_spread_compartment, create_string_iterator_compartment,
+        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
+        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
+        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -534,12 +534,32 @@ const CONSUMER_SETUP: &str = "
         (async function () { emit(new Uint8Array([await pending])); })();
     }
 ";
+const CONSUMER_BITWISE_SETUP: &str = "
+    var reply;
+    {
+        const pending = new Promise(function (resolve) { reply = resolve; });
+        (async function () { emit(new Uint8Array([(await pending) ^ 15])); })();
+    }
+";
 const CONSUMER_CLEAR: &str = "reply = undefined;";
 
-fn consumer_seed(store: &impl Store) {
+fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
+    let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::Bitwise => (
+            CONSUMER_BITWISE_SETUP,
+            BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_bitwise_compartment,
+        ),
+        ScriptProfile::Exponentiation => (
+            CONSUMER_SETUP,
+            CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_exponentiation_compartment,
+        ),
+        _ => unreachable!("unsupported consumer fixture profile"),
+    };
     let mut group = store.begin(None).unwrap();
-    initialize_consumer(&mut group, CONSUMER_LINEAGE).unwrap();
-    create_exponentiation_compartment(
+    initialize_consumer_for_profile(&mut group, CONSUMER_LINEAGE, profile).unwrap();
+    create(
         &mut group,
         COMPARTMENT,
         &[Endowment {
@@ -548,12 +568,11 @@ fn consumer_seed(store: &impl Store) {
         }],
     )
     .unwrap();
-    for source in [CONSUMER_SETUP, CONSUMER_CLEAR] {
-        let profile = ScriptProfile::Exponentiation;
+    for source in [source, CONSUMER_CLEAR] {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
-    execute(&mut group, CONSUMER_SETUP);
+    execute(&mut group, source);
     let receipt = retain_resolver(
         &mut group,
         CONSUMER_ORIGIN,
@@ -567,7 +586,7 @@ fn consumer_seed(store: &impl Store) {
     publish(
         group,
         "pending",
-        CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        format,
         &receipt.serial().get().to_be_bytes(),
     );
 }
@@ -593,22 +612,17 @@ fn consumer_reply(store: &impl Store) -> Value {
         panic!("consumer reply did not quiesce");
     };
     assert!(release_resolver(&mut group, CONSUMER_ORIGIN, &token).unwrap());
-    publish(
-        group,
-        "retired",
-        CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        &head.consumer,
-    );
+    publish(group, "retired", &head.format_version, &head.consumer);
     json!({"fuel": fuel_json(fuel), "state": inspect(store, &["retired"])})
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
-fn consumer_sqlite_export(command: &Value) -> Value {
+fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
     use pigiron::sqlite::SqliteStore;
     use std::path::Path;
 
     let path = Path::new(command["database"].as_str().unwrap());
-    consumer_seed(&SqliteStore::open(path).unwrap());
+    consumer_seed(&SqliteStore::open(path).unwrap(), profile);
     let transfer = SqliteStore::open(path)
         .unwrap()
         .export_transfer(CONSUMER_LINEAGE_HEX)
@@ -617,7 +631,7 @@ fn consumer_sqlite_export(command: &Value) -> Value {
 
     // Keep the transfer source frozen. The control has simulated dispatch.
     let control = path.with_file_name("control.db");
-    consumer_seed(&SqliteStore::open(&control).unwrap());
+    consumer_seed(&SqliteStore::open(&control).unwrap(), profile);
     let reply = consumer_reply(&SqliteStore::open(&control).unwrap());
     json!({ "backend": "sqlite", "transfer": transfer, "reply": reply })
 }
@@ -665,6 +679,11 @@ fn main() {
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
+    let consumer_profile = if fixture.profile == ScriptProfile::Bitwise {
+        ScriptProfile::Bitwise
+    } else {
+        ScriptProfile::Exponentiation
+    };
     let result = match command["command"].as_str() {
         Some("validateConsumerTransfer") => {
             let enrollment = command["enrollment"].as_str().unwrap_or("");
@@ -673,12 +692,12 @@ fn main() {
         }
         Some("consumerSeed") => {
             let store = BrowserStore::default();
-            consumer_seed(&store);
+            consumer_seed(&store, consumer_profile);
             inspect(&store, &[])
         }
         Some("consumerReply") => consumer_reply(&BrowserStore::default()),
         #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
-        Some("consumerNativeExport") => consumer_sqlite_export(&command),
+        Some("consumerNativeExport") => consumer_sqlite_export(&command, consumer_profile),
         #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
         Some("consumerNativeImport") => consumer_sqlite_import(&command),
         #[cfg(not(all(feature = "native-sqlite", not(target_arch = "wasm32"))))]

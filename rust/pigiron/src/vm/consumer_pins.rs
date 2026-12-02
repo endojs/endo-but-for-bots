@@ -15,7 +15,7 @@ use crate::{
     },
     store::{
         problem, Change, ConsumerEnrollment, Head, PointKey, Space, Store, StoreError,
-        StoreErrorKind, StoreGroup, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        StoreErrorKind, StoreGroup,
     },
 };
 
@@ -129,7 +129,7 @@ fn root(key: &[u8]) -> PointKey {
 }
 
 fn require_format(format: &str) -> Result<(), StoreError> {
-    if format == CONSUMER_MESSAGE_DELIVERY_FORMAT {
+    if crate::store::consumer_format(format).is_some() {
         Ok(())
     } else {
         Err(problem(
@@ -187,10 +187,29 @@ pub fn initialize_consumer(
     group: &mut impl StoreGroup,
     enrollment: Lineage,
 ) -> Result<(), StoreError> {
+    initialize_consumer_for_profile(
+        group,
+        enrollment,
+        crate::program_wire::ScriptProfile::Exponentiation,
+    )
+}
+
+/// Initialize retained consumer invocation for a registered base Script profile.
+pub fn initialize_consumer_for_profile(
+    group: &mut impl StoreGroup,
+    enrollment: Lineage,
+    profile: crate::program_wire::ScriptProfile,
+) -> Result<(), StoreError> {
+    use crate::program_wire::ScriptProfile;
+
     if !group.supports_consumer_message_delivery() {
         return Err(crate::store::incompatible_format());
     }
-    group.enable_consumer_message_delivery_format()?;
+    match profile {
+        ScriptProfile::Exponentiation => group.enable_consumer_message_delivery_format()?,
+        ScriptProfile::Bitwise => group.enable_bitwise_consumer_message_delivery_format()?,
+        _ => return Err(crate::store::incompatible_format()),
+    }
     let result = (|| {
         Heap::for_initialization(group).initialize_promise_queue()?;
         group.stage_group(&[
@@ -218,7 +237,9 @@ fn open_enrolled<'a, S: Store>(
 ) -> Result<(S::Group<'a>, u128), StoreError> {
     require_format(&head.format_version)?;
     let mut group = store.begin(Some(&head.revision))?;
-    require_format(group.checkpoint_format())?;
+    if group.checkpoint_format() != head.format_version {
+        return Err(crate::store::incompatible_format());
+    }
     let actual = read_lineage(&mut group)?;
     let issued = read_issued(&mut group)?;
     if actual != enrollment {
@@ -491,7 +512,7 @@ mod tests {
     fn next(revision: &str, consumer: Vec<u8>) -> NextHead {
         NextHead {
             revision: revision.to_owned(),
-            format_version: CONSUMER_MESSAGE_DELIVERY_FORMAT.to_owned(),
+            format_version: crate::store::CONSUMER_MESSAGE_DELIVERY_FORMAT.to_owned(),
             consumer,
         }
     }

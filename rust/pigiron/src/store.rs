@@ -151,6 +151,34 @@ pub const EXPONENTIATION_FORMAT: &str = "21";
 pub const BITWISE_FORMAT: &str = "22";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
+/// Number bitwise operators with retained consumer invocation.
+pub const BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "22+consumer-invoke-1";
+
+pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
+pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-22+consumer-invoke-1";
+
+pub(crate) struct ConsumerFormat {
+    format: &'static str,
+    pub(crate) base: &'static str,
+    pub(crate) schedule: &'static str,
+}
+
+pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
+    Some(match format {
+        CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: EXPONENTIATION_FORMAT,
+            schedule: CONSUMER_INVOKE_SCHEDULE,
+        },
+        BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: BITWISE_FORMAT,
+            schedule: BITWISE_CONSUMER_INVOKE_SCHEDULE,
+        },
+        _ => return None,
+    })
+}
 
 pub(crate) fn validate_artifact_key(key: &PointKey) -> Result<(), StoreError> {
     if key.space == Space::Code && key.key.len() == 32 {
@@ -186,7 +214,6 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(COALESCING_FORMAT) => COALESCING_FORMAT,
         Some(BITWISE_FORMAT) => BITWISE_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
-        Some(CONSUMER_MESSAGE_DELIVERY_FORMAT) => CONSUMER_MESSAGE_DELIVERY_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
         Some(OBJECT_REST_SPREAD_FORMAT) => OBJECT_REST_SPREAD_FORMAT,
@@ -201,7 +228,8 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(EXCEPTION_FORMAT) => EXCEPTION_FORMAT,
         Some(ASYNC_FORMAT) => ASYNC_FORMAT,
         Some(PROMISE_FORMAT) => PROMISE_FORMAT,
-        _ => FORMAT,
+        Some(format) => consumer_format(format).map_or(FORMAT, |tuple| tuple.format),
+        None => FORMAT,
     }
 }
 
@@ -418,6 +446,11 @@ pub trait StoreGroup {
 
     /// Select retained consumer invocation on a fresh administrative group.
     fn enable_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select Number bitwise operators and retained consumer invocation on a fresh group.
+    fn enable_bitwise_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

@@ -11,16 +11,11 @@ use serde_json::{json, Value};
 use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Change, Head, NextHead, OutboundRecord, Output, PointKey, Publication, Space,
-    StoreError, StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
-    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, COALESCING_FORMAT,
-    CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT,
-    FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    StoreError, StoreErrorKind, StoreGroup,
 };
 use crate::{
     heap::{method_transfer::MethodEntries, validate_string_iterator_transfer_point},
-    program_wire::{load_artifact, ScriptProfile},
+    program_wire::{load_artifact, profile_for_format, ScriptProfile},
     vm::check_live_pin,
 };
 
@@ -150,7 +145,7 @@ fn check_artifacts(
 
 // Transfer is already a coherent in-memory view. Reuse the runtime's bounded
 // heap readers without copying the entire view into a writable store.
-struct TransferView<'a>(&'a BTreeMap<PointKey, Vec<u8>>);
+struct TransferView<'a>(&'a BTreeMap<PointKey, Vec<u8>>, &'a str);
 
 fn read_only() -> StoreError {
     problem(
@@ -161,7 +156,7 @@ fn read_only() -> StoreError {
 
 impl StoreGroup for TransferView<'_> {
     fn checkpoint_format(&self) -> &str {
-        CONSUMER_MESSAGE_DELIVERY_FORMAT
+        self.1
     }
 
     fn stage_group(&mut self, _: &[Change]) -> Result<(), StoreError> {
@@ -243,7 +238,7 @@ impl LogicalCheckpoint {
                 "transfer lineage is not authorized",
             ));
         }
-        let enabled = self.head.format_version == CONSUMER_MESSAGE_DELIVERY_FORMAT;
+        let enabled = super::consumer_format(&self.head.format_version).is_some();
         let metadata = |name: &[u8]| {
             self.points
                 .get(&PointKey {
@@ -270,7 +265,7 @@ impl LogicalCheckpoint {
             0
         };
 
-        let mut view = TransferView(&self.points);
+        let mut view = TransferView(&self.points, &self.head.format_version);
         for (point, value) in &self.points {
             if !point.key.starts_with(b"consumer-invoke-1/") {
                 continue;
@@ -302,36 +297,14 @@ impl LogicalCheckpoint {
             ));
         }
         let head = parse_head(&image["head"])?;
-        let profile = match head.format_version.as_str() {
-            ASYNC_FORMAT => ScriptProfile::Async,
-            EXCEPTION_FORMAT => ScriptProfile::Exception,
-            BINDINGS_FORMAT => ScriptProfile::Bindings,
-            ITERATORS_FORMAT => ScriptProfile::Iterators,
-            MAP_ITERATION_FORMAT => ScriptProfile::MapIteration,
-            BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
-            SPREAD_FORMAT => ScriptProfile::IterableSpread,
-            ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
-            GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
-            COALESCING_FORMAT => ScriptProfile::Coalescing,
-            EXPONENTIATION_FORMAT | CONSUMER_MESSAGE_DELIVERY_FORMAT => {
-                ScriptProfile::Exponentiation
-            }
-            BITWISE_FORMAT => ScriptProfile::Bitwise,
-            EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
-            OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
-            OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
-            REFLECTION_KEYS_FORMAT => ScriptProfile::ReflectionKeys,
-            FOR_IN_FORMAT => ScriptProfile::ForIn,
-            PROMISE_METHODS_FORMAT => ScriptProfile::PromiseMethods,
-            STRING_ITERATORS_FORMAT => ScriptProfile::StringIterators,
-            BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
-            _ => {
-                return Err(problem(
+        let profile = profile_for_format(&head.format_version)
+            .filter(|profile| !matches!(profile, ScriptProfile::Core | ScriptProfile::Promise))
+            .ok_or_else(|| {
+                problem(
                     StoreErrorKind::UnsupportedFormat,
                     "fixture requires an async execution format",
-                ))
-            }
-        };
+                )
+            })?;
         let mut history = BTreeMap::new();
         for entry in list(&image["history"])? {
             let head = parse_head(&entry["head"])?;
@@ -462,6 +435,13 @@ impl LogicalCheckpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{
+        ARRAY_METHODS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
+        COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT,
+        EXPONENTIATION_FORMAT, FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, OBJECT_METHODS_FORMAT,
+        OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+        STRING_ITERATORS_FORMAT,
+    };
 
     fn image(format: &str, points: Value) -> Value {
         let head = json!({

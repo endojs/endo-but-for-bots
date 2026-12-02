@@ -61,7 +61,9 @@ const revision = value => typeof value === 'string' && value.length > 0;
 const frontier = value =>
   typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value);
 
-const consumerFormat = '21+consumer-invoke-1';
+/** @param {string} value */
+const isConsumerFormat = value =>
+  value === '21+consumer-invoke-1' || value === '22+consumer-invoke-1';
 const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
 
 /** @param {string} value */
@@ -92,7 +94,7 @@ const supported = value =>
   value === '20' ||
   value === '21' ||
   value === '22' ||
-  value === consumerFormat;
+  isConsumerFormat(value);
 
 /** @param {unknown} value @returns {value is Head} */
 const isHead = value =>
@@ -261,7 +263,7 @@ export async function openIndexedStore({
       else if (!supported(head.formatVersion))
         fail({ status: 'unsupported-format' });
       else if (
-        head.formatVersion === consumerFormat &&
+        isConsumerFormat(head.formatVersion) &&
         !canonicalConsumerLineage(vat)
       )
         fail({ status: 'corrupt' });
@@ -275,7 +277,7 @@ export async function openIndexedStore({
     if (
       !isHead(next) ||
       !supported(next.formatVersion) ||
-      (next.formatVersion === consumerFormat &&
+      (isConsumerFormat(next.formatVersion) &&
         !canonicalConsumerLineage(vat)) ||
       pending.has(next.revision) ||
       (expected !== null && !revision(expected)) ||
@@ -609,7 +611,7 @@ export async function openIndexedStore({
 
   /** @param {Transfer} image */
   const validateConsumer = async image => {
-    if (image.head.formatVersion !== consumerFormat) return true;
+    if (!isConsumerFormat(image.head.formatVersion)) return true;
     if (!consumerTransferValidator) return false;
     const { runVm } = await import('./vm-worker.mjs');
     const validatorStore = {
@@ -749,7 +751,7 @@ export async function openIndexedStore({
       if (lineage !== vat || !isHead(head) || !supported(head.formatVersion)) {
         return { status: 'failed' };
       }
-      const isConsumer = head.formatVersion === consumerFormat;
+      const isConsumer = isConsumerFormat(head.formatVersion);
       if (
         isConsumer &&
         (!canonicalConsumerLineage(lineage) || !consumerTransferValidator)

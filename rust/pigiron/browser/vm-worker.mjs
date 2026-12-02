@@ -36,7 +36,7 @@ const reconstruct = request => {
  *
  * @param {WebAssembly.Module} module
  * @param {Pick<Awaited<ReturnType<typeof openIndexedStore>>, 'request'>} store
- * @param {{command: string, shortBudget?: number, revisions?: string[], transfer?: unknown, enrollment?: string}} command
+ * @param {{command: string, profile?: string, shortBudget?: number, revisions?: string[], transfer?: unknown, enrollment?: string}} command
  * @param {{beforeReply?: (request: StoreRequest, response: Outcome) => Promise<void>,
  *          observe?: (event: {direction: string, bytes: number, op?: string}) => void}} [hooks]
  */
