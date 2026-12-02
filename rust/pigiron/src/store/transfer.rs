@@ -9,9 +9,10 @@ use super::browser::{bytes, corrupt, key, parse_head, string};
 use super::{
     problem, Head, OutboundRecord, PointKey, Space, StoreError, StoreErrorKind,
     ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT,
-    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FOR_IN_FORMAT,
+    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT, SPREAD_FORMAT,
+    STRING_ITERATORS_FORMAT,
 };
 use crate::{
     heap::{method_transfer::MethodEntries, validate_string_iterator_transfer_point},
@@ -162,6 +163,7 @@ impl LogicalCheckpoint {
             BOUND_FUNCTIONS_FORMAT => ScriptProfile::BoundFunctions,
             SPREAD_FORMAT => ScriptProfile::IterableSpread,
             ARRAY_METHODS_FORMAT => ScriptProfile::ArrayMethods,
+            GUEST_SYMBOLS_FORMAT => ScriptProfile::GuestSymbols,
             EXACT_MATH_FORMAT => ScriptProfile::ExactMath,
             OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
             OBJECT_REST_SPREAD_FORMAT => ScriptProfile::ObjectRestSpread,
@@ -235,6 +237,7 @@ impl LogicalCheckpoint {
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
         check_artifacts(&points, profile)?.validate(&points, profile)?;
         crate::heap::for_in::validate_transfer(&points, profile)?;
+        crate::heap::symbol::validate_transfer(&points, profile)?;
         crate::heap::bound_function::validate_transfer(&points, profile)?;
         let mut batches = BTreeMap::new();
         for entry in list(&image["batches"])? {
@@ -345,6 +348,7 @@ mod tests {
                 (OBJECT_METHODS_FORMAT, ScriptProfile::ObjectMethods),
                 (EXACT_MATH_FORMAT, ScriptProfile::ExactMath),
                 (ARRAY_METHODS_FORMAT, ScriptProfile::ArrayMethods),
+                (GUEST_SYMBOLS_FORMAT, ScriptProfile::GuestSymbols),
             ] {
                 let available = profile as u8 >= introduced as u8;
                 let checkpoint = image(format, points.clone());

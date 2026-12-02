@@ -188,7 +188,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         keys.sort_by_key(|key| match key {
             OwnKey::String(key) => array_index(key).map_or((1, 0), |index| (0, index)),
-            OwnKey::Symbol(_) => (2, 0),
+            OwnKey::Symbol(_) | OwnKey::DynamicSymbol(_) => (2, 0),
         });
         Ok(keys)
     }
@@ -199,16 +199,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(Stop::TYPE_ERROR);
         }
-        let keys = self.binding_key_snapshot(value, enumerable_only)?;
+        let boxed = self.box_symbol_primitive(value)?;
+        let keys = self.binding_key_snapshot(boxed.as_ref().unwrap_or(value), enumerable_only)?;
         let length = keys.len();
         self.charge(1)?;
         let result = self.heap.allocate_array(length as u32)?;
         for (index, key) in keys.into_iter().enumerate() {
             self.charge(1)?;
-            let key = match key {
-                PropertyKey::String(units) => Value::String(units),
-                PropertyKey::Symbol(symbol) => Value::Symbol(symbol),
-            };
+            self.validate_dynamic_key(&key)?;
+            let key = key.into_value();
             if let Value::String(units) = &key {
                 self.charge_units(units.len())?;
             }
@@ -272,8 +271,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 names.push(key);
                             }
                         }
-                        OwnKey::Symbol(symbol) if !enumerable_only => symbols.push(symbol),
-                        OwnKey::Symbol(_) => {}
+                        OwnKey::Symbol(symbol) if !enumerable_only => {
+                            symbols.push(PropertyKey::Symbol(symbol))
+                        }
+                        OwnKey::DynamicSymbol(symbol) if !enumerable_only => {
+                            symbols.push(PropertyKey::DynamicSymbol(symbol))
+                        }
+                        OwnKey::Symbol(_) | OwnKey::DynamicSymbol(_) => {}
                     }
                 }
             }
@@ -286,7 +290,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                         }
                         match key {
                             manifest::Key::String(key) => names.push(key_units(key)),
-                            manifest::Key::Symbol(key) if !enumerable_only => symbols.push(key),
+                            manifest::Key::Symbol(key) if !enumerable_only => {
+                                symbols.push(PropertyKey::Symbol(key))
+                            }
                             manifest::Key::Symbol(_) => {}
                         }
                     }
@@ -303,7 +309,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .into_iter()
             .map(|(_, key)| PropertyKey::String(key))
             .chain(names.into_iter().map(PropertyKey::String))
-            .chain(symbols.into_iter().map(PropertyKey::Symbol))
+            .chain(symbols)
             .collect())
     }
 
@@ -332,6 +338,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         match key {
             OwnKey::String(key) => self.heap.own_property(object, key)?,
             OwnKey::Symbol(key) => self.heap.own_symbol_property(object, *key)?,
+            OwnKey::DynamicSymbol(key) => {
+                self.validate_dynamic_symbol(*key)?;
+                self.heap.own_symbol_property(object, *key)?
+            }
         }
         .ok_or_else(|| invalid_code("missing indexed own property"))
     }
@@ -361,6 +371,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                     let value = property.into_data().expect("data property");
                     self.heap
                         .define_data_property(object, &key, &value, false, enumerable, false)?
+                }
+                (OwnKey::DynamicSymbol(key), OwnProperty::Accessor { get, set, .. }) => {
+                    self.heap
+                        .define_symbol_accessor(object, key, get, set, enumerable, false)?
+                }
+                (OwnKey::DynamicSymbol(key), property) => {
+                    let value = property.into_data().expect("data property");
+                    self.heap.define_symbol_data_property(
+                        object, key, &value, false, enumerable, false,
+                    )?
                 }
                 (OwnKey::Symbol(key), property) => {
                     let value = property.into_data().expect("data property");

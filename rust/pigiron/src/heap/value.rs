@@ -29,6 +29,27 @@ impl ObjectId {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct DynamicSymbolId(core::num::NonZeroU64);
+
+impl DynamicSymbolId {
+    pub fn new(id: u64) -> Option<Self> {
+        core::num::NonZeroU64::new(id).map(Self)
+    }
+
+    pub fn get(self) -> u64 {
+        self.0.get()
+    }
+
+    pub fn to_bytes(self) -> [u8; 8] {
+        self.get().to_be_bytes()
+    }
+
+    pub(crate) fn read(bytes: &[u8]) -> Result<Self, StoreError> {
+        Self::new(super::u64_record(bytes)?).ok_or_else(|| corrupt("zero dynamic Symbol ID"))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ErrorKind {
     TypeError,
@@ -184,6 +205,7 @@ pub enum Value {
     Object(ObjectId),
     Native(Native),
     Symbol(SymbolId),
+    DynamicSymbol(DynamicSymbolId),
 }
 
 impl From<&str> for Value {
@@ -208,6 +230,7 @@ pub(super) fn is_manifest_native_reference(record: &[u8]) -> bool {
     matches!(record, [7, INTRINSIC_SELECTOR, ..])
 }
 const SYMBOL_TAG: u8 = 11;
+pub(super) const DYNAMIC_SYMBOL_TAG: u8 = 12;
 
 fn manifest_name(bytes: &[u8]) -> Result<&str, StoreError> {
     if bytes.is_empty() || bytes.len() > MAX_MANIFEST_NAME_BYTES {
@@ -270,6 +293,10 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
                     return encode_intrinsic_reference(id);
                 }
             }
+        }
+        Value::DynamicSymbol(id) => {
+            record.push(DYNAMIC_SYMBOL_TAG);
+            record.extend(id.to_bytes());
         }
         Value::Symbol(id) => {
             record.push(SYMBOL_TAG);
@@ -349,6 +376,9 @@ pub(crate) fn decode_value_for_profile(
             ),
             _ => return Err(corrupt("invalid native selector")),
         })),
+        [DYNAMIC_SYMBOL_TAG, id @ ..] if profile.has_guest_symbols() => {
+            Ok(Value::DynamicSymbol(DynamicSymbolId::read(id)?))
+        }
         [SYMBOL_TAG, name @ ..] => manifest
             .symbol(manifest_name(name)?)
             .map(Value::Symbol)

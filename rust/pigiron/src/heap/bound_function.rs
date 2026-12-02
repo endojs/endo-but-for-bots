@@ -237,6 +237,7 @@ pub(crate) fn validate_transfer(
             .ok_or_else(|| corrupt("missing or oversized bound function point in transfer"))
     };
     let validate_value = |value: &Value| -> Result<Option<Object>, StoreError> {
+        super::symbol::validate_value_reference(points, value)?;
         match *value {
             Value::Object(id) => {
                 let record = metadata(id)

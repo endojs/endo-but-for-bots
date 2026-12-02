@@ -22,7 +22,10 @@ pub(crate) fn check_expression_operand(
 ) -> Result<(), StoreError> {
     use crate::compiler::ExpressionOperandKind::*;
     let allowed = match kind {
-        PropertyKey => matches!(value, Value::String(_) | Value::Symbol(_)),
+        PropertyKey => matches!(
+            value,
+            Value::String(_) | Value::Symbol(_) | Value::DynamicSymbol(_)
+        ),
         RawSuperBase => matches!(value, Value::Object(_) | Value::Native(_) | Value::Null),
         CanonicalSuperBase => matches!(value, Value::Object(_) | Value::Native(_)),
         ForInYield => matches!(value, Value::String(_)),

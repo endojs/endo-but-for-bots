@@ -127,9 +127,17 @@ impl<G: StoreGroup> Vm<'_, G> {
                 PropertyKey::String(name) => self
                     .heap
                     .define_data_property(*id, name, value, true, true, true)?,
-                PropertyKey::Symbol(symbol) => self
-                    .heap
-                    .define_symbol_data_property(*id, *symbol, value, true, true, true)?,
+                _ => {
+                    self.validate_dynamic_key(key)?;
+                    self.heap.define_symbol_data_property(
+                        *id,
+                        key.symbol_key().unwrap(),
+                        value,
+                        true,
+                        true,
+                        true,
+                    )?
+                }
             };
             if !accepted {
                 return Err(invalid_code(

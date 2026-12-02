@@ -812,6 +812,7 @@ pub(super) fn validate_transfer_object(
 ) -> Result<(), StoreError> {
     use super::{compartment_key, object_key, promise::endowment_home_key, ObjectId};
 
+    super::symbol::validate_value_reference(points, object)?;
     let metadata = |id| points.get(&object_key(id, 1)).map(Vec::as_slice);
     match *object {
         Value::Object(id) => {

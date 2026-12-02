@@ -12,9 +12,9 @@ use super::{
     NextHead, OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BOUND_FUNCTIONS_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, FORMAT,
-    FOR_IN_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
-    SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    FOR_IN_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    REFLECTION_KEYS_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
 };
 
 const FRAME_LIMIT: u64 = 64 * 1024 * 1024;
@@ -104,6 +104,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | OBJECT_METHODS_FORMAT
             | EXACT_MATH_FORMAT
             | ARRAY_METHODS_FORMAT
+            | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
             | PROMISE_METHODS_FORMAT
@@ -420,6 +421,10 @@ impl StoreGroup for BrowserGroup<'_> {
 
     fn enable_spread_format(&mut self) -> Result<(), StoreError> {
         self.select_format(SPREAD_FORMAT)
+    }
+
+    fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(GUEST_SYMBOLS_FORMAT)
     }
 
     fn enable_array_methods_format(&mut self) -> Result<(), StoreError> {

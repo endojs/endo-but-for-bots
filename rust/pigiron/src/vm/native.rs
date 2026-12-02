@@ -88,6 +88,7 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         ObjectKind::Array
         | ObjectKind::Map
         | ObjectKind::String
+        | ObjectKind::SymbolWrapper
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
         | ObjectKind::Promise => 2,
@@ -588,6 +589,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             Native::ObjectValueOf => match receiver {
                 Value::Object(_) | Value::Native(_) => Ok(receiver.clone()),
                 Value::String(units) if self.profile.has_bindings() => self.box_string(units),
+                Value::Symbol(_) | Value::DynamicSymbol(_) if self.profile.has_guest_symbols() => {
+                    self.box_symbol(receiver)
+                }
                 Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
                 _ => Err(Stop::UNSUPPORTED),
             },
@@ -609,6 +613,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let key = argument(args, 0);
                 if let Value::String(units) = key {
                     self.charge_units(units.len())?;
+                }
+                if let Value::DynamicSymbol(symbol) = key {
+                    self.validate_dynamic_symbol(*symbol)?;
                 }
                 match native {
                     Native::MapGet => Ok(self.heap.map_get(*id, key)?),
@@ -670,6 +677,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn object_to_string(&mut self, receiver: &Value) -> VmResult<Value> {
+        if self.profile.has_guest_symbols()
+            && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
+        {
+            let boxed = self.box_symbol(receiver)?;
+            return self.object_to_string(&boxed);
+        }
         if self.profile.has_bindings() && matches!(receiver, Value::Object(_) | Value::Native(_)) {
             let key = self.well_known_key("toStringTag")?;
             if let Value::String(tag) = self.get_binding_property(receiver, &key, false)? {
@@ -690,7 +703,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Bool(_) => "[object Boolean]",
             Value::Number(_) => "[object Number]",
             Value::String(_) => "[object String]",
-            Value::Symbol(_) => "[object Symbol]",
+            Value::Symbol(_) | Value::DynamicSymbol(_) => "[object Symbol]",
             value
                 if self.profile.has_bindings()
                     && *value == self.realm_intrinsic("String.prototype") =>
@@ -706,6 +719,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
             Value::Object(id) => match self.heap.kind(*id)? {
                 ObjectKind::Ordinary
+                | ObjectKind::SymbolWrapper
                 | ObjectKind::ArrayIterator
                 | ObjectKind::MapIterator
                 | ObjectKind::StringIterator => "[object Object]",
@@ -869,6 +883,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                             let value = self.get_property(&entry, &key_units("1"))?;
                             if let Value::String(units) = &key {
                                 self.charge_units(units.len())?;
+                            }
+                            if let Value::DynamicSymbol(symbol) = key {
+                                self.validate_dynamic_symbol(symbol)?;
                             }
                             self.heap.map_set(map, &key, &value)?;
                         }

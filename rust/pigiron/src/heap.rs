@@ -22,6 +22,7 @@ mod property_index;
 pub(crate) mod spread;
 mod string_iterator;
 mod string_object;
+pub(crate) mod symbol;
 #[cfg(test)]
 mod test_trace;
 mod value;
@@ -30,7 +31,7 @@ pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITE
 pub use bytes::Uint8View;
 pub(crate) use compartment::{compartment_key, GuestCompartment};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
-pub(crate) use property::OwnProperty;
+pub(crate) use property::{OwnProperty, SymbolKey};
 pub(crate) use property_index::OwnKey;
 #[cfg(feature = "browser-cli")]
 pub(crate) use string_iterator::validate_transfer_point as validate_string_iterator_transfer_point;
@@ -38,13 +39,14 @@ pub(crate) use string_object::{
     string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
 };
 pub(crate) use value::decode_value_for_profile;
-pub use value::{decode_value, encode_value, ErrorKind, Native, ObjectId, Value};
+pub use value::{decode_value, encode_value, DynamicSymbolId, ErrorKind, Native, ObjectId, Value};
 
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObjectKind {
     Ordinary,
+    SymbolWrapper,
     Map,
     Array,
     Function,
@@ -63,6 +65,7 @@ pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
 #[derive(Clone, Copy)]
 enum Object {
     Ordinary,
+    SymbolWrapper,
     Map { size: u64, next_ordinal: u64 },
     IndexedMap(indexed_map::MapMetadata),
     Array(u32),
@@ -85,6 +88,7 @@ impl Object {
     fn kind(self) -> ObjectKind {
         match self {
             Self::Ordinary => ObjectKind::Ordinary,
+            Self::SymbolWrapper => ObjectKind::SymbolWrapper,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
             Self::Array(_) => ObjectKind::Array,
             Self::Function
@@ -106,6 +110,7 @@ impl Object {
     fn encode(self) -> Vec<u8> {
         match self {
             Self::Ordinary => vec![1],
+            Self::SymbolWrapper => vec![symbol::WRAPPER_TAG],
             Self::Map { size, next_ordinal } => {
                 let mut record = vec![2];
                 record.extend(size.to_be_bytes());
@@ -140,6 +145,7 @@ impl Object {
     fn decode(record: &[u8], indexed_maps: bool) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [symbol::WRAPPER_TAG] => Ok(Self::SymbolWrapper),
             [2, rest @ ..] if indexed_maps => {
                 indexed_map::MapMetadata::decode(rest).map(Self::IndexedMap)
             }
@@ -201,6 +207,9 @@ fn transfer_object(
     }
     if matches!(object, Object::MethodFunction) && !profile.has_object_methods() {
         return Err(corrupt("method function requires checkpoint format 16"));
+    }
+    if matches!(object, Object::SymbolWrapper) && !profile.has_guest_symbols() {
+        return Err(corrupt("Symbol wrapper requires checkpoint format 19"));
     }
     Ok(object)
 }
@@ -278,6 +287,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     pub fn allocate(&mut self, kind: ObjectKind) -> Result<ObjectId, StoreError> {
         let object = match kind {
             ObjectKind::Ordinary => Object::Ordinary,
+            ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
             ObjectKind::Map if self.is_indexed_map_format() => {
                 Object::IndexedMap(indexed_map::MapMetadata::default())
             }
@@ -512,6 +522,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         }
         if matches!(object, Object::MethodFunction) && !self.script_profile().has_object_methods() {
             return Err(corrupt("method function requires checkpoint format 16"));
+        }
+        if matches!(object, Object::SymbolWrapper) && !self.script_profile().has_guest_symbols() {
+            return Err(corrupt("Symbol wrapper requires checkpoint format 19"));
         }
         Ok(object)
     }

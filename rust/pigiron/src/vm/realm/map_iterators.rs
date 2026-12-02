@@ -91,6 +91,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         let key_record = self.heap.map_order_key(position)?;
         self.charge_units(key_record.string_units())?;
         let key = key_record.decode()?;
+        if let Value::DynamicSymbol(symbol) = key {
+            self.validate_dynamic_symbol(symbol)?;
+        }
         let value = if include_value {
             let record = self.heap.map_order_value(position, &key_record)?;
             self.charge_units(record.string_units())?;

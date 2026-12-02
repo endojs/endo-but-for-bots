@@ -102,6 +102,20 @@ impl<G: StoreGroup> Vm<'_, G> {
                 &self.well_known_key("toStringTag")?,
                 input,
             ),
+            "Symbol" if self.profile.has_guest_symbols() => self.symbol_create(input, false),
+            "Symbol.for" if self.profile.has_guest_symbols() => self.symbol_create(input, true),
+            "Symbol.keyFor" if self.profile.has_guest_symbols() => self.symbol_key_for(input),
+            "Symbol.prototype.get description" if self.profile.has_guest_symbols() => {
+                self.symbol_description(receiver)
+            }
+            "Symbol.prototype.valueOf" | "Symbol.prototype[@@toPrimitive]"
+                if self.profile.has_guest_symbols() =>
+            {
+                self.symbol_value_of(receiver)
+            }
+            "Symbol.prototype.toString" if self.profile.has_guest_symbols() => {
+                self.symbol_descriptive_string(receiver)
+            }
             "String" => self.string_call(args),
             "String.prototype[@@iterator]" => self.create_string_iterator(receiver),
             "StringIteratorPrototype.next" => self.string_iterator_next(receiver),
@@ -143,6 +157,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::String(result))
             }
             "Object.getPrototypeOf" => {
+                if self.profile.has_guest_symbols()
+                    && matches!(input, Value::Symbol(_) | Value::DynamicSymbol(_))
+                {
+                    let object = self.box_symbol(input)?;
+                    return self.next_prototype(&object, &mut Vec::new(), true);
+                }
                 if matches!(input, Value::String(_)) {
                     return Ok(self.realm_intrinsic("String.prototype"));
                 }
@@ -194,6 +214,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(input, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
+                let boxed = self.box_symbol_primitive(input)?;
+                let input = boxed.as_ref().unwrap_or(input);
                 let key = self.binding_property_key(argument(args, 1))?;
                 match self.binding_own_property(input, &key)? {
                     Some(property) => self.descriptor_object(property),
@@ -230,7 +252,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                let property = self.binding_own_property(receiver, &key)?;
+                let boxed = self.box_symbol_primitive(receiver)?;
+                let property =
+                    self.binding_own_property(boxed.as_ref().unwrap_or(receiver), &key)?;
                 Ok(Value::Bool(
                     if id.name() == "Object.prototype.hasOwnProperty" {
                         property.is_some()
@@ -246,7 +270,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                Ok(Value::Bool(self.prototype_chain_contains(input, receiver)?))
+                let boxed = self.box_symbol_primitive(receiver)?;
+                Ok(Value::Bool(self.prototype_chain_contains(
+                    input,
+                    boxed.as_ref().unwrap_or(receiver),
+                )?))
             }
             "Object.prototype.toLocaleString" => {
                 let method = self.get_property(receiver, &key_units("toString"))?;
@@ -316,6 +344,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Object" => match argument(args, 0) {
                 value if is_object(value) => Ok(value.clone()),
                 Value::String(units) => self.box_string(units),
+                value @ (Value::Symbol(_) | Value::DynamicSymbol(_))
+                    if self.profile.has_guest_symbols() =>
+                {
+                    self.box_symbol(value)
+                }
                 Value::Null | Value::Undefined => {
                     self.charge(1)?;
                     Ok(Value::Object(self.heap.allocate(ObjectKind::Ordinary)?))
@@ -356,6 +389,8 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn array_map(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+        let boxed = self.box_symbol_primitive(receiver)?;
+        let receiver = boxed.as_ref().unwrap_or(receiver);
         let length = self.array_like_length(receiver)?;
         let mapper = argument(args, 0);
         if !self.is_callable(mapper)? {
@@ -381,6 +416,8 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn array_join(&mut self, receiver: &Value, separator: &Value) -> VmResult<Value> {
+        let boxed = self.box_symbol_primitive(receiver)?;
+        let receiver = boxed.as_ref().unwrap_or(receiver);
         let length = self.array_like_length(receiver)?;
         let separator = if matches!(separator, Value::Undefined) {
             vec![u16::from(b',')]
@@ -556,7 +593,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             if had_data
                 && !old_configurable
                 && !old_writable
-                && (writable || !same_value(&value, &old_value))
+                && (writable || !self.descriptor_same_value(&value, &old_value)?)
             {
                 return Err(Stop::TYPE_ERROR);
             }
@@ -564,7 +601,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
 
         if let Value::Object(object) = input {
-            if self.binding_own_property(input, key)?.is_none()
+            if self.binding_own_property_validated(input, key)?.is_none()
                 && !self.heap.is_extensible(*object)?
             {
                 return Err(Stop::TYPE_ERROR);
@@ -582,16 +619,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .heap
                     .define_accessor(*object, key, get, set, enumerable, configurable)?,
                 (
-                    PropertyKey::Symbol(key),
+                    key,
                     OwnProperty::Accessor {
                         get,
                         set,
                         enumerable,
                         configurable,
                     },
-                ) => self.heap.define_symbol_accessor(
+                ) if key.symbol_key().is_some() => self.heap.define_symbol_accessor(
                     *object,
-                    *key,
+                    key.symbol_key().unwrap(),
                     get,
                     set,
                     enumerable,
@@ -614,16 +651,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                     configurable,
                 )?,
                 (
-                    PropertyKey::Symbol(key),
+                    key,
                     OwnProperty::DataDescriptor {
                         value,
                         writable,
                         enumerable,
                         configurable,
                     },
-                ) => self.heap.define_symbol_data_property(
+                ) if key.symbol_key().is_some() => self.heap.define_symbol_data_property(
                     *object,
-                    *key,
+                    key.symbol_key().unwrap(),
                     &value,
                     writable,
                     enumerable,
@@ -637,18 +674,21 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Err(Stop::TYPE_ERROR)
             };
         }
-        if self.binding_own_property(input, key)?.is_none() {
+        if self.binding_own_property_validated(input, key)?.is_none() {
             return Err(Stop::TYPE_ERROR);
         }
         Ok(())
     }
 }
 
-fn same_value(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::Number(left), Value::Number(right)) => {
-            left.to_bits() == right.to_bits() || left.is_nan() && right.is_nan()
-        }
-        _ => left == right,
+impl<G: StoreGroup> Vm<'_, G> {
+    fn descriptor_same_value(&mut self, left: &Value, right: &Value) -> VmResult<bool> {
+        self.validate_equality_symbols(left, right, &mut [None; 2])?;
+        Ok(match (left, right) {
+            (Value::Number(left), Value::Number(right)) => {
+                left.to_bits() == right.to_bits() || left.is_nan() && right.is_nan()
+            }
+            _ => left == right,
+        })
     }
 }

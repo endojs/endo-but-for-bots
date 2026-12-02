@@ -23,6 +23,26 @@ const FUNCTION_METADATA_TAG: u8 = 9;
 // u64 endowment identity, and a u32 output tag.
 const MAX_LEGACY_CALLABLE_BYTES: usize = 14;
 const DATA_DESCRIPTOR_TAG: u8 = 10;
+pub(super) const DYNAMIC_SYMBOL_PREFIX: u8 = 0x17;
+
+#[derive(Clone, Copy)]
+pub(crate) enum SymbolKey {
+    WellKnown(SymbolId),
+    Dynamic(super::DynamicSymbolId),
+}
+
+impl From<SymbolId> for SymbolKey {
+    fn from(symbol: SymbolId) -> Self {
+        Self::WellKnown(symbol)
+    }
+}
+
+impl From<super::DynamicSymbolId> for SymbolKey {
+    fn from(symbol: super::DynamicSymbolId) -> Self {
+        Self::Dynamic(symbol)
+    }
+}
+
 pub(super) const STRING_PROPERTY_PREFIX: u8 = 2;
 const ENUMERABLE_PREFIX: u8 = 22;
 const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
@@ -30,6 +50,32 @@ const PROTOTYPE_PREFIX: u8 = 7;
 const SYMBOL_PREFIX: u8 = 8;
 pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 const ARRAY_LENGTH_PREFIX: u8 = 13;
+
+#[cfg(any(feature = "browser-cli", test))]
+pub(super) fn validate_symbol_descriptor_value(
+    points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+    record: &[u8],
+) -> Result<(), StoreError> {
+    use super::value::DYNAMIC_SYMBOL_TAG;
+    let contains_symbol_value = match record {
+        [DYNAMIC_SYMBOL_TAG, ..]
+        | [DATA_DESCRIPTOR_TAG, _, DYNAMIC_SYMBOL_TAG, ..]
+        | [FUNCTION_METADATA_TAG, DYNAMIC_SYMBOL_TAG, ..] => true,
+        [ACCESSOR_TAG, _, getter_length, accessors @ ..] => {
+            let getter_length = usize::from(*getter_length);
+            getter_length != 0 && accessors.first() == Some(&DYNAMIC_SYMBOL_TAG)
+                || accessors.get(getter_length) == Some(&DYNAMIC_SYMBOL_TAG)
+        }
+        _ => false,
+    };
+    if contains_symbol_value {
+        if let Some(value) = OwnProperty::decode(record, profile)?.into_data() {
+            super::symbol::validate_value_reference(points, &value)?;
+        }
+    }
+    Ok(())
+}
 
 pub(crate) enum OwnProperty {
     Data(Value),
@@ -127,7 +173,7 @@ impl OwnProperty {
         Ok(enumerable)
     }
 
-    fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
         let bindings = profile.has_bindings();
         if let [DATA_DESCRIPTOR_TAG, flags, data @ ..] = record {
             if !bindings || *flags >= 7 {
@@ -526,21 +572,21 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn own_symbol_property(
         &mut self,
         id: ObjectId,
-        symbol: SymbolId,
+        symbol: impl Into<SymbolKey>,
     ) -> Result<Option<OwnProperty>, StoreError> {
         self.kind(id)?;
-        self.checked_own_property(symbol_key(id, symbol))
+        self.checked_own_property(symbol_key(id, symbol.into()))
     }
 
     pub(crate) fn own_symbol_enumerable(
         &mut self,
         id: ObjectId,
-        symbol: SymbolId,
+        symbol: impl Into<SymbolKey>,
     ) -> Result<bool, StoreError> {
         self.kind(id)?;
         let record = self
             .group
-            .read_bounded(&symbol_key(id, symbol), MAX_PROPERTY_BYTES)?;
+            .read_bounded(&symbol_key(id, symbol.into()), MAX_PROPERTY_BYTES)?;
         record.as_deref().map_or(Ok(false), |bytes| {
             OwnProperty::probe_enumerable(bytes, self.script_profile())
         })
@@ -758,7 +804,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn define_symbol_data_property(
         &mut self,
         id: ObjectId,
-        symbol: SymbolId,
+        symbol: impl Into<SymbolKey>,
         value: &Value,
         writable: bool,
         enumerable: bool,
@@ -766,7 +812,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<bool, StoreError> {
         self.apply_property_patch(
             id,
-            symbol_key(id, symbol),
+            symbol_key(id, symbol.into()),
             &Patch {
                 enumerable: Some(enumerable),
                 configurable: Some(configurable),
@@ -814,14 +860,14 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn define_symbol_accessor(
         &mut self,
         id: ObjectId,
-        symbol: SymbolId,
+        symbol: impl Into<SymbolKey>,
         get: Option<Value>,
         set: Option<Value>,
         enumerable: bool,
         configurable: bool,
     ) -> Result<bool, StoreError> {
         let patch = self.accessor_patch(get, set, enumerable, configurable)?;
-        self.apply_property_patch(id, symbol_key(id, symbol), &patch, None)
+        self.apply_property_patch(id, symbol_key(id, symbol.into()), &patch, None)
     }
 
     fn accessor_patch(
@@ -898,10 +944,10 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn delete_symbol_property(
         &mut self,
         id: ObjectId,
-        symbol: SymbolId,
+        symbol: impl Into<SymbolKey>,
     ) -> Result<bool, StoreError> {
         self.kind(id)?;
-        self.delete_own_property(id, symbol_key(id, symbol))
+        self.delete_own_property(id, symbol_key(id, symbol.into()))
     }
 
     fn put_own_property(
@@ -1009,7 +1055,15 @@ pub(super) fn validate_enumerable_transfer(
     Ok(())
 }
 
-fn symbol_key(id: ObjectId, symbol: SymbolId) -> PointKey {
+fn symbol_key(id: ObjectId, symbol: SymbolKey) -> PointKey {
+    let symbol = match symbol {
+        SymbolKey::WellKnown(symbol) => symbol,
+        SymbolKey::Dynamic(symbol) => {
+            let mut key = object_key(id, DYNAMIC_SYMBOL_PREFIX);
+            key.key.extend(symbol.to_bytes());
+            return key;
+        }
+    };
     if symbol.name() == "species" {
         return species_key(id);
     }

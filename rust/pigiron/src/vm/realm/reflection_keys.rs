@@ -76,10 +76,9 @@ impl KeySnapshot {
         Ok(())
     }
 
-    fn retain_symbol(&mut self, ordinal: u64, symbol: SymbolId) -> VmResult<()> {
+    fn retain_symbol(&mut self, ordinal: u64, key: PropertyKey) -> VmResult<()> {
         self.check_additional_keys(1)?;
-        self.entries
-            .push((KeyOrder::Symbol(ordinal), PropertyKey::Symbol(symbol)));
+        self.entries.push((KeyOrder::Symbol(ordinal), key));
         Ok(())
     }
 
@@ -153,7 +152,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                             snapshot.retain_name(order, name.len(), false, charge, || name)
                         }
                         OwnKey::Symbol(symbol) if symbols => {
-                            snapshot.retain_symbol(ordinal, symbol)
+                            snapshot.retain_symbol(ordinal, PropertyKey::Symbol(symbol))
+                        }
+                        OwnKey::DynamicSymbol(symbol) if symbols => {
+                            snapshot.retain_symbol(ordinal, PropertyKey::DynamicSymbol(symbol))
                         }
                         _ => Ok(()),
                     },
@@ -181,7 +183,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 || key_units(name),
                             )?,
                             manifest::Key::Symbol(symbol) if symbols => {
-                                snapshot.retain_symbol(ordinal as u64, symbol)?;
+                                snapshot
+                                    .retain_symbol(ordinal as u64, PropertyKey::Symbol(symbol))?;
                             }
                             _ => {}
                         }
@@ -211,15 +214,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         } else {
             KeySelection::Symbols
         };
-        let snapshot = self.own_key_snapshot(target, selection)?;
+        let boxed = self.box_symbol_primitive(target)?;
+        let snapshot = self.own_key_snapshot(boxed.as_ref().unwrap_or(target), selection)?;
         self.charge(1)?;
         let result = self.heap.allocate_array(snapshot.entries.len() as u32)?;
         for (index, (_, key)) in snapshot.entries.into_iter().enumerate() {
             self.charge(1)?;
-            let key = match key {
-                PropertyKey::String(units) => Value::String(units),
-                PropertyKey::Symbol(symbol) => Value::Symbol(symbol),
-            };
+            self.validate_dynamic_key(&key)?;
+            let key = key.into_value();
             self.heap
                 .set_property(result, &key_units(&index.to_string()), &key)?;
         }

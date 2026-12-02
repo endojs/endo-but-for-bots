@@ -387,3 +387,120 @@ fn mask_key(id: ObjectId, first: u64, node: Node) -> PointKey {
 
 #[cfg(test)]
 mod tests;
+
+/// Dynamic Map keys are projected in both the entry and ordinal order record.
+/// Include retired generations retained by Map.clear in explicit image checks.
+#[cfg(feature = "browser-cli")]
+pub(super) fn validate_dynamic_map_transfer(
+    points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    use super::symbol::validate_value_reference;
+    use crate::store::Space;
+
+    const DYNAMIC: u8 = 0x0c;
+    for (point, record) in points {
+        if point.space != Space::Heap {
+            continue;
+        }
+        let prefix = point.key.first().copied();
+        let header = if profile.has_indexed_maps() { 17 } else { 9 };
+        let (key, value) = match prefix {
+            Some(3) => (point.key.get(header..), record.get(8..)),
+            Some(4) => (Some(record.as_slice()), None),
+            _ => continue,
+        };
+        let has_dynamic_key = key.is_some_and(|key| key.first() == Some(&DYNAMIC));
+        let has_dynamic_value = value.is_some_and(|value| value.first() == Some(&DYNAMIC));
+        if !has_dynamic_key && !has_dynamic_value {
+            continue;
+        }
+        if !profile.has_guest_symbols() {
+            return Err(corrupt(
+                "dynamic Symbol Map reference requires checkpoint format 19",
+            ));
+        }
+        let owner = ObjectId::read(
+            point
+                .key
+                .get(1..9)
+                .ok_or_else(|| corrupt("invalid Map owner address"))?,
+        )?;
+        let generation = u64_record(
+            point
+                .key
+                .get(9..17)
+                .ok_or_else(|| corrupt("invalid Map generation address"))?,
+        )?;
+        let key = key.ok_or_else(|| corrupt("missing dynamic Map key"))?;
+        if key.len() > MAX_VALUE_BYTES {
+            return Err(corrupt("invalid Map key width in transfer"));
+        }
+        let decoded = decode_value_for_profile(key, profile)?;
+        if key != encode_map_key(&decoded) {
+            return Err(corrupt("invalid canonical Map key in transfer"));
+        }
+        validate_value_reference(points, &decoded)?;
+        if let Some(value) = value {
+            if value.len() > MAX_VALUE_BYTES {
+                return Err(corrupt("invalid Map value width in transfer"));
+            }
+            validate_value_reference(points, &decode_value_for_profile(value, profile)?)?;
+        }
+        let metadata = points
+            .get(&object_key(owner, 1))
+            .and_then(|bytes| bytes.strip_prefix(&[2]))
+            .ok_or_else(|| corrupt("missing indexed Map owner in transfer"))?;
+        let metadata = MapMetadata::decode(metadata)?;
+        let ordinal = if prefix == Some(3) {
+            u64_record(
+                record
+                    .get(..8)
+                    .ok_or_else(|| corrupt("missing Map entry ordinal"))?,
+            )?
+        } else {
+            u64_record(
+                point
+                    .key
+                    .get(17..)
+                    .ok_or_else(|| corrupt("missing Map order ordinal"))?,
+            )?
+        };
+        let end = if generation == metadata.first {
+            metadata.next
+        } else {
+            metadata.first
+        };
+        if generation > metadata.first
+            || !(generation..end).contains(&ordinal)
+            || generation == metadata.first && metadata.size == 0
+        {
+            return Err(corrupt("invalid dynamic Map ordinal in transfer"));
+        }
+        if points
+            .get(&position_key(owner, generation, ordinal))
+            .map(Vec::as_slice)
+            != Some(key)
+            || points
+                .get(&entry_key(owner, generation, key))
+                .and_then(|entry| entry.get(..8))
+                != Some(ordinal.to_be_bytes().as_slice())
+        {
+            return Err(corrupt("dynamic Map entry and order disagree in transfer"));
+        }
+        order_index::update(true, ordinal, Mutation::Delete, |node| {
+            points
+                .get(&mask_key(owner, generation, node))
+                .map(|record| {
+                    record
+                        .as_slice()
+                        .try_into()
+                        .map(u16::from_be_bytes)
+                        .map_err(|_| corrupt("invalid Map order mask in transfer"))
+                })
+                .transpose()
+        })
+        .map_err(order_error)?;
+    }
+    Ok(())
+}

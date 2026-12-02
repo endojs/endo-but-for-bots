@@ -144,7 +144,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     OwnKey::String(key) => array_index(&key)
                         .filter(|index| *index >= requested)
                         .map(|index| (index, key)),
-                    OwnKey::Symbol(_) => None,
+                    OwnKey::Symbol(_) | OwnKey::DynamicSymbol(_) => None,
                 })
                 .collect::<Vec<_>>();
             indices.sort_unstable_by_key(|(index, _)| Reverse(*index));

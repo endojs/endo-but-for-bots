@@ -2,7 +2,7 @@ use std::{borrow::Cow, cmp::Ordering};
 
 use crate::{
     compiler::{Binary, ScriptProfile, Unary},
-    heap::{ObjectKind, Value},
+    heap::{DynamicSymbolId, ObjectKind, Value},
     store::StoreGroup,
 };
 
@@ -14,7 +14,7 @@ pub(super) fn truthy(value: &Value) -> bool {
         Value::Bool(value) => *value,
         Value::Number(value) => *value != 0.0 && !value.is_nan(),
         Value::String(value) => !value.is_empty(),
-        Value::Object(_) | Value::Native(_) | Value::Symbol(_) => true,
+        Value::Object(_) | Value::Native(_) | Value::Symbol(_) | Value::DynamicSymbol(_) => true,
     }
 }
 
@@ -25,7 +25,7 @@ fn primitive_type(value: &Value, profile: ScriptProfile) -> Value {
         Value::Bool(_) => "boolean",
         Value::Number(_) => "number",
         Value::String(_) => "string",
-        Value::Symbol(_) => "symbol",
+        Value::Symbol(_) | Value::DynamicSymbol(_) => "symbol",
         Value::Native(native) if native.is_callable(profile) => "function",
         Value::Native(_) => "object",
     }))
@@ -115,6 +115,7 @@ fn strict_equal(left: &Value, right: &Value) -> bool {
         (Value::Object(a), Value::Object(b)) => a == b,
         (Value::Native(a), Value::Native(b)) => a == b,
         (Value::Symbol(a), Value::Symbol(b)) => a == b,
+        (Value::DynamicSymbol(a), Value::DynamicSymbol(b)) => a == b,
         _ => false,
     }
 }
@@ -142,6 +143,23 @@ impl<G: StoreGroup> Vm<'_, G> {
         value: &'v Value,
         string_hint: bool,
     ) -> VmResult<Cow<'v, Value>> {
+        self.primitive_with_hint(value, if string_hint { "string" } else { "number" })
+    }
+
+    fn primitive_default<'v>(&mut self, value: &'v Value) -> VmResult<Cow<'v, Value>> {
+        let hint = if self.profile.has_guest_symbols() {
+            "default"
+        } else {
+            "number"
+        };
+        self.primitive_with_hint(value, hint)
+    }
+
+    fn primitive_with_hint<'v>(
+        &mut self,
+        value: &'v Value,
+        hint: &str,
+    ) -> VmResult<Cow<'v, Value>> {
         if !matches!(value, Value::Object(_) | Value::Native(_)) {
             return Ok(Cow::Borrowed(value));
         }
@@ -153,7 +171,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if self.profile.has_exact_math() && !self.is_callable(&method)? {
                     return Err(Stop::TYPE_ERROR);
                 }
-                let hint = Value::from(if string_hint { "string" } else { "number" });
+                let hint = Value::from(hint);
                 let result = self.call(value, &method, &[hint])?;
                 if matches!(result, Value::Object(_) | Value::Native(_)) {
                     return Err(Stop::TYPE_ERROR);
@@ -162,7 +180,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
 
-        let methods = if string_hint {
+        let methods = if hint == "string" {
             ["toString", "valueOf"]
         } else {
             ["valueOf", "toString"]
@@ -196,7 +214,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 units.clone()
             }
             Value::Object(_) | Value::Native(_) => return Err(Stop::UNSUPPORTED),
-            Value::Symbol(_) => return Err(Stop::TYPE_ERROR),
+            Value::Symbol(_) | Value::DynamicSymbol(_) => return Err(Stop::TYPE_ERROR),
         })
     }
 
@@ -215,7 +233,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 number_from_string(units)
             }
             Value::Object(_) | Value::Native(_) => return Err(Stop::UNSUPPORTED),
-            Value::Symbol(_) => return Err(Stop::TYPE_ERROR),
+            Value::Symbol(_) | Value::DynamicSymbol(_) => return Err(Stop::TYPE_ERROR),
         })
     }
 
@@ -229,7 +247,34 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
-    fn abstract_equal(&mut self, left: &Value, right: &Value) -> VmResult<bool> {
+    pub(super) fn validate_equality_symbols(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        seen: &mut [Option<DynamicSymbolId>; 2],
+    ) -> VmResult<()> {
+        for value in [left, right] {
+            if let Value::DynamicSymbol(id) = value {
+                if !seen.contains(&Some(*id)) {
+                    self.validate_dynamic_symbol(*id)?;
+                    let slot = seen
+                        .iter_mut()
+                        .find(|slot| slot.is_none())
+                        .ok_or_else(|| super::invalid_code("too many Symbol equality operands"))?;
+                    *slot = Some(*id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn abstract_equal(
+        &mut self,
+        left: &Value,
+        right: &Value,
+        seen: &mut [Option<DynamicSymbolId>; 2],
+    ) -> VmResult<bool> {
+        self.validate_equality_symbols(left, right, seen)?;
         if std::mem::discriminant(left) == std::mem::discriminant(right) {
             if let (Value::String(a), Value::String(b)) = (left, right) {
                 self.charge_units(a.len().min(b.len()))?;
@@ -242,21 +287,31 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(self.number(left)? == self.number(right)?)
             }
             (Value::Bool(value), _) => {
-                self.abstract_equal(&Value::Number(f64::from(u8::from(*value))), right)
+                self.abstract_equal(&Value::Number(f64::from(u8::from(*value))), right, seen)
             }
             (_, Value::Bool(value)) => {
-                self.abstract_equal(left, &Value::Number(f64::from(u8::from(*value))))
+                self.abstract_equal(left, &Value::Number(f64::from(u8::from(*value))), seen)
             }
-            (Value::Number(_) | Value::String(_), Value::Object(_) | Value::Native(_)) => {
-                let right = self.primitive(right, false)?;
-                self.abstract_equal(left, &right)
+            (primitive, Value::Object(_) | Value::Native(_))
+                if self.equality_object_coercion(primitive) =>
+            {
+                let right = self.primitive_default(right)?;
+                self.abstract_equal(left, &right, seen)
             }
-            (Value::Object(_) | Value::Native(_), Value::Number(_) | Value::String(_)) => {
-                let left = self.primitive(left, false)?;
-                self.abstract_equal(&left, right)
+            (Value::Object(_) | Value::Native(_), primitive)
+                if self.equality_object_coercion(primitive) =>
+            {
+                let left = self.primitive_default(left)?;
+                self.abstract_equal(&left, right, seen)
             }
             _ => Ok(false),
         }
+    }
+
+    fn equality_object_coercion(&self, value: &Value) -> bool {
+        matches!(value, Value::Number(_) | Value::String(_))
+            || (self.profile.has_guest_symbols()
+                && matches!(value, Value::Symbol(_) | Value::DynamicSymbol(_)))
     }
 
     pub(super) fn binary(
@@ -270,16 +325,20 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.charge_units(a.len().min(b.len()))?;
             }
         }
+        let mut seen = [None; 2];
+        if matches!(operator, Binary::StrictEqual | Binary::StrictNotEqual) {
+            self.validate_equality_symbols(left, right, &mut seen)?;
+        }
         Ok(match operator {
             Binary::Instanceof => Value::Bool(self.instance_of(left, right)?),
             Binary::In => Value::Bool(self.binding_in(left, right)?),
             Binary::StrictEqual => Value::Bool(strict_equal(left, right)),
             Binary::StrictNotEqual => Value::Bool(!strict_equal(left, right)),
-            Binary::Equal => Value::Bool(self.abstract_equal(left, right)?),
-            Binary::NotEqual => Value::Bool(!self.abstract_equal(left, right)?),
+            Binary::Equal => Value::Bool(self.abstract_equal(left, right, &mut seen)?),
+            Binary::NotEqual => Value::Bool(!self.abstract_equal(left, right, &mut seen)?),
             Binary::Add => {
-                let left = self.primitive(left, false)?;
-                let right = self.primitive(right, false)?;
+                let left = self.primitive_default(left)?;
+                let right = self.primitive_default(right)?;
                 if matches!(left.as_ref(), Value::String(_))
                     || matches!(right.as_ref(), Value::String(_))
                 {

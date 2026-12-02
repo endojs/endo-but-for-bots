@@ -18,7 +18,10 @@ pub(super) fn check_operands(site: &AwaitSite, operands: &[Value]) -> VmResult<(
             .ok_or_else(|| invalid_code("missing binding operand"))?;
         let valid = match kind {
             PatternOperandKind::CheckedSource => !matches!(value, Value::Null | Value::Undefined),
-            PatternOperandKind::PropertyKey => matches!(value, Value::String(_) | Value::Symbol(_)),
+            PatternOperandKind::PropertyKey => matches!(
+                value,
+                Value::String(_) | Value::Symbol(_) | Value::DynamicSymbol(_)
+            ),
         };
         if !valid {
             return Err(invalid_code("unexpected binding operand kind"));

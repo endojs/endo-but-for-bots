@@ -33,13 +33,23 @@ const MAX_PROTOTYPE_DEPTH: usize = 256;
 pub(super) enum PropertyKey {
     String(Vec<u16>),
     Symbol(SymbolId),
+    DynamicSymbol(crate::heap::DynamicSymbolId),
 }
 
 impl PropertyKey {
+    pub(super) fn symbol_key(&self) -> Option<crate::heap::SymbolKey> {
+        match *self {
+            Self::Symbol(id) => Some(id.into()),
+            Self::DynamicSymbol(id) => Some(id.into()),
+            Self::String(_) => None,
+        }
+    }
+
     pub(super) fn from_value(value: Value) -> VmResult<Self> {
         match value {
             Value::String(units) => Ok(Self::String(units)),
             Value::Symbol(symbol) => Ok(Self::Symbol(symbol)),
+            Value::DynamicSymbol(symbol) => Ok(Self::DynamicSymbol(symbol)),
             _ => Err(invalid_code("invalid canonical property key")),
         }
     }
@@ -48,6 +58,7 @@ impl PropertyKey {
         match self {
             Self::String(units) => Value::String(units),
             Self::Symbol(symbol) => Value::Symbol(symbol),
+            Self::DynamicSymbol(symbol) => Value::DynamicSymbol(symbol),
         }
     }
 }
@@ -115,6 +126,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let key = self.primitive(key, true)?;
         match key.as_ref() {
             Value::Symbol(symbol) => Ok(PropertyKey::Symbol(*symbol)),
+            Value::DynamicSymbol(symbol) => Ok(PropertyKey::DynamicSymbol(*symbol)),
             key => Ok(PropertyKey::String(self.string(key)?)),
         }
     }
@@ -132,6 +144,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
             Value::Object(_) | Value::Native(_) => Ok(value.clone()),
             Value::String(units) => self.box_string(units),
+            Value::DynamicSymbol(_) => self.box_symbol(value),
+            Value::Symbol(_) if self.profile.has_guest_symbols() => self.box_symbol(value),
             Value::Number(_) | Value::Bool(_) | Value::Symbol(_) => {
                 // Number and Boolean have no specialized prototype in this manifest.
                 self.charge(1)?;
@@ -186,6 +200,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::MapIterator => self.realm_intrinsic("MapIteratorPrototype"),
             ObjectKind::StringIterator => self.realm_intrinsic("StringIteratorPrototype"),
             ObjectKind::String => self.realm_intrinsic("String.prototype"),
+            ObjectKind::SymbolWrapper => self.realm_intrinsic("Symbol.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
             ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),
@@ -242,16 +257,36 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
+    pub(super) fn box_symbol_primitive(&mut self, value: &Value) -> VmResult<Option<Value>> {
+        if self.profile.has_guest_symbols()
+            && matches!(value, Value::Symbol(_) | Value::DynamicSymbol(_))
+        {
+            return self.box_symbol(value).map(Some);
+        }
+        Ok(None)
+    }
+
+    pub(super) fn validate_dynamic_key(&mut self, key: &PropertyKey) -> VmResult<()> {
+        if let PropertyKey::DynamicSymbol(symbol) = key {
+            self.validate_dynamic_symbol(*symbol)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn copy_own_enumerable(
         &mut self,
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<bool> {
+        self.validate_dynamic_key(key)?;
         match (receiver, key) {
             (Value::String(units), PropertyKey::String(name)) => {
                 Ok(crate::heap::string_index(name, units.len() as u32).is_some())
             }
             (Value::Object(id), PropertyKey::Symbol(symbol)) => {
+                Ok(self.heap.own_symbol_enumerable(*id, *symbol)?)
+            }
+            (Value::Object(id), PropertyKey::DynamicSymbol(symbol)) => {
                 Ok(self.heap.own_symbol_enumerable(*id, *symbol)?)
             }
             (Value::Native(native), PropertyKey::Symbol(symbol)) => {
@@ -280,6 +315,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<Option<OwnProperty>> {
+        self.validate_dynamic_key(key)?;
+        self.binding_own_property_validated(receiver, key)
+    }
+
+    fn binding_own_property_validated(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+    ) -> VmResult<Option<OwnProperty>> {
         match receiver {
             Value::Native(native) => {
                 let Some(id) = manifest_identity(*native) else {
@@ -290,6 +334,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let property = match key {
                     PropertyKey::String(key) => manifest.own_string(id, key),
                     PropertyKey::Symbol(key) => manifest.own_symbol(id, *key),
+                    PropertyKey::DynamicSymbol(_) => None,
                 };
                 Ok(property.map(|own| match own.property {
                     manifest::Property::Data { value, writable } => descriptor(
@@ -308,10 +353,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Object(id) => {
                 let PropertyKey::String(key) = key else {
-                    let PropertyKey::Symbol(key) = key else {
-                        unreachable!()
-                    };
-                    return Ok(self.heap.own_symbol_property(*id, *key)?);
+                    return Ok(self
+                        .heap
+                        .own_symbol_property(*id, key.symbol_key().unwrap())?);
                 };
                 match self.checked_kind(*id)? {
                     ObjectKind::Uint8Array
@@ -359,13 +403,20 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         meter_edges: bool,
     ) -> VmResult<Option<OwnProperty>> {
+        if self.profile.has_guest_symbols()
+            && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
+        {
+            // The temporary wrapper's only own state is SymbolData. This lookup
+            // sees its prototype and passes the original primitive to any getter.
+            self.charge_symbol_box(receiver)?;
+        }
         let mut current = Cow::Borrowed(receiver);
         let mut seen = Vec::new();
         loop {
             if seen.contains(current.as_ref()) {
                 return Err(invalid_code("cyclic stored prototype chain"));
             }
-            if let Some(property) = self.binding_own_property(&current, key)? {
+            if let Some(property) = self.binding_own_property_validated(&current, key)? {
                 return Ok(Some(property));
             }
             // Integer-indexed exotic misses never follow the prototype.
@@ -382,7 +433,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                         || self.profile.has_object_rest_spread()
                             && matches!(
                                 primitive,
-                                Value::Number(_) | Value::Bool(_) | Value::Symbol(_)
+                                Value::Number(_)
+                                    | Value::Bool(_)
+                                    | Value::Symbol(_)
+                                    | Value::DynamicSymbol(_)
                             ) =>
                 {
                     if meter_edges {
@@ -392,7 +446,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     // GetV invokes any inherited getter with the original primitive receiver.
                     let prototype = self.realm_intrinsic(match primitive {
                         Value::String(_) => "String.prototype",
-                        Value::Symbol(_) => "Symbol.prototype",
+                        Value::Symbol(_) | Value::DynamicSymbol(_) => "Symbol.prototype",
                         _ => "Object.prototype",
                     });
                     if matches!(prototype, Value::Undefined) {
@@ -430,6 +484,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         meter_edges: bool,
     ) -> VmResult<Value> {
+        self.validate_dynamic_key(key)?;
         if matches!(base, Value::Null | Value::Undefined) {
             return Err(Stop::TYPE_ERROR);
         }
@@ -450,6 +505,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
     ) -> VmResult<()> {
+        self.validate_dynamic_key(key)?;
         if let (Value::Object(id), PropertyKey::String(key)) = (receiver, key) {
             if self.checked_kind(*id)? == ObjectKind::Uint8Array
                 && index_key_for_profile(key, self.profile).is_some()
@@ -471,7 +527,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let Value::Object(id) = receiver else {
             return Err(Stop::TYPE_ERROR);
         };
-        let own = self.binding_own_property(receiver, key)?;
+        let own = self.binding_own_property_validated(receiver, key)?;
         self.write_receiver_data(*id, key, value, own.as_ref())
     }
 
@@ -482,6 +538,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
     ) -> VmResult<()> {
+        self.validate_dynamic_key(key)?;
         let mut current = Cow::Borrowed(base);
         let mut seen = Vec::new();
         loop {
@@ -502,7 +559,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                 }
             }
-            match self.binding_own_property(&current, key)? {
+            match self.binding_own_property_validated(&current, key)? {
                 Some(OwnProperty::Accessor { set: Some(set), .. }) => {
                     if !self.is_callable(&set)? {
                         return Err(invalid_code("accessor setter is not callable"));
@@ -538,7 +595,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
         }
-        let own = self.binding_own_property(receiver, key)?;
+        let own = self.binding_own_property_validated(receiver, key)?;
         if own
             .as_ref()
             .is_some_and(|descriptor| !descriptor.writable())
@@ -577,9 +634,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.heap
                     .define_data_property(id, key, value, true, enumerable, configurable)?
             }
-            PropertyKey::Symbol(key) => self.heap.define_symbol_data_property(
+            _ => self.heap.define_symbol_data_property(
                 id,
-                *key,
+                key.symbol_key().unwrap(),
                 value,
                 true,
                 enumerable,
@@ -598,15 +655,26 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<()> {
+        self.validate_dynamic_key(key)?;
+        if self.profile.has_guest_symbols()
+            && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
+        {
+            // A temporary Symbol wrapper has no own property to delete.
+            self.charge_symbol_box(receiver)?;
+            return Ok(());
+        }
         if self
-            .binding_own_property(receiver, key)?
+            .binding_own_property_validated(receiver, key)?
             .is_some_and(|own| !own.configurable())
         {
             return Err(Stop::TYPE_ERROR);
         }
         match (receiver, key) {
-            (Value::Object(id), PropertyKey::Symbol(key)) => {
-                if !self.heap.delete_symbol_property(*id, *key)? {
+            (Value::Object(id), key) if key.symbol_key().is_some() => {
+                if !self
+                    .heap
+                    .delete_symbol_property(*id, key.symbol_key().unwrap())?
+                {
                     return Err(Stop::TYPE_ERROR);
                 }
                 Ok(())
@@ -621,6 +689,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::TYPE_ERROR);
         }
         let key = self.binding_property_key(left)?;
+        self.validate_dynamic_key(&key)?;
         self.charge(1)?;
         Ok(self.lookup_binding_property(right, &key, true)?.is_some())
     }

@@ -176,10 +176,32 @@ impl<G: StoreGroup> Vm<'_, G> {
             scopes: self.frame.scopes.iter().flatten().copied().collect(),
         };
         let name = match property_name {
-            Some(key) => literal_function_name(key, method)?,
-            None => entry.map_or_else(Vec::new, |entry| entry.name.clone()),
+            Some(PropertyKey::DynamicSymbol(id)) => {
+                let description = self.dynamic_symbol_description(*id)?;
+                let prefix = literal_function_name_prefix(method);
+                let width = prefix.len() + description.as_ref().map_or(0, |text| text.len() + 2);
+                if width > MAX_STRING_UNITS {
+                    return Err(Stop::Resource("string-code-units"));
+                }
+                self.charge_units(width)?;
+                let mut name = Vec::with_capacity(width);
+                name.extend(prefix.encode_utf16());
+                if let Some(text) = description {
+                    name.push(u16::from(b'['));
+                    name.extend(text);
+                    name.push(u16::from(b']'));
+                }
+                name
+            }
+            key => {
+                let name = match key {
+                    Some(key) => literal_function_name(key, method)?,
+                    None => entry.map_or_else(Vec::new, |entry| entry.name.clone()),
+                };
+                self.charge_units(name.len())?;
+                name
+            }
         };
-        self.charge_units(name.len())?;
         if self.profile.has_bindings() {
             self.charge(1)?;
         }
@@ -554,18 +576,22 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
-fn literal_function_name(key: &PropertyKey, method: Option<MethodKind>) -> VmResult<Vec<u16>> {
-    let prefix = match method {
+fn literal_function_name_prefix(method: Option<MethodKind>) -> &'static str {
+    match method {
         Some(MethodKind::Getter) => "get ",
         Some(MethodKind::Setter) => "set ",
         _ => "",
-    };
-    // Every currently admitted Symbol is a well-known Symbol with this description.
+    }
+}
+
+fn literal_function_name(key: &PropertyKey, method: Option<MethodKind>) -> VmResult<Vec<u16>> {
+    let prefix = literal_function_name_prefix(method);
     let symbol_prefix = "[Symbol.";
     let width = prefix.len()
         + match key {
             PropertyKey::String(units) => units.len(),
             PropertyKey::Symbol(symbol) => symbol_prefix.len() + symbol.name().len() + 1,
+            PropertyKey::DynamicSymbol(_) => unreachable!("dynamic Symbol name has its own path"),
         };
     if width > MAX_STRING_UNITS {
         return Err(Stop::Resource("string-code-units"));
@@ -579,6 +605,7 @@ fn literal_function_name(key: &PropertyKey, method: Option<MethodKind>) -> VmRes
             units.extend(symbol.name().encode_utf16());
             units.push(u16::from(b']'));
         }
+        PropertyKey::DynamicSymbol(_) => unreachable!("dynamic Symbol name has its own path"),
     }
     Ok(units)
 }

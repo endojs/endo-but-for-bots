@@ -55,6 +55,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn string_call(&mut self, args: &[Value]) -> VmResult<Value> {
+        if self.profile.has_guest_symbols() {
+            if let Some(value @ (Value::Symbol(_) | Value::DynamicSymbol(_))) = args.first() {
+                return self.symbol_descriptive_string(value);
+            }
+        }
         if let Some(Value::Symbol(id)) = args.first() {
             return Ok(Value::from(
                 format!("Symbol(Symbol.{})", id.name()).as_str(),

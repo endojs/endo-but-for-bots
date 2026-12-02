@@ -3,7 +3,7 @@
 use crate::{
     compiler::{ActiveObjectLiteral, MethodKind},
     heap::OwnProperty,
-    realm_manifest::SymbolId,
+    heap::SymbolKey,
 };
 
 use super::{
@@ -117,9 +117,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                     PropertyKey::String(key) => self
                         .heap
                         .define_accessor(target, &key, get, set, true, true)?,
-                    PropertyKey::Symbol(key) => self
-                        .heap
-                        .define_symbol_accessor(target, key, get, set, true, true)?,
+                    _ => self.heap.define_symbol_accessor(
+                        target,
+                        key.symbol_key().unwrap(),
+                        get,
+                        set,
+                        true,
+                        true,
+                    )?,
                 };
                 if !defined {
                     return Err(invalid_code("private object rejected an own accessor"));
@@ -189,6 +194,8 @@ impl<G: StoreGroup> Vm<'_, G> {
 
         // A primitive String's own virtual indices implement the boxed view.
         // Other primitives have no own candidate properties.
+        let boxed = self.box_symbol_primitive(source)?;
+        let source = boxed.as_ref().unwrap_or(source);
         let keys = self.copy_key_snapshot(source)?;
         'candidate: for key in keys {
             for omitted in excluded {
@@ -198,6 +205,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 {
                     self.charge_units(candidate.len())?;
                     self.charge_units(omitted.len())?;
+                }
+                self.validate_dynamic_key(&key)?;
+                if &key != omitted {
+                    self.validate_dynamic_key(omitted)?;
                 }
                 if &key == omitted {
                     continue 'candidate;
@@ -229,9 +240,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             CopyKey::String(units) => self
                 .heap
                 .define_data_property(target, units, value, true, true, true)?,
-            CopyKey::Symbol(symbol) => self
-                .heap
-                .define_symbol_data_property(target, symbol, value, true, true, true)?,
+            CopyKey::Symbol(symbol) => {
+                if let SymbolKey::Dynamic(id) = symbol {
+                    self.validate_dynamic_symbol(id)?;
+                }
+                self.heap
+                    .define_symbol_data_property(target, symbol, value, true, true, true)?
+            }
         };
         if !defined {
             return Err(invalid_code("private object rejected an own data property"));
@@ -242,14 +257,14 @@ impl<G: StoreGroup> Vm<'_, G> {
 
 enum CopyKey<'a> {
     String(&'a [u16]),
-    Symbol(SymbolId),
+    Symbol(SymbolKey),
 }
 
 impl<'a> From<&'a PropertyKey> for CopyKey<'a> {
     fn from(key: &'a PropertyKey) -> Self {
         match key {
             PropertyKey::String(units) => Self::String(units),
-            PropertyKey::Symbol(symbol) => Self::Symbol(*symbol),
+            _ => Self::Symbol(key.symbol_key().unwrap()),
         }
     }
 }

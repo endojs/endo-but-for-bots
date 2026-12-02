@@ -35,6 +35,7 @@ pub enum ScriptProfile {
     ObjectMethods = 16,
     ExactMath = 17,
     ArrayMethods = 18,
+    GuestSymbols = 19,
 }
 
 impl ScriptProfile {
@@ -111,6 +112,10 @@ impl ScriptProfile {
         self.includes(Self::ArrayMethods)
     }
 
+    pub const fn has_guest_symbols(self) -> bool {
+        self.includes(Self::GuestSymbols)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.has_array_methods() {
             crate::realm_manifest::RealmManifest::V8
@@ -151,6 +156,7 @@ impl ScriptProfile {
             Self::ObjectMethods => "pigiron-script-work-16",
             Self::ExactMath => "pigiron-script-work-17",
             Self::ArrayMethods => "pigiron-script-work-18",
+            Self::GuestSymbols => "pigiron-script-work-19",
         }
     }
 }

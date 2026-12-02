@@ -7,7 +7,7 @@
 
 use pigiron_intrinsic_manifest::SymbolId;
 
-use crate::realm_manifest::RealmManifest;
+use crate::compiler::ScriptProfile;
 
 use super::{corrupt, object_key, u64_record, Heap, Object, ObjectId, ObjectKind};
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
@@ -21,6 +21,7 @@ const MAX_SLOT_BYTES: usize = 8 + super::promise::MAX_VALUE_BYTES;
 pub(crate) enum OwnKey {
     String(Vec<u16>),
     Symbol(SymbolId),
+    DynamicSymbol(super::DynamicSymbolId),
 }
 
 pub(crate) struct ReflectionKeyShape {
@@ -129,7 +130,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         if self.property_position(id, slot.suffix())? != Some(position) {
             return Err(corrupt("invalid own key position"));
         }
-        let key = decode_key(slot.suffix(), self.script_profile().manifest())?;
+        let key = decode_key(slot.suffix(), self.script_profile())?;
         Ok((slot.ordinal(), key))
     }
 
@@ -335,7 +336,8 @@ fn slot_key(id: ObjectId, position: u64) -> PointKey {
     key
 }
 
-fn decode_key(suffix: &[u8], manifest: RealmManifest) -> Result<OwnKey, StoreError> {
+fn decode_key(suffix: &[u8], profile: ScriptProfile) -> Result<OwnKey, StoreError> {
+    let manifest = profile.manifest();
     match suffix {
         [2, units @ ..] if units.len() % 2 == 0 => Ok(OwnKey::String(
             units
@@ -355,6 +357,111 @@ fn decode_key(suffix: &[u8], manifest: RealmManifest) -> Result<OwnKey, StoreErr
                 .map(OwnKey::Symbol)
                 .ok_or_else(|| corrupt("unknown own symbol key"))
         }
+        [super::property::DYNAMIC_SYMBOL_PREFIX, bytes @ ..] if profile.has_guest_symbols() => {
+            Ok(OwnKey::DynamicSymbol(super::DynamicSymbolId::read(bytes)?))
+        }
         _ => Err(corrupt("invalid own key encoding")),
     }
+}
+
+/// Verify descriptors, reverse positions and dense slots in both directions.
+#[cfg(feature = "browser-cli")]
+pub(super) fn validate_dynamic_property_transfer(
+    points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    use super::{property::DYNAMIC_SYMBOL_PREFIX, symbol::validate_value_reference, Value};
+    use crate::store::Space;
+
+    let mut owners = std::collections::BTreeSet::new();
+    for (point, data) in points {
+        if point.space != Space::Heap || point.key.len() < 9 {
+            if point.space == Space::Heap
+                && (point.key.first() == Some(&DYNAMIC_SYMBOL_PREFIX)
+                    || (point.key.first() == Some(&SLOT)
+                        && data.get(8) == Some(&DYNAMIC_SYMBOL_PREFIX)))
+            {
+                return Err(corrupt("invalid dynamic own property address"));
+            }
+            continue;
+        }
+        let prefix = point.key[0];
+        let suffix = &point.key[9..];
+        let key_suffix;
+        let claimed_position = match prefix {
+            DYNAMIC_SYMBOL_PREFIX => {
+                key_suffix = [&[DYNAMIC_SYMBOL_PREFIX][..], suffix].concat();
+                None
+            }
+            SLOT if data.get(8) == Some(&DYNAMIC_SYMBOL_PREFIX) => {
+                key_suffix = data[8..].to_vec();
+                Some(u64_record(suffix)?)
+            }
+            POSITION if suffix.first() == Some(&DYNAMIC_SYMBOL_PREFIX) => {
+                key_suffix = suffix.to_vec();
+                Some(u64_record(data)?)
+            }
+            _ => continue,
+        };
+        let OwnKey::DynamicSymbol(symbol) = decode_key(&key_suffix, profile)? else {
+            return Err(corrupt("invalid dynamic own property suffix"));
+        };
+        let owner = ObjectId::read(&point.key[1..9])?;
+        let required = |key: PointKey| {
+            points
+                .get(&key)
+                .map(Vec::as_slice)
+                .ok_or_else(|| corrupt("missing dynamic own property point"))
+        };
+        Object::decode(required(object_key(owner, 1))?, profile.has_indexed_maps())?;
+        validate_value_reference(points, &Value::DynamicSymbol(symbol))?;
+        let descriptor = {
+            let mut key = object_key(owner, DYNAMIC_SYMBOL_PREFIX);
+            key.key.extend(symbol.to_bytes());
+            key
+        };
+        super::OwnProperty::decode(required(descriptor)?, profile)?;
+        let position = u64_record(required(position_key(owner, &key_suffix))?)?;
+        if claimed_position.is_some_and(|claimed| claimed != position) {
+            return Err(corrupt(
+                "inconsistent dynamic own property reverse position",
+            ));
+        }
+        let shape = required(object_key(owner, COUNT))?;
+        let (count, next) = shape
+            .split_at_checked(8)
+            .ok_or_else(|| corrupt("invalid dynamic own property index"))?;
+        let count = u64_record(count)?;
+        let next = u64_record(next)?;
+        let dense = required(slot_key(owner, position))?;
+        let (ordinal, suffix) = dense
+            .split_at_checked(8)
+            .ok_or_else(|| corrupt("invalid dynamic own property slot"))?;
+        if position >= count || count > next || u64_record(ordinal)? >= next || suffix != key_suffix
+        {
+            return Err(corrupt("invalid dynamic own property slot ownership"));
+        }
+        owners.insert(owner.to_bytes());
+    }
+    // Stored String and Symbol keys share the same allocation ordinal space.
+    let mut ordinals = std::collections::BTreeSet::new();
+    for (point, data) in points {
+        if point.space == Space::Heap
+            && point.key.first() == Some(&SLOT)
+            && point
+                .key
+                .get(1..9)
+                .is_some_and(|owner| owners.contains(owner))
+        {
+            let owner = ObjectId::read(&point.key[1..9])?.to_bytes();
+            let ordinal = u64_record(
+                data.get(..8)
+                    .ok_or_else(|| corrupt("invalid own index ordinal"))?,
+            )?;
+            if !ordinals.insert((owner, ordinal)) {
+                return Err(corrupt("duplicate own key ordinal"));
+            }
+        }
+    }
+    Ok(())
 }

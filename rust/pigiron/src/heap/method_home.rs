@@ -40,7 +40,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             .read_bounded(&method_home_key(id), 8)?
             .ok_or_else(|| corrupt("missing method home"))?;
         let home = decode_method_home(&record)?;
-        if home >= id || !matches!(self.object(home)?, Object::Ordinary) {
+        if home >= id || !self.is_bare_ordinary(home)? {
             return Err(corrupt("invalid method home identity"));
         }
         Ok(home)

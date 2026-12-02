@@ -234,16 +234,20 @@ impl<'a> ExpressionTransfer<'a> {
                 ));
             }
             let saved = self.read(continuation::operand_key(frame, role.operand))?;
-            let owner = ObjectLiteralOwner::decode(
-                self.read(continuation::object_literal_owner_key(role.target))?,
-            )?;
             if saved.strip_prefix(&[6]) != Some(role.target.to_bytes().as_slice())
-                || owner != (ObjectLiteralOwner { frame, slot })
                 || self.read(object_key(role.target, 1))? != [1]
                 || self
                     .points
                     .contains_key(&object_key(role.target, EXTENSIBILITY_PREFIX))
             {
+                return Err(corrupt(
+                    "inconsistent private object literal target in transfer",
+                ));
+            }
+            let owner = ObjectLiteralOwner::decode(
+                self.read(continuation::object_literal_owner_key(role.target))?,
+            )?;
+            if owner != (ObjectLiteralOwner { frame, slot }) {
                 return Err(corrupt(
                     "inconsistent private object literal target in transfer",
                 ));

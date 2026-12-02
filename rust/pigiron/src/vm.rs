@@ -25,6 +25,7 @@ mod protected;
 mod realm;
 mod spread;
 mod super_reference;
+mod symbols;
 mod values;
 
 use std::{
@@ -243,6 +244,15 @@ pub fn create_spread_compartment(
     )
 }
 
+/// Provision a compartment with durable guest Symbols.
+pub fn create_guest_symbols_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::GuestSymbols)
+}
+
 /// Provision a compartment with the v8 Array methods.
 pub fn create_array_methods_compartment(
     group: &mut impl StoreGroup,
@@ -381,10 +391,18 @@ pub fn compartment_global(
     group: &mut impl StoreGroup,
     compartment: u64,
 ) -> Result<Option<ObjectId>, StoreError> {
-    read_point(group, compartment_key(compartment), 8)?
+    let global = read_point(group, compartment_key(compartment), 8)?
         .as_deref()
         .map(ObjectId::read)
-        .transpose()
+        .transpose()?;
+    if let Some(id) = global {
+        if execution_profile(group)?.has_guest_symbols()
+            && !Heap::new(group).is_bare_ordinary(id)?
+        {
+            return Err(corrupt("invalid compartment global object brand"));
+        }
+    }
+    Ok(global)
 }
 
 /// Run one Script input. The caller owns publication and must abandon the group
@@ -1028,10 +1046,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::Key => {
                 let value = self.pop()?;
                 if self.profile.has_bindings() {
-                    match self.binding_property_key(&value)? {
-                        realm::PropertyKey::String(key) => Value::String(key),
-                        realm::PropertyKey::Symbol(key) => Value::Symbol(key),
-                    }
+                    self.binding_property_key(&value)?.into_value()
                 } else {
                     Value::String(self.property_key(&value)?)
                 }

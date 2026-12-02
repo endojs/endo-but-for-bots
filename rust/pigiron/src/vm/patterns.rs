@@ -38,6 +38,7 @@ fn converted_key(value: Value) -> VmResult<PropertyKey> {
     match value {
         Value::String(key) => Ok(PropertyKey::String(key)),
         Value::Symbol(key) => Ok(PropertyKey::Symbol(key)),
+        Value::DynamicSymbol(key) => Ok(PropertyKey::DynamicSymbol(key)),
         _ => Err(invalid_code("unconverted binding pattern key")),
     }
 }
@@ -91,6 +92,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(match self.binding_property_key(&key)? {
             PropertyKey::String(key) => Value::String(key),
             PropertyKey::Symbol(key) => Value::Symbol(key),
+            PropertyKey::DynamicSymbol(key) => Value::DynamicSymbol(key),
         })
     }
 
@@ -109,6 +111,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.push(match key {
                 PropertyKey::String(key) => Value::String(key),
                 PropertyKey::Symbol(key) => Value::Symbol(key),
+                PropertyKey::DynamicSymbol(key) => Value::DynamicSymbol(key),
             })?;
         }
         Ok(value)
@@ -159,9 +162,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 PropertyKey::String(key) => self
                     .heap
                     .define_data_property(result, &key, &value, true, true, true)?,
-                PropertyKey::Symbol(key) => self
-                    .heap
-                    .define_symbol_data_property(result, key, &value, true, true, true)?,
+                _ => self.heap.define_symbol_data_property(
+                    result,
+                    key.symbol_key().unwrap(),
+                    &value,
+                    true,
+                    true,
+                    true,
+                )?,
             };
             if !defined {
                 return Err(invalid_code("object rest rejected an own data property"));
