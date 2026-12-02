@@ -1,0 +1,164 @@
+# PigIron spec graph
+
+PigIron is a proposed Rust engine for deterministic, metered Hardened JavaScript.
+A program should be able to create a closure, give it to another compartment, reach quiescence,
+and call that same closure after a process restart.
+The captured state, the closure's authority and the fuel cost must survive the restart.
+SQLite should read only the records needed for the call.
+The [million-object cold Map lookup](spec/nodes/vat-wake.md) measures that promise from
+store open through durable publication and any work the lookup triggered.
+The [performance workloads](spec/nodes/workload-measurement.md) compare the cost of the same
+operation as input size, retained state, and delivery history vary.
+
+The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
+The graph defines the release requirements. The Rust crate currently realizes the first slices.
+The declaration blocks describe interfaces. Rust is the implementation language.
+
+## Read the graph
+
+Each arrow points from a prerequisite to the behavior that uses it.
+The SQLite adapter and the heap both depend on the logical store contract.
+
+```mermaid
+graph LR
+  language[Strict JavaScript] --> aot[AOT artifacts]
+  language --> realm[Lockdown and compartments]
+  aot --> realm
+  language --> meter[Metering]
+  store[Checkpoint store] --> sqlite[SQLite]
+  store --> heap[Persistent heap]
+  aot --> heap
+  realm --> heap
+  aot --> turn[Persistent turn and replay]
+  realm --> turn
+  meter --> turn
+  heap --> turn
+  heap --> map[Persistent Map]
+  meter --> map
+  map --> wake[Cold vat wake]
+  sqlite --> wake
+  aot --> browser[Browser WebAssembly]
+  realm --> browser
+  heap --> browser
+  store --> browser
+  turn --> browser
+  browser --> conformance[Test262 conformance]
+  turn --> wake
+  wake --> perf[Workload measurements]
+```
+
+| Behavior | Question the node answers |
+| --- | --- |
+| [Strict language](spec/nodes/language.md) | What must an accepted script mean, including early errors, strict calls and closure capture? |
+| [Ahead-of-time compilation](spec/nodes/aot.md) | How can a runtime without a compiler validate, authorize and invoke a portable program? |
+| [Lockdown and compartments](spec/nodes/realm.md) | Which identities are shared, which authorities are local, and what does hardening traverse? |
+| [Metering](spec/nodes/meter.md) | When is fuel charged, which work scales with guest input, and what happens on exhaustion? |
+| [Backing store](spec/nodes/store.md) | What may a reader or writer observe across a commit, conflict or lost reply? |
+| [Persistent heap](spec/nodes/heap.md) | How do aliases, cycles, closures and frozen intrinsic references survive a lazy restart? |
+| [SQLite adapter](spec/nodes/sqlite.md) | What do indexed reads, transactions, durability settings and failure outcomes guarantee? |
+| [Persistent native Map](spec/nodes/persistent-map.md) | How are identity keys and mutable entries retained and individually looked up? |
+| [Cold vat wake](spec/nodes/vat-wake.md) | How much data may one Map lookup read in a fresh process with a million stored objects? |
+| [Workload measurements](spec/nodes/workload-measurement.md) | Where does time or space go between host submission and a durable result, and which costs grow over a vat's lifetime? |
+| [Turn and replay](spec/nodes/turn.md) | What publishes together, and what can a caller safely retry? |
+
+## Release scope and consumer control
+
+The [charter](spec/decisions/project-charter.md) includes native and browser WebAssembly
+execution, closures, Arrays, Uint8Array, ArrayBuffer, Promises, async/await, and native Map
+point operations. Modules, runtime compilation of new source and machine-code AOT are deferred.
+Broad strict ES2025 syntax and standard libraries are the release target.
+The [Test262 contract](spec/nodes/test262.md) requires the relevant official tests to pass.
+The [first language profile](spec/decisions/aot-artifact.md) specifies its grammar and built-ins.
+The [browser contract](spec/nodes/browser.md) requires actual execution and cross-target restart.
+
+One Realm supplies shared frozen intrinsics. Each compartment has a distinct global object,
+global lexical environment and evaluator authority. A function keeps its home compartment
+when passed across a boundary. See [lockdown and compartments](spec/nodes/realm.md).
+
+A crank handles one inbound message and drains all runnable jobs.
+A pending Promise can wait for a later message while the machine is quiescent.
+For example, a handler stages an outbound request and awaits its answer. Once jobs drain, the
+consumer may publish the checkpoint and dispatch the request. A later inbound answer resumes
+the same await, even if the VM restarted in between.
+The trusted consumer chooses when to publish and may group quiescent deliveries.
+Adapters may write private deltas during execution.
+Publication installs the consumed input frontier, heap and ordered syscall batch atomically.
+If fuel runs out, discard that delivery and allow retry with a larger budget.
+The consumer controls output retention and dispatch.
+See [delivery](spec/nodes/turn.md), [retention](spec/decisions/output-retention.md) and
+[reconciliation](spec/holes/publication-uncertainty.md).
+
+Fuel counts deterministic units of guest work per delivery. The counter accepts unsigned
+64-bit budgets and detects overflow. Separate quotas bound logical resources such as call depth.
+Cache hits, SQLite pages and real elapsed time cannot change a guest's fuel outcome.
+The [fuel decision](spec/decisions/fuel-model.md) defines the rules.
+The [cold-read budget](spec/decisions/cold-read-budget.md) gives the derivation and calibration
+procedure for the provisional 48- and 84-page fixture limits.
+The owner permits a [reviewed in-process native SQLite binding](spec/decisions/dependency-safety.md).
+
+## Implementation and independent checks
+
+Use the [literal artifact](spec/registries/aot-literal-slice.md),
+[fuel](spec/registries/fuel.md) and [store](spec/registries/checkpoint-store.md) registries
+for the slices they define. The [registry gap](spec/holes/wire-registries.md) lists contracts
+still needed for the full release. Each unit has a blind implementer and independent check
+writer. Use the [Rust verification record](spec/holes/rust-checks.md) before accepting a lock.
+Graph validation alone establishes neither Rust conformance nor browser or SQLite performance.
+
+## Current implementation evidence
+
+Run the crate's independent checks with `cargo test --locked -p pigiron --all-features`.
+The [compiler and verifier](src/artifact.rs) round-trip the registered literal artifact,
+check source admission, and reproduce exact and one-credit-short fuel traces.
+The strict parser distinguishes supported early errors from missing compiler features.
+
+The [store interface](src/store.rs) has in-memory and native SQLite adapters.
+The SQLite checks reopen a database after process loss immediately before and after
+publication. At 1,024 and one million records, separate cold processes perform a hit and a
+miss, publish an output and check statement counters and record traffic.
+The release still needs the guest Map path and native page-visit evidence.
+Review the [SQLite dependency and WAL conditions](spec/registries/sqlite-dependency-review.md)
+before embedding this adapter.
+
+The [Test262 runner and results](conformance/README.md) cover the full provisional selection
+on native and a development shard on Chrome using the Rust VM compiled to WebAssembly.
+Guest Promise/async execution, broad standard libraries, native compartments and
+guest-transparent heap restart remain release requirements.
+
+## Inspect the graph
+
+The graph uses the modular workflow at the revision in [sources.json](spec/sources.json).
+From the repository root, install that revision once into the ignored tooling directory on
+a fresh checkout. The TypeScript target reads the existing contract declarations.
+It resolves TypeScript from the repository's installed dependencies.
+
+```sh
+git clone --no-checkout https://github.com/kumavis/ocapn-spec-graph.git rust/pigiron/.specgraph
+git -C rust/pigiron/.specgraph checkout --detach d7a1a7842c3399a7fb6becdf87901823d17ba258
+```
+
+The checksum-verified workflow and TypeScript target bundles for the same revision also work.
+Inspect status, requirement impact and open holes with the following commands.
+
+```sh
+tool=rust/pigiron/.specgraph/workflow/tools/specgraph.ts
+node "$tool" --root rust/pigiron status
+node "$tool" --root rust/pigiron impact HEAP-INTRINSICS-1
+node "$tool" --root rust/pigiron holes --all
+node "$tool" --root rust/pigiron check
+```
+
+The [Rust target](targets/rust/README.md) builds generated leaf crates under `gen/<unit>/`
+and reconciles their cited tests with Cargo's compiled inventory.
+The existing TypeScript contract views describe the remaining release requirements.
+Use the generic role brief and the Rust addendum during each role's work.
+Run the implementation build with `check <unit> --no-tests`.
+During a change, use the workflow's drift, red-first, selective-lock and dependant-recheck
+gates as applicable.
+See the [migration guide](https://kumavis.github.io/ocapn-spec-graph/workflow/UPGRADING.md).
+
+```sh
+node "$tool" --root rust/pigiron trace BALANCE-DEBIT-1
+node "$tool" --root rust/pigiron check fuel-balance
+node "$tool" --root rust/pigiron mutate fuel-balance
+```

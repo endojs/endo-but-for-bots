@@ -1,0 +1,27 @@
+{
+  "hardenedjs-site": {
+    "url": "https://github.com/endojs/hardenedjs.org.git",
+    "commit": "d589eb692b2414b335f925eb5b3654fc7ed20b7c",
+    "use": "Lockdown, compartments, and harden define the required environment."
+  },
+  "ecmascript": {
+    "url": "https://github.com/tc39/ecma262.git",
+    "commit": "84b38ad852ff426795fa29cebc06949027336c64",
+    "use": "Use the 16th edition as the proposed baseline for the meaning of admitted JavaScript."
+  },
+  "specgraph": {
+    "url": "https://github.com/kumavis/ocapn-spec-graph.git",
+    "commit": "d7a1a7842c3399a7fb6becdf87901823d17ba258",
+    "use": "Behavior, decision, constraint and upstream records are inputs to independent generation and checks."
+  },
+  "sqlite-source": {
+    "url": "https://github.com/sqlite/sqlite.git",
+    "commit": "c2aa8e3875907d84540af7624534e326b26b82ee",
+    "use": "SQLite documents how a transaction may roll back on a statement failure and how a caller can inspect its status."
+  },
+  "test262": {
+    "url": "https://github.com/tc39/test262.git",
+    "commit": "380d42b73e4b386bdd4364655ca130b03c3ba735",
+    "use": "Official strict ECMAScript conformance cases and runner interpretation."
+  }
+}

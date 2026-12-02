@@ -1,0 +1,7 @@
+{
+  "targets": {
+    "ts": ".specgraph/targets/ts/target.ts",
+    "rust": "targets/rust/target.ts"
+  },
+  "defaultTarget": "ts"
+}
