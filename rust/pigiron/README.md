@@ -232,6 +232,20 @@ checkpoint containing captured reflection methods and an async frame.
 Settlement rolled back at 118 credits and matched the control at 119, publishing
 one output. The verification process observed the result arrays and their mutations.
 
+The [profile 13 native tests](tests/bound_functions.rs) exercise persistent
+`Function.prototype.bind`.
+A bound call retains the target's home compartment, its receiver and its arguments.
+A constructor uses the target's current prototype after restart.
+Across three SQLite processes, settlement rolled back at 192 credits and the replay
+at 193 matched the uninterrupted run.
+A bound native call with no captured arguments costs three more credits than its direct
+call.
+Construction adds two.
+The [cross-store fixture](browser/bound-functions-fixture.rs) saves a bound Promise callback
+and aliased bytes, then resumes in either direction between native and IndexedDB.
+On each target, settlement rolled back at 208 credits and published the same five ordered
+outputs at 209.
+
 Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.

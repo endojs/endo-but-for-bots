@@ -35,6 +35,8 @@ Use `--shard binding-pattern-development` for declarations, synchronous for-of h
 bindings, and formal parameters.
 Use `--shard string-iterator-development --script-profile 9` for the String iterator
 factory, prototype, and synchronous for-of cases, including the assignment-head control.
+Use `--shard bound-functions-development --script-profile 13` for the selected strict
+Function.prototype.bind cases.
 Use `--shard reflection-keys-development --script-profile 12` for the two Object
 methods and the selected ordinary property descriptor case.
 Use `--shard for-in-development --script-profile 11` for synchronous `for-in`.
@@ -247,6 +249,63 @@ Those expectations conflict with the locked profile.
 The upstream harness stops before those checks.
 Independent locked reflection and local behavior checks live in the PigIron String
 iterator test suites.
+
+### Profile 13 bound functions
+
+| Native release run | Attempted | Passed | Unimplemented | Harness error | Elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full selection | 38,364 | 220 | 20,659 | 17,485 | 132.32 s |
+| `bound-functions-development` | 97 | 0 | 5 | 92 | 5.31 s |
+
+All 103,719 full rows match the profile 12 native report, with zero changes to selection,
+outcomes, or adapter replies.
+All 220 passes are parse-negative SyntaxError cases.
+Each attempted bind shard row matches its full profile 13 row.
+The original `assert.js` completed and the original `sta.js` threw TypeError during
+initialization in 92 cases.
+Five cases stopped at source compilation before harness execution.
+These are `S15.3.4.5_A16.js`, which uses a RegExp literal, and the four
+`instance-construct-newtarget-*.js` cases.
+A separate control sent the unchanged `assert.js` and `sta.js` with a minimal body and
+reproduced the same harness failure.
+The native release conformance gate remains unsatisfied.
+The [native bound-function integration tests](../tests/bound_functions.rs) exercise
+guest behavior, fuel, and SQLite restart under the locked Realm.
+
+The release build used Rust 1.91.1 on arm64 macOS and Node v22.23.4.
+The bundle at `/private/tmp/pigiron-bound-native-final.IUzGVU` contains the frozen source
+archive, read-only native executable, reports, and complete comparison against profile 12.
+The archive captures the integration working tree based on
+`c418e8ef4c03c9405ac1bf828d7fa2a10c7d54bb`.
+Both runs used selector SHA-256
+`0681b1fe6c24d8fcc6d08ee02430f2f8b3a27510082d1592b28da3af5f06e3f6`
+and verified corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+
+| Input or report | SHA-256 |
+| --- | --- |
+| `source.tar` | `86dc99e9e8abc7c3f8b8478cbd71761f1a5e24cbbe87168ee8f7b034ba6daa5f` |
+| `native` | `0c2570770c96422c7ca0c55a08b0c995aa1104da5950b5b5ed9a0ad5b13343fc` |
+| `full-native.json` | `2c8d96bd432ddeaa7499786551662af71b96c30b6dc40f4a9b187ed0723434d5` |
+| `shard-native.json` | `c5032f4781fbf7f8d49de0e785cfd9847b767bddeb9f48cd7a3fb060443904d4` |
+| `profile12-to-13.json` | `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570` |
+
+From the extracted source archive with the repository's Node dependencies available,
+build the native executable and copy it to a dedicated run directory before either run.
+Use the pinned corpus from the setup above.
+
+```sh
+export CARGO_TARGET_DIR=/private/tmp/pigiron-reflection-target
+cargo build --release -p pigiron --bin pigiron-test262 --features conformance-cli --locked
+run=$(mktemp -d /tmp/pigiron-profile13-native.XXXXXX)
+cp "$CARGO_TARGET_DIR/release/pigiron-test262" "$run/native"
+chmod a-w "$run/native"
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 13 \
+  --report "$run/full-native.json"
+node "$runner" --corpus "$corpus" --engine "$run/native" --script-profile 13 \
+  --shard bound-functions-development --report "$run/shard-native.json"
+```
 
 ### Profile 12 Object reflection keys
 
