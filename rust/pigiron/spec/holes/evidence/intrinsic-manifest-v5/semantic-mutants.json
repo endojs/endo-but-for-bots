@@ -1,0 +1,506 @@
+[
+  {
+    "id": "V5S01",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+    "note": "ID-1: trim surrounding whitespace"
+  },
+  {
+    "id": "V5S02",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_matches('\\u{feff}');",
+    "note": "ID-1: strip UTF-8 BOM at either boundary"
+  },
+  {
+    "id": "V5S03",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches('\\u{feff}');",
+    "note": "ID-1: strip trailing UTF-8 BOM"
+  },
+  {
+    "id": "V5S04",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split('\\0').next().unwrap_or_default();",
+    "note": "ID-1: truncate UTF-8 names at NUL"
+  },
+  {
+    "id": "V5S05",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = &*name.replace('\uff0e', \".\");",
+    "note": "ID-1: normalize fullwidth dot"
+  },
+  {
+    "id": "V5S06",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = &*name.replace('\uff30', \"P\");",
+    "note": "ID-1: normalize the fullwidth initial of Promise"
+  },
+  {
+    "id": "V5S07",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_end_matches(' ');",
+    "note": "ID-1: trim trailing ASCII spaces"
+  },
+  {
+    "id": "V5S08",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches('\\t');",
+    "note": "ID-1: trim leading tabs"
+  },
+  {
+    "id": "V5S09",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = &*name.replace(\"Prototype\", \"prototype\");",
+    "note": "ID-1: normalize only the prototype segment"
+  },
+  {
+    "id": "V5S10",
+    "file": "src/lib.rs",
+    "find": "ids.extend([CATCH, FINALLY]);",
+    "replace": "ids.extend([FINALLY, CATCH]);",
+    "note": "ID-1: reverse insertion order before sorting"
+  },
+  {
+    "id": "V5S11",
+    "file": "src/lib.rs",
+    "find": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v4::objects().iter().copied().map(Id::from_v4).collect();\n        ids.extend([CATCH, FINALLY]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V5-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        CATCH_NAME => Some(CATCH),\n        FINALLY_NAME => Some(FINALLY),\n        _ => v4::intrinsic(name).map(Id::from_v4),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_value(value: v4::Value) -> Value {\n    match value {\n        v4::Value::Undefined => Value::Undefined,\n        v4::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v4::Value::String(string) => Value::String(string),\n        v4::Value::Object(id) => Value::Object(Id::from_v4(id)),\n        v4::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_own(own: &v4::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v4::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v4::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v4),\n            set: set.map(Id::from_v4),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\nfn lift_object(id: v4::Id) -> Object {\n    let predecessor = v4::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-GLOBALS-1\n    if id.name() == \"Promise.prototype\" {\n        // The inherited order is constructor, then, Symbol.toStringTag.\n        own.insert(0, frozen_data(\"catch\", Value::Object(CATCH)));\n        own.insert(2, frozen_data(\"finally\", Value::Object(FINALLY)));\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v4),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nfn promise_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: intrinsic(\"Function.prototype\"),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const CATCH_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"catch\"))];\n    const FINALLY_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"finally\"))];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::Catch => promise_method(CATCH_OWN),\n                Identity::Finally => promise_method(FINALLY_OWN),\n            })\n            .collect()\n    });\n    let index = objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+    "replace": "pub fn objects() -> &'static [Id] {\n    static OVERRIDE: OnceLock<Box<[Id]>> = OnceLock::new();\n    OVERRIDE.get_or_init(|| canonical_objects().iter().copied().rev().collect())\n}\n\nfn canonical_objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v4::objects().iter().copied().map(Id::from_v4).collect();\n        ids.extend([CATCH, FINALLY]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V5-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        CATCH_NAME => Some(CATCH),\n        FINALLY_NAME => Some(FINALLY),\n        _ => v4::intrinsic(name).map(Id::from_v4),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_value(value: v4::Value) -> Value {\n    match value {\n        v4::Value::Undefined => Value::Undefined,\n        v4::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v4::Value::String(string) => Value::String(string),\n        v4::Value::Object(id) => Value::Object(Id::from_v4(id)),\n        v4::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_own(own: &v4::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v4::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v4::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v4),\n            set: set.map(Id::from_v4),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\nfn lift_object(id: v4::Id) -> Object {\n    let predecessor = v4::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-GLOBALS-1\n    if id.name() == \"Promise.prototype\" {\n        // The inherited order is constructor, then, Symbol.toStringTag.\n        own.insert(0, frozen_data(\"catch\", Value::Object(CATCH)));\n        own.insert(2, frozen_data(\"finally\", Value::Object(FINALLY)));\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v4),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nfn promise_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: intrinsic(\"Function.prototype\"),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const CATCH_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"catch\"))];\n    const FINALLY_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"finally\"))];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        canonical_objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::Catch => promise_method(CATCH_OWN),\n                Identity::Finally => promise_method(FINALLY_OWN),\n            })\n            .collect()\n    });\n    let index = canonical_objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+    "note": "ID-1: reverse public order"
+  },
+  {
+    "id": "V5S12",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => Some(id),",
+    "replace": "Identity::Inherited(id) => if id.name() == \"String\" { v4::intrinsic(\"Object\") } else { Some(id) },",
+    "note": "ID-1: project lifted String as predecessor Object"
+  },
+  {
+    "id": "V5S13",
+    "file": "src/lib.rs",
+    "find": "Identity::Catch | Identity::Finally => None,",
+    "replace": "Identity::Catch | Identity::Finally => v4::intrinsic(\"Promise.prototype\"),",
+    "note": "ID-1: fabricate a predecessor projection"
+  },
+  {
+    "id": "V5S14",
+    "file": "src/lib.rs",
+    "find": "pub fn objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v4::objects().iter().copied().map(Id::from_v4).collect();\n        ids.extend([CATCH, FINALLY]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V5-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        CATCH_NAME => Some(CATCH),\n        FINALLY_NAME => Some(FINALLY),\n        _ => v4::intrinsic(name).map(Id::from_v4),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_value(value: v4::Value) -> Value {\n    match value {\n        v4::Value::Undefined => Value::Undefined,\n        v4::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v4::Value::String(string) => Value::String(string),\n        v4::Value::Object(id) => Value::Object(Id::from_v4(id)),\n        v4::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_own(own: &v4::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v4::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v4::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v4),\n            set: set.map(Id::from_v4),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\nfn lift_object(id: v4::Id) -> Object {\n    let predecessor = v4::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-GLOBALS-1\n    if id.name() == \"Promise.prototype\" {\n        // The inherited order is constructor, then, Symbol.toStringTag.\n        own.insert(0, frozen_data(\"catch\", Value::Object(CATCH)));\n        own.insert(2, frozen_data(\"finally\", Value::Object(FINALLY)));\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v4),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nfn promise_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: intrinsic(\"Function.prototype\"),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const CATCH_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"catch\"))];\n    const FINALLY_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"finally\"))];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::Catch => promise_method(CATCH_OWN),\n                Identity::Finally => promise_method(FINALLY_OWN),\n            })\n            .collect()\n    });\n    let index = objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+    "replace": "pub fn objects() -> &'static [Id] {\n    static OVERRIDE: OnceLock<Box<[Id]>> = OnceLock::new();\n    OVERRIDE.get_or_init(|| canonical_objects().iter().copied().filter(|id| *id != FINALLY).collect())\n}\n\nfn canonical_objects() -> &'static [Id] {\n    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();\n    IDS.get_or_init(|| {\n        let mut ids: Vec<_> = v4::objects().iter().copied().map(Id::from_v4).collect();\n        ids.extend([CATCH, FINALLY]);\n        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\n// req: INTRINSIC-V5-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    match name {\n        CATCH_NAME => Some(CATCH),\n        FINALLY_NAME => Some(FINALLY),\n        _ => v4::intrinsic(name).map(Id::from_v4),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_value(value: v4::Value) -> Value {\n    match value {\n        v4::Value::Undefined => Value::Undefined,\n        v4::Value::NumberBits(bits) => Value::NumberBits(bits),\n        v4::Value::String(string) => Value::String(string),\n        v4::Value::Object(id) => Value::Object(Id::from_v4(id)),\n        v4::Value::Symbol(id) => Value::Symbol(id),\n    }\n}\n\n// req: INTRINSIC-V5-CLOSED-1\nfn lift_own(own: &v4::OwnProperty) -> OwnProperty {\n    let property = match own.property {\n        v4::Property::Data { value, writable } => Property::Data {\n            value: lift_value(value),\n            writable,\n        },\n        v4::Property::Accessor { get, set } => Property::Accessor {\n            get: get.map(Id::from_v4),\n            set: set.map(Id::from_v4),\n        },\n    };\n    OwnProperty {\n        key: own.key,\n        enumerable: own.enumerable,\n        configurable: own.configurable,\n        property,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nconst fn frozen_data(key: &'static str, value: Value) -> OwnProperty {\n    OwnProperty {\n        key: Key::String(key),\n        enumerable: false,\n        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,\n        },\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\nfn lift_object(id: v4::Id) -> Object {\n    let predecessor = v4::object(id);\n    let mut own: Vec<_> = predecessor.own.iter().map(lift_own).collect();\n    // req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-GLOBALS-1\n    if id.name() == \"Promise.prototype\" {\n        // The inherited order is constructor, then, Symbol.toStringTag.\n        own.insert(0, frozen_data(\"catch\", Value::Object(CATCH)));\n        own.insert(2, frozen_data(\"finally\", Value::Object(FINALLY)));\n    }\n    Object {\n        prototype: predecessor.prototype.map(Id::from_v4),\n        call: predecessor.call,\n        construct: predecessor.construct,\n        extensible: predecessor.extensible,\n        own: Box::leak(own.into_boxed_slice()),\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1\nfn promise_method(own: &'static [OwnProperty]) -> Object {\n    Object {\n        prototype: intrinsic(\"Function.prototype\"),\n        call: Dispatch::Native,\n        construct: Dispatch::Absent,\n        extensible: false,\n        own,\n    }\n}\n\n// req: INTRINSIC-V5-SHAPE-1, INTRINSIC-V5-CLOSED-1\npub fn object(id: Id) -> &'static Object {\n    const LENGTH: OwnProperty = frozen_data(\"length\", Value::NumberBits(1.0_f64.to_bits()));\n    const CATCH_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"catch\"))];\n    const FINALLY_OWN: &[OwnProperty] = &[LENGTH, frozen_data(\"name\", Value::String(\"finally\"))];\n    static OBJECTS: OnceLock<Box<[Object]>> = OnceLock::new();\n    let rows = OBJECTS.get_or_init(|| {\n        canonical_objects()\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Inherited(id) => lift_object(id),\n                Identity::Catch => promise_method(CATCH_OWN),\n                Identity::Finally => promise_method(FINALLY_OWN),\n            })\n            .collect()\n    });\n    let index = canonical_objects()\n        .binary_search_by_key(&id.name(), |candidate| candidate.name())\n        .expect(\"canonical intrinsic identity\");\n    &rows[index]\n}\n\n",
+    "note": "ID-1: omit finally from enumeration"
+  },
+  {
+    "id": "V5S15",
+    "file": "src/lib.rs",
+    "find": "FINALLY_NAME => Some(FINALLY),",
+    "replace": "FINALLY_NAME if name.len() > 0 => Some(FINALLY),\n        \"Promise.prototype.Finally\" => Some(FINALLY),",
+    "note": "ID-1: accept unintended uppercase-initial method alias"
+  },
+  {
+    "id": "V5S16",
+    "file": "src/lib.rs",
+    "find": "\"locked-realm-bootstrap-v5\"",
+    "replace": "\"locked-realm-bootstrap-v4\"",
+    "note": "ID-1: publish predecessor profile name"
+  },
+  {
+    "id": "V5S17",
+    "file": "src/lib.rs",
+    "find": "own.insert(2, frozen_data(\"finally\", Value::Object(FINALLY)));",
+    "replace": "own.insert(1, frozen_data(\"finally\", Value::Object(FINALLY)));",
+    "note": "SHAPE-1: insert finally too early"
+  },
+  {
+    "id": "V5S18",
+    "file": "src/lib.rs",
+    "find": "own.insert(0, frozen_data(\"catch\", Value::Object(CATCH)));",
+    "replace": "own[1].key = Key::String(\"thenLegacy\");\n        own.insert(0, frozen_data(\"catch\", Value::Object(CATCH)));",
+    "note": "SHAPE-1: change the inherited then key during prototype assembly"
+  },
+  {
+    "id": "V5S19",
+    "file": "src/lib.rs",
+    "find": "1.0_f64.to_bits()",
+    "replace": "0.0_f64.to_bits()",
+    "note": "SHAPE-1: set both method lengths to zero"
+  },
+  {
+    "id": "V5S20",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"finally\")",
+    "replace": "Value::String(\"catch\")",
+    "note": "SHAPE-1: report catch as finally name"
+  },
+  {
+    "id": "V5S21",
+    "file": "src/lib.rs",
+    "find": "prototype: intrinsic(\"Function.prototype\"),",
+    "replace": "prototype: intrinsic(\"Object.prototype\"),",
+    "note": "SHAPE-1: inherit method from Object prototype"
+  },
+  {
+    "id": "V5S22",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "SHAPE-1: mark methods constructible"
+  },
+  {
+    "id": "V5S23",
+    "file": "src/lib.rs",
+    "find": "call: predecessor.call,",
+    "replace": "call: if id.name() == \"Promise\" { Dispatch::Absent } else { predecessor.call },",
+    "note": "SHAPE-1: lose call dispatch on the inherited Promise constructor only"
+  },
+  {
+    "id": "V5S24",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "SHAPE-1: leave methods extensible"
+  },
+  {
+    "id": "V5S25",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,",
+    "replace": "enumerable: true,",
+    "note": "SHAPE-1: enumerate added descriptors"
+  },
+  {
+    "id": "V5S26",
+    "file": "src/lib.rs",
+    "find": "configurable: false,",
+    "replace": "configurable: true,",
+    "note": "SHAPE-1: leave added descriptors configurable"
+  },
+  {
+    "id": "V5S27",
+    "file": "src/lib.rs",
+    "find": "writable: false,",
+    "replace": "writable: true,",
+    "note": "SHAPE-1: leave added descriptor values writable"
+  },
+  {
+    "id": "V5S28",
+    "file": "src/lib.rs",
+    "find": "&[LENGTH, frozen_data(\"name\", Value::String(\"catch\"))]",
+    "replace": "&[frozen_data(\"name\", Value::String(\"catch\")), LENGTH]",
+    "note": "SHAPE-1: reorder catch own descriptors"
+  },
+  {
+    "id": "V5S29",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v4),",
+    "replace": "get: set.map(Id::from_v4),",
+    "note": "CLOSED-1: use setter as lifted getter"
+  },
+  {
+    "id": "V5S30",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v4),",
+    "replace": "set: get.map(Id::from_v4),",
+    "note": "CLOSED-1: use getter as lifted setter"
+  },
+  {
+    "id": "V5S31",
+    "file": "src/lib.rs",
+    "find": "prototype: predecessor.prototype.map(Id::from_v4),",
+    "replace": "prototype: None,",
+    "note": "CLOSED-1: drop inherited prototype edges"
+  },
+  {
+    "id": "V5S32",
+    "file": "src/lib.rs",
+    "find": "v4::Value::Object(id) => Value::Object(Id::from_v4(id)),",
+    "replace": "v4::Value::Object(_) => Value::Undefined,",
+    "note": "CLOSED-1: erase object reference values"
+  },
+  {
+    "id": "V5S33",
+    "file": "src/lib.rs",
+    "find": "v4::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v4::Value::NumberBits(_) => Value::NumberBits(0),",
+    "note": "CLOSED-1: lose exact number bits when lifting"
+  },
+  {
+    "id": "V5S34",
+    "file": "src/lib.rs",
+    "find": "v4::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v4::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "GLOBALS-1: route global recipes to constructor"
+  },
+  {
+    "id": "V5S35",
+    "file": "src/lib.rs",
+    "find": "v4::initial_globals()\n            .iter()",
+    "replace": "v4::initial_globals()\n            .iter().rev()",
+    "note": "GLOBALS-1: reverse recipe order"
+  },
+  {
+    "id": "V5S36",
+    "file": "src/lib.rs",
+    "find": "v4::symbols()",
+    "replace": "&v4::symbols()[1..]",
+    "note": "GLOBALS-1: drop first well-known symbol"
+  },
+  {
+    "id": "V5S37",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.trim())",
+    "note": "GLOBALS-1: trim all symbol-name whitespace"
+  },
+  {
+    "id": "V5S38",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.trim_end_matches('\\u{feff}'))",
+    "note": "GLOBALS-1: trim trailing symbol-name BOM"
+  },
+  {
+    "id": "V5S39",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.trim_start_matches('\\u{feff}'))",
+    "note": "GLOBALS-1: trim leading symbol-name BOM"
+  },
+  {
+    "id": "V5S40",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.trim_start_matches(\"@@\"))",
+    "note": "GLOBALS-1: accept @@ source notation"
+  },
+  {
+    "id": "V5S41",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.trim_start_matches(\"Symbol.\"))",
+    "note": "GLOBALS-1: accept dotted symbol source notation"
+  },
+  {
+    "id": "V5S42",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.split('\\0').next().unwrap_or_default())",
+    "note": "GLOBALS-1: split symbol names at NUL"
+  },
+  {
+    "id": "V5S43",
+    "file": "src/lib.rs",
+    "find": "v4::symbol(name)",
+    "replace": "v4::symbol(name.trim_end_matches(' '))",
+    "note": "GLOBALS-1: trim trailing ASCII spaces from symbol names"
+  },
+  {
+    "id": "V5S44",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(name.strip_prefix(&[0xfeff]).unwrap_or(name))",
+    "note": "GLOBALS-1: ignore leading BOM in protected names"
+  },
+  {
+    "id": "V5S45",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(name.strip_suffix(&[0xfeff]).unwrap_or(name))",
+    "note": "GLOBALS-1: ignore trailing BOM in protected names"
+  },
+  {
+    "id": "V5S46",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(name.strip_prefix(&[0]).unwrap_or(name))",
+    "note": "GLOBALS-1: ignore leading NUL in protected names"
+  },
+  {
+    "id": "V5S47",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(name.strip_suffix(&[32]).unwrap_or(name))",
+    "note": "GLOBALS-1: ignore trailing space in protected names"
+  },
+  {
+    "id": "V5S48",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(&name.iter().map(|word| word & 0xff).collect::<Vec<_>>())",
+    "note": "GLOBALS-1: truncate each protected name to eight-bit code units"
+  },
+  {
+    "id": "V5S49",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(name.strip_prefix(&[0xd800]).unwrap_or(name))",
+    "note": "GLOBALS-1: ignore unpaired high surrogate in protected names"
+  },
+  {
+    "id": "V5S50",
+    "file": "src/lib.rs",
+    "find": "v4::is_protected(name)",
+    "replace": "v4::is_protected(name) && name != [80, 114, 111, 109, 105, 115, 101]",
+    "note": "GLOBALS-1: remove Promise from protected names"
+  },
+  {
+    "id": "V5S51",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);",
+    "note": "SHAPE-1: ignore leading BOM in own keys"
+  },
+  {
+    "id": "V5S52",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);",
+    "note": "SHAPE-1: ignore trailing BOM in own keys"
+  },
+  {
+    "id": "V5S53",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[9]).unwrap_or(key);",
+    "note": "SHAPE-1: strip leading tab from own keys"
+  },
+  {
+    "id": "V5S54",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[9]).unwrap_or(key);",
+    "note": "SHAPE-1: strip trailing tab from own keys"
+  },
+  {
+    "id": "V5S55",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[10, 13]).unwrap_or(key);",
+    "note": "SHAPE-1: strip a two-word newline marker"
+  },
+  {
+    "id": "V5S56",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd800]).unwrap_or(key);",
+    "note": "SHAPE-1: ignore leading lone high surrogate"
+  },
+  {
+    "id": "V5S57",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_suffix(&[0xd801]).unwrap_or(key);",
+    "note": "SHAPE-1: ignore trailing member of the high-surrogate range"
+  },
+  {
+    "id": "V5S58",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0xd83d, 0xde00]).unwrap_or(key);",
+    "note": "SHAPE-1: strip a supplementary pair from own keys"
+  },
+  {
+    "id": "V5S59",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = &key.iter().map(|word| word & 0xff).collect::<Vec<_>>();",
+    "note": "SHAPE-1: truncate each property code unit to eight bits"
+  },
+  {
+    "id": "V5S60",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+    "note": "SHAPE-1: match common prefix without full length check"
+  },
+  {
+    "id": "V5S61",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.eq_ignore_ascii_case(&String::from_utf16_lossy(key))",
+    "note": "SHAPE-1: fold ASCII case in own keys"
+  },
+  {
+    "id": "V5S62",
+    "file": "src/lib.rs",
+    "find": "|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),",
+    "replace": "|row| match row.key { Key::String(name) => name.encode_utf16().eq(key.iter().copied()), Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()), },",
+    "note": "SHAPE-1: match symbol descriptions as ordinary string keys"
+  },
+  {
+    "id": "V5S63",
+    "file": "src/lib.rs",
+    "find": "object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| object(id).prototype.and_then(|parent| own_string(parent, key)))",
+    "note": "SHAPE-1: search prototype chain for string keys"
+  },
+  {
+    "id": "V5S64",
+    "file": "src/lib.rs",
+    "find": ".find(|row| row.key == Key::Symbol(key))",
+    "replace": ".find(|row| row.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "SHAPE-1: search prototype chain for symbol keys"
+  },
+  {
+    "id": "V5S65",
+    "file": "src/lib.rs",
+    "find": ".find(|row| row.key == Key::Symbol(key))",
+    "replace": ".find(|row| matches!(row.key, Key::Symbol(_)))",
+    "note": "SHAPE-1: pick first symbol independent of identity"
+  },
+  {
+    "id": "V5S66",
+    "file": "src/lib.rs",
+    "find": "IDS.get_or_init(|| {",
+    "replace": "IDS.get_or_init(|| {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+    "note": "HOST-1: request entropy during enumeration initialization"
+  },
+  {
+    "id": "V5S67",
+    "file": "src/lib.rs",
+    "find": "OBJECTS.get_or_init(|| {",
+    "replace": "OBJECTS.get_or_init(|| {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+    "note": "HOST-1: request entropy during object metadata initialization"
+  },
+  {
+    "id": "V5S68",
+    "file": "src/lib.rs",
+    "find": "GLOBALS.get_or_init(|| {",
+    "replace": "GLOBALS.get_or_init(|| {\n        let _ = std::hint::black_box(std::collections::hash_map::RandomState::new());",
+    "note": "HOST-1: request entropy during global recipe initialization"
+  },
+  {
+    "id": "V5S69",
+    "file": "src/lib.rs",
+    "find": "v4::Value::String(string) => Value::String(string),",
+    "replace": "v4::Value::String(string) => Value::String(string.trim()),",
+    "note": "CLOSED-1: trim inherited string metadata values"
+  },
+  {
+    "id": "V5S70",
+    "file": "src/lib.rs",
+    "find": "call: predecessor.call,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "SHAPE-1: drop call dispatch in lifted rows"
+  },
+  {
+    "id": "V5S71",
+    "file": "src/lib.rs",
+    "find": "construct: predecessor.construct,",
+    "replace": "construct: Dispatch::Absent,",
+    "note": "SHAPE-1: drop construct dispatch in lifted rows"
+  },
+  {
+    "id": "V5S72",
+    "file": "src/lib.rs",
+    "find": "if id.name() == \"Promise.prototype\" {",
+    "replace": "if matches!(id.name(), \"Promise.prototype\" | \"Promise\") {",
+    "note": "SHAPE-1: add each method to the constructor as well as its prototype"
+  }
+]

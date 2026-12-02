@@ -1,0 +1,23 @@
+baseline 0 verified 
+V5S03 101 verified ID-1: strip trailing UTF-8 BOM
+V5S08 101 verified ID-1: trim leading tabs
+V5S07 101 verified ID-1: trim trailing ASCII spaces
+V5S38 101 verified GLOBALS-1: trim trailing symbol-name BOM
+V5S39 101 verified GLOBALS-1: trim leading symbol-name BOM
+V5S40 101 verified GLOBALS-1: accept @@ source notation
+V5S41 101 verified GLOBALS-1: accept dotted symbol source notation
+V5S43 101 verified GLOBALS-1: trim trailing ASCII spaces from symbol names
+V5S44 101 verified GLOBALS-1: ignore leading BOM in protected names
+V5S45 101 verified GLOBALS-1: ignore trailing BOM in protected names
+V5S46 101 verified GLOBALS-1: ignore leading NUL in protected names
+V5S48 101 verified GLOBALS-1: truncate each protected name to eight-bit code units
+V5S49 101 verified GLOBALS-1: ignore unpaired high surrogate in protected names
+V5S53 101 verified SHAPE-1: strip leading tab from own keys
+V5S54 101 verified SHAPE-1: strip trailing tab from own keys
+V5S55 101 verified SHAPE-1: strip a two-word newline marker
+V5S57 101 verified SHAPE-1: ignore trailing member of the high-surrogate range
+V5S58 101 verified SHAPE-1: strip a supplementary pair from own keys
+V5S62 101 verified SHAPE-1: match symbol descriptions as ordinary string keys
+V5S05 101 verified ID-1: normalize fullwidth dot
+V5S06 101 verified ID-1: normalize the fullwidth initial of Promise
+V5S15 101 verified ID-1: accept unintended uppercase-initial method alias
