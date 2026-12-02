@@ -2,7 +2,7 @@
 id: script-exponentiation
 kind: registry
 target: rust
-depends: [script-coalescing, script-symbols, script-math, script-bindings-and-operators, script-object-methods, script-async, script-wire, script-instructions, intrinsic-manifest-v8, heap-point-records, checkpoint-store, turn, fuel, test262]
+depends: [script-coalescing, script-symbols, script-math, script-bindings-and-operators, script-object-methods, script-async, script-wire, script-instructions, intrinsic-manifest-v9, number-power, heap-point-records, checkpoint-store, turn, fuel, test262]
 affects: [LANG-PROFILE-1, LANG-OBJECTS-1, LANG-COMPLETION-1, INTRINSIC-LIBRARY-1, HEAP-EXECUTION-1, METER-SCHEDULE-1, METER-NATIVE-1, METER-BOUNDARY-1, BROWSER-PARITY-1, TEST262-SELECT-1, TEST262-RUN-1]
 ---
 
@@ -141,17 +141,12 @@ previously committed Await. Guest throws follow ordinary protected-region semant
 
 ## Shared frozen Math.pow
 
-Add the canonical `Math.pow` identity to the shared Math object at the ES2025
-insertion position relative to the other admitted Math methods, between min and round.
-Preserve the order of all predecessor identities, Math constants and the concluding
-Symbol.toStringTag key. The own Math.pow data property is nonenumerable, nonwritable
-and nonconfigurable. Its value is a distinct nonextensible function with
-Function.prototype as prototype, Native call and Absent construct. Its only own keys
-are length then name, with values NumberBits(0x4000000000000000) and String("pow").
-Both descriptors are frozen and nonenumerable. Match the existing profile 17 Math
-dispatch and profile-aware canonical-name handling. There is no guest function or
-instance allocation for a call on two Numbers and no heap point read by the numeric
-branch after dispatch. A profile 20 image cannot decode the new intrinsic name.
+Install the canonical `Math.pow` node and its frozen Math descriptor from
+the [v9 intrinsic manifest](../nodes/intrinsic-manifest-v9.md).
+Match the existing profile 17 Math dispatch and profile-aware canonical-name handling.
+There is no guest function or instance allocation for a call on two Numbers and no
+heap point read by the numeric branch after dispatch.
+A profile 20 image cannot decode the new intrinsic name.
 
 The callee, receiver, and arguments still evaluate under ordinary call rules.
 The native implementation ignores its receiver, converts only the first two
@@ -163,115 +158,15 @@ conversion. Borrowing, call, apply, bind, and spread use the same kernel and
 coercion sequence. Persisted aliases and bound wrappers retain canonical identity
 under the v9 graph.
 
-## Cross-target binary64 contract
+## Closed units
 
-Expose one pure Number kernel, representable as
-`pub fn exponentiate(base_bits: u64, exponent_bits: u64) -> u64`. Use the stored
-binary64 encoding including signed zero, accept every input bit pair, and return
-canonical NaN bits `0x7ff8000000000000` for every NaN result.
-Apply this ordered classification after both conversions.
-
-| First matching condition | Result |
-| --- | --- |
-| Exponent is NaN | NaN |
-| Exponent is either zero | +1 |
-| Base is NaN | NaN |
-| Base is either infinity | Infinity for positive exponent, zero for negative exponent. The sign is negative only for negative base and odd integral exponent. |
-| Base is either zero | Zero for positive exponent, infinity for negative exponent. The sign is negative only for negative base and odd integral exponent. |
-| Remaining exponent is +∞ | +∞ for absolute base greater than one, NaN for exactly one, +0 for less than one. |
-| Remaining exponent is −∞ | +0 for absolute base greater than one, NaN for exactly one, +∞ for less than one. |
-| Remaining base is negative and exponent is nonintegral | NaN |
-| Remaining finite nonzero arguments | Evaluate the pinned finite magnitude algorithm below on the absolute base and the original exponent. Apply a negative sign only for negative base and odd integral exponent, including a zero or infinity result. |
-
-Determine exponent sign, integrality and parity from binary64. Exponents at or
-above magnitude 2^53 are integral and even when finite. Magnitudes in
-[2^52, 2^53) can be odd. Reject no finite values based on a 32-bit or safe-integer
-range. The finite branch is a versioned implementation approximation as permitted
-by ECMAScript. Use the result bits of [Sun fdlibm e_pow.c 1.5 (2004-04-22)][fd-pow]
-for strictly positive finite base and finite nonzero exponent, with its
-[s_scalbn.c 1.3 (1995-01-18)][fd-scale] scaling branch.
-The ES classification above precedes that branch and owns sign, zeros, infinities
-and canonical NaN. The reference has early paths for an exponent of +1, −1, +2
-or +0.5, and for a base of 1. Its +0.5 path uses the correctly rounded binary64
-square root. Use a verified target instruction or equivalent safe software, for
-example the [fdlibm integer square-root algorithm][fd-sqrt] with fixed nearest-even
-rounding. Retain reference midrange argument reduction, split logarithm and
-exponent product, overflow and underflow tests, exponential reconstruction, and
-the final scale in their published operation order. Preserve the intended
-hexadecimal encodings of the reference constants. Define any unannotated decimal
-constants by rounding the exact decimal literal to binary64, ties to even.
-This profile does not claim that the approximation correctly rounds all real powers.
-A future change to any returned bits requires a successor profile.
-
-Transcribe shifts and high/low-word operations with explicit 32-bit bit
-patterns, masking and signed interpretation from `u64` Number bits.
-For example, scaling by adjustment of the high word adds the signed scale
-shifted left by 20 modulo 2^32 before examining the adjusted word as signed.
-Derive range bounds on shift counts and table indices from the source branches.
-Use binary64 roundTiesToEven, gradual underflow and one rounding after each
-published floating operation. Forbid regrouping, contraction into an FMA,
-intermediate extended precision, flush-to-zero and a different rounding mode.
-Targets whose embedding cannot guarantee these semantics must provide
-equivalent software primitives. No runtime dependency on system libc,
-`f64::powf`, `f64::powi`, dynamic rounding state or target-selected approximation
-is part of the reference. An unbounded precision-refinement loop is unnecessary.
-The reference polynomial paths and scaling use a fixed number of operations
-on bounded words, plus at most one bounded sqrt. Publish bounds for operation
-counts and scratch space covering each branch, including the chosen sqrt,
-before assigning the fixed credit. Audit native and browser Wasm linkage.
-A composition of independently rounded log and exp, and integer
-exponentiation by squaring, can return different bits.
-
-Translate the reference into safe Rust without linking C.
-The source versions and SHA-256 digests below identify the exact downloaded
-Netlib bytes, including original whitespace and line endings.
-Preserve the Sun Microsystems notices that grant permission to use, copy,
-modify and distribute when the notices are retained.
-The two 1993 files also credit SunSoft as the developer.
-
-| Netlib source | SCCS version and date | SHA-256 |
-| --- | --- | --- |
-| [e_pow.c][fd-pow] | 1.5, 2004-04-22 | `763b86baa63eb3518b43f7f3e44e5ed10992b62650f4a45c3a2ea6015e6d5122` |
-| [s_scalbn.c][fd-scale] | 1.3, 1995-01-18 | `9ad1bb374fc2951ec086474c82373b45bccfdecd34d631974dccf8633f40d99e` |
-| [e_sqrt.c][fd-sqrt] | 1.3, 1995-01-18 | `2a6e784d1089eb6351df7e59037de4240d11a5c61967611732f81ad96fe869ce` |
-
-Rust libm has related
-portable implementations whose versions and dependency paths can differ in
-coefficients, operation order, target selection and notices. Reuse is contingent
-on source and bit-equivalence review against this reference. CORE-MATH and MPFR
-can provide additional offline comparison evidence. The [CORE-MATH paper][core-paper]
-describes a final rounding-test failure path for unknown hard cases, and neither
-it nor a sampled comparison establishes a total correctly rounded bounded
-runtime replacement.
-
-Make the numeric kernel a closed spec-graph unit before enabling integration.
-Give it the pure bits-in/bits-out contract, bounds, pinned numerical provenance,
-independently authored tests and target parity evidence. Use the repository's
-review, red-first checks, selective lock and dependant recheck workflow. Review
-the bit-level translation and difficult-case handling in addition to vectors.
-Use v9 as a separate closed metadata unit. Admission depends on both closed units.
-
-## Finite reference vectors
-
-The table records hexadecimal binary64 encodings from an offline Apple Clang
-21.0.0 build of the pinned pow and scaling sources.
-The harness mechanically used memcpy for word access, explicit modulo-2^32
-arithmetic for scale adjustment, and nearest-even target sqrt for the half-power
-branch. It checked the rounding mode and ran at `-O2 -ffp-contract=off
--fno-fast-math` with the undefined-behavior sanitizer.
-
-| Base bits | Exponent bits | Result bits |
-| --- | --- | --- |
-| `4000000000000000` | `3fe0000000000000` | `3ff6a09e667f3bcd` |
-| `4000000000000000` | `bfe0000000000000` | `3fe6a09e667f3bcc` |
-| `4008000000000000` | `3ff8000000000000` | `4014c8dc2e423980` |
-| `4024000000000000` | `3fb999999999999a` | `3ff4248ef8fc2604` |
-| `3ff0000000000001` | `4330000000000000` | `4005bf0a8b145768` |
-| `3fefffffffffffff` | `4340000000000000` | `3fd78b56362cef38` |
-| `4000000000000000` | `c090c80000000000` | `0000000000000001` |
-| `4000000000000000` | `c090cc0000000000` | `0000000000000000` |
-| `0000000000000001` | `3fe0000000000000` | `1e60000000000000` |
-| `7fefffffffffffff` | `3ff0000000000001` | `7ff0000000000000` |
+The [Number power unit](../nodes/number-power.md) owns the bit-level contract,
+finite reference and pinned vectors. Call it after both Number conversions.
+Use the repository's review, red-first checks, selective lock and dependant
+recheck workflow for the kernel and the separate
+[v9 metadata unit](../nodes/intrinsic-manifest-v9.md). Admission depends on both
+closed units. Assign the fixed credit after reviewing the published operation
+and scratch-space bounds.
 
 ## Acceptance and conformance
 
@@ -321,30 +216,8 @@ branch. It checked the rounding mode and ran at `-O2 -ffp-contract=off
   measured work, with exact retry and matching staged observations. Compare
   native and Wasm Number bits and fuel, including special cases, conversions,
   the recovered Await frontier and borrowed or bound Math.pow.
-- Generate reproducible hexadecimal input and expected-output triples using an
-  independently compiled, pinned fdlibm reference offline. Build it in a controlled
-  binary64, roundTiesToEven environment with gradual underflow and no contraction,
-  fast math or excess precision. Use verified endianness-independent word
-  extraction and replacement and explicit 32-bit signed/unsigned operations in
-  the offline harness where required to avoid C aliasing and undefined shifts.
-  Record source and patch digests, compiler and flags, exact generation command,
-  seed, vector provenance and digest. Apply the ECMAScript decision table
-  independently for exceptional cases. Add vectors from [CORE-MATH hard cases][worst]
-  and cover exact powers, ties, overflow neighbors, normal and subnormal transition
-  neighbors, both signs of zero, infinities, NaN payloads, large exponent parity,
-  and both sides of |base| = 1. In particular verify
-  `2 ** -1074` is the least subnormal, `2 ** -1075` is +0,
-  `(-2) ** -1075` is −0, `(-2) ** 1023` is finite and negative,
-  `2 ** 1024` is +∞, and `(1 + 2^-52) ** 2^52` reaches the finite
-  approximation branch. Run the same bit corpus through native and Wasm
-  builds of the closed unit and a representative subset through all three
-  guest entry points. Report pinned target builds and exact mismatches.
-- Characterize approximation error with pinned [GNU MPFR][mpfr] offline.
-  Decode inputs exactly, use precision 53, MPFR exponent limits
-  `emin = -1073` and `emax = 1024`, and round-to-nearest-even `mpfr_pow`
-  followed by `mpfr_subnormalize` with the original ternary result.
-  Follow the manual's binary64 emulation procedure. Report deviations from
-  correct rounding separately from required agreement with the fdlibm reference.
+- Run a representative subset of the Number power unit's verified corpus through
+  all three guest entry points and compare exact result bits on native and browser Wasm.
 
 [grammar]: https://262.ecma-international.org/16.0/#sec-exp-operator
 [assignment]: https://262.ecma-international.org/16.0/#sec-assignment-operators
@@ -353,10 +226,4 @@ branch. It checked the rounding mode and ran at `-O2 -ffp-contract=off
 [binary]: https://262.ecma-international.org/16.0/#sec-applystringornumericbinaryoperator
 [pow]: https://262.ecma-international.org/16.0/#sec-numeric-types-number-exponentiate
 [math-pow]: https://262.ecma-international.org/16.0/#sec-math.pow
-[core-paper]: https://arith2023.arithsymposium.org/papers/Towards%20a%20Correctly-Rounded%20and%20Fast%20Power%20Function%20in%20Binary64%20Arithmetic.pdf
-[fd-pow]: https://netlib.org/fdlibm/e_pow.c
-[fd-scale]: https://netlib.org/fdlibm/s_scalbn.c
-[fd-sqrt]: https://netlib.org/fdlibm/e_sqrt.c
-[mpfr]: https://www.mpfr.org/mpfr-4.2.2/mpfr.html
-[worst]: https://core-math.gitlabpages.inria.fr/worst.html
 [test262]: https://github.com/tc39/test262/tree/380d42b73e4b386bdd4364655ca130b03c3ba735
