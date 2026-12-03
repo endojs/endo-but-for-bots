@@ -574,6 +574,16 @@ pub(crate) fn problem(kind: StoreErrorKind, message: impl Into<String>) -> Store
     }
 }
 
+#[cfg(any(
+    feature = "browser-cli",
+    all(feature = "native-sqlite", not(target_arch = "wasm32"))
+))]
+pub(crate) fn is_canonical_frontier(frontier: &str) -> bool {
+    !frontier.is_empty()
+        && (frontier.len() == 1 || !frontier.starts_with('0'))
+        && frontier.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 // Decimal input-byte encoding preserves the entire frontier across checkpoints.
 pub(crate) fn add_frontier(initial: &str, increment: u64) -> String {
     let mut carry = u128::from(increment);

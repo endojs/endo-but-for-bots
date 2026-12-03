@@ -18,9 +18,9 @@ pub use crate::store::{
 };
 
 use crate::store::{
-    add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
-    selected_format, validate_artifact_key, ConsumerEnrollment, Store, StoreGroup,
-    AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
+    add_frontier, bounded_artifact_len, consumer_format, incompatible_format,
+    is_canonical_frontier, problem, selected_format, validate_artifact_key, ConsumerEnrollment,
+    Store, StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
     ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
     ARRAY_CALLBACK_METHODS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARRAY_CALLBACK_METHODS_FORMAT,
     ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -551,10 +551,7 @@ fn decode_head(
     (format_version, revision, frontier, consumer): HeadRow,
 ) -> Result<Option<Head>, StoreError> {
     validate_format(&format_version)?;
-    if frontier.is_empty()
-        || !frontier.bytes().all(|b| b.is_ascii_digit())
-        || (frontier.len() > 1 && frontier.starts_with('0'))
-    {
+    if !is_canonical_frontier(&frontier) {
         return Err(problem(StoreErrorKind::Corrupt, "invalid input frontier"));
     }
     match revision {

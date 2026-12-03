@@ -8,10 +8,10 @@ use std::io::{self, BufRead, Read, Write};
 use serde_json::{json, Value};
 
 use super::{
-    add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
-    selected_format, validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead,
-    OutboundRecord, Output, PointKey, PrecopyPoint, PrecopyRead, Publication, Reconciliation,
-    Store, StoreError, StoreErrorKind, StoreGroup,
+    add_frontier, bounded_artifact_len, consumer_format, incompatible_format,
+    is_canonical_frontier, problem, selected_format, validate_artifact_key, Change, Checkpoint,
+    ConsumerEnrollment, Head, NextHead, OutboundRecord, Output, PointKey, PrecopyPoint,
+    PrecopyRead, Publication, Reconciliation, Store, StoreError, StoreErrorKind, StoreGroup,
     AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
     ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
     ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -183,9 +183,7 @@ pub(super) fn parse_head(head: &Value) -> Result<Head, StoreError> {
         format_version,
     } = checkpoint(head)?;
     let frontier = string(&head["frontier"])?;
-    if (frontier.starts_with('0') && frontier.len() != 1)
-        || !frontier.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if !is_canonical_frontier(&frontier) {
         return Err(corrupt("invalid checkpoint frontier"));
     }
     Ok(Head {

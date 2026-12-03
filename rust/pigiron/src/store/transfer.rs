@@ -58,6 +58,38 @@ fn tuple(value: &Value) -> Result<(&Value, &Value), StoreError> {
     Ok((left, right))
 }
 
+fn transfer_profile(format: &str) -> Result<ScriptProfile, StoreError> {
+    profile_for_format(format)
+        .filter(|profile| !matches!(profile, ScriptProfile::Core | ScriptProfile::Promise))
+        .ok_or_else(|| {
+            problem(
+                StoreErrorKind::UnsupportedFormat,
+                "fixture requires an async execution format",
+            )
+        })
+}
+
+fn check_batch_revision(
+    history: &BTreeMap<String, HistoryEntry>,
+    revision: &str,
+) -> Result<(), StoreError> {
+    if !history.contains_key(revision) {
+        return Err(corrupt("invalid transfer batch"));
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+fn check_retained_head_text(head: &Head) -> Result<(), StoreError> {
+    if head.revision.is_empty() || head.frontier.is_empty() {
+        return Err(corrupt("missing text field"));
+    }
+    if !super::is_canonical_frontier(&head.frontier) {
+        return Err(corrupt("invalid checkpoint frontier"));
+    }
+    Ok(())
+}
+
 fn check_history(head: &Head, history: &BTreeMap<String, HistoryEntry>) -> Result<(), StoreError> {
     let Some(leaf) = history.get(&head.revision) else {
         return Err(corrupt("transfer missing its head revision"));
@@ -341,6 +373,35 @@ fn validate_profile_points(
 }
 
 impl LogicalCheckpoint {
+    /// Validate a logical image assembled from a coherent SQLite read.
+    #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+    pub(crate) fn validate_sqlite_export(&self) -> Result<(), StoreError> {
+        // SQLite supplies the enrolled lineage and checks the current head,
+        // unique point keys and contiguous batch ordinals. Retained heads
+        // inherit the format, and parent IDs come from retained revisions.
+        if self.lineage.is_empty() {
+            return Err(corrupt("missing text field"));
+        }
+        let profile = transfer_profile(&self.head.format_version)?;
+        for entry in self.history.values() {
+            check_retained_head_text(&entry.head)?;
+        }
+        check_history(&self.head, &self.history)?;
+        validate_profile_points(
+            &self.points,
+            &self.head.format_version,
+            &self.lineage,
+            profile,
+        )?;
+        for revision in self.batches.keys() {
+            if revision.is_empty() {
+                return Err(corrupt("missing text field"));
+            }
+            check_batch_revision(&self.history, revision)?;
+        }
+        self.validate_consumer_records(&self.lineage)
+    }
+
     pub(crate) fn validate_consumer_records(
         &self,
         enrolled_lineage: &str,
@@ -431,14 +492,7 @@ impl LogicalCheckpoint {
             ));
         }
         let head = parse_head(&image["head"])?;
-        let profile = profile_for_format(&head.format_version)
-            .filter(|profile| !matches!(profile, ScriptProfile::Core | ScriptProfile::Promise))
-            .ok_or_else(|| {
-                problem(
-                    StoreErrorKind::UnsupportedFormat,
-                    "fixture requires an async execution format",
-                )
-            })?;
+        let profile = transfer_profile(&head.format_version)?;
         let mut history = BTreeMap::new();
         for entry in list(&image["history"])? {
             let head = parse_head(&entry["head"])?;
@@ -486,9 +540,10 @@ impl LogicalCheckpoint {
             let (revision, outputs) = tuple(entry)?;
             let revision = string(revision)?;
             let outputs = list(outputs)?;
-            if !history.contains_key(&revision) || outputs.is_empty() {
+            if outputs.is_empty() {
                 return Err(corrupt("invalid transfer batch"));
             }
+            check_batch_revision(&history, &revision)?;
             let records = outputs
                 .iter()
                 .enumerate()

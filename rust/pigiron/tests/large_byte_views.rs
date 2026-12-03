@@ -9,7 +9,7 @@
 use std::{env, fs, num::NonZeroU128, path::Path, process::Command};
 
 use pigiron::{
-    heap::Value,
+    heap::{Heap, Value},
     program_wire::{
         compile_artifact_for_profile, install_for_profile, CompiledArtifact, ScriptProfile,
     },
@@ -533,4 +533,158 @@ fn base_checkpoint_restores_large_views_and_backing_identity() {
 #[test]
 fn consumer_checkpoint_restores_large_views_and_backing_identity() {
     transferred_views(true);
+}
+
+const PAGE_BYTES: u32 = 4096;
+const PAGE_COUNT: u32 = MAX_BYTES / PAGE_BYTES;
+
+const NATIVE_TRANSFER_RESUME: &str = r#"
+    if (full.buffer !== backing || tail.buffer !== backing ||
+        full.byteLength !== 104857600 || tail.byteOffset !== 104853503 ||
+        tail.byteLength !== 4097 || full[0] !== 1 ||
+        full[104857599] !== 0 || full[104857600] !== undefined ||
+        tail[1] !== (dense ? (25599 % 251) + 1 : 3)) throw 1;
+    tail[4096] = 201;
+    out(new Uint8Array([full[0], tail[1], full[104857599]]));
+    full[104857599] === 201;
+"#;
+
+fn native_transfer(consumer: bool, dense: bool) {
+    let source_fixture = cold::Fixture::new();
+    let source = SqliteStore::open(source_fixture.path()).unwrap();
+    let mut group = source.begin(None).unwrap();
+    let format = if consumer {
+        initialize_consumer_for_profile(&mut group, LINEAGE, PROFILE).unwrap();
+        "50+consumer-invoke-1"
+    } else {
+        "50"
+    };
+    create(&mut group);
+    let populate = if dense {
+        format!(
+            "for (let page = 0; page < {PAGE_COUNT}; ++page) {{
+            full[page * {PAGE_BYTES}] = page % 251 + 1;
+        }}"
+        )
+    } else {
+        format!(
+            "full[0] = 1; full[{}] = 2; full[{}] = 3;",
+            MAX_BYTES / 2,
+            MAX_BYTES - PAGE_BYTES
+        )
+    };
+    let seed = format!(
+        "const dense = {dense};
+         const backing = new ArrayBuffer({MAX_BYTES});
+         const full = new Uint8Array(backing);
+         const tail = new Uint8Array(backing, {}, {});
+         {populate}
+         out(new Uint8Array([7]));
+         true;",
+        MAX_BYTES - PAGE_BYTES - 1,
+        PAGE_BYTES + 1,
+    );
+    for script in [&seed, "full;", NATIVE_TRANSFER_RESUME] {
+        install(&mut group, PROFILE, script);
+    }
+    let setup_fuel = completed(&mut group, PROFILE, &seed, Value::Bool(true));
+    publish(group, format, "seed");
+    let head = source.snapshot().unwrap().unwrap();
+    let retained = source.batch(&head, "seed").unwrap().unwrap();
+    assert_eq!(retained.len(), 1);
+    assert_eq!(retained[0].payload, [7]);
+
+    let destination = cold::Fixture::new();
+    {
+        let store = SqliteStore::open(destination.path()).unwrap();
+        assert_eq!(store.snapshot().unwrap(), None);
+        let checkpoint = source.export_transfer(LINEAGE_HEX).unwrap();
+        store.import_transfer(&checkpoint, LINEAGE_HEX).unwrap();
+        assert_eq!(source.snapshot().unwrap().as_ref(), Some(&head));
+    }
+    let store = SqliteStore::open(destination.path()).unwrap();
+    assert_eq!(store.snapshot().unwrap().as_ref(), Some(&head));
+    assert_eq!(store.batch(&head, "seed").unwrap(), Some(retained));
+    let mut group = if consumer {
+        open_consumer(&store, &head, LINEAGE).unwrap()
+    } else {
+        store.begin(Some(&head.revision)).unwrap()
+    };
+    let observation = evaluate(&mut group, 1, "full;", BUDGET).unwrap();
+    let (DeliveryProgress::Quiescent { .. }, Some(Evaluation::Completed(Value::Object(view)))) =
+        observation
+    else {
+        panic!("restored view: {observation:?}");
+    };
+    let view = Heap::new(&mut group).uint8_view(view).unwrap();
+    assert_eq!((view.offset, view.length), (0, MAX_BYTES));
+
+    let mut pages_present = 0;
+    for first in (0..PAGE_COUNT).step_by(256) {
+        let pages = first..(first + 256).min(PAGE_COUNT);
+        let keys: Vec<_> = pages
+            .clone()
+            .map(|page| PointKey {
+                space: Space::Heap,
+                key: cold::heap_key(5, view.buffer, &page.to_be_bytes()),
+            })
+            .collect();
+        let records = group.read(&keys).unwrap();
+        assert_eq!(records.len(), keys.len());
+        for (page, record) in pages.zip(records) {
+            let marker = if dense {
+                Some((page % 251 + 1) as u8)
+            } else if page == 0 {
+                Some(1)
+            } else if page == PAGE_COUNT / 2 {
+                Some(2)
+            } else if page == PAGE_COUNT - 1 {
+                Some(3)
+            } else {
+                None
+            };
+            assert_eq!(record.is_some(), marker.is_some(), "backing page {page}");
+            if let (Some(record), Some(marker)) = (record, marker) {
+                assert_eq!(record.len(), PAGE_BYTES as usize, "backing page {page}");
+                assert_eq!(record[0], marker, "backing page {page}");
+                assert!(
+                    record[1..].iter().all(|&byte| byte == 0),
+                    "backing page {page}"
+                );
+                pages_present += 1;
+            }
+        }
+    }
+
+    let resume_fuel = completed(
+        &mut group,
+        PROFILE,
+        NATIVE_TRANSFER_RESUME,
+        Value::Bool(true),
+    );
+    publish(group, format, "resumed");
+    let resumed = store.snapshot().unwrap().unwrap();
+    let batch = store.batch(&resumed, "resumed").unwrap().unwrap();
+    assert_eq!(batch.len(), 1);
+    let tail_marker = if dense {
+        ((PAGE_COUNT - 1) % 251 + 1) as u8
+    } else {
+        3
+    };
+    assert_eq!(batch[0].payload, [1, tail_marker, 201]);
+    println!(
+        "{format} dense={dense}: {pages_present} backing pages ({} payload bytes), \
+         {setup_fuel} seed credits, {resume_fuel} resume credits",
+        pages_present * PAGE_BYTES,
+    );
+}
+
+#[test]
+#[ignore = "populates and transfers a 100 MiB SQLite checkpoint under both profile 50 tuples"]
+fn native_sqlite_typed_transfer_preserves_dense_and_sparse_large_views() {
+    for consumer in [false, true] {
+        for dense in [false, true] {
+            native_transfer(consumer, dense);
+        }
+    }
 }

@@ -162,7 +162,8 @@ impl SqliteStore {
                 batches,
             })
         })?;
-        LogicalCheckpoint::from_json(&image.to_json(), enrolled_lineage)
+        image.validate_sqlite_export()?;
+        Ok(image)
     }
 
     /// Install a validated image atomically into a fresh inactive store.
