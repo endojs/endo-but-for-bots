@@ -74,6 +74,24 @@ const developmentShard = name => {
       idsDigest:
         '191d17b8fb21f9ba1c7158cdf18f861006a43aa0f771b8f6f5867368d373f546',
     },
+    'regexp-development': {
+      file: 'regexp-test262-cases.tsv',
+      family: 'development',
+      count: 81,
+      tableDigest:
+        'a34ddd21bc57bf97121195ce8f6844f5c207b46d93ae7b8827b49b5029711025',
+      idsDigest:
+        '6be3d11933db6b2373e64e28ac74d790a724d214412d6e8a88ebed9993d74b0a',
+    },
+    'regexp-audit': {
+      file: 'regexp-test262-cases.tsv',
+      family: 'audit',
+      count: 2369,
+      tableDigest:
+        'a34ddd21bc57bf97121195ce8f6844f5c207b46d93ae7b8827b49b5029711025',
+      idsDigest:
+        '36cb25b416d0327e03751a0149fedf7ceb54716e6b3aba9b3bb6f324bb8265ea',
+    },
     'async-generators-audit': {
       file: 'async-generators-test262-audit.tsv',
       family: undefined,
@@ -87,7 +105,9 @@ const developmentShard = name => {
   if (
     name === 'async-generators-development' ||
     name === 'async-generators-audit' ||
-    name === 'assignment-patterns-development'
+    name === 'assignment-patterns-development' ||
+    name === 'regexp-development' ||
+    name === 'regexp-audit'
   ) {
     const { file, family, count, tableDigest, idsDigest } =
       reviewedInventories[name];
@@ -787,8 +807,9 @@ const main = async () => {
         throw Error(`Case is absent or requires review: ${name}`);
     }
   }
-  const scope = ids
-    ? selected.filter(entry => ids.includes(id(entry)))
+  const requested = ids && new Set(ids);
+  const scope = requested
+    ? selected.filter(entry => requested.has(id(entry)))
     : selected;
   const engine = values.engine ? resolve(values.engine) : undefined;
   const engineHash = engine ? await fileHash(engine) : undefined;
