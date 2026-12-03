@@ -34,10 +34,10 @@ verify its own exact framing.
 Use safe Rust with borrowed input and caller-owned output.
 The standalone Cargo package and library are named `pigiron-bigint-representation`
 and `pigiron_bigint_representation`, respectively.
-The library uses `#![no_std]` and needs only `core`.
-It performs no allocation and makes no store or VM calls. The graph
-dependency on the arithmetic leaf fixes the shape of the input limbs without
-requiring a Cargo dependency on the arithmetic crate.
+The library uses `#![no_std]` with the declared, featureless arithmetic crate.
+The Rust target includes that reviewed predecessor as a Cargo path dependency.
+Its canonical limb view supplies the sign and word representation for the codec.
+The codec performs no allocation and makes no store or VM calls.
 
 ```rust
 pub struct Payload<'a> { /* private */ }
