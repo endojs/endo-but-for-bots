@@ -142,9 +142,24 @@ inputs, and SHA-256 checksums.
 The verification scripts compare all full-run rows before reporting the
 inventory results.
 
+The checked-in runner can reproduce the native reports without the qualification
+directory. From the repository root, set `corpus` to the pinned Test262 checkout and
+`report_dir` to an existing writable output directory.
+
 ```sh
-/private/tmp/pigiron-async41-qual/release.sh /absolute/path/to/pigiron-stage /absolute/path/to/new-evidence
+cargo build --offline --locked --release -p pigiron --bin pigiron-test262 --features conformance-cli
+runner=rust/pigiron/conformance/test262.mjs
+adapter=target/release/pigiron-test262
+node "$runner" --target native --corpus "$corpus" --engine "$adapter" --script-profile 41 \
+  --shard async-generators-development --report "$report_dir/successor.json"
+node "$runner" --target native --corpus "$corpus" --engine "$adapter" --script-profile 41 \
+  --shard async-generators-audit --report "$report_dir/audit.json"
 ```
+
+Omit `--shard` and its value for the complete inventory. Pass
+`--diagnose-own-method` only for the separately labeled diagnostic report.
+The runner writes the report and returns a nonzero status when cases still fail.
+The retained comparison uses the same runner, the frozen prior adapter, and profile 40.
 
 | Input | SHA-256 |
 | --- | --- |

@@ -60,4 +60,7 @@ Selection requires independent review and qualification.
 
 ## Open questions
 
-No outstanding profile choice. Implementation and independent qualification are pending.
+The explicit profile is implemented. Its
+[native conformance and storage evidence](../registries/async-generators-test262.md)
+records the tested surface, inherited harness outcomes and restart costs.
+Default-profile selection follows the existing release gates.
