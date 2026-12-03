@@ -41,8 +41,8 @@ Each elapsed time is a single observation in milliseconds.
 Every measured delivery performed zero backing-page point reads and writes.
 The baseline read 59 records (1,332 bytes) and staged nine (180 bytes).
 The three-descriptor control read 83 records (1,884 bytes) and staged 15 (282 bytes).
-A separate verification delivery on the nonempty views observed the value through
-an overlapping alias and recorded four backing-page reads and one backing-page write.
+A separate verification delivery wrote a byte through the hardened view and read it
+through an overlapping alias, recording four backing-page reads and one backing-page write.
 The fixed guest allocation ceiling for this run was 104,857,600 bytes.
 The test compares work across sizes and cache states. Elapsed time has no pass threshold.
 
@@ -89,8 +89,8 @@ These are single optimized observations on Darwin arm64 with Rust 1.91.1 and SQL
 
 Both full-length views used 22 fuel, read 59 records (1,332 bytes), and staged nine
 records (180 bytes) with zero backing-page reads or writes during hardening.
-The separate verification delivery checked the frozen ordinary descendants, view
-identity, and indexed writes through an overlapping alias.
+The separate verification delivery checked the frozen ordinary descendants and view
+identity, then read an indexed write from the hardened view through an overlapping alias.
 Dense setup populated all 25,600 backing pages, staged 104,857,600 payload bytes,
 and took 2.16 s before the 77 ms publication.
 
@@ -155,8 +155,9 @@ The fresh-process measurements start after the database opens and end before com
 
 Every row used 22 credits, read 59 logical records (1,332 bytes), and staged
 nine records (180 bytes), with zero backing-page reads or writes.
-The follow-up checked identity, frozen ordinary descendants, and indexed writes through
-the overlapping alias, reading four backing pages and writing one.
+The follow-up checked identity and frozen ordinary descendants, then wrote through the
+hardened view and read the byte through the overlapping alias.
+It read four backing pages and wrote one.
 Dense setup used 2,560,158 credits and staged 104,857,600 payload bytes across all
 25,600 backing pages.
 The median setup time was 2.325 s and the median publication time was 84.304 ms.
@@ -198,7 +199,8 @@ The full 100 MiB view and an 8-byte view over the same dense backing incurred th
 same 59 metadata reads and nine writes.
 The cold sparse control exhausted 21 credits, retained the original guest descriptors
 and completed on replay with 22.
-The follow-up guest verification changed a byte through an overlapping alias.
+The follow-up guest verification changed a byte through the hardened view and read it
+through the overlapping alias.
 Reproduce with the profile 55 command above using `native_uint8_harden_profile_56`.
 Both the dense and sparse profile 56 cases run in the standard native test suite.
 
@@ -222,8 +224,9 @@ The dense seed staged 104,857,600 payload bytes using 2,560,158 credits.
 In each run, the cold sparse rollback control exhausted its 21 credits without touching
 backing pages, preserved the original descriptors after reopen, and replayed with 22
 credits.
-Follow-up guest verification checked the hardened descriptors and changed a byte through
-an overlapping alias, reading four backing pages and writing one.
+Follow-up guest verification checked the hardened descriptors, wrote through the hardened
+view, and read the byte through an overlapping alias.
+It read four backing pages and wrote one.
 
 ```sh
 cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
@@ -254,8 +257,9 @@ Each replay succeeded with 22 credits from the same seed head.
 The dense delivery in the table runs first in its own fresh process.
 A separate fresh process performed rollback and reopen, then replayed with a median
 hardening time of 0.726 ms.
-Follow-up guest verification checked the hardened descriptors and changed a byte through
-an overlapping alias, reading four backing pages and writing one.
+Follow-up guest verification checked the hardened descriptors, wrote through the hardened
+view, and read the byte through an overlapping alias.
+It read four backing pages and wrote one.
 Wall times are observations only.
 
 ```sh
@@ -292,16 +296,29 @@ PIGIRON_WASM=target/wasm32-wasip1/release/pigiron-browser.wasm \
 
 ## Native release profile 59
 
-The same native fixture ran three times under `pigiron-script-work-59` on Darwin arm64.
-The dense 100 MiB backing contained 25,600 populated 4 KiB pages.
-Both the full dense and sparse views used 22 credits, 59 metadata reads (1,332 bytes)
-and nine metadata writes (180 bytes), with zero backing-page reads or writes.
-Median full-view hardening took 0.620 ms warm and 2.544 ms in a fresh process on the
-dense backing, and 0.415 ms warm and 2.099 ms in a fresh process on the sparse backing.
+The strengthened native fixture ran three times under `pigiron-script-work-59` on
+Darwin arm64.
+Each case used 22 credits, 59 metadata reads (1,332 bytes) and nine metadata writes
+(180 bytes), with zero backing-page reads or writes during hardening.
 The timed region covers the guest hardening delivery on an existing backing store.
+The table reports median elapsed delivery time.
+
+| View | Backing | Populated 4 KiB pages | Warm (ms) | Fresh process (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 B | 100 MiB | 3 | 0.402 | 2.073 |
+| 100 MiB | 100 MiB | 3 | 0.403 | 2.083 |
+| 8 B | 100 MiB | 25,600 | 0.681 | 2.486 |
+| 100 MiB | 100 MiB | 25,600 | 0.583 | 2.443 |
+
 A separate fresh process exhausted 21 credits, checked the original descriptors across
 discard and reopen, and replayed successfully with 22 credits.
-Dense replay took a median of 0.828 ms.
-The subsequent alias test confirmed that the hardened view still observed a byte written
-through another view of the same buffer.
+Median replay time was 0.740 ms on the dense backing and 0.420 ms on the sparse backing.
+
+After successful hardening, the first verification wrote through the hardened view and
+read the byte through an overlapping alias, with four backing-page reads and one write.
+A second verification checked that the own `child` descriptor remained enumerable.
+It then wrote through the alias and read the new byte through the hardened view, with
+two backing-page reads (8,192 bytes) and one backing-page write (4,096 bytes).
+Both directions were exercised on the full and 8-byte views with dense and sparse
+backing, warm and in a fresh process.
 Reproduce with the profile 58 command above using `native_uint8_harden_profile_59`.

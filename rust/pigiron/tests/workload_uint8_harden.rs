@@ -73,6 +73,17 @@ const VERIFY: &str = r#"
     }
     correct ? original : false;
 "#;
+const VERIFY_REVERSE: &str = r#"
+    {
+        let enumerable = Object.getOwnPropertyDescriptor(view, "child").enumerable;
+        if (view.length !== 0) {
+            alias[0] = 91;
+            enumerable && view[0] === 91;
+        } else {
+            enumerable;
+        }
+    }
+"#;
 
 struct Scratch(PathBuf);
 
@@ -341,10 +352,17 @@ fn seed(
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
-    let verify_small = small_verification();
+    let verify_small = small_verification(VERIFY);
+    let verify_reverse_small = (profile == PROFILE_59).then(|| small_verification(VERIFY_REVERSE));
     for source in [setup.as_str(), HARDEN, VERIFY, HARDEN_SMALL, &verify_small]
         .into_iter()
         .chain(extra_source)
+        .chain(
+            verify_reverse_small
+                .as_deref()
+                .into_iter()
+                .flat_map(|source| [VERIFY_REVERSE, source]),
+        )
     {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, 1, &artifact, profile).unwrap();
@@ -388,8 +406,8 @@ enum Sample {
     Rollback,
 }
 
-fn small_verification() -> String {
-    VERIFY
+fn small_verification(source: &str) -> String {
+    source
         .replace("view", "tiny")
         .replace("original", "originalTiny")
 }
@@ -397,7 +415,7 @@ fn small_verification() -> String {
 fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work {
     let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), store);
     let (harden, verify) = if matches!(sample, Sample::RetainSmall) {
-        (HARDEN_SMALL, small_verification())
+        (HARDEN_SMALL, small_verification(VERIFY))
     } else {
         (HARDEN, VERIFY.to_owned())
     };
@@ -447,6 +465,28 @@ fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work 
         );
     }
     println!("VERIFY payload={:?}", group.payload);
+    if profile == PROFILE_59 {
+        let verify = if matches!(sample, Sample::RetainSmall) {
+            small_verification(VERIFY_REVERSE)
+        } else {
+            VERIFY_REVERSE.to_owned()
+        };
+        group.payload = Payload::default();
+        let (_, result) = run(&mut group, profile, &verify, SETUP_BUDGET);
+        assert_eq!(result, Value::Bool(true));
+        let expected = if matches!(sample, Sample::Empty) {
+            Payload::default()
+        } else {
+            Payload {
+                reads: 2,
+                read_bytes: 2 * u64::from(PAGE_BYTES),
+                writes: 1,
+                written_bytes: u64::from(PAGE_BYTES),
+            }
+        };
+        assert_eq!(group.payload, expected);
+        println!("VERIFY_REVERSE payload={:?}", group.payload);
+    }
     group.discard().unwrap();
     work
 }
