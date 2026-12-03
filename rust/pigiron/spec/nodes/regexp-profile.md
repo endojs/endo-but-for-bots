@@ -39,10 +39,12 @@ protocol requirements that remain open.
 
 ## Decisions
 
-Use the [profile decision](../decisions/regexp-profile-roadmap.md) and inherited AOT,
-heap, realm, meter and native qualification contracts.
+The [profile decision](../decisions/regexp-profile-roadmap.md) and
+[profile 43 registry](../registries/script-regexp.md) specify the guest operations,
+durable encodings and work schedule.
+The [frontend](regexp-frontend.md) defines the admitted pattern grammar.
 
 ## Open questions
 
-The integration registry will specify the exact successor tuple and the scope of an admitted pattern.
 The interior-surrogate result projection is the open guest behavior in the profile decision.
+Native integration and qualification of the proposed tuple remain pending.

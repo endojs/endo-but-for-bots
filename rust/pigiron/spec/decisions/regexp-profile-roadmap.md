@@ -33,4 +33,5 @@ second unit of a surrogate pair awaits adjudication. The published algorithm use
 inconsistent start and end coordinates for an empty match at that position.
 The [TC39 issue](https://github.com/tc39/ecma262/issues/128) proposes using the start
 of the containing character. The matcher itself works in character coordinates.
-The integrating profile must assign its exact Code and heap tuple and qualify the native costs.
+The [successor registry](../registries/script-regexp.md) assigns the proposed Code and heap
+tuple and its candidate tariffs. Native qualification remains pending.
