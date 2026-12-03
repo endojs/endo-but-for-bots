@@ -1,0 +1,63 @@
+{
+  "id": "regexp-frontend-properties-v3",
+  "nodeHash": "1ceae25b64564c86c1db74ac7a00eb1bdcbd0c125f109e8e6be1137264dcc7ad",
+  "requirements": {
+    "REFPROP-ALIAS-WORK-1": "d81bb28f8edcdb2d1adeb0d6ac157e8e5ac2feb61df7901882b26180f3812056",
+    "REFPROP-CLASS-1": "98072e34941bfa54744920e20a53a2d2b30c23c4c7781f341d465edc3928af53",
+    "REFPROP-CONTROL-1": "e5852be49fdd539406ed67c99cf9fc49813938d88f1865e8cbf43426951b5370",
+    "REFPROP-DECIMAL-1": "d93c4368dff16b1d6c4feb04046d0e13ab3a86b5e56df0bc4135b40a94ec43ce",
+    "REFPROP-ESCAPE-1": "019a78fb197ca7be378f10cec307d4c0f84a6005b43676eea3ab55074403cd54",
+    "REFPROP-FLAGS-1": "1ebd379ed29d81fc51edd58edf88bbb3aa87e18a5d38af359c534e801394a3a5",
+    "REFPROP-GOAL-1": "993b8cd2a59ee96453ebdca310402becc3fa051138812c73172ecaf6f03d02b5",
+    "REFPROP-LEX-1": "df1d991bcc0fc43edffb288864201f45a8dc3d405a7edc62d7ccb3e9f14bb071",
+    "REFPROP-LIMIT-1": "3cdca60b6f9b7f8035b4b290790ffe7016314c8d28d56c3ce3fe305fac8074fb",
+    "REFPROP-NORMAL-1": "5ce7f342bbfbaa87399207089c8926a376934b71fd1260b5f62bce3dff4a0ab7",
+    "REFPROP-OPERAND-1": "5bacf5cf31002679da35ffec23eeb364801f732dd5bcb02c793a5ea51721b8c7",
+    "REFPROP-PATTERN-1": "782845b8dabe6b7f7a796020d4306e23e2b404ae58886ccf8c3cbf19349915c6",
+    "REFPROP-PROJECT-1": "4425982966a6b3f92e634ca222543e1c46eaded3d233d362fe65eac5be593073",
+    "REFPROP-REFERENCE-1": "87ef671fdd9b077b2c078e7a641d27f7ee742c25f74f3402f2c853e8dfe3332e",
+    "REFPROP-TOKEN-1": "75d9354dbab26fe2b197db0c53e2168d84d2af90b2ba5a224f0a33285696fcbc",
+    "REFPROP-UNCHECKED-1": "9c1083254651e6e5a5e6b3eaf0b26c49f8f096f045b3583211efdd33c6d564e6",
+    "REFPROP-WORK-1": "4348589ce249899dc9ca2003d61a819a45e0169afad2618c3851b825b6fa23f3"
+  },
+  "sections": {
+    "contract": "6aa3467cb2b646f022ca9b4f68be9c4444fdbbd3fd1ebb8522c1396c2951994a",
+    "vectors": "e4885fe2858d717f3328c85addc1614af195961d645695136a742815f517167b",
+    "other": "5674a52cc8fa204411140c8e47b6a4c9afff54591ee43d18181e7c81ad5b1a41"
+  },
+  "deps": {
+    "regexp-frontend": {
+      "contract": "51cbcaaf4f559de1be2b2b006265e2f6a554139b85eaa75af78b2711f484ada2",
+      "node": "3a3a4a1c44ecab53da0ce027ed1d588b666ac99102a3a4473b223f5e826ae53c"
+    },
+    "regexp-matcher-properties-v3": {
+      "contract": "ab425378520816e3d7ce6f2f204637750b4c748a9831f23ecee479f18dc5adb2",
+      "node": "ed684df062df77894a65ce30a6b12c211172290b767dd3ff7c0f875eeaa2f4c1"
+    },
+    "regexp-property-data": {
+      "contract": "9a2daf1b3ec02c4b94696c04e521b2592085d29f19e58b5d23aea73013810dc6",
+      "node": "1b9b35d76a5b6ed098ad61bdfc7bfb596eac52c7e5bb40316de8be95cc425725"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "2013923fe872cebb48452d9b6dd7d8668ca8a54fe0995685a6e5e546d90c8f24",
+    "Cargo.toml": "03dd160b7db8221c815631d80f52f9d6ce03b51a2aaa8b44460535bc4ba72b52",
+    "check/adv-frontend-check-audit.rs": "e0c4101db9a00828b8e67b396cd87de04e96bc6929327a17b2da91723259ea19",
+    "check/adv-property-token.rs": "2d31f4d2273d870ea2dab36fe502d99080220da34ff72bbef6a77d9579064580",
+    "check/adv-provider.rs": "c18efaa934d44ebb7cbe3eea5ea96ddb811ff7bef203ab60f00be718e7c2517b",
+    "check/checks.rs": "26173380a7a312f4ba2c39f72f9aa4775e59c91f3e47ed99f0ec2e2dad7e2062",
+    "check/inputs.sha256": "59212ea181c7e3f1c7e7d9f246d8a85d40b7e0cb5cd3d25e098102645a630296",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "868c1931f584adecfc4da082022818236c5543fe6a2311cc924499cc3797e130"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

@@ -1,0 +1,265 @@
+{
+  "implHash": "f4a441a488c35186a7a5f42fb9243eac1a75fb31b0391518e4e831542c73cab7",
+  "checkHash": "f6b758c657e93e0d0febc0832b22087e20addce57c65a6c51057e3e5eb982ae4",
+  "baselineMs": 3962,
+  "operators": {
+    "comparison": 1,
+    "assignment": 2,
+    "boolean": 0
+  },
+  "generated": 3,
+  "mutants": [
+    {
+      "id": "utf16-position",
+      "file": "src/lib.rs",
+      "line": 388,
+      "op": "extra",
+      "original": "self.unit_pos += if cp > 0xffff { 2 } else { 1 };",
+      "replacement": "self.unit_pos += 1;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::slashed_source_supplies_exact_original_utf16_slices",
+        "property_operand_aliases_and_source_order"
+      ],
+      "class": null,
+      "note": "Use code-point positions as original UTF-16 offsets."
+    },
+    {
+      "id": "e4871e7cc8003217",
+      "file": "src/lib.rs",
+      "line": 580,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "property-digit-value",
+      "file": "src/lib.rs",
+      "line": 695,
+      "op": "extra",
+      "original": "cp @ (0x30..=0x39 | 0x41..=0x5a | 0x5f | 0x61..=0x7a)",
+      "replacement": "cp @ (0x41..=0x5a | 0x5f | 0x61..=0x7a)",
+      "outcome": "killed",
+      "killedBy": [
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Reject digits even in the lone or paired value field."
+    },
+    {
+      "id": "property-missing-run",
+      "file": "src/lib.rs",
+      "line": 699,
+      "op": "extra",
+      "original": "        if start == self.unit_pos {\n            return Err(Error::Pattern);\n        }\n",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Accept an empty token field through the closing-brace and resolution events."
+    },
+    {
+      "id": "property-digit-name",
+      "file": "src/lib.rs",
+      "line": 710,
+      "op": "extra",
+      "original": "if has_digit {",
+      "replacement": "if false && has_digit {",
+      "outcome": "killed",
+      "killedBy": [
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Treat digits as valid before equals."
+    },
+    {
+      "id": "property-early-debit",
+      "file": "src/lib.rs",
+      "line": 718,
+      "op": "extra",
+      "original": "        self.require(0x7d)?;\n        self.meter.debit(Event::ResolveProperty)?;",
+      "replacement": "        self.meter.debit(Event::ResolveProperty)?;\n        self.require(0x7d)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::lone_script_fails_after_resolution",
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Pay ResolveProperty before consuming or testing the closing brace."
+    },
+    {
+      "id": "property-late-debit",
+      "file": "src/lib.rs",
+      "line": 719,
+      "op": "extra",
+      "original": "        self.meter.debit(Event::ResolveProperty)?;\n        let first = &self.body[first];\n        let property = match value {\n            Some(value) => resolve_pair(first, &self.body[value]),\n            None => resolve_lone(first),\n        }\n        .ok_or(Error::Pattern)?;",
+      "replacement": "        let first = &self.body[first];\n        let property = match value {\n            Some(value) => resolve_pair(first, &self.body[value]),\n            None => resolve_lone(first),\n        }\n        .ok_or(Error::Pattern)?;\n        self.meter.debit(Event::ResolveProperty)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::full_source_spelling_uses_one_resolution_event",
+        "adv-property-token::lone_script_fails_after_resolution",
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Classify an unknown complete token before its debit."
+    },
+    {
+      "id": "property-no-debit",
+      "file": "src/lib.rs",
+      "line": 719,
+      "op": "extra",
+      "original": "        self.meter.debit(Event::ResolveProperty)?;\n",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::full_source_spelling_uses_one_resolution_event",
+        "adv-property-token::slashed_source_supplies_exact_original_utf16_slices",
+        "adv-property-token::lone_script_fails_after_resolution",
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Perform resolution with no ResolveProperty event."
+    },
+    {
+      "id": "property-ignore-name",
+      "file": "src/lib.rs",
+      "line": 722,
+      "op": "extra",
+      "original": "Some(value) => resolve_pair(first, &self.body[value]),",
+      "replacement": "Some(value) => resolve_lone(&self.body[value]),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::slashed_source_supplies_exact_original_utf16_slices",
+        "property_operand_aliases_and_source_order"
+      ],
+      "class": null,
+      "note": "Resolve a paired token as a lone category or binary alias."
+    },
+    {
+      "id": "property-lone-script",
+      "file": "src/lib.rs",
+      "line": 723,
+      "op": "extra",
+      "original": "None => resolve_lone(first),",
+      "replacement": "None => resolve_lone(first).or_else(|| resolve_pair(&[115, 99], first)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::lone_script_fails_after_resolution"
+      ],
+      "class": null,
+      "note": "Accept lone script aliases."
+    },
+    {
+      "id": "property-forget-identity",
+      "file": "src/lib.rs",
+      "line": 726,
+      "op": "extra",
+      "original": "Ok(Escape::Set(Member::Property { property, negate }))",
+      "replacement": "Ok(Escape::Set(Member::Property { property: resolve_lone(&[65, 110, 121]).unwrap_or(property), negate }))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-property-token::slashed_source_supplies_exact_original_utf16_slices",
+        "property_alias_resolution_exact_cuts",
+        "property_operand_aliases_and_source_order"
+      ],
+      "class": null,
+      "note": "Project every registered property as Any."
+    },
+    {
+      "id": "property-mode",
+      "file": "src/lib.rs",
+      "line": 800,
+      "op": "extra",
+      "original": "0x70 | 0x50 if self.unicode => {",
+      "replacement": "0x70 | 0x50 => {",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "property_alias_resolution_exact_cuts"
+      ],
+      "class": null,
+      "note": "Accept property tokens in unit mode."
+    },
+    {
+      "id": "property-negation",
+      "file": "src/lib.rs",
+      "line": 802,
+      "op": "extra",
+      "original": "self.property_escape(marker == 0x50)",
+      "replacement": "self.property_escape(false)",
+      "outcome": "killed",
+      "killedBy": [
+        "property_operand_aliases_and_source_order"
+      ],
+      "class": null,
+      "note": "Lose the inner complement bit on uppercase P."
+    },
+    {
+      "id": "property-range-endpoint",
+      "file": "src/lib.rs",
+      "line": 823,
+      "op": "extra",
+      "original": "Escape::Set(member) => Ok(ClassAtom::Set(member)),",
+      "replacement": "Escape::Set(Member::Property { .. }) => Ok(ClassAtom::Char(97)),\n                Escape::Set(member) => Ok(ClassAtom::Set(member)),",
+      "outcome": "killed",
+      "killedBy": [
+        "property_operand_aliases_and_source_order"
+      ],
+      "class": null,
+      "note": "Treat a property class member as a character range endpoint."
+    },
+    {
+      "id": "30c654a91ac74fca",
+      "file": "src/lib.rs",
+      "line": 848,
+      "op": "comparison",
+      "original": "<",
+      "replacement": "<=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::equal_range_endpoints_remain_valid"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "d4981a765ee186c8",
+      "file": "src/lib.rs",
+      "line": 1010,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "property-member-quota",
+      "file": "src/lib.rs",
+      "line": 1037,
+      "op": "extra",
+      "original": "if index == MEMBER_LIMIT {",
+      "replacement": "if index == MEMBER_LIMIT - 1 {",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits",
+        "property_operand_aliases_and_source_order"
+      ],
+      "class": null,
+      "note": "Reject the legal 1024th class member."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

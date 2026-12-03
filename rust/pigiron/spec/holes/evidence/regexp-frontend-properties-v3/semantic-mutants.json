@@ -1,0 +1,100 @@
+[
+  {
+    "id": "utf16-position",
+    "file": "src/lib.rs",
+    "find": "self.unit_pos += if cp > 0xffff { 2 } else { 1 };",
+    "replace": "self.unit_pos += 1;",
+    "note": "Use code-point positions as original UTF-16 offsets."
+  },
+  {
+    "id": "property-negation",
+    "file": "src/lib.rs",
+    "find": "self.property_escape(marker == 0x50)",
+    "replace": "self.property_escape(false)",
+    "note": "Lose the inner complement bit on uppercase P."
+  },
+  {
+    "id": "property-mode",
+    "file": "src/lib.rs",
+    "find": "0x70 | 0x50 if self.unicode => {",
+    "replace": "0x70 | 0x50 => {",
+    "note": "Accept property tokens in unit mode."
+  },
+  {
+    "id": "property-no-debit",
+    "file": "src/lib.rs",
+    "find": "        self.meter.debit(Event::ResolveProperty)?;\n",
+    "replace": "",
+    "note": "Perform resolution with no ResolveProperty event."
+  },
+  {
+    "id": "property-early-debit",
+    "file": "src/lib.rs",
+    "find": "        self.require(0x7d)?;\n        self.meter.debit(Event::ResolveProperty)?;",
+    "replace": "        self.meter.debit(Event::ResolveProperty)?;\n        self.require(0x7d)?;",
+    "note": "Pay ResolveProperty before consuming or testing the closing brace."
+  },
+  {
+    "id": "property-late-debit",
+    "file": "src/lib.rs",
+    "find": "        self.meter.debit(Event::ResolveProperty)?;\n        let first = &self.body[first];\n        let property = match value {\n            Some(value) => resolve_pair(first, &self.body[value]),\n            None => resolve_lone(first),\n        }\n        .ok_or(Error::Pattern)?;",
+    "replace": "        let first = &self.body[first];\n        let property = match value {\n            Some(value) => resolve_pair(first, &self.body[value]),\n            None => resolve_lone(first),\n        }\n        .ok_or(Error::Pattern)?;\n        self.meter.debit(Event::ResolveProperty)?;",
+    "note": "Classify an unknown complete token before its debit."
+  },
+  {
+    "id": "property-ignore-name",
+    "file": "src/lib.rs",
+    "find": "Some(value) => resolve_pair(first, &self.body[value]),",
+    "replace": "Some(value) => resolve_lone(&self.body[value]),",
+    "note": "Resolve a paired token as a lone category or binary alias."
+  },
+  {
+    "id": "property-lone-script",
+    "file": "src/lib.rs",
+    "find": "None => resolve_lone(first),",
+    "replace": "None => resolve_lone(first).or_else(|| resolve_pair(&[115, 99], first)),",
+    "note": "Accept lone script aliases."
+  },
+  {
+    "id": "property-digit-name",
+    "file": "src/lib.rs",
+    "find": "if has_digit {",
+    "replace": "if false && has_digit {",
+    "note": "Treat digits as valid before equals."
+  },
+  {
+    "id": "property-digit-value",
+    "file": "src/lib.rs",
+    "find": "cp @ (0x30..=0x39 | 0x41..=0x5a | 0x5f | 0x61..=0x7a)",
+    "replace": "cp @ (0x41..=0x5a | 0x5f | 0x61..=0x7a)",
+    "note": "Reject digits even in the lone or paired value field."
+  },
+  {
+    "id": "property-missing-run",
+    "file": "src/lib.rs",
+    "find": "        if start == self.unit_pos {\n            return Err(Error::Pattern);\n        }\n",
+    "replace": "",
+    "note": "Accept an empty token field through the closing-brace and resolution events."
+  },
+  {
+    "id": "property-forget-identity",
+    "file": "src/lib.rs",
+    "find": "Ok(Escape::Set(Member::Property { property, negate }))",
+    "replace": "Ok(Escape::Set(Member::Property { property: resolve_lone(&[65, 110, 121]).unwrap_or(property), negate }))",
+    "note": "Project every registered property as Any."
+  },
+  {
+    "id": "property-range-endpoint",
+    "file": "src/lib.rs",
+    "find": "Escape::Set(member) => Ok(ClassAtom::Set(member)),",
+    "replace": "Escape::Set(Member::Property { .. }) => Ok(ClassAtom::Char(97)),\n                Escape::Set(member) => Ok(ClassAtom::Set(member)),",
+    "note": "Treat a property class member as a character range endpoint."
+  },
+  {
+    "id": "property-member-quota",
+    "file": "src/lib.rs",
+    "find": "if index == MEMBER_LIMIT {",
+    "replace": "if index == MEMBER_LIMIT - 1 {",
+    "note": "Reject the legal 1024th class member."
+  }
+]
