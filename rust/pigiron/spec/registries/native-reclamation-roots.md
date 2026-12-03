@@ -100,6 +100,8 @@ must agree with its owner reaction, verified code and exact slot inventory.
 | Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. The traversal also uses the header to select indexed scopes and values. |
 | Execution `script-async-scope/` and `script-async-value/` (traversal only) | `scope_key`, `value_key` and the scope and value decoders in the continuation codec | The frame owns its scope slots, receiver, current completion, operands and saved completions. A populated scope slot selects an ordinary object. A value slot selects its stored identity when present. |
 | Execution `script-method-home/` | `method_home_key` and `decode_method_home` | Owned by the homed callable and directed to its home object. |
+| Execution Promise state, reaction and gate | `decode_promise_state`, `decode_reaction` and `decode_resolver_gate` | A Promise owns its state and active ordered reactions. A selected gate retains its scalar state. |
+| Execution `script-promise-value/`, `script-promise-capability/` and `script-resolver/` | `decode_promise_value`, `CapabilityFields::decode`, `check_capability_pair` and `ResolverSlots::decode` | Value cells and capabilities are selected by typed incoming references. A resolver function owns its resolver slots. |
 
 ### Format 16 ordinary object, callable and realm graph
 
@@ -130,9 +132,10 @@ admitted artifact must also match the source hash carried by its grant.
 A read-only traversal over the classified portion of a coherent inventory can establish
 positive paths from roots through selected objects, compartments, artifacts and their owned
 records. The awaited Promise in an active async header selects the matching Promise-kind
-heap object and its ordinary properties, independently of its unresolved reaction.
+heap object and its ordinary properties independently of reaction agreement.
 Frame traversal checks each classified slot's index and value encoding against its owner header.
-The header remains unresolved pending verified code, exact slot inventory and reaction agreement.
+Even when its reaction matches, the header remains unresolved until its code and exact
+slot inventory have been verified.
 It may report which points it reached and which points remain unresolved.
 Unknown point families, execution edges awaiting verification, and unresolved references prevent
 interpreting unreached points as dead or using the traversal as removal authority.
@@ -149,6 +152,81 @@ The point classifier itself performs no storage operations.
 Those counters report record hits and bytes from point reads and are distinct from the future
 maintenance allowance, which also charges absent attempts, scan and decode work, and head checks
 before issuing any work exceeding a slice limit.
+
+### Format 16 Promise state and reaction graph
+
+Use the plain Object Methods profile and its manifest.
+The [Promise point codec](../nodes/promise-codec.md) specifies the `promise/` selectors
+and encodings. The VM adds the constraints in `heap/promise.rs`, `vm/promises.rs` and
+the continuation codec. All points in the table are in Execution. Every integer field is
+an unsigned eight-byte big-endian word unless described as a tag or flags byte.
+Reference identities and the owner IDs in keys are nonzero. Compartment IDs, reaction
+indices and pending counts can be zero. The identity domains remain distinct even when
+numeric contents coincide.
+
+| Point family | Wire layout and role |
+| --- | --- |
+| Promise state | Key `promise/`, selector `01`, Promise object ID. Body tag `00` and count, `01` and fulfillment Value ID, or `02` and rejection Value ID. The Promise owns its required state and ordinary object companions. A settled state selects its Value cell. A pending count must be at most 1,024 and gives the exclusive upper bound of the ordered reaction range. |
+| Pending reaction | Key `promise/`, selector `03`, Promise object ID and index. Decode fulfillment then rejection, each a compartment ID followed by action. Action `00` (`Then`) carries option tag `00` or `01`, the latter followed by a handler Callable ID, then a capability ID in either case. Action `01` (`Resume`) carries a continuation ID. Each branch selects its compartment and action targets in the roles below. |
+| Promise Value cell | Key `script-promise-value/` and Value ID. The body is one complete profile Value encoding of at most 131,073 bytes. A selected cell follows its Value's ordinary object, native, Symbol or endowment edges. For a Callable reference, the same cell must contain an object of Function kind or a native value callable under this profile. |
+| Result capability | Key `script-promise-capability/` and capability ID. The intrinsic body is exactly 24 bytes, target Promise object ID followed by resolve and reject function IDs. The generic body is exactly 25 bytes, tag `01` followed by result, resolve and reject Value IDs. The result selects an object or native Value and the two resolver cells use the Callable role. |
+| Resolver slots | Key `script-resolver/` and function object ID. The 25-byte body is the target Promise ID, gate ID, flags byte and home compartment. Flags bit 0 distinguishes resolve (`0`) and reject (`1`). Bits 1 and 2 record deleted name and length metadata. All other flags are invalid. The function owns the slots, which select the Promise, gate and home. |
+| Resolver gate | Key `promise/`, selector `02`, and gate ID. The body is exactly `00` (open) or `01` (used). A selected gate carries no outgoing edge. |
+
+Check the state-to-object relationship in both directions. A state needs a Promise-kind
+owner and a Promise object needs a state. Check each present reaction against its owner
+and state. Only indices in the owner's pending range have ownership edges. A committed
+settled Promise has consumed its reactions, so a reaction under settled state or beyond
+the pending bound is unresolved and contributes no outgoing reachability. Detect gaps by
+counting distinct present in-range indices and comparing with the pending count. Inspect
+the supplied points without enumerating an implied range. An incomplete range still
+permits positive paths through the independently present in-range reactions.
+
+One call to `then` creates a single result capability and records it in both branches.
+A mixed `Then`/`Resume` pair or two `Then` branches with different result IDs is
+unresolved. Neither establishes a result capability or continuation link through that pair.
+The independently typed handlers and valid compartment references still contribute edges.
+For each `Then` branch, a missing handler has no Callable edge. A present handler
+selects a typed Value cell, and the capability is required in both cases. Preserve
+each independently validated target when another reference is absent or mismatched.
+Branch compartments use the ordinary realm registration graph. Full callable-home
+agreement for dispatch remains a separate check. Generic capabilities
+apply the corresponding Value role to each cell independently. An intrinsic capability
+selects a matching Promise-kind target independently of its two resolver links. Both
+resolver links require distinct functions with matching target Promise, gate and home
+in their slots, and with resolve and reject polarity in that order. The shared gate
+and home must each resolve to their required companion. A resolver record
+requires a Function-kind owner and excludes a Script closure on that owner. Independently
+owned resolver slots retain each valid Promise, gate and home link even when another
+link fails. Used gates and settled target Promises remain valid for ordinary resolver and
+capability links. An active async frame selects its result capability only when the
+intrinsic resolver pair shares the frame's home, its gate is open and its target Promise
+is pending. Other dispatcher checks remain part of full continuation validation.
+
+`Resume` requires both branches to name the same continuation with the same compartment.
+The active `script-async/` root and `script-async-frame/` header must identify that
+continuation. The frame's home and its pending owner `(awaited Promise, index)` must
+agree with the reaction. Check this association in both directions. An invalid association
+does not erase the active root's independently established paths through its frame's other
+fields. Verified code and exact continuation slot inventory remain separate checks.
+
+Malformed recognized wire records report corruption. Missing companions, wrong kinds
+and mismatched relationships are unresolved even without a root path. Promise Value
+cells, capabilities, resolver functions and gates can persist after their last incoming
+link has been consumed. Such records confer no independent authority. Apply the same
+local decoding and relevant forward validation to historical records and allow them to
+remain unreached. The allocation floor does not confer reachability on its issued IDs.
+Promise finally function bodies and their separate capture records, Promise job and Script
+association records, and the Promise allocation point remain outside this coverage.
+Combinators, async iterator bridges and async generator continuations belong to later
+profiles. This diagnostic supplies positive reachability evidence only.
+
+| Reopened format 16 probe | Expected observation |
+| --- | --- |
+| Fulfilled and rejected Promises with distinct object-valued outcomes, plus an otherwise unrooted Promise with a valid outcome. | Reached state and Value cells distinguish the two live paths. The unrooted state and outcome have no independent root. |
+| A pending Promise with multiple ordered reactions, distinct handlers in both branches, and intrinsic and generic capability results. | Every present in-range index has a positive path. Both branches retain their typed handler and capability targets. A standalone historical cell or capability remains unreached unless independently selected. |
+| An active async frame with an admitted pending owner, then an independent change to the recorded index, action or home. | The original relationship reaches the reaction and frame. The inconsistent association is unresolved and other admitted frame edges remain traversable. |
+| Missing state or settled cell, sparse or excessive pending count, stale reaction, wrong-kind handler or capability result, and incompatible resolver polarity or gate. | Missing and mismatched references stay unresolved, with surviving independent edges. Excessive count and malformed local encodings report corruption. A gap never drives point enumeration. |
 
 ### Format 16 binary backing graph
 
@@ -355,7 +433,7 @@ The remaining classifier can be added in dependency order.
    Cover compartment and global identities, endowment home, lexical and scoped cells, closure
    records, and both admission namespaces and content addresses.
 2. Complete the format 16 execution graph.
-   Derive the Promise and reaction roles from their codecs.
+   Add the remaining Promise scheduler and finally capture roles from their codecs.
    Add the remaining frame slot types using the continuation writer and the resumed verifier sites.
    Distinguish the strong targets of owned slots and the reverse owner indexes used for validation.
 3. Extend the plain tuple inventory using each successor profile's encoder and decoder guards.
