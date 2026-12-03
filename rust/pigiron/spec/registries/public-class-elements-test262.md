@@ -193,3 +193,16 @@ and published byte 75. The same outcomes held after rollback and retry.
 | Construct with a persisted computed key | 1 and 256 | 61 | 100 / 6,724 | 84 / 6,891 | 2,691 |
 
 Both scales published the same marker and reported zero scans.
+
+## Complete native qualification
+
+The all-features Rust test run at `b37c91039f209694d52d06612cecce472e1fd26f`
+passed 860 tests with 24 ignored entries.
+The log SHA-256 is `445c4ebd0c5de1a3a2eda60e7035ea486ff4ab99fbc01207529d1f91485bcbbc`.
+The cold SQLite fixture used 134 logical reads (7,143 bytes), 116 returned records
+(7,356 bytes), 3,838 SQLite VM steps, zero full-scan steps and 68 guest credits
+for one object-key Map hit at both 1,024 and 1,000,000 entries.
+
+After the native suite passed, Chrome 158 and SQLite exchanged both checkpoint
+variants in both directions. The resumed delivery and verification matched the
+native oracle. The retained consumer delivered byte 75 at 864 guest credits.

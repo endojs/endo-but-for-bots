@@ -207,3 +207,11 @@ and checks the complete historical and retained profile 39 rows for equality.
 | Exact-ID diagnostic differences against the official result (`changed-diagnostic-against-official.tsv`) | `f99e17bd6be6689a05e6eaa402afd21d751191fd7501ee7dc203c00beb2e1f83` |
 | Complete replay artifact manifest (`sha256.txt`) | `37eb68dbf0d130ea670a1be3215e91dcdbb8469db4c5302d6af9a02a54df4eba` |
 | Native and Node controls manifest (`native-controls-sha256.txt`) | `514adc846cc3002da1bd0ebb9fc9edd863be789dc9dc7bf57918365defda7821` |
+
+## Native SQLite suspension costs
+
+Resuming the selected loop with one and 256 unrelated parked loops took the same
+130 credits, 267 logical reads (15,860 bytes), and 214 SQLite records (16,228 bytes).
+SQLite executed 8,370 VM steps with zero full-scan steps before publication.
+Publishing the two outbound records added one scan step on the pending-output table.
+The fixture also restores a pending iterator close after a fresh process opens the store.

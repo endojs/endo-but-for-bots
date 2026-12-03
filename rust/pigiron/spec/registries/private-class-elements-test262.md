@@ -245,3 +245,16 @@ The frozen profile 37 checkpoints replayed at their historical fuel and point di
 | Check private membership and emit marker | 1 and 256 | 107 | 137 / 8,242 | 112 / 8,446 | 4,112 |
 
 Both probes published byte 41 and performed zero full-scan steps at both scales.
+
+## Complete native qualification
+
+The all-features Rust test run at `b5401454a332b879b450719cfb3ec6a6a78b09d5`
+passed 917 tests with 26 ignored entries.
+The log SHA-256 is `655435467ac927a191e64865f7779a5312f1f1f629e2a58702a2ebccaa68c6e3`.
+The cold SQLite fixture used 134 logical reads (7,143 bytes), 116 returned records
+(7,356 bytes), 3,838 SQLite VM steps, zero full-scan steps and 68 guest credits
+for one object-key Map hit at both 1,024 and 1,000,000 entries.
+
+After the native suite passed, Chrome 158 and SQLite exchanged both checkpoint
+variants in both directions. The resumed delivery and verification matched the
+native oracle. The retained consumer delivered byte 79 at 1095 guest credits.

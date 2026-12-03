@@ -222,3 +222,16 @@ Additional native controls exercise the inherited branch and super operations.
 - Construct valid and invalid artifacts with 256 and 257 combined protected
   regions, and 1,024 and 1,025 operand slots. Repeat with unreachable code.
   Include a large sequence of non-nested sibling sites within both limits.
+
+## Complete native qualification
+
+The all-features Rust test run at `32ff09b08b0b7ffc6f7e2f359b353ca8a4603759`
+passed 957 tests with 28 ignored entries.
+The log SHA-256 is `1837cf4f718b58c8ef2c321de4154b0320d161d308eb9ce9eb012145b7ac166d`.
+The cold SQLite fixture used 134 logical reads (7,143 bytes), 116 returned records
+(7,356 bytes), 3,838 SQLite VM steps, zero full-scan steps and 68 guest credits
+for one object-key Map hit at both 1,024 and 1,000,000 entries.
+
+With one or 1,024 unrelated properties, an optional read took 24 credits, 53 logical
+reads and 1,573 SQLite VM steps. A logical write took 25 credits, 64 logical reads
+and 1,881 SQLite VM steps at both scales. Neither operation scanned the table.
