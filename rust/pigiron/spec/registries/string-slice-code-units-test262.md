@@ -82,3 +82,44 @@ as separate guest work with its own qualification.
 `test/built-ins/String/prototype/slice/S15.5.4.13_A1_T5.js#strict` remains
 unclassified for runtime compilation applicability. The BigInt row retains
 its distinct unimplemented qualification in the profile 43 baseline.
+
+## Native profile 45 results
+
+The native run at `6010a0b97` reproduced the complete case records for
+profiles 42, 43 and 44 through their original selectors.
+All 103,719 profile 45 records matched profile 44, including their replies.
+The official run recorded 2,535 passes, 15 failures, 32,728 harness errors,
+2,885 unimplemented, 614 unclassified and 64,942 excluded.
+The 110 direct String variants kept the baseline classifications above.
+The original strict harness assigns to an inherited frozen method before
+it reaches the 53 otherwise eligible String bodies.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native executable | `185dcec7d2d4e9350c5f0ee938e060a5252792e62cdba01f8089fe470d721ee6` |
+| Selector | `705d74e3fc1fefe2ab17980cf87b4c7ad0f9cac9aecc3424c2314d81033d3de1` |
+| Full native profile 45 report | `0ca52ddec794103b2e09b570cc4571c349084a1cae366354b4e985e68c4a47ea` |
+
+A separate diagnostic defined the harness error formatter as an own method
+and executed unchanged bodies with their prescribed includes.
+Of the 53 direct String cases, 37 completed on profile 45 and four on profile 44.
+Eight profile 45 bodies called the unavailable `String.prototype.charCodeAt`.
+Five attempted to delete or override locked properties, and three stopped during
+initialization of the additional property helper.
+Of the six RegExp dependency witnesses above, three completed on profile 45.
+The NUL witness reached String match, and the two whitespace witnesses reached
+String replace. All six had thrown on profile 44.
+These diagnostic outcomes are excluded from official passes.
+
+The [guest tests](../../tests/string_code_units.rs) exercise conversion hooks,
+abrupt completion, debit boundaries, a 65,536-argument call and 20,480 binary64 encodings.
+The [checkpoint tests](../../tests/string_code_units_checkpoint.rs) exercise shared
+method identity, selected predecessor records, fresh-process reopen and transfer.
+At zero and one credit below the measured delivery cost, the pending resolver
+remained available and the failed attempt published no output.
+At the exact budget the restored delivery published four ordered payloads
+containing 42, 70, 83 and 1, matching uninterrupted execution and its final guest heap.
+SQLite separately preserved the consumer's imported head history.
+The full native `cargo test --locked --offline -p pigiron --all-features` run
+passed 1,109 tests and reported 40 ignored entries across 154 test targets.
+The focused tests launch the fresh-process helpers explicitly.
