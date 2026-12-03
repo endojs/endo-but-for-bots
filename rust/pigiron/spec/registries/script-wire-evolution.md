@@ -65,6 +65,12 @@ The twelve bytes after the magic are `02 00 36 00 01 00 00 00 00 00 00 00`.
 Checkpoint format `54` authenticates schedule `pigiron-script-work-54`.
 The consumer invocation format and schedule each append `+consumer-invoke-1`.
 
+The [String.fromCodePoint contract](../nodes/string-from-code-point.md) assigns
+Script profile 55 (`StringFromCodePoint55`) to wire 2 and manifest v24.
+The twelve bytes after the magic are `02 00 37 00 01 00 00 00 00 00 00 00`.
+The base checkpoint and schedule are `55` and `pigiron-script-work-55`.
+The consumer invocation tuple appends `+consumer-invoke-1` to each.
+
 ## Canonical envelope and digests
 
 Wire 2 uses the existing 56-byte header and all multibyte fields remain little-endian.
