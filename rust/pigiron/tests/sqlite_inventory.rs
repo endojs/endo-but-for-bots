@@ -168,7 +168,7 @@ fn native_inventory_resumes_exclusively_and_does_not_copy_oversized_bytes() {
     let store = SqliteStore::open(fixture.path()).unwrap();
     let head = store.snapshot().unwrap().unwrap();
     let (first, value) = point(step(&store, &head, None, FULL));
-    assert_eq!(first.key().unwrap().key, []);
+    assert!(first.key().unwrap().key.is_empty());
     assert_eq!(value, [0xaa]);
 
     let short_operations = step(
