@@ -25,6 +25,17 @@ They match the selector's `new-target-development` list, including phase and inc
 in the corresponding full report.
 Each official shard result matches its full inventory row.
 
+## Native Rust and SQLite acceptance
+
+The all-features Rust suite at `3ac91cb114f784eaa75c54398235041542c80b08` passed
+737 tests with 19 ignored.
+In a fresh process, a bound Map lookup returned the saved value object and its marker
+at both 1,024 and 1,000,000 object keys.
+Each wake read one Map entry, used 68 guest credits, and made 134 logical reads
+totalling 7,143 bytes.
+Opening SQLite through releasing the committed output returned 116 records totalling
+7,356 bytes, with 3,838 SQLite VM steps and zero full-scan steps.
+
 ## Official native results
 
 | Scope | Profile | Attempted | Passed | Harness error | Unimplemented | Failed | Timed out |

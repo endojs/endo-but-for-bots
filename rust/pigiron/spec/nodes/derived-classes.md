@@ -53,5 +53,6 @@ controls, and an exact Test262 development inventory.
 
 ## Open questions
 
-The staged ABI and work schedule await implementation and native qualification.
-Production profile selection remains gated on that evidence.
+The native implementation and its qualification reports are recorded in the
+[derived-class registry](../registries/derived-classes-test262.md).
+Release-level Test262 coverage and browser parity are tracked separately.

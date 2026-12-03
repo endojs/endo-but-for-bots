@@ -324,7 +324,7 @@ and aliased bytes, then resumes in either direction between native and IndexedDB
 On each target, settlement rolled back at 208 credits and published the same five ordered
 outputs at 209.
 
-The [profile 30 native wake](tests/vat_wake.rs) repeats the saved bound Map lookup
+The [profile 33 native wake](tests/vat_wake.rs) repeats the saved bound Map lookup
 with 1,024 and 1,000,000 distinct ordinary-object keys and a distinct value object
 per key.
 Fresh processes used the stored reference to each fixture's midpoint key and
