@@ -1,0 +1,331 @@
+[
+  {
+    "id": "BIG-N01",
+    "file": "src/lib.rs",
+    "find": "Self::Product(m, n) => m.checked_add(n),",
+    "replace": "Self::Product(m, n) => Some(m.wrapping_add(n)),",
+    "note": "Product layout wraps on synthetic lengths."
+  },
+  {
+    "id": "BIG-N02",
+    "file": "src/lib.rs",
+    "find": "m.checked_add(n)?.checked_add(1),",
+    "replace": "m.checked_add(n)?.wrapping_add(1).into(),",
+    "note": "Division guard addition wraps independently of operand sum."
+  },
+  {
+    "id": "BIG-N03",
+    "file": "src/lib.rs",
+    "find": "m.checked_add(n)?.checked_add(1),",
+    "replace": "m.wrapping_add(n).checked_add(1),",
+    "note": "Division operand sum wraps before the guard addition."
+  },
+  {
+    "id": "BIG-N04",
+    "file": "src/lib.rs",
+    "find": "width.checked_mul(2),",
+    "replace": "Some(width.wrapping_mul(2)),",
+    "note": "Copy debit overflows to an affordable amount."
+  },
+  {
+    "id": "BIG-N05",
+    "file": "src/lib.rs",
+    "find": "words.checked_mul(4),",
+    "replace": "Some(words.wrapping_mul(4)),",
+    "note": "Add debit overflows to an affordable amount."
+  },
+  {
+    "id": "BIG-N06",
+    "file": "src/lib.rs",
+    "find": "words.checked_mul(3)?.checked_add(m.checked_mul(n)?)",
+    "replace": "words.checked_mul(3)?.wrapping_add(m.checked_mul(n)?).into()",
+    "note": "Product combines two representable terms with unchecked wrap."
+  },
+  {
+    "id": "BIG-N07",
+    "file": "src/lib.rs",
+    "find": "words.checked_mul(3)?.checked_add(m.checked_mul(n)?)",
+    "replace": "words.wrapping_mul(3).checked_add(m.checked_mul(n)?)",
+    "note": "Product linear initialization debit wraps."
+  },
+  {
+    "id": "BIG-N08",
+    "file": "src/lib.rs",
+    "find": "words.checked_mul(3)?.checked_add(m.checked_mul(n)?)",
+    "replace": "words.checked_mul(3)?.checked_add(m.saturating_mul(n))",
+    "note": "Saturated product credits instead of checked multiplication."
+  },
+  {
+    "id": "BIG-N09",
+    "file": "src/lib.rs",
+    "find": "let per_bit = n.checked_add(1)?.checked_mul(3)?.checked_add(2)?;",
+    "replace": "let per_bit = (n + 1).wrapping_mul(3).wrapping_add(2);",
+    "note": "Division per-bit debit wraps large widths."
+  },
+  {
+    "id": "BIG-N10",
+    "file": "src/lib.rs",
+    "find": "m.checked_mul(32)?.checked_mul(per_bit)?",
+    "replace": "m.wrapping_mul(32).checked_mul(per_bit)?",
+    "note": "Flattened division bit length wraps."
+  },
+  {
+    "id": "BIG-N11",
+    "file": "src/lib.rs",
+    "find": "m.checked_mul(32)?.checked_mul(per_bit)?",
+    "replace": "m.checked_mul(32)?.wrapping_mul(per_bit)",
+    "note": "Division rectangular debit wraps."
+  },
+  {
+    "id": "BIG-N12",
+    "file": "src/lib.rs",
+    "find": "words\n                    .checked_mul(2)?\n                    .checked_add(m.checked_mul(32)?.checked_mul(per_bit)?)",
+    "replace": "Some(words.checked_mul(2)?.wrapping_add(m.checked_mul(32)?.checked_mul(per_bit)?))",
+    "note": "Combining individually fitting division terms wraps."
+  },
+  {
+    "id": "BIG-N13",
+    "file": "src/lib.rs",
+    "find": "m.checked_mul(32)?.checked_mul(per_bit)?",
+    "replace": "m.checked_mul(31)?.checked_mul(per_bit)?",
+    "note": "Division excludes a scheduled bit per limb."
+  },
+  {
+    "id": "BIG-N14",
+    "file": "src/lib.rs",
+    "find": "if words > available_words {",
+    "replace": "if (words as u32) > (available_words as u32) {",
+    "note": "Capacity comparison narrows to 32 bits."
+  },
+  {
+    "id": "BIG-N15",
+    "file": "src/lib.rs",
+    "find": "Self::Compare(width) => Some(width),",
+    "replace": "Self::Compare(width) => Some(u64::from(width as u32)),",
+    "note": "Compare tariff narrows to 32 bits."
+  },
+  {
+    "id": "BIG-N16",
+    "file": "src/lib.rs",
+    "find": "let credits = work.credits(words).ok_or(ArithmeticError::Fuel)?;",
+    "replace": "let credits = work.credits(words).unwrap_or(u64::MAX);",
+    "note": "Uses maximum fuel as an overflow sentinel after dispatch."
+  },
+  {
+    "id": "BIG-N17",
+    "file": "src/lib.rs",
+    "find": "if words > available_words {\n        return Err(ArithmeticError::Workspace);\n    }\n    let credits = work.credits(words).ok_or(ArithmeticError::Fuel)?;",
+    "replace": "let credits = work.credits(words).ok_or(ArithmeticError::Fuel)?;\n    if words > available_words {\n        return Err(ArithmeticError::Workspace);\n    }",
+    "note": "Classifies overflowing tariff ahead of short capacity."
+  },
+  {
+    "id": "BIG-N18",
+    "file": "src/lib.rs",
+    "find": "BinaryOp::Compare if same_sign && m == n",
+    "replace": "BinaryOp::Compare if same_sign || m == n",
+    "note": "Compare charges whenever widths match or signs match."
+  },
+  {
+    "id": "BIG-N19",
+    "file": "src/lib.rs",
+    "find": "BinaryOp::Compare if same_sign && m == n",
+    "replace": "BinaryOp::Compare if same_sign && m >= n",
+    "note": "Charges same-sign unequal widths when left is wider."
+  },
+  {
+    "id": "BIG-N20",
+    "file": "src/lib.rs",
+    "find": "BinaryOp::DivRem if m < n => Work::Copy(m),",
+    "replace": "BinaryOp::DivRem if m <= n => Work::Copy(m),",
+    "note": "Uses short-dividend layout for equal widths."
+  },
+  {
+    "id": "BIG-N21",
+    "file": "src/lib.rs",
+    "find": "BinaryOp::Add | BinaryOp::Subtract => Work::Sum(width),",
+    "replace": "BinaryOp::Add | BinaryOp::Subtract => if same_sign { Work::Sum(width) } else { Work::Copy(width) },",
+    "note": "Chooses cheaper workspace after noticing differing signs."
+  },
+  {
+    "id": "BIG-N22",
+    "file": "src/lib.rs",
+    "find": "BinaryOp::Multiply if m.min(n) == 0 => Work::Empty,",
+    "replace": "BinaryOp::Multiply if m == 0 => Work::Empty,",
+    "note": "Only left zero gets zero-resource multiplication."
+  },
+  {
+    "id": "BIG-N23",
+    "file": "src/lib.rs",
+    "find": "BinaryOp::DivRem if n == 0 => Work::DivisionByZero,\n        BinaryOp::DivRem if m == 0 => Work::Empty,",
+    "replace": "BinaryOp::DivRem if m == 0 => Work::Empty,\n        BinaryOp::DivRem if n == 0 => Work::DivisionByZero,",
+    "note": "Scalar planning treats 0/0 as a successful zero dividend."
+  },
+  {
+    "id": "BIG-N24",
+    "file": "src/lib.rs",
+    "find": "if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty()",
+    "replace": "if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty() && !right.negative",
+    "note": "Redundant canonical-sign property for zero divisor."
+  },
+  {
+    "id": "BIG-N25",
+    "file": "src/lib.rs",
+    "find": "let prefix = &mut workspace[..words as usize];",
+    "replace": "workspace[words as usize..].fill(0);\n    let prefix = &mut workspace[..words as usize];",
+    "note": "Clear unused caller storage."
+  },
+  {
+    "id": "BIG-N26",
+    "file": "src/lib.rs",
+    "find": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    )?;",
+    "replace": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    ).inspect_err(|_| { if let Some(first) = workspace.first_mut() { *first = 0; } })?;",
+    "note": "Writes an error marker into scratch on failure."
+  },
+  {
+    "id": "BIG-N27",
+    "file": "src/lib.rs",
+    "find": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);",
+    "replace": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);\n    if workspace.len() > 2 && workspace[0] == workspace[1] { workspace[2] ^= 1; }",
+    "note": "Scratch cleanup based on a stale header before admission."
+  },
+  {
+    "id": "BIG-N28",
+    "file": "src/lib.rs",
+    "find": "Some(&top) if top != 0 =>",
+    "replace": "Some(&top) if top != 0 && (limbs.len() != 1 || top <= i32::MAX as u32 || top == u32::MAX) =>",
+    "note": "Misinterprets a single full-width word as signed except a preserved sentinel."
+  },
+  {
+    "id": "BIG-N29",
+    "file": "src/lib.rs",
+    "find": "Some(&top) if top != 0 =>",
+    "replace": "Some(&top) if top != 0 || limbs.first() == Some(&0) =>",
+    "note": "Accepts all-zero multiword encodings through a low-word fast path."
+  },
+  {
+    "id": "BIG-N30",
+    "file": "src/lib.rs",
+    "find": "right.negative = !right.negative && !right.limbs.is_empty();",
+    "replace": "right.negative = !right.negative;",
+    "note": "Internal negation of zero is noncanonical before sum shortcuts."
+  },
+  {
+    "id": "BIG-N31",
+    "file": "src/lib.rs",
+    "find": "left.iter().rev().cmp(right.iter().rev())",
+    "replace": "left.iter().cmp(right.iter())",
+    "note": "Compares low word before high word."
+  },
+  {
+    "id": "BIG-N32",
+    "file": "src/lib.rs",
+    "find": "return right.negative.cmp(&left.negative);",
+    "replace": "return left.negative.cmp(&right.negative);",
+    "note": "Reverses opposite-sign order."
+  },
+  {
+    "id": "BIG-N33",
+    "file": "src/lib.rs",
+    "find": "carry = total >> u32::BITS;\n        }\n        return signed",
+    "replace": "carry = (total > u64::from(u32::MAX) && total as u32 != 0) as u64;\n        }\n        return signed",
+    "note": "Fails carry on exact wrap to zero."
+  },
+  {
+    "id": "BIG-N34",
+    "file": "src/lib.rs",
+    "find": "carry = total >> u32::BITS;\n        }\n        return signed",
+    "replace": "carry = total >> u32::BITS;\n            if left.negative && i > 0 && left.limbs.get(i) == right.limbs.get(i) && *word == u32::MAX { carry = 0; }\n        }\n        return signed",
+    "note": "Drops carry through equal full-width negative operands with an incoming carry."
+  },
+  {
+    "id": "BIG-N35",
+    "file": "src/lib.rs",
+    "find": "(word, borrow_right || borrow_in)",
+    "replace": "(word, borrow_right ^ borrow_in)",
+    "note": "Uses XOR for the two mutually exclusive single-word borrow events."
+  },
+  {
+    "id": "BIG-N36",
+    "file": "src/lib.rs",
+    "find": "Ordering::Less => (right, left),",
+    "replace": "Ordering::Less if right.negative => (left, right),\n        Ordering::Less => (right, left),",
+    "note": "Swaps magnitudes too late when the larger magnitude is on the negative right."
+  },
+  {
+    "id": "BIG-N37",
+    "file": "src/lib.rs",
+    "find": "let total = u64::from(left_word) * u64::from(right_word) + u64::from(*column) + carry;",
+    "replace": "let total = u64::from(left_word) * u64::from(right_word) + u64::from(*column | carry as u32);",
+    "note": "Combines destination and carry with bitwise OR."
+  },
+  {
+    "id": "BIG-N38",
+    "file": "src/lib.rs",
+    "find": "output[i + right.limbs.len()] = carry as u32;",
+    "replace": "if carry != 0 { output[i + right.limbs.len()] |= carry as u32; }",
+    "note": "Writes carry only when nonzero and assumes final column is still zero."
+  },
+  {
+    "id": "BIG-N39",
+    "file": "src/lib.rs",
+    "find": "let outgoing = *digit >> (u32::BITS - 1);",
+    "replace": "let outgoing = (*digit >> (u32::BITS - 2)) & 1;",
+    "note": "Extracts the neighboring bit as shift carry."
+  },
+  {
+    "id": "BIG-N40",
+    "file": "src/lib.rs",
+    "find": "let padded_divisor = divisor.iter().copied().chain(core::iter::once(0));",
+    "replace": "let padded_divisor = divisor.iter().copied().chain(core::iter::once(0));\n            if divisor.len() == 2 && *remainder.last().unwrap() != 0 { continue; }",
+    "note": "Ignores guard occupancy for the two-word divisor specialization."
+  },
+  {
+    "id": "BIG-N41",
+    "file": "src/lib.rs",
+    "find": "!= Ordering::Less\n            {",
+    "replace": "== Ordering::Greater\n            {",
+    "note": "Does not subtract an equal divisor."
+  },
+  {
+    "id": "BIG-N42",
+    "file": "src/lib.rs",
+    "find": "*quotient_word |= 1 << bit;",
+    "replace": "*quotient_word ^= 1 << bit;",
+    "note": "Toggles the quotient bit that was zero and is visited once."
+  },
+  {
+    "id": "BIG-N43",
+    "file": "src/lib.rs",
+    "find": "let (quotient, remainder) = output.split_at(0);",
+    "replace": "let (remainder, quotient) = output.split_at(left.limbs.len());",
+    "note": "Returns empty quotient at a different offset in short division."
+  },
+  {
+    "id": "BIG-N44",
+    "file": "src/lib.rs",
+    "find": "let mut incoming = (word >> bit) & 1;",
+    "replace": "let mut incoming = (word >> bit) & 1;\n            if bit == 31 && divisor.len() == 1 && word == 0x80000000 && divisor[0] == 0x80000000 { incoming = 0; }",
+    "note": "Drops the signed top bit when equal high-bit-only words hit a specialized path."
+  },
+  {
+    "id": "BIG-N45",
+    "file": "src/lib.rs",
+    "find": "return signed(right.negative, output);",
+    "replace": "return signed(right.negative && right.limbs.len() < 4, output);",
+    "note": "A narrowed sign flag in the wide right-only copy branch."
+  },
+  {
+    "id": "BIG-N46",
+    "file": "src/lib.rs",
+    "find": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    )?;",
+    "replace": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    )?;\n    if words == 0 && available_words > 1 { workspace[1] = 0; }",
+    "note": "Zero-size operations clear a second header word in spare scratch."
+  },
+  {
+    "id": "BIG-N47",
+    "file": "src/lib.rs",
+    "find": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);",
+    "replace": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);\n    if workspace.first() == Some(&14) && *fuel_remaining == 1 { workspace.fill(0); }",
+    "note": "Preflight cleanup misreads a retained result when fuel is low."
+  }
+]

@@ -1,0 +1,55 @@
+{
+  "toolchain": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+  "command": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--no-default-features",
+    "--tests",
+    "--no-run",
+    "--message-format=json"
+  ],
+  "mode": "native, isolated empty workspace and adversarial test target declarations, original Cargo.lock",
+  "artifacts": [
+    {
+      "target": "adv-arithmetic",
+      "sha256": "f9e7678acd88765494cd10daead43ac1c41b376b2d4bd32e387b89de97efa3cf",
+      "features": [],
+      "result": [
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ]
+    },
+    {
+      "target": "adv-planning",
+      "sha256": "559f485306b1467c36447c4c5d818c33bc2eec84e5d6b666276c785a2c464014",
+      "features": [],
+      "result": [
+        "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ]
+    },
+    {
+      "target": "checks",
+      "sha256": "9d403922881d5dac00ba49edf4b53458176fbe94beaa54a0238d634790433641",
+      "features": [],
+      "result": [
+        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s"
+      ]
+    }
+  ],
+  "inputs": {
+    "bigint-arithmetic": {
+      "Cargo.lock": "3f9617bdea2f88d3a62525400d6cfba752f00c012bb56bfa24824b70d586a2da",
+      "Cargo.toml": "478ed7d72f378709467330bf58ad9c25a308e225fd93820a0edde0c5ee2c466b",
+      "check/adv-arithmetic.rs": "44e10d57b01dfb1e1f8eadb2a2e3dbfe88b1ba7c87036787494da4962ff71f55",
+      "check/adv-planning.rs": "453c0458a1370e4447f5fd00365434df0cd4258d4892772d44edf0373620fffb",
+      "check/checks.rs": "4d9afc6272425b42c0f79df6374886f3dcfe5a5efcd1df25c4d9949a1f1ded9c",
+      "check/inputs.sha256": "086f975846b71b921acadbc89cb39f8588d5f95a320076cd6cbe714838bc59c4",
+      "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+      "src/lib.rs": "f43bb581b588fa0d5ecd3fb99419e2c8036004815ad96d6c8624969f148fd5c1"
+    }
+  }
+}

@@ -1,0 +1,715 @@
+{
+  "implHash": "c0a7195abbeacfa28681e41b54b0f61f13c8d97b64c8f2032c08750088570fe0",
+  "checkHash": "199cdc99a4bb981b4678053dd233345890a39cc838b5c9e965369c5068481e1c",
+  "baselineMs": 2858,
+  "operators": {
+    "comparison": 1,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "BIG-N28",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "Some(&top) if top != 0 =>",
+      "replacement": "Some(&top) if top != 0 && (limbs.len() != 1 || top <= i32::MAX as u32 || top == u32::MAX) =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Misinterprets a single full-width word as signed except a preserved sentinel."
+    },
+    {
+      "id": "BIG-N29",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "Some(&top) if top != 0 =>",
+      "replacement": "Some(&top) if top != 0 || limbs.first() == Some(&0) =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::zero_encodings_and_wide_negative_copy",
+        "canonical_views_and_negation"
+      ],
+      "class": null,
+      "note": "Accepts all-zero multiword encodings through a low-word fast path."
+    },
+    {
+      "id": "BIG-N01",
+      "file": "src/lib.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "Self::Product(m, n) => m.checked_add(n),",
+      "replacement": "Self::Product(m, n) => Some(m.wrapping_add(n)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_layout_overflow_precedes_bulk"
+      ],
+      "class": null,
+      "note": "Product layout wraps on synthetic lengths."
+    },
+    {
+      "id": "BIG-N02",
+      "file": "src/lib.rs",
+      "line": 100,
+      "op": "extra",
+      "original": "m.checked_add(n)?.checked_add(1),",
+      "replacement": "m.checked_add(n)?.wrapping_add(1).into(),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_layout_overflow_precedes_bulk"
+      ],
+      "class": null,
+      "note": "Division guard addition wraps independently of operand sum."
+    },
+    {
+      "id": "BIG-N03",
+      "file": "src/lib.rs",
+      "line": 100,
+      "op": "extra",
+      "original": "m.checked_add(n)?.checked_add(1),",
+      "replacement": "m.wrapping_add(n).checked_add(1),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_layout_overflow_precedes_bulk"
+      ],
+      "class": null,
+      "note": "Division operand sum wraps before the guard addition."
+    },
+    {
+      "id": "BIG-N15",
+      "file": "src/lib.rs",
+      "line": 108,
+      "op": "extra",
+      "original": "Self::Compare(width) => Some(width),",
+      "replacement": "Self::Compare(width) => Some(u64::from(width as u32)),",
+      "outcome": "killed",
+      "killedBy": [
+        "preflight_checks_full_u64_domain"
+      ],
+      "class": null,
+      "note": "Compare tariff narrows to 32 bits."
+    },
+    {
+      "id": "BIG-N04",
+      "file": "src/lib.rs",
+      "line": 109,
+      "op": "extra",
+      "original": "width.checked_mul(2),",
+      "replacement": "Some(width.wrapping_mul(2)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Copy debit overflows to an affordable amount."
+    },
+    {
+      "id": "BIG-N05",
+      "file": "src/lib.rs",
+      "line": 110,
+      "op": "extra",
+      "original": "words.checked_mul(4),",
+      "replacement": "Some(words.wrapping_mul(4)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Add debit overflows to an affordable amount."
+    },
+    {
+      "id": "BIG-N06",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "words.checked_mul(3)?.checked_add(m.checked_mul(n)?)",
+      "replacement": "words.checked_mul(3)?.wrapping_add(m.checked_mul(n)?).into()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Product combines two representable terms with unchecked wrap."
+    },
+    {
+      "id": "BIG-N07",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "words.checked_mul(3)?.checked_add(m.checked_mul(n)?)",
+      "replacement": "words.wrapping_mul(3).checked_add(m.checked_mul(n)?)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Product linear initialization debit wraps."
+    },
+    {
+      "id": "BIG-N08",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "words.checked_mul(3)?.checked_add(m.checked_mul(n)?)",
+      "replacement": "words.checked_mul(3)?.checked_add(m.saturating_mul(n))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Multiplication reaches the rectangular term only if the linear debit fits. A saturated product is u64::MAX and the strictly positive linear debit still makes the addition fail. BIGINT-ARITH-WORK-1 observes the same Fuel and debit."
+    },
+    {
+      "id": "BIG-N09",
+      "file": "src/lib.rs",
+      "line": 113,
+      "op": "extra",
+      "original": "let per_bit = n.checked_add(1)?.checked_mul(3)?.checked_add(2)?;",
+      "replacement": "let per_bit = (n + 1).wrapping_mul(3).wrapping_add(2);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Division reaches this computation only if m >= n > 0 and the layout fits. Any per-bit expression overflow implies n is above u64::MAX / 32. Therefore m * 32 already fails and BIGINT-ARITH-WORK-1 observes the same Fuel and debit."
+    },
+    {
+      "id": "BIG-N12",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "words\n                    .checked_mul(2)?\n                    .checked_add(m.checked_mul(32)?.checked_mul(per_bit)?)",
+      "replacement": "Some(words.checked_mul(2)?.wrapping_add(m.checked_mul(32)?.checked_mul(per_bit)?))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Combining individually fitting division terms wraps."
+    },
+    {
+      "id": "BIG-N10",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "m.checked_mul(32)?.checked_mul(per_bit)?",
+      "replacement": "m.wrapping_mul(32).checked_mul(per_bit)?",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Flattened division bit length wraps."
+    },
+    {
+      "id": "BIG-N11",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "m.checked_mul(32)?.checked_mul(per_bit)?",
+      "replacement": "m.checked_mul(32)?.wrapping_mul(per_bit)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit"
+      ],
+      "class": null,
+      "note": "Division rectangular debit wraps."
+    },
+    {
+      "id": "BIG-N13",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "m.checked_mul(32)?.checked_mul(per_bit)?",
+      "replacement": "m.checked_mul(31)?.checked_mul(per_bit)?",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly",
+        "adv-arithmetic::two_word_divisor_needs_guard_carry",
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit",
+        "exact_division_witnesses",
+        "workspace_fuel_and_zero_division_precedence"
+      ],
+      "class": null,
+      "note": "Division excludes a scheduled bit per limb."
+    },
+    {
+      "id": "BIG-N18",
+      "file": "src/lib.rs",
+      "line": 126,
+      "op": "extra",
+      "original": "BinaryOp::Compare if same_sign && m == n",
+      "replacement": "BinaryOp::Compare if same_sign || m == n",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_integer_witnesses",
+        "preflight_checks_full_u64_domain",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Compare charges whenever widths match or signs match."
+    },
+    {
+      "id": "BIG-N19",
+      "file": "src/lib.rs",
+      "line": 126,
+      "op": "extra",
+      "original": "BinaryOp::Compare if same_sign && m == n",
+      "replacement": "BinaryOp::Compare if same_sign && m >= n",
+      "outcome": "killed",
+      "killedBy": [
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Charges same-sign unequal widths when left is wider."
+    },
+    {
+      "id": "BIG-N21",
+      "file": "src/lib.rs",
+      "line": 130,
+      "op": "extra",
+      "original": "BinaryOp::Add | BinaryOp::Subtract => Work::Sum(width),",
+      "replacement": "BinaryOp::Add | BinaryOp::Subtract => if same_sign { Work::Sum(width) } else { Work::Copy(width) },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::each_layout_overflow_precedes_bulk",
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit",
+        "exact_integer_witnesses",
+        "workspace_fuel_and_zero_division_precedence",
+        "bounded_signed_integer_oracle"
+      ],
+      "class": null,
+      "note": "Chooses cheaper workspace after noticing differing signs."
+    },
+    {
+      "id": "BIG-N22",
+      "file": "src/lib.rs",
+      "line": 131,
+      "op": "extra",
+      "original": "BinaryOp::Multiply if m.min(n) == 0 => Work::Empty,",
+      "replacement": "BinaryOp::Multiply if m == 0 => Work::Empty,",
+      "outcome": "killed",
+      "killedBy": [
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Only left zero gets zero-resource multiplication."
+    },
+    {
+      "id": "BIG-N23",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "BinaryOp::DivRem if n == 0 => Work::DivisionByZero,\n        BinaryOp::DivRem if m == 0 => Work::Empty,",
+      "replacement": "BinaryOp::DivRem if m == 0 => Work::Empty,\n        BinaryOp::DivRem if n == 0 => Work::DivisionByZero,",
+      "outcome": "killed",
+      "killedBy": [
+        "workspace_fuel_and_zero_division_precedence"
+      ],
+      "class": null,
+      "note": "Scalar planning treats 0/0 as a successful zero dividend."
+    },
+    {
+      "id": "BIG-N20",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "BinaryOp::DivRem if m < n => Work::Copy(m),",
+      "replacement": "BinaryOp::DivRem if m <= n => Work::Copy(m),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly",
+        "exact_division_witnesses",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Uses short-dividend layout for equal widths."
+    },
+    {
+      "id": "BIG-N24",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty()",
+      "replacement": "if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty() && !right.negative",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "An empty checked Int is nonnegative under the canonical representation. Testing its sign cannot alter classification in BIGINT-ARITH-DIV-1."
+    },
+    {
+      "id": "44289439ec045752",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::zero_encodings_and_wide_negative_copy",
+        "adv-planning::each_bulk_overflow_preserves_dispatch_debit",
+        "canonical_views_and_negation",
+        "exact_integer_witnesses",
+        "exact_division_witnesses"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "BIG-N14",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "if words > available_words {",
+      "replacement": "if (words as u32) > (available_words as u32) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-planning::logical_capacity_does_not_narrow_to_word_size",
+        "preflight_checks_full_u64_domain"
+      ],
+      "class": null,
+      "note": "Capacity comparison narrows to 32 bits."
+    },
+    {
+      "id": "BIG-N17",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "if words > available_words {\n        return Err(ArithmeticError::Workspace);\n    }\n    let credits = work.credits(words).ok_or(ArithmeticError::Fuel)?;",
+      "replacement": "let credits = work.credits(words).ok_or(ArithmeticError::Fuel)?;\n    if words > available_words {\n        return Err(ArithmeticError::Workspace);\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "preflight_checks_full_u64_domain"
+      ],
+      "class": null,
+      "note": "Classifies overflowing tariff ahead of short capacity."
+    },
+    {
+      "id": "BIG-N16",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "let credits = work.credits(words).ok_or(ArithmeticError::Fuel)?;",
+      "replacement": "let credits = work.credits(words).unwrap_or(u64::MAX);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Dispatch is already paid, so remaining fuel is at most u64::MAX - 1. A bulk overflow represented by u64::MAX is unaffordable and BIGINT-ARITH-WORK-1 still observes Fuel with only dispatch paid."
+    },
+    {
+      "id": "BIG-N27",
+      "file": "src/lib.rs",
+      "line": 217,
+      "op": "extra",
+      "original": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);",
+      "replacement": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);\n    if workspace.len() > 2 && workspace[0] == workspace[1] { workspace[2] ^= 1; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::reuse_paid_prefix_then_reject_without_scrubbing",
+        "bounded_signed_integer_oracle"
+      ],
+      "class": null,
+      "note": "Scratch cleanup based on a stale header before admission."
+    },
+    {
+      "id": "BIG-N47",
+      "file": "src/lib.rs",
+      "line": 217,
+      "op": "extra",
+      "original": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);",
+      "replacement": "let available_words = u64::try_from(workspace.len()).unwrap_or(u64::MAX);\n    if workspace.first() == Some(&14) && *fuel_remaining == 1 { workspace.fill(0); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::reuse_paid_prefix_then_reject_without_scrubbing"
+      ],
+      "class": null,
+      "note": "Preflight cleanup misreads a retained result when fuel is low."
+    },
+    {
+      "id": "BIG-N26",
+      "file": "src/lib.rs",
+      "line": 218,
+      "op": "extra",
+      "original": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    )?;",
+      "replacement": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    ).inspect_err(|_| { if let Some(first) = workspace.first_mut() { *first = 0; } })?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::reuse_paid_prefix_then_reject_without_scrubbing",
+        "workspace_fuel_and_zero_division_precedence"
+      ],
+      "class": null,
+      "note": "Writes an error marker into scratch on failure."
+    },
+    {
+      "id": "BIG-N46",
+      "file": "src/lib.rs",
+      "line": 218,
+      "op": "extra",
+      "original": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    )?;",
+      "replacement": "let words = precharge(\n        || classify_request(&request),\n        available_words,\n        fuel_remaining,\n    )?;\n    if words == 0 && available_words > 1 { workspace[1] = 0; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::reuse_paid_prefix_then_reject_without_scrubbing"
+      ],
+      "class": null,
+      "note": "Zero-size operations clear a second header word in spare scratch."
+    },
+    {
+      "id": "BIG-N25",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "let prefix = &mut workspace[..words as usize];",
+      "replacement": "workspace[words as usize..].fill(0);\n    let prefix = &mut workspace[..words as usize];",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::negative_addition_carries_through_two_maximum_words",
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly",
+        "adv-arithmetic::two_word_divisor_needs_guard_carry",
+        "adv-arithmetic::reuse_paid_prefix_then_reject_without_scrubbing",
+        "canonical_views_and_negation"
+      ],
+      "class": null,
+      "note": "Clear unused caller storage."
+    },
+    {
+      "id": "BIG-N30",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "right.negative = !right.negative && !right.limbs.is_empty();",
+      "replacement": "right.negative = !right.negative;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "The temporary reversed sign of an empty operand can only reach the zero-copy shortcut. Normalization drops the negative sign of a zero result and a nonzero left operand retains its original sign, satisfying BIGINT-ARITH-EXACT-1."
+    },
+    {
+      "id": "BIG-N31",
+      "file": "src/lib.rs",
+      "line": 261,
+      "op": "extra",
+      "original": "left.iter().rev().cmp(right.iter().rev())",
+      "replacement": "left.iter().cmp(right.iter())",
+      "outcome": "killed",
+      "killedBy": [
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Compares low word before high word."
+    },
+    {
+      "id": "BIG-N32",
+      "file": "src/lib.rs",
+      "line": 267,
+      "op": "extra",
+      "original": "return right.negative.cmp(&left.negative);",
+      "replacement": "return left.negative.cmp(&right.negative);",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_integer_witnesses",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Reverses opposite-sign order."
+    },
+    {
+      "id": "BIG-N45",
+      "file": "src/lib.rs",
+      "line": 281,
+      "op": "extra",
+      "original": "return signed(right.negative, output);",
+      "replacement": "return signed(right.negative && right.limbs.len() < 4, output);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::zero_encodings_and_wide_negative_copy",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "A narrowed sign flag in the wide right-only copy branch."
+    },
+    {
+      "id": "BIG-N33",
+      "file": "src/lib.rs",
+      "line": 294,
+      "op": "extra",
+      "original": "carry = total >> u32::BITS;\n        }\n        return signed",
+      "replacement": "carry = (total > u64::from(u32::MAX) && total as u32 != 0) as u64;\n        }\n        return signed",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_integer_witnesses",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Fails carry on exact wrap to zero."
+    },
+    {
+      "id": "BIG-N34",
+      "file": "src/lib.rs",
+      "line": 294,
+      "op": "extra",
+      "original": "carry = total >> u32::BITS;\n        }\n        return signed",
+      "replacement": "carry = total >> u32::BITS;\n            if left.negative && i > 0 && left.limbs.get(i) == right.limbs.get(i) && *word == u32::MAX { carry = 0; }\n        }\n        return signed",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::negative_addition_carries_through_two_maximum_words",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Drops carry through equal full-width negative operands with an incoming carry."
+    },
+    {
+      "id": "BIG-N36",
+      "file": "src/lib.rs",
+      "line": 300,
+      "op": "extra",
+      "original": "Ordering::Less => (right, left),",
+      "replacement": "Ordering::Less if right.negative => (left, right),\n        Ordering::Less => (right, left),",
+      "outcome": "killed",
+      "killedBy": [
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Swaps magnitudes too late when the larger magnitude is on the negative right."
+    },
+    {
+      "id": "BIG-N35",
+      "file": "src/lib.rs",
+      "line": 318,
+      "op": "extra",
+      "original": "(word, borrow_right || borrow_in)",
+      "replacement": "(word, borrow_right ^ borrow_in)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Both borrow flags cannot be true. A first subtraction borrow yields a wrapping difference of at least 1, so subtracting at most 1 cannot borrow again. BIGINT-ARITH-EXACT-1 and BIGINT-ARITH-DIV-1 observe the same word and borrow."
+    },
+    {
+      "id": "BIG-N37",
+      "file": "src/lib.rs",
+      "line": 330,
+      "op": "extra",
+      "original": "let total = u64::from(left_word) * u64::from(right_word) + u64::from(*column) + carry;",
+      "replacement": "let total = u64::from(left_word) * u64::from(right_word) + u64::from(*column | carry as u32);",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_integer_witnesses",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Combines destination and carry with bitwise OR."
+    },
+    {
+      "id": "BIG-N38",
+      "file": "src/lib.rs",
+      "line": 334,
+      "op": "extra",
+      "original": "output[i + right.limbs.len()] = carry as u32;",
+      "replacement": "if carry != 0 { output[i + right.limbs.len()] |= carry as u32; }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "The final carry column of every row is freshly zeroed and unvisited by earlier rows, so OR with carry and skipping zero both preserve BIGINT-ARITH-EXACT-1."
+    },
+    {
+      "id": "BIG-N43",
+      "file": "src/lib.rs",
+      "line": 343,
+      "op": "extra",
+      "original": "let (quotient, remainder) = output.split_at(0);",
+      "replacement": "let (remainder, quotient) = output.split_at(left.limbs.len());",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Only the address of an empty quotient slice changes. The contract leaves the offsets unspecified and requires disjointness only for nonempty slices."
+    },
+    {
+      "id": "BIG-N44",
+      "file": "src/lib.rs",
+      "line": 355,
+      "op": "extra",
+      "original": "let mut incoming = (word >> bit) & 1;",
+      "replacement": "let mut incoming = (word >> bit) & 1;\n            if bit == 31 && divisor.len() == 1 && word == 0x80000000 && divisor[0] == 0x80000000 { incoming = 0; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly"
+      ],
+      "class": null,
+      "note": "Drops the signed top bit when equal high-bit-only words hit a specialized path."
+    },
+    {
+      "id": "BIG-N39",
+      "file": "src/lib.rs",
+      "line": 357,
+      "op": "extra",
+      "original": "let outgoing = *digit >> (u32::BITS - 1);",
+      "replacement": "let outgoing = (*digit >> (u32::BITS - 2)) & 1;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly",
+        "adv-arithmetic::two_word_divisor_needs_guard_carry",
+        "exact_division_witnesses",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Extracts the neighboring bit as shift carry."
+    },
+    {
+      "id": "BIG-N40",
+      "file": "src/lib.rs",
+      "line": 362,
+      "op": "extra",
+      "original": "let padded_divisor = divisor.iter().copied().chain(core::iter::once(0));",
+      "replacement": "let padded_divisor = divisor.iter().copied().chain(core::iter::once(0));\n            if divisor.len() == 2 && *remainder.last().unwrap() != 0 { continue; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::two_word_divisor_needs_guard_carry",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Ignores guard occupancy for the two-word divisor specialization."
+    },
+    {
+      "id": "BIG-N41",
+      "file": "src/lib.rs",
+      "line": 368,
+      "op": "extra",
+      "original": "!= Ordering::Less\n            {",
+      "replacement": "== Ordering::Greater\n            {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-arithmetic::equal_high_bit_only_words_divide_exactly",
+        "exact_division_witnesses",
+        "bounded_signed_integer_oracle",
+        "arbitrary_integer_oracle_corpus"
+      ],
+      "class": null,
+      "note": "Does not subtract an equal divisor."
+    },
+    {
+      "id": "BIG-N42",
+      "file": "src/lib.rs",
+      "line": 374,
+      "op": "extra",
+      "original": "*quotient_word |= 1 << bit;",
+      "replacement": "*quotient_word ^= 1 << bit;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "A quotient bit starts clear and is visited only once, so OR and XOR both set it under BIGINT-ARITH-DIV-1."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

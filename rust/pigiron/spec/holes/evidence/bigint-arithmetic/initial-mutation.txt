@@ -1,0 +1,79 @@
+mutate bigint-arithmetic: baseline run of the unmodified suite
+mutate bigint-arithmetic: baseline with 3 copies at once
+  [1/47] BIG-N01  src/lib.rs:99  extra: survived
+  [2/47] BIG-N02  src/lib.rs:100  extra: survived
+  [3/47] BIG-N03  src/lib.rs:100  extra: survived
+  [4/47] BIG-N04  src/lib.rs:109  extra: survived
+  [5/47] BIG-N05  src/lib.rs:110  extra: survived
+  [6/47] BIG-N06  src/lib.rs:111  extra: survived
+  [7/47] BIG-N07  src/lib.rs:111  extra: survived
+  [8/47] BIG-N08  src/lib.rs:111  extra: survived
+  [9/47] BIG-N09  src/lib.rs:113  extra: survived
+  [10/47] BIG-N10  src/lib.rs:116  extra: survived
+  [11/47] BIG-N11  src/lib.rs:116  extra: survived
+  [12/47] BIG-N12  src/lib.rs:114  extra: survived
+  [13/47] BIG-N13  src/lib.rs:116  extra: killed
+  [14/47] BIG-N14  src/lib.rs:171  extra: killed
+  [15/47] BIG-N15  src/lib.rs:108  extra: killed
+  [16/47] BIG-N16  src/lib.rs:174  extra: survived
+  [17/47] BIG-N17  src/lib.rs:171  extra: killed
+  [18/47] BIG-N18  src/lib.rs:126  extra: killed
+  [19/47] BIG-N19  src/lib.rs:126  extra: killed
+  [20/47] BIG-N20  src/lib.rs:135  extra: killed
+  [21/47] BIG-N21  src/lib.rs:130  extra: killed
+  [22/47] BIG-N22  src/lib.rs:131  extra: killed
+  [23/47] BIG-N23  src/lib.rs:133  extra: killed
+  [24/47] BIG-N24  src/lib.rs:146  extra: survived
+  [25/47] BIG-N25  src/lib.rs:224  extra: killed
+  [26/47] BIG-N26  src/lib.rs:218  extra: killed
+  [27/47] BIG-N27  src/lib.rs:217  extra: killed
+  [28/47] BIG-N28  src/lib.rs:75  extra: killed
+  [29/47] BIG-N29  src/lib.rs:75  extra: killed
+  [30/47] BIG-N30  src/lib.rs:236  extra: survived
+  [31/47] BIG-N31  src/lib.rs:261  extra: killed
+  [32/47] BIG-N32  src/lib.rs:267  extra: killed
+  [33/47] BIG-N33  src/lib.rs:294  extra: killed
+  [34/47] BIG-N34  src/lib.rs:294  extra: killed
+  [35/47] BIG-N35  src/lib.rs:318  extra: survived
+  [36/47] BIG-N36  src/lib.rs:300  extra: killed
+  [37/47] BIG-N37  src/lib.rs:330  extra: killed
+  [38/47] BIG-N38  src/lib.rs:334  extra: survived
+  [39/47] BIG-N39  src/lib.rs:357  extra: killed
+  [40/47] BIG-N40  src/lib.rs:362  extra: killed
+  [41/47] BIG-N41  src/lib.rs:368  extra: killed
+  [42/47] BIG-N42  src/lib.rs:374  extra: survived
+  [43/47] BIG-N43  src/lib.rs:343  extra: survived
+  [44/47] BIG-N44  src/lib.rs:355  extra: survived
+  [45/47] BIG-N45  src/lib.rs:281  extra: killed
+  [46/47] BIG-N46  src/lib.rs:218  extra: survived
+  [47/47] BIG-N47  src/lib.rs:217  extra: survived
+mutate bigint-arithmetic: ran 47 mutants with 3 jobs (baseline 1.2 s; timeout 30 s)
+  generated: 1 (comparison 1, assignment 0, boolean 0), 47 extras
+  run: 48 (invalid 0, killed 26, timeout 0, survived 22); not run: 0
+  mutation score: 26 of 48 = 54.2% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (22):
+  unclassified (22):
+    BIG-N01  src/lib.rs:99  extra  Self::Product(m, n) => m.checked_add(n), → Self::Product(m, n) => Some(m.wrapping_add(n)),  — Product layout wraps on synthetic lengths.
+    BIG-N02  src/lib.rs:100  extra  m.checked_add(n)?.checked_add(1), → m.checked_add(n)?.wrapping_add(1).into(),  — Division guard addition wraps independently of operand sum.
+    BIG-N03  src/lib.rs:100  extra  m.checked_add(n)?.checked_add(1), → m.wrapping_add(n).checked_add(1),  — Division operand sum wraps before the guard addition.
+    BIG-N04  src/lib.rs:109  extra  width.checked_mul(2), → Some(width.wrapping_mul(2)),  — Copy debit overflows to an affordable amount.
+    BIG-N05  src/lib.rs:110  extra  words.checked_mul(4), → Some(words.wrapping_mul(4)),  — Add debit overflows to an affordable amount.
+    BIG-N06  src/lib.rs:111  extra  words.checked_mul(3)?.checked_add(m.checked_mul(n)?) → words.checked_mul(3)?.wrapping_add(m.checked_mul(n)?).into()  — Product combines two representable terms with unchecked wrap.
+    BIG-N07  src/lib.rs:111  extra  words.checked_mul(3)?.checked_add(m.checked_mul(n)?) → words.wrapping_mul(3).checked_add(m.checked_mul(n)?)  — Product linear initialization debit wraps.
+    BIG-N08  src/lib.rs:111  extra  words.checked_mul(3)?.checked_add(m.checked_mul(n)?) → words.checked_mul(3)?.checked_add(m.saturating_mul(n))  — Saturated product credits instead of checked multiplication.
+    BIG-N09  src/lib.rs:113  extra  let per_bit = n.checked_add(1)?.checked_mul(3)?.checked_add… → let per_bit = (n + 1).wrapping_mul(3).wrapping_add(2);  — Division per-bit debit wraps large widths.
+    BIG-N10  src/lib.rs:116  extra  m.checked_mul(32)?.checked_mul(per_bit)? → m.wrapping_mul(32).checked_mul(per_bit)?  — Flattened division bit length wraps.
+    BIG-N11  src/lib.rs:116  extra  m.checked_mul(32)?.checked_mul(per_bit)? → m.checked_mul(32)?.wrapping_mul(per_bit)  — Division rectangular debit wraps.
+    BIG-N12  src/lib.rs:114  extra  words .checked_mul(2)? .checked_add(m.checked_mul(32)?.chec… → Some(words.checked_mul(2)?.wrapping_add(m.checked_mul(32)?.…  — Combining individually fitting division terms wraps.
+    BIG-N16  src/lib.rs:174  extra  let credits = work.credits(words).ok_or(ArithmeticError::Fu… → let credits = work.credits(words).unwrap_or(u64::MAX);  — Uses maximum fuel as an overflow sentinel after dispatch.
+    BIG-N24  src/lib.rs:146  extra  if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty() → if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty()…  — Redundant canonical-sign property for zero divisor.
+    BIG-N30  src/lib.rs:236  extra  right.negative = !right.negative && !right.limbs.is_empty(); → right.negative = !right.negative;  — Internal negation of zero is noncanonical before sum shortcuts.
+    BIG-N35  src/lib.rs:318  extra  (word, borrow_right || borrow_in) → (word, borrow_right ^ borrow_in)  — Uses XOR for the two mutually exclusive single-word borrow events.
+    BIG-N38  src/lib.rs:334  extra  output[i + right.limbs.len()] = carry as u32; → if carry != 0 { output[i + right.limbs.len()] |= carry as u…  — Writes carry only when nonzero and assumes final column is still zero.
+    BIG-N42  src/lib.rs:374  extra  *quotient_word |= 1 << bit; → *quotient_word ^= 1 << bit;  — Toggles the quotient bit that was zero and is visited once.
+    BIG-N43  src/lib.rs:343  extra  let (quotient, remainder) = output.split_at(0); → let (remainder, quotient) = output.split_at(left.limbs.len(…  — Returns empty quotient at a different offset in short division.
+    BIG-N44  src/lib.rs:355  extra  let mut incoming = (word >> bit) & 1; → let mut incoming = (word >> bit) & 1; if bit == 31 && divis…  — Drops the signed top bit when equal high-bit-only words hit a specialized path.
+    BIG-N46  src/lib.rs:218  extra  let words = precharge( || classify_request(&request), avail… → let words = precharge( || classify_request(&request), avail…  — Zero-size operations clear a second header word in spare scratch.
+    BIG-N47  src/lib.rs:217  extra  let available_words = u64::try_from(workspace.len()).unwrap… → let available_words = u64::try_from(workspace.len()).unwrap…  — Preflight cleanup misreads a retained result when fuel is low.
+wrote gen/bigint-arithmetic/mutation.json
+verdict: 22 unclassified — classify every survivor (mutate bigint-arithmetic --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate bigint-arithmetic --materialize <mutant> <dir>) and record a check-gap hole

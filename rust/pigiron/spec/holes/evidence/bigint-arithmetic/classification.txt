@@ -1,0 +1,16 @@
+mutate bigint-arithmetic: classified BIG-N43 as equivalent; wrote gen/bigint-arithmetic/mutation.json
+  generated: 1 (comparison 1, assignment 0, boolean 0), 47 extras
+  run: 48 (invalid 0, killed 39, timeout 0, survived 9); not run: 0
+  mutation score: 39 of 39 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (9):
+  equivalent (9):
+    BIG-N08  src/lib.rs:111  extra  words.checked_mul(3)?.checked_add(m.checked_mul(n)?) → words.checked_mul(3)?.checked_add(m.saturating_mul(n))  — Multiplication reaches the rectangular term only if the linear debit fits. A saturated product is u64::MAX and the strictly positive linear debit still makes the addition fail. BIGINT-ARITH-WORK-1 observes the same Fuel and debit.
+    BIG-N09  src/lib.rs:113  extra  let per_bit = n.checked_add(1)?.checked_mul(3)?.checked_add… → let per_bit = (n + 1).wrapping_mul(3).wrapping_add(2);  — Division reaches this computation only if m >= n > 0 and the layout fits. Any per-bit expression overflow implies n is above u64::MAX / 32. Therefore m * 32 already fails and BIGINT-ARITH-WORK-1 observes the same Fuel and debit.
+    BIG-N24  src/lib.rs:146  extra  if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty() → if matches!(op, BinaryOp::DivRem) && right.limbs.is_empty()…  — An empty checked Int is nonnegative under the canonical representation. Testing its sign cannot alter classification in BIGINT-ARITH-DIV-1.
+    BIG-N16  src/lib.rs:174  extra  let credits = work.credits(words).ok_or(ArithmeticError::Fu… → let credits = work.credits(words).unwrap_or(u64::MAX);  — Dispatch is already paid, so remaining fuel is at most u64::MAX - 1. A bulk overflow represented by u64::MAX is unaffordable and BIGINT-ARITH-WORK-1 still observes Fuel with only dispatch paid.
+    BIG-N30  src/lib.rs:236  extra  right.negative = !right.negative && !right.limbs.is_empty(); → right.negative = !right.negative;  — The temporary reversed sign of an empty operand can only reach the zero-copy shortcut. Normalization drops the negative sign of a zero result and a nonzero left operand retains its original sign, satisfying BIGINT-ARITH-EXACT-1.
+    BIG-N35  src/lib.rs:318  extra  (word, borrow_right || borrow_in) → (word, borrow_right ^ borrow_in)  — Both borrow flags cannot be true. A first subtraction borrow yields a wrapping difference of at least 1, so subtracting at most 1 cannot borrow again. BIGINT-ARITH-EXACT-1 and BIGINT-ARITH-DIV-1 observe the same word and borrow.
+    BIG-N38  src/lib.rs:334  extra  output[i + right.limbs.len()] = carry as u32; → if carry != 0 { output[i + right.limbs.len()] |= carry as u…  — The final carry column of every row is freshly zeroed and unvisited by earlier rows, so OR with carry and skipping zero both preserve BIGINT-ARITH-EXACT-1.
+    BIG-N43  src/lib.rs:343  extra  let (quotient, remainder) = output.split_at(0); → let (remainder, quotient) = output.split_at(left.limbs.len(…  — Only the address of an empty quotient slice changes. The contract leaves the offsets unspecified and requires disjointness only for nonempty slices.
+    BIG-N42  src/lib.rs:374  extra  *quotient_word |= 1 << bit; → *quotient_word ^= 1 << bit;  — A quotient bit starts clear and is visited only once, so OR and XOR both set it under BIGINT-ARITH-DIV-1.
+verdict: no unclassified survivor and no gap
