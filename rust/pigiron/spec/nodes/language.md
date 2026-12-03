@@ -36,7 +36,8 @@ Admitted features include ASI, full Unicode identifiers and UTF-16 strings, arro
 lexical and variable declarations, classes, generators,
 [ordinary strict `arguments`](arguments-object.md), iteration,
 Promises and async functions, Arrays, boxed primitives, Map, Set, WeakMap and WeakSet,
-Symbols and BigInt, regular expressions, and unshared ArrayBuffers and typed arrays.
+Symbols and [BigInt](bigint-integration-roadmap.md), regular expressions, and unshared
+ArrayBuffers and typed arrays.
 The [artifact decision](../decisions/aot-artifact.md) distinguishes these release requirements
 from the implementation milestones.
 
