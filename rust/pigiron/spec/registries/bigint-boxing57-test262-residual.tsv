@@ -1,0 +1,19 @@
+caseId	sourceSha256	diagnosticOutcome	firstObservedDependency	adapterReply
+test/built-ins/BigInt/proto.js#strict	ad8c47aa0da842296d023ef12c66e115284e45dff0f213d62eb6306f9b347208	failed	disabled Function global	{"harnessEvaluated":2,"phase":"runtime","status":"throw","type":"ReferenceError"}
+test/built-ins/BigInt/prototype/toString/a-z.js#strict	1d6385a2e74831858959e686a62275030255bcca5b6e8e8bc0496e994d24acee	unimplemented	mixed numeric comparison	{"status":"unimplemented"}
+test/built-ins/BigInt/wrapper-object-ordinary-toprimitive.js#strict	b09b5ffefa9a5746afaf54415677a0f1ce9ca5d710302393169ba0246aae40ad	failed	locked intrinsic mutation	{"harnessEvaluated":2,"phase":"runtime","status":"throw","type":"TypeError"}
+test/built-ins/Number/bigint-conversion.js#strict	61cdbbe4912c48083578a2e8e6e81921786aacb6eac6019baa1a880604ad9a62	unimplemented	BigInt exponentiation	{"status":"unimplemented"}
+test/language/expressions/bitwise-and/bigint-non-primitive.js#strict	792b7cfbdb90255f8885716f68d25a604449db970927d02942ef518bf3af395e	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/bitwise-and/bigint-wrapped-values.js#strict	f67e5858d22751dbb9cf4eb08dc731d9de781b8ee2654847f377022bdf34d07f	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/bitwise-not/bigint-non-primitive.js#strict	36d48c42dd6c11f2037926d57051a1d802ed7fa565c617c60f597efd4a204243	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/bitwise-or/bigint-non-primitive.js#strict	20dca9f78ef707566625c426895d25af4fb99376cb8c888f78aec7a7f162eaaf	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/bitwise-or/bigint-wrapped-values.js#strict	891309ebe681a82925847784675f3658edc4d28def858739836345a3e4d62d4d	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/bitwise-xor/bigint-non-primitive.js#strict	93d4a31a20a83222a09081c1724cbb0187ccf7c44f2ccdd42b41e01fb53e2b50	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/bitwise-xor/bigint-wrapped-values.js#strict	0092e2d2df27b5d8e19f5609ed0670b8bf31d8d6cb337564f436a419f8fd1434	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/does-not-equals/bigint-and-object.js#strict	190e0779eac55f9c694003aeb163d46498fc6c59ddd61c98bfe178a45742f23f	unimplemented	mixed BigInt and String equality	{"status":"unimplemented"}
+test/language/expressions/equals/bigint-and-object.js#strict	7630ee8703933c8f4a99abb0863bc9711ca7d85f27fba6f1404d67a2e8daf189	unimplemented	mixed BigInt and String equality	{"status":"unimplemented"}
+test/language/expressions/exponentiation/bigint-wrapped-values.js#strict	d1d026ae094495078b90f272a9b10088b2c8d8c45e8e394d020e58defe98c190	unimplemented	BigInt exponentiation	{"status":"unimplemented"}
+test/language/expressions/left-shift/bigint-non-primitive.js#strict	91c12ba2b42e4da6660bf38d8915547a94ee434d308d9402d11165383b5630a4	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/left-shift/bigint-wrapped-values.js#strict	7dd5d3b570c72ae1df824ed8fbceb71dca7fea4f581567843e7a4ef2c5850bbc	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/right-shift/bigint-non-primitive.js#strict	8741b7db0382c3e27a7b9fa852cc4ef45ee1b3643285acf1c34d3adc662e6f95	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}
+test/language/expressions/right-shift/bigint-wrapped-values.js#strict	4e79b78ae2dfc6a20d973ffefc219def34528f84289c7faedafc93d14caee057	unimplemented	BigInt bitwise or shift	{"status":"unimplemented"}

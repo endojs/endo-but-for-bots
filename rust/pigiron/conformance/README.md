@@ -58,6 +58,15 @@ of the profile 54 run, including its 38,163 attempted variants.
 Use `--shard array-string-development --script-profile 56` for the
 [47 strict Array and TypedArray string method cases](../spec/registries/array-string-test262.md).
 All 47 stop in the original harness. Six pass the separate own-method diagnostic.
+Use `--shard bigint-boxing-development --script-profile 57` for the
+[104 strict BigInt object and function cases](../spec/registries/bigint-boxing-test262.md#native-profile-57-results).
+The original harness stops all 104.
+The separate own-method diagnostic records 68 passes, two body failures, 18 harness errors,
+and 16 unimplemented cases.
+The full profile 57 original-harness run matches all 103,719 case records of profile 56,
+including 38,163 attempts.
+The ledger separates the remaining locked-realm and operator dependencies from the
+directed BigInt conversion controls.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.

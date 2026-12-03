@@ -2,8 +2,8 @@
 id: bigint-boxing-test262
 kind: registry
 target: rust
-depends: [bigint-guest-primitive, bigint-guest-arithmetic, array-prototype-to-string, test262]
-affects: [TEST262-SELECT-1, TEST262-RUN-1, TEST262-REPORT-1]
+depends: [bigint-guest-primitive, bigint-guest-arithmetic, bigint-guest-objects, array-prototype-to-string, test262]
+affects: [BIGINT-OBJECT-QUAL-1, TEST262-SELECT-1, TEST262-RUN-1, TEST262-REPORT-1]
 ---
 
 # Native profile 56 BigInt object and function baseline
@@ -152,4 +152,89 @@ The measured JSON reports are in `/tmp/pigiron-bigint-boxing56.XZcGcPxK`.
 | Own-method diagnostic report | `dc102496497d302e0a0531255677568f788b92ef7e36fe965032aeaef72a977d` |
 | Existing arithmetic original report | `2f34b799412a386a2232f7a054bc088f4f73273fff277d150b6b7a45f58fe830` |
 | Directed probe replies | `18ea055265fcc17779bb0d81d8692df8d8a6f1aeff1f814bcb534feeace1ee18` |
-| Per-case ledger | `62a3f82c4029b58891bf7acbc4d676b63abe6cc1c8addd474538416941068507` |
+| Per-case ledger | `9c35b5694109242c7732150d09c64063f1b37f6ef56c6334d096196115243ba4` |
+
+## Native profile 57 results
+
+The corrected-tariff native release executable replayed the same 104 focused originals.
+Every original-harness reply matches its counterpart in the full profile 56 report.
+The official run still stops in the original `sta.js` before any focused test body.
+The separate own-method diagnostic executes the same 104 originals with its established
+single change to `sta.js`.
+
+| Run | Attempted | Passed | Failed in body | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 56 focused original | 104 | 0 | 0 | 104 | 0 |
+| 57 focused original | 104 | 0 | 0 | 104 | 0 |
+| 56 focused own-method diagnostic | 104 | 0 | 53 | 18 | 33 |
+| 57 focused own-method diagnostic | 104 | 68 | 2 | 18 | 16 |
+
+The 18 diagnostic harness errors still occur in the unchanged `propertyHelper.js`.
+The [residual case ledger](bigint-boxing57-test262-residual.tsv) preserves the two failed
+and sixteen unimplemented strict case IDs, original source hashes and exact adapter replies.
+
+| Residual diagnostic group | Count | First observed dependency and directed control |
+| --- | ---: | --- |
+| `BigInt/proto.js` | 1 failed | The comparison references the disabled global `Function`, which throws ReferenceError. A directed comparison with an ordinary function object's prototype completes and confirms the same prototype identity as BigInt. |
+| `BigInt/wrapper-object-ordinary-toprimitive.js` | 1 failed | Replacing the own `BigInt.prototype.toString` descriptor throws TypeError under lockdown. An extensible wrapper accepts its own accessor, and directed default and string-hint coercion observe the expected value and accessor count. |
+| `BigInt/prototype/toString/a-z.js` | 1 unimplemented | The inner loop compares a BigInt to a Number. A directed mixed comparison reports unimplemented. The finite radix matrix driven by Number loop counters exercises all 351 original letter-digit pairs successfully. |
+| `Number/bigint-conversion.js` and `exponentiation/bigint-wrapped-values.js` | 2 unimplemented | BigInt exponentiation reports unimplemented with primitive and wrapped arguments. Directed explicit Number call and construction complete, including ties-to-even on positive and negative literal inputs. |
+| `equals/bigint-and-object.js` and `does-not-equals/bigint-and-object.js` | 2 unimplemented | Wrapper equality and ordinary object coercion yielding a BigInt complete. The mixed BigInt and String comparison after an ordinary `toString` hook reports unimplemented for both `==` and `!=`. |
+| BigInt bitwise and shift expressions with wrappers or non-primitive operands | 11 unimplemented | Directed primitive AND, NOT, OR, XOR, left shift and right shift each report unimplemented. A boxed AND reproduces that outcome. |
+
+The directed scripts use the final binary with an empty harness and strict Script.
+They isolate dependencies without changing the official or diagnostic Test262 sources.
+These separate observations do not convert any residual outcome to a pass.
+
+### Full original-harness comparison
+
+All 103,719 ordered case records in the corrected profile 57 run match the stored full
+profile 56 report field for field.
+The comparison checks path and variant, original flags, features and includes, negative
+metadata, disposition, applicability detail, outcome and complete adapter reply.
+The corpus identity, release summary and execution summary also match.
+Every one of the 104 focused official records matches its corresponding full-run case.
+
+| Native profiles | Attempted | Passed | Failed | Harness error | Unimplemented | Excluded | Unclassified |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 56 and 57, each | 38,163 | 3,130 | 23 | 33,903 | 1,107 | 64,942 | 614 |
+
+Neither full run timed out.
+The release conformance gate remains unsatisfied.
+
+### Reproduction and final build
+
+Reuse the pinned corpus described above and compile the release adapter with
+`conformance-cli` on the corrected profile 57 runtime.
+The measured build used `CARGO_TARGET_DIR=/private/tmp/pigiron-49-tuple-target`.
+The reports identify a copy of that executable at `/private/tmp/pigiron-final57-native`.
+The measured host was Darwin arm64 with Node 22.23.4, Rust 1.91.1 and a
+5,000 ms adapter timeout.
+All three commands report incomplete conformance with exit status 1.
+
+```sh
+CARGO_TARGET_DIR=/private/tmp/pigiron-49-tuple-target \
+  cargo build --locked --release -p pigiron --bin pigiron-test262 --features conformance-cli
+cp /private/tmp/pigiron-49-tuple-target/release/pigiron-test262 /private/tmp/pigiron-final57-native
+runner=rust/pigiron/conformance/test262.mjs
+engine=/private/tmp/pigiron-final57-native
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 57 \
+  --shard bigint-boxing-development --report /private/tmp/pigiron-final57-bigint-original.json
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 57 \
+  --shard bigint-boxing-development --diagnose-own-method \
+  --report /private/tmp/pigiron-final57-bigint-own-method.json
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 57 \
+  --report /private/tmp/pigiron-final57-bigint-full.json
+```
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Final native executable | `b25383fc3f83c05ec5ab3d67389a2ce7fb1171112125772fed39b34e7121a96a` |
+| Runner and selection policy | `1b45e096ffb4d499c2963aabe68fe0584f7c7d000effcc982cda3527d209eca0` |
+| BigInt conversion source with corrected tariffs | `5cd242bdd342e21afe44bf77ebd8493944ffb97e64aa027f37a0db6d8b5dd0a4` |
+| Profile 56 full original report | `d8c3c745808e85e056a3fcb7ba9b6fb559bdad255d1a5a8f06b1faa1f8cc7838` |
+| Profile 57 full original report | `32629f1394ac2d2206ce265b48c4c2fa862bb199ed77516daf13b480f43d9f12` |
+| Profile 57 focused original report | `3e41689b7454446efad0c6b256fdd1afc2484ddff5de9e9f41bfd9ba638c7a23` |
+| Profile 57 focused own-method diagnostic report | `53eb3cdf3eb79187a32bf977598e85bafe94b5485dc1fc764cc1485546df6b01` |
+| Directed profile 57 probes | `59cf7b9e9831fef5e0b7f5c60ef64265dceb0739737d3da218caa7731c42b451` |
+| Profile 57 residual case ledger | `812d4b335af1a9b9cfe3e2fc60b190f908adc0cd49062e488caca8cb13cfe70c` |
