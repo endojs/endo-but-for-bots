@@ -437,11 +437,16 @@ const main = async () => {
     const enrolledVat = '50'.repeat(32);
     const unconfigured = await openIndexedStore({
       ...options,
-      name: `${name}-profile-50-unconfigured`,
+      name: `${name}-typed-transfer-unconfigured`,
       vat: enrolledVat,
     });
     try {
-      for (const formatVersion of ['50', '50+consumer-invoke-1']) {
+      for (const formatVersion of [
+        '50',
+        '50+consumer-invoke-1',
+        '52',
+        '52+consumer-invoke-1',
+      ]) {
         const relabeled = {
           ...image,
           lineage: enrolledVat,

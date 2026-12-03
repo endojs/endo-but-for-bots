@@ -45,6 +45,7 @@ const profiles = {
   'consumer-invoke-async-generators': ['41', 'async-generators', 91],
   'consumer-invoke-assignment-patterns': ['42', 'assignment-patterns', 95],
   'consumer-invoke-large-byte-views': ['50', 'large-byte-views', 96],
+  'consumer-invoke-named-async-functions': ['52', 'named-async-functions', 101],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -266,7 +267,10 @@ try {
     /** @type {WireTransfer} */ (fixture.nativeExport),
   );
   assert(original.head.formatVersion === format, 'expected ingress format');
-  if (scriptProfile !== 'large-byte-views' || phase === 'consumer-seed') {
+  if (
+    !['large-byte-views', 'named-async-functions'].includes(scriptProfile) ||
+    phase === 'consumer-seed'
+  ) {
     await prepare(original);
   }
   const evidence = phase === 'consumer-seed' ? {} : await transfer(original);

@@ -43,6 +43,7 @@ const coldReadPrefix = {
   iterators: encoder.encode('script-promise-all/'),
   binary: new Uint8Array([5]),
   'large-byte-views': new Uint8Array([5]),
+  'named-async-functions': framePrefix,
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
@@ -665,6 +666,7 @@ try {
                 'async-generators',
                 'assignment-patterns',
                 'large-byte-views',
+                'named-async-functions',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -849,6 +851,7 @@ try {
           'async-generators',
           'assignment-patterns',
           'large-byte-views',
+          'named-async-functions',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -916,6 +919,7 @@ try {
           'async-generators',
           'assignment-patterns',
           'large-byte-views',
+          'named-async-functions',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -929,7 +933,7 @@ try {
           });
           return check.valid === true;
         };
-        if (profile === 'large-byte-views') {
+        if (['large-byte-views', 'named-async-functions'].includes(profile)) {
           const unconfigured = await openIndexedStore({
             name: `${database}-unconfigured`,
             vat: 'native-to-browser',
@@ -942,7 +946,7 @@ try {
               (await unconfigured.request({ id: 0, op: 'open' })).status !==
                 'fresh'
             ) {
-              throw Error('Profile 50 imported without the typed validator');
+              throw Error(`${profile} imported without the typed validator`);
             }
           } finally {
             unconfigured.close();
@@ -1364,6 +1368,7 @@ try {
             'async-generators',
             'assignment-patterns',
             'large-byte-views',
+            'named-async-functions',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

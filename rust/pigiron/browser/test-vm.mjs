@@ -186,6 +186,7 @@ const expectedOutputs = {
   iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
   binary: [[41], [8, 42], [43]],
   'large-byte-views': [[96], [8, 97], [98]],
+  'named-async-functions': [[100], [8, 101], [102]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -248,6 +249,7 @@ const profiles = [
   'async-generators',
   'assignment-patterns',
   'large-byte-views',
+  'named-async-functions',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -277,6 +279,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-async-generators', 'async-generators'],
   ['consumer-invoke-assignment-patterns', 'assignment-patterns'],
   ['consumer-invoke-large-byte-views', 'large-byte-views'],
+  ['consumer-invoke-named-async-functions', 'named-async-functions'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -299,6 +302,7 @@ const sqliteScriptProfiles = new Set([
   'async-generators',
   'assignment-patterns',
   'large-byte-views',
+  'named-async-functions',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -376,14 +380,16 @@ const fixtures = new Map(
         'async-generators',
         'assignment-patterns',
         'large-byte-views',
+        'named-async-functions',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
     });
-    const exported =
-      profile === 'large-byte-views'
-        ? sqlite('scriptSqliteExport', profile)
-        : native({ command: 'nativeExport', profile });
+    const exported = ['large-byte-views', 'named-async-functions'].includes(
+      profile,
+    )
+      ? sqlite('scriptSqliteExport', profile)
+      : native({ command: 'nativeExport', profile });
     if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
       throw Error(
         `native export did not produce the ${profile} seed observation`,
@@ -510,7 +516,10 @@ try {
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
     for (const phase of consumerProfiles.has(executionProfile)
-      ? executionProfile === 'consumer-invoke-large-byte-views'
+      ? [
+          'consumer-invoke-large-byte-views',
+          'consumer-invoke-named-async-functions',
+        ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
         : ['transfer']
       : [
@@ -550,6 +559,7 @@ try {
             'async-generators',
             'assignment-patterns',
             'large-byte-views',
+            'named-async-functions',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {
@@ -637,7 +647,10 @@ try {
             : undefined,
           transfer: browserExport,
         };
-        const importedIntoSqlite = executionProfile === 'large-byte-views';
+        const importedIntoSqlite = [
+          'large-byte-views',
+          'named-async-functions',
+        ].includes(executionProfile);
         const result = importedIntoSqlite
           ? sqlite('scriptSqliteImport', executionProfile, options)
           : native({

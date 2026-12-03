@@ -86,7 +86,8 @@ const isConsumerFormat = value =>
   value === '41+consumer-invoke-1' ||
   value === '42+consumer-invoke-1' ||
   value === '43+consumer-invoke-1' ||
-  value === '50+consumer-invoke-1';
+  value === '50+consumer-invoke-1' ||
+  value === '52+consumer-invoke-1';
 const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
 
 /** @param {string} value */
@@ -139,15 +140,19 @@ const supported = value =>
   value === '42' ||
   value === '43' ||
   value === '50' ||
+  value === '52' ||
   isConsumerFormat(value);
 
 /** @param {string} format */
 const usesBlobPoints = format =>
-  format === '50' || format === '50+consumer-invoke-1';
+  format === '50' ||
+  format === '50+consumer-invoke-1' ||
+  format === '52' ||
+  format === '52+consumer-invoke-1';
 
 /** @param {string} format */
 const requiresTransferValidation = format =>
-  format === '50' || isConsumerFormat(format);
+  usesBlobPoints(format) || isConsumerFormat(format);
 
 /** @param {unknown} value @returns {value is Head} */
 const isHead = value =>
@@ -870,7 +875,7 @@ export async function openIndexedStore({
       throw Error(
         isConsumerFormat(image.head.formatVersion)
           ? 'Consumer checkpoint failed transfer validation'
-          : 'Profile 50 checkpoint failed typed transfer validation',
+          : `Profile ${image.head.formatVersion} checkpoint failed typed transfer validation`,
       );
     }
     return image;
@@ -880,7 +885,7 @@ export async function openIndexedStore({
    * Install a complete imported lineage in one strict transaction. The trusted consumer
    * supplies an authority and compatibility check that covers its enrollment, source
    * relinquishment, and the integrity of artifact records and their admitted dependencies.
-   * Profile 50 and consumer-invocation images additionally require the embedding's Rust
+   * Blob-point and consumer-invocation images require the embedding's Rust
    * transfer validator against its protected enrollment. The authority check must also
    * attest that this exact head is the authoritative source, including pin retirements.
    *

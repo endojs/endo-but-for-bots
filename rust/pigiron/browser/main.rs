@@ -22,6 +22,7 @@ use pigiron::{
         GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
         ITERATORS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         LARGE_BYTE_VIEWS_FORMAT, MAP_ITERATION_FORMAT,
+        NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
         NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
         NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
         OBJECT_REST_SPREAD_FORMAT,
@@ -50,9 +51,9 @@ use pigiron::{
         create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_large_byte_views_compartment,
-        create_map_iteration_compartment, create_native_errors_compartment,
-        create_new_target_compartment, create_object_methods_compartment,
-        create_object_rest_spread_compartment,
+        create_map_iteration_compartment, create_named_async_functions_compartment,
+        create_native_errors_compartment, create_new_target_compartment,
+        create_object_methods_compartment, create_object_rest_spread_compartment,
         create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
@@ -454,6 +455,29 @@ const LARGE_BYTE_VIEWS: Fixture = Fixture {
     setup: large_byte_views::SETUP,
     settle: large_byte_views::SETTLE,
     verify: large_byte_views::VERIFY,
+};
+
+const NAMED_ASYNC_FUNCTIONS: Fixture = Fixture {
+    profile: ScriptProfile::NamedAsyncFunctions52,
+    format: NAMED_ASYNC_FUNCTIONS_FORMAT,
+    setup: "
+        let finish, observed;
+        const gate = new Promise(resolve => { finish = resolve; });
+        let evaluate = async function recurse(depth) {
+            if (depth === 2) await gate;
+            if (depth > 0) return recurse(depth - 1);
+            return recurse;
+        };
+        const saved = evaluate;
+        evaluate(2).then(result => {
+            observed = result;
+            out(result === saved && result.name === 'recurse' ? 101 : 99);
+        });
+        evaluate = undefined;
+        out(observed === undefined && typeof recurse === 'undefined' ? 100 : 99);
+    ",
+    settle: "finish(42);",
+    verify: "out(observed === saved ? 102 : 99);",
 };
 
 const ASSIGNMENT_PATTERNS: Fixture = Fixture {
@@ -881,6 +905,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         tag: 7,
     }];
     match fixture.profile {
+        ScriptProfile::NamedAsyncFunctions52 => {
+            create_named_async_functions_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::LargeByteViews50 => {
             create_large_byte_views_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1438,8 +1465,26 @@ const CONSUMER_COMBINATORS_SETUP: &str = "
 ";
 const CONSUMER_CLEAR: &str = "reply = undefined;";
 
+const CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP: &str = "
+    var reply;
+    const gate = new Promise(resolve => { reply = resolve; });
+    let run = async function recurse(depth, value) {
+        if (depth === 2) value = await gate;
+        if (depth > 0) return recurse(depth - 1, value);
+        return value === 42 ? recurse : undefined;
+    };
+    const saved = run;
+    run(2).then(result => emit(new Uint8Array([result === saved ? 101 : 99])));
+    run = undefined;
+";
+
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::NamedAsyncFunctions52 => (
+            CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP,
+            NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_named_async_functions_compartment,
+        ),
         ScriptProfile::LargeByteViews50 => (
             large_byte_views::CONSUMER_SETUP,
             LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1741,6 +1786,7 @@ fn main() {
         Some("async-iteration") => &ASYNC_ITERATION,
         Some("assignment-patterns") => &ASSIGNMENT_PATTERNS,
         Some("large-byte-views") => &LARGE_BYTE_VIEWS,
+        Some("named-async-functions") => &NAMED_ASYNC_FUNCTIONS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1760,7 +1806,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::LargeByteViews50
+            profile @ (ScriptProfile::NamedAsyncFunctions52
+            | ScriptProfile::LargeByteViews50
             | ScriptProfile::Bitwise
             | ScriptProfile::BoxedScalars
             | ScriptProfile::DurableSet
