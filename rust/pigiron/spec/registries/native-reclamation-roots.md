@@ -306,6 +306,9 @@ Verify the exact expected head in the same SQLite read transaction as the point 
 A wrong path, revision or expected head stales the request and preserves the cursor.
 
 The cursor stores only the last consumed signed rowid as its position.
+Preserve this position across SQLite `VACUUM` and reopen at the same committed head.
+The private fixture declares its integer storage identity as an `INTEGER PRIMARY KEY`.
+See the [SQLite rowid table contract](https://www.sqlite.org/rowidtable.html).
 The first point is the minimum rowid and a continuation uses a strict signed integer
 rowid seek to the first greater rowid.
 Support the entire signed range, including `i64::MIN` and `i64::MAX`, without a sentinel
@@ -332,7 +335,7 @@ Use mixed namespaces and points inserted out of rowid order, with negative and p
 rowids and both signed endpoints.
 Verify exact namespace, key and value bytes, no duplicates or omissions, strict resume,
 and finite exhaustion. Exercise a short grant followed by a sufficient grant using the
-same cursor, as well as a reopened fixture and stale requests.
+same cursor, as well as a vacuumed and reopened fixture and stale requests.
 
 The key-order control measured 393,237 bytes of B-tree payload requested while
 deferring a successor with a 131,072-byte key.
@@ -391,3 +394,57 @@ Ordinary opens and wakes must work without eager migration, background builds or
 catch-up. Any persistent layout or metadata change needs explicit compatibility and
 transfer evidence.
 The experiment is read-only and supplies no removal authority.
+
+### Native measurements on the plain format 16 fixture
+
+Run the [bundled SQLite probe](../../tests/support/sqlite-page-probe.py) from the repository root.
+
+```sh
+CARGO_PROFILE_TEST_DEBUG=0 python3 rust/pigiron/tests/support/sqlite-page-probe.py --inventory
+```
+
+The [fixture](../../tests/sqlite_inventory_pages.rs) starts a fresh process for each
+observation and subtracts the matching process that stopped immediately before the step.
+The parent identifies overflow pages using SQLite's `dbstat` outside the measured process.
+Acquisitions include cache hits. Requested payload bytes count SQLite B-tree payload calls.
+
+| Traversal and deferred field | Ordinary page acquisitions | Overflow page acquisitions | Requested payload bytes |
+| --- | ---: | ---: | ---: |
+| Historical shared layout, 128 KiB value | 4 | 64 | 262,158 |
+| Fixture in key order, 128 KiB value | 5 | 0 | 0 |
+| Fixture in key order, 128 KiB key and 512-byte value | 5 | 96 | 393,237 |
+| Fixture in storage order, 128 KiB value | 4 | 0 | 0 |
+| Fixture in storage order, 128 KiB key | 4 | 0 | 0 |
+
+In the private fixture the declared integer primary key locates table rows directly.
+A separate unique index on `(space, key)` supplies key order.
+The key-order seek compares indexed keys and then follows the rowid to the table.
+A candidate reserves one extra operation and eight bytes for that latter lookup.
+The small-head continuation charged four operations and 63 logical bytes when deferring.
+The ordinary acquisition column counts the whole step, including two acquisitions
+of the head table in each measurement.
+
+Storage order takes a single table seek independent of namespace and key width.
+SQLite descends the integer B-tree and reads the selected record header for the BLOB lengths.
+Only an admitted point materializes its BLOB columns.
+This ties seek work to tree depth and payload work to the sizes of the admitted columns.
+The cursor carries the integer position along with its path and expected revision.
+A sufficient allowance is three operations and 64 fixed bytes plus the conservative
+head contents and the encoded point (one namespace byte, key and value).
+The head length preflight uses twice the stored text lengths plus the opaque consumer length.
+
+On the small-head fixture, storage-order deferral charged three operations, 61 logical
+bytes and 74 SQLite VM steps for both widths of each independently varied field.
+Admitting the 128 KiB value touched 32 overflow pages and requested 131,072 payload bytes.
+Admitting the 128 KiB key and its one-byte value touched 33 and requested 131,073 bytes.
+Retrying produced the same bytes and page counts as direct admission.
+Reading the next short point after the wide key cost 72 logical bytes, four ordinary
+acquisitions, zero overflow acquisitions and zero requested payload bytes.
+All of these observations recorded zero full-scan steps, sorts or automatic index rows.
+
+The [snapshot tests](../../tests/sqlite_inventory.rs) verify both traversals' point
+sets, signed rowid endpoints, same-head cursor resumption after `VACUUM`, private
+writer isolation, rollback and stale-head rejection.
+The fixture reader is available with `native-sqlite,conformance-cli`.
+Large heads, packed collections, foreground point operations and transfer on a
+candidate production layout still require independent qualification.

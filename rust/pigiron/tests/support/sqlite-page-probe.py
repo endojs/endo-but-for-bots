@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the native Map or Set wake fixture with counters in its pinned bundled SQLite.
+"""Run a native wake or inventory fixture with counters in its pinned bundled SQLite.
 
 The same file is Cargo's C compiler wrapper. A fresh build directory prevents
 reuse of uninstrumented SQLite objects and keeps the probe out of normal builds.
@@ -552,22 +552,32 @@ def run_fixture(args):
         CC=str(Path(__file__).resolve()),
         PIGIRON_PROBE_REAL_CC=environment.get("CC", "cc"),
     )
-    is_set = bool(args and args[0] == "--set")
-    if is_set:
+    if args and args[0] == "--inventory":
+        test = "sqlite_inventory_pages"
+        default = ["--exact", "native_inventory_page_probe", "--ignored"]
+        fixture_args = args[1:]
+        features = "native-sqlite,conformance-cli"
+        environment.pop("PIGIRON_SQLITE_PAGE_PROBE", None)
+    elif args and args[0] == "--set":
+        test = "set_wake"
+        default = ["cold_guest_set"]
+        fixture_args = args[1:]
+        features = "native-sqlite"
         # The Set parent provisions the million-entry fixture. Only the
         # independent cold children should enable the native counters.
         environment.pop("PIGIRON_SQLITE_PAGE_PROBE", None)
         environment["PIGIRON_SET_NATIVE_PAGE_PROBE"] = "1"
     else:
+        test = "vat_wake"
+        default = ["cold_guest_map_at_two_scales"]
+        fixture_args = args
+        features = "native-sqlite"
         environment["PIGIRON_SQLITE_PAGE_PROBE"] = "1"
-    test = "set_wake" if is_set else "vat_wake"
-    default = "cold_guest_set" if is_set else "cold_guest_map_at_two_scales"
-    fixture_args = args[1:] if is_set else args
     with tempfile.TemporaryDirectory(prefix="pigiron-page-probe-") as target:
         environment["CARGO_TARGET_DIR"] = target
         subprocess.run(
-            ["cargo", "test", "--locked", "-p", "pigiron", "--features", "native-sqlite",
-             "--test", test, "--", "--nocapture", *(fixture_args or [default])],
+            ["cargo", "test", "--locked", "-p", "pigiron", "--features", features,
+             "--test", test, "--", "--nocapture", *(fixture_args or default)],
             cwd=ROOT, env=environment, check=True,
         )
 
