@@ -155,8 +155,8 @@ use crate::store::{
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
-    REGEXP_LOOKAHEAD_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
-    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+    REGEXP_LOOKAHEAD_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_CODE_UNITS_FORMAT,
+    STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 #[cfg(test)]
@@ -204,6 +204,7 @@ const ASYNC_ITERATION_HEADER: [u8; 12] = [2, 0, 40, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASSIGNMENT_PATTERNS_HEADER: [u8; 12] = [2, 0, 42, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REGEXP_HEADER: [u8; 12] = [2, 0, 43, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REGEXP_LOOKAHEAD_HEADER: [u8; 12] = [2, 0, 44, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
@@ -515,6 +516,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         ASSIGNMENT_PATTERNS_FORMAT => ScriptProfile::AssignmentPatterns,
         REGEXP_FORMAT => ScriptProfile::RegExp43,
         REGEXP_LOOKAHEAD_FORMAT => ScriptProfile::RegExpLookahead44,
+        STRING_CODE_UNITS_FORMAT => ScriptProfile::StringCodeUnits45,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -569,6 +571,9 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::RegExp43) => group.enable_regexp_format(),
         (ScriptProfile::Core, ScriptProfile::RegExpLookahead44) => {
             group.enable_regexp_lookahead_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::StringCodeUnits45) => {
+            group.enable_string_code_units_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -644,6 +649,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::AssignmentPatterns => &ASSIGNMENT_PATTERNS_HEADER,
         ScriptProfile::RegExp43 => &REGEXP_HEADER,
         ScriptProfile::RegExpLookahead44 => &REGEXP_LOOKAHEAD_HEADER,
+        ScriptProfile::StringCodeUnits45 => &STRING_CODE_UNITS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

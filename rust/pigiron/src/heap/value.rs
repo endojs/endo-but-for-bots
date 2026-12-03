@@ -297,6 +297,11 @@ pub(super) fn is_manifest_native_reference(record: &[u8]) -> bool {
 const SYMBOL_TAG: u8 = 11;
 pub(super) const DYNAMIC_SYMBOL_TAG: u8 = 12;
 
+#[cfg(any(feature = "browser-cli", test))]
+pub(super) fn is_profiled_transfer_reference(record: &[u8]) -> bool {
+    is_manifest_native_reference(record) || record.first() == Some(&DYNAMIC_SYMBOL_TAG)
+}
+
 fn manifest_name(bytes: &[u8]) -> Result<&str, StoreError> {
     if bytes.is_empty() || bytes.len() > MAX_MANIFEST_NAME_BYTES {
         return Err(corrupt("invalid manifest identity length"));
@@ -513,6 +518,10 @@ pub(crate) fn decode_value_for_profile(
         _ => Err(corrupt("invalid value record")),
     }
 }
+
+#[cfg(test)]
+#[path = "value/string_code_units_tests.rs"]
+mod string_code_units_tests;
 
 #[cfg(test)]
 mod tests {

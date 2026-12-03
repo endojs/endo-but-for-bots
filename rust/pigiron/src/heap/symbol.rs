@@ -276,7 +276,7 @@ fn validate_encoded_reference(
     profile: ScriptProfile,
     data: &[u8],
 ) -> Result<(), StoreError> {
-    if data.first() == Some(&super::value::DYNAMIC_SYMBOL_TAG) {
+    if super::value::is_profiled_transfer_reference(data) {
         validate_value_reference(points, &decode_value_for_profile(data, profile)?)?;
     }
     Ok(())
@@ -297,7 +297,7 @@ fn validate_passive_value(
     }
     if point.space == Space::Heap && key.len() >= 9 {
         if matches!(key[0], 2 | 6 | 8 | super::property::DYNAMIC_SYMBOL_PREFIX) {
-            return super::property::validate_symbol_descriptor_value(points, profile, data);
+            return super::property::validate_descriptor_references(points, profile, data);
         }
         if key.len() == 9 {
             let object_only_value = match key[0] {
@@ -305,10 +305,11 @@ fn validate_passive_value(
                 17 if data.first() == Some(&1) => data.get(9..),
                 _ => None,
             };
-            if object_only_value
-                .is_some_and(|value| value.first() == Some(&super::value::DYNAMIC_SYMBOL_TAG))
-            {
-                return Err(corrupt("dynamic Symbol in an object-only transfer field"));
+            if let Some(value) = object_only_value {
+                if value.first() == Some(&super::value::DYNAMIC_SYMBOL_TAG) {
+                    return Err(corrupt("dynamic Symbol in an object-only transfer field"));
+                }
+                validate_encoded_reference(points, profile, value)?;
             }
         }
     }

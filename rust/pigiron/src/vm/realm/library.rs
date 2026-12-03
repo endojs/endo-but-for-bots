@@ -232,6 +232,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.symbol_descriptive_string(receiver)
             }
             "String" => self.string_call(args),
+            "String.fromCharCode" => self.string_from_char_code(args),
+            "String.prototype.slice" => self.string_slice(receiver, args),
             "String.prototype[@@iterator]" => self.create_string_iterator(receiver),
             "StringIteratorPrototype.next" => self.string_iterator_next(receiver),
             "String.prototype.toString" | "String.prototype.valueOf" => {

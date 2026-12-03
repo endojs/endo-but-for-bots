@@ -42,7 +42,7 @@ impl FrontendMeter {
     pub(crate) fn new(profile: ScriptProfile, fuel: u64) -> Self {
         match profile {
             ScriptProfile::RegExp43 => Self::Core(frontend::Meter::new(fuel, None)),
-            ScriptProfile::RegExpLookahead44 => {
+            ScriptProfile::RegExpLookahead44 | ScriptProfile::StringCodeUnits45 => {
                 Self::Lookahead(lookahead_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),

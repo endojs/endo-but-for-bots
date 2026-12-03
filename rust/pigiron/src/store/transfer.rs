@@ -340,6 +340,7 @@ impl LogicalCheckpoint {
         if profile.supports_generators() {
             crate::heap::for_in::validate_transfer(&self.points, profile)?;
         }
+        crate::heap::symbol::validate_transfer(&self.points, profile)?;
         Ok(())
     }
 

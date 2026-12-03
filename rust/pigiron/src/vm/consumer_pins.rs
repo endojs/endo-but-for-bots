@@ -265,6 +265,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::RegExpLookahead44 => {
             group.enable_regexp_lookahead_consumer_message_delivery_format()?
         }
+        ScriptProfile::StringCodeUnits45 => {
+            group.enable_string_code_units_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

@@ -192,6 +192,8 @@ pub const ASSIGNMENT_PATTERNS_FORMAT: &str = "42";
 /// Checkpoint format for the RegExp Script profile.
 pub const REGEXP_FORMAT: &str = "43";
 pub const REGEXP_LOOKAHEAD_FORMAT: &str = "44";
+/// Checkpoint format for the native String code-unit methods.
+pub const STRING_CODE_UNITS_FORMAT: &str = "45";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -239,6 +241,8 @@ pub const ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "41+consumer
 pub const ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "42+consumer-invoke-1";
 pub const REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "43+consumer-invoke-1";
 pub const REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "44+consumer-invoke-1";
+/// String code-unit methods with retained consumer invocation.
+pub const STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "45+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -286,6 +290,8 @@ pub(crate) const ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE: &str =
 pub(crate) const REGEXP_CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-43+consumer-invoke-1";
 pub(crate) const REGEXP_LOOKAHEAD_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-44+consumer-invoke-1";
+pub(crate) const STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-45+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -415,6 +421,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: REGEXP_LOOKAHEAD_FORMAT,
             schedule: REGEXP_LOOKAHEAD_CONSUMER_INVOKE_SCHEDULE,
         },
+        STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: STRING_CODE_UNITS_FORMAT,
+            schedule: STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -476,6 +487,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(ASSIGNMENT_PATTERNS_FORMAT) => ASSIGNMENT_PATTERNS_FORMAT,
         Some(REGEXP_FORMAT) => REGEXP_FORMAT,
         Some(REGEXP_LOOKAHEAD_FORMAT) => REGEXP_LOOKAHEAD_FORMAT,
+        Some(STRING_CODE_UNITS_FORMAT) => STRING_CODE_UNITS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -763,6 +775,10 @@ pub trait StoreGroup {
     fn enable_regexp_lookahead_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select the native String code-unit methods at a fresh administrative safe point.
+    fn enable_string_code_units_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -912,6 +928,12 @@ pub trait StoreGroup {
     }
 
     fn enable_regexp_lookahead_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select the native String code-unit methods and retained invocation on a fresh group.
+    fn enable_string_code_units_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())

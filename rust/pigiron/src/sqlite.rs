@@ -46,6 +46,7 @@ use crate::store::{
     REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_FORMAT,
     REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
+    STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_CODE_UNITS_FORMAT,
     STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     UINT8ARRAY_ITERATION_FORMAT,
@@ -484,6 +485,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | ASSIGNMENT_PATTERNS_FORMAT
         | REGEXP_FORMAT
         | REGEXP_LOOKAHEAD_FORMAT
+        | STRING_CODE_UNITS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1564,6 +1566,15 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_string_code_units_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1638,6 +1649,9 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_regexp_lookahead_format(&mut self) -> Result<(), StoreError> {
         self.select_format(REGEXP_LOOKAHEAD_FORMAT)
+    }
+    fn enable_string_code_units_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(STRING_CODE_UNITS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

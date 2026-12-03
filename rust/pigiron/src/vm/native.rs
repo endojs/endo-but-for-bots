@@ -54,7 +54,7 @@ pub(super) fn integer_or_infinity(number: f64) -> f64 {
     }
 }
 
-fn relative_index(number: f64, length: u32) -> u32 {
+pub(super) fn relative_index(number: f64, length: u32) -> u32 {
     let number = integer_or_infinity(number);
     let length = f64::from(length);
     if number < 0.0 {

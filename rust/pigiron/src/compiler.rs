@@ -67,6 +67,7 @@ pub enum ScriptProfile {
     AssignmentPatterns = 42,
     RegExp43 = 43,
     RegExpLookahead44 = 44,
+    StringCodeUnits45 = 45,
 }
 
 impl ScriptProfile {
@@ -116,6 +117,7 @@ impl ScriptProfile {
             42 => Self::AssignmentPatterns,
             43 => Self::RegExp43,
             44 => Self::RegExpLookahead44,
+            45 => Self::StringCodeUnits45,
             _ => return None,
         })
     }
@@ -287,7 +289,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_regexp() {
+        if self.includes(Self::StringCodeUnits45) {
+            crate::realm_manifest::RealmManifest::V19
+        } else if self.has_regexp() {
             crate::realm_manifest::RealmManifest::V18
         } else if self.supports_async_generators() {
             crate::realm_manifest::RealmManifest::V17
@@ -372,6 +376,7 @@ impl ScriptProfile {
             Self::AssignmentPatterns => "pigiron-script-work-42",
             Self::RegExp43 => "pigiron-script-work-43",
             Self::RegExpLookahead44 => "pigiron-script-work-44",
+            Self::StringCodeUnits45 => "pigiron-script-work-45",
         }
     }
 }

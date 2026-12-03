@@ -52,24 +52,25 @@ pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 pub(super) const ARRAY_LENGTH_PREFIX: u8 = 13;
 
 #[cfg(any(feature = "browser-cli", test))]
-pub(super) fn validate_symbol_descriptor_value(
+pub(super) fn validate_descriptor_references(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
     record: &[u8],
 ) -> Result<(), StoreError> {
-    use super::value::DYNAMIC_SYMBOL_TAG;
-    let contains_symbol_value = match record {
-        [DYNAMIC_SYMBOL_TAG, ..]
-        | [DATA_DESCRIPTOR_TAG, _, DYNAMIC_SYMBOL_TAG, ..]
-        | [FUNCTION_METADATA_TAG, DYNAMIC_SYMBOL_TAG, ..] => true,
+    use super::value::is_profiled_transfer_reference;
+    let contains_reference = match record {
+        [DATA_DESCRIPTOR_TAG, _, value @ ..] | [FUNCTION_METADATA_TAG, value @ ..] => {
+            is_profiled_transfer_reference(value)
+        }
         [ACCESSOR_TAG, _, getter_length, accessors @ ..] => {
             let getter_length = usize::from(*getter_length);
-            getter_length != 0 && accessors.first() == Some(&DYNAMIC_SYMBOL_TAG)
-                || accessors.get(getter_length) == Some(&DYNAMIC_SYMBOL_TAG)
+            let get = &accessors[..getter_length.min(accessors.len())];
+            let set = accessors.get(getter_length..).unwrap_or_default();
+            is_profiled_transfer_reference(get) || is_profiled_transfer_reference(set)
         }
-        _ => false,
+        _ => is_profiled_transfer_reference(record),
     };
-    if contains_symbol_value {
+    if contains_reference {
         if let Some(value) = OwnProperty::decode(record, profile)?.into_data() {
             super::symbol::validate_value_reference(points, &value)?;
         }

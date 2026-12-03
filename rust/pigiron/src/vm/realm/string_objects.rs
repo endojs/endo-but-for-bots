@@ -5,7 +5,11 @@ use super::{
 };
 use crate::{
     heap::{string_index, string_index_descriptor, string_length_descriptor},
-    vm::MAX_STRING_UNITS,
+    vm::{
+        math::to_uint32,
+        native::{argument, relative_index},
+        MAX_STRING_UNITS,
+    },
 };
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -66,6 +70,43 @@ impl<G: StoreGroup> Vm<'_, G> {
             ));
         }
         self.string_argument(args).map(Value::String)
+    }
+
+    pub(super) fn string_from_char_code(&mut self, args: &[Value]) -> VmResult<Value> {
+        // Guest call paths already validate their argument lists.
+        if args.len() > MAX_STRING_UNITS {
+            return Err(Stop::Resource("string-code-units"));
+        }
+        let mut units = Vec::new();
+        for value in args {
+            let number = self.metered_number(value)?;
+            // Reducing modulo 2^32 preserves the low 16 bits of the integer.
+            units.push(to_uint32(number) as u16);
+        }
+        Ok(Value::String(units))
+    }
+
+    pub(super) fn string_slice(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+        if matches!(receiver, Value::Null | Value::Undefined) {
+            return Err(Stop::TYPE_ERROR);
+        }
+        self.charge(1)?;
+        let primitive = self.primitive(receiver, true)?;
+        if matches!(&*primitive, Value::String(units) if units.len() > MAX_STRING_UNITS) {
+            return Err(Stop::Resource("string-code-units"));
+        }
+        let units = self.string(&primitive)?;
+        // Other primitive spellings are shorter than the checked String limit.
+        let length = units.len() as u32;
+        let start = relative_index(self.metered_number(argument(args, 0))?, length);
+        let end = match argument(args, 1) {
+            Value::Undefined => length,
+            value => relative_index(self.metered_number(value)?, length),
+        }
+        .max(start);
+        let selection = &units[start as usize..end as usize];
+        self.charge_units(selection.len())?;
+        Ok(Value::String(selection.to_vec()))
     }
 
     pub(super) fn construct_string(
