@@ -1,0 +1,51 @@
+{
+  "toolchain": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+  "command": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--no-default-features",
+    "--tests",
+    "--no-run",
+    "--message-format=json"
+  ],
+  "manifestChanges": "isolated workspace plus the two adversarial test target declarations",
+  "inputSha256": {
+    "Cargo.lock": "8bc01515250cba50c87abf0690f197dd939f3b3f9805356890d7353621941800",
+    "Cargo.toml": "2a71dbee684ee8e84d491932e50625715db5329ec14499c164f419e39d345177",
+    "src/lib.rs": "cf7b1e3884b44fea737695c74516f29e1305ab3a824709cc8e135b5eb4b33237",
+    "check/adv-public.rs": "2417642d20fc2f1eb2f338ea448ec827a35beaf8ba51a46e4eaeb9fd571fcca3",
+    "check/adv-scratch-collection.rs": "c9f6884ff0eee32ab0ecedf6de3a44bae8e0f4c32f04696a19c06c27dea792c1",
+    "check/checks.rs": "ceeea05afd9decab0a9b3673395e95f2a0a543325018d4c7f2da3b3b218eb2d6"
+  },
+  "artifacts": [
+    {
+      "target": "adv-public",
+      "features": [],
+      "sha256": "c31ad9b924d02ed574268a8e7f2e807bf9125d7e040e9c033c004351cd4b5319",
+      "summary": [
+        "test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+      ]
+    },
+    {
+      "target": "adv-scratch-collection",
+      "features": [],
+      "sha256": "531ed12dd724b42012c7d89d15d242df37f6164c7a0b5a3b85e1ae6489e45eda",
+      "summary": [
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s"
+      ]
+    },
+    {
+      "target": "checks",
+      "features": [],
+      "sha256": "16624da92dcce3bb662e60ba3ee070f8ad5eaa5ab2ab467dddf5ea643f2096fa",
+      "summary": [
+        "test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s"
+      ]
+    }
+  ]
+}

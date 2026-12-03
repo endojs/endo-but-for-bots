@@ -1,0 +1,871 @@
+{
+  "implHash": "da525be7ff9e9593d4800e35c855d687b60a5f11c2d10be596f80eb4e9532b79",
+  "checkHash": "e25a91f148e14ab02bf0b3491d018e9a1d985157267005042f6272e5b8d5614a",
+  "baselineMs": 1998,
+  "operators": {
+    "comparison": 5,
+    "assignment": 8,
+    "boolean": 0
+  },
+  "generated": 13,
+  "mutants": [
+    {
+      "id": "adv-rm-choices-offbyone",
+      "file": "src/lib.rs",
+      "line": 7,
+      "op": "extra",
+      "original": "const MAX_CHOICES: usize = 4096;",
+      "replacement": "const MAX_CHOICES: usize = 4095;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::alt_and_repeat_share_the_pending_choice_limit",
+        "choice_quota_precedes_saving_and_lazy_can_accept"
+      ],
+      "class": null,
+      "note": "SCRATCH: rejects the 4096th pending choice."
+    },
+    {
+      "id": "adv-rm-trace-full-freeze",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "if self.remaining == 0 {",
+      "replacement": "if self.trace.as_ref().is_some_and(|trace| self.spent() >= trace.len() as u64) {\n            return Ok(());\n        }\n        if self.remaining == 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::full_width_fuel_is_cumulative_without_a_trace_sink",
+        "cumulative_meter_short_trace_and_fresh_attempts"
+      ],
+      "class": null,
+      "note": "WORK: silently grants free events once the trace buffer fills."
+    },
+    {
+      "id": "adv-rm-trace-index-after-debit",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "extra",
+      "original": "let index = usize::try_from(self.spent()).ok();\n        self.remaining -= 1;",
+      "replacement": "self.remaining -= 1;\n        let index = usize::try_from(self.spent()).ok();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::visited_deferral_does_not_hide_a_missing_child",
+        "adv-public::oversized_finite_maximum_defers_with_small_valid_minimum",
+        "adv-public::multiline_end_looks_only_at_its_successor",
+        "adv-public::search_honors_nonzero_start_and_reaches_end",
+        "adv-public::newest_choice_wins_even_when_older_choice_could_match"
+      ],
+      "class": null,
+      "note": "WORK: stores the first event at index one and loses the final writable trace slot."
+    },
+    {
+      "id": "adv-rm-utf16-terminal-units",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "Some(self.units)",
+      "replacement": "Some(self.len())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::final_high_low_pair_is_combined",
+        "decode_and_character_boundaries",
+        "literal_case_controls_and_call_order"
+      ],
+      "class": null,
+      "note": "UTF16: last boundary natural offset becomes decoded character count."
+    },
+    {
+      "id": "adv-rm-allocation-misclassified",
+      "file": "src/lib.rs",
+      "line": 273,
+      "op": "extra",
+      "original": ".map_err(|_| Error::Resource(Resource::Allocation))?;",
+      "replacement": ".map_err(|_| Error::Resource(Resource::Scratch))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-scratch-collection::scratch_reservations_report_allocation_errors"
+      ],
+      "class": null,
+      "note": "SCRATCH: reports failed storage reservation as logical exhaustion."
+    },
+    {
+      "id": "adv-rm-validate-tail-priority",
+      "file": "src/lib.rs",
+      "line": 291,
+      "op": "extra",
+      "original": "meter.pay(Event::ValidateTerm)?;\n        let term = *term;\n        if pending == 0 {\n            return Err(Error::InvalidProgram);\n        }",
+      "replacement": "if pending == 0 {\n            return Err(Error::InvalidProgram);\n        }\n        meter.pay(Event::ValidateTerm)?;\n        let term = *term;",
+      "outcome": "killed",
+      "killedBy": [
+        "validate_in_prefix_order"
+      ],
+      "class": null,
+      "note": "PARSE/WORK: classifies trailing input before charging for its tag."
+    },
+    {
+      "id": "6248fb435840ff66",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "cced1f7729a64e1a",
+      "file": "src/lib.rs",
+      "line": 299,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rm-defer-min-only",
+      "file": "src/lib.rs",
+      "line": 308,
+      "op": "extra",
+      "original": "min > MAX_REPEAT_BOUND || max.is_some_and(|max| max > MAX_REPEAT_BOUND)",
+      "replacement": "min > MAX_REPEAT_BOUND",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::oversized_finite_maximum_defers_with_small_valid_minimum"
+      ],
+      "class": null,
+      "note": "PARSE: accepts oversized maximum when minimum is small."
+    },
+    {
+      "id": "adv-rm-members-inclusive",
+      "file": "src/lib.rs",
+      "line": 314,
+      "op": "extra",
+      "original": "if members.len() > MAX_MEMBERS",
+      "replacement": "if members.len() >= MAX_MEMBERS",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::class_member_limit_is_per_class",
+        "exact_program_admission_limits"
+      ],
+      "class": null,
+      "note": "LIMIT: rejects exactly 1024 members."
+    },
+    {
+      "id": "adv-rm-mode-range-cap",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "lo > hi || hi > domain_end",
+      "replacement": "lo > hi || lo > domain_end",
+      "outcome": "killed",
+      "killedBy": [
+        "validate_in_prefix_order"
+      ],
+      "class": null,
+      "note": "PARSE: accepts range with in-domain low endpoint and out-of-domain high endpoint."
+    },
+    {
+      "id": "adv-rm-defer-last",
+      "file": "src/lib.rs",
+      "line": 327,
+      "op": "extra",
+      "original": "deferred.get_or_insert(feature);",
+      "replacement": "deferred = Some(feature);",
+      "outcome": "killed",
+      "killedBy": [
+        "validate_in_prefix_order"
+      ],
+      "class": null,
+      "note": "PARSE: later deferred terms replace the first reported feature."
+    },
+    {
+      "id": "adv-rm-defer-before-missing",
+      "file": "src/lib.rs",
+      "line": 332,
+      "op": "extra",
+      "original": "if pending != 0 {\n        return Err(Error::InvalidProgram);\n    }\n    if let Some(feature) = deferred {\n        return Err(Error::Deferred(feature));\n    }",
+      "replacement": "if let Some(feature) = deferred {\n        return Err(Error::Deferred(feature));\n    }\n    if pending != 0 {\n        return Err(Error::InvalidProgram);\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::visited_deferral_does_not_hide_a_missing_child"
+      ],
+      "class": null,
+      "note": "PARSE: deferral wins over a missing right subtree."
+    },
+    {
+      "id": "e32239848b9dd4bc",
+      "file": "src/lib.rs",
+      "line": 332,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "b472367623b9bcb3",
+      "file": "src/lib.rs",
+      "line": 371,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rm-clear-includes-left",
+      "file": "src/lib.rs",
+      "line": 378,
+      "op": "extra",
+      "original": "captures_start: captures,",
+      "replacement": "captures_start: captures.saturating_sub(1),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::repeat_clears_only_its_child_subtree"
+      ],
+      "class": null,
+      "note": "CAPTURE/BUILD: clearing spills into the preceding capture register outside the repetition child."
+    },
+    {
+      "id": "adv-rm-build-reverses-members",
+      "file": "src/lib.rs",
+      "line": 404,
+      "op": "extra",
+      "original": "for member in members {\n                meter.pay(Event::BuildMember)?;",
+      "replacement": "for member in members.iter().rev() {\n                meter.pay(Event::BuildMember)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "class_candidate_order_and_union"
+      ],
+      "class": null,
+      "note": "BUILD/ATOM: reverses class short-circuit order while building."
+    },
+    {
+      "id": "716c039bc273283b",
+      "file": "src/lib.rs",
+      "line": 411,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "82db69df73656407",
+      "file": "src/lib.rs",
+      "line": 416,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rm-build-stale-extents",
+      "file": "src/lib.rs",
+      "line": 426,
+      "op": "extra",
+      "original": "instruction.end = end;",
+      "replacement": "instruction.end = parent.index + 2;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::resuming_an_older_capture_close_recovers_its_entry_cursor",
+        "adv-public::resuming_a_child_choice_recovers_finite_repeat_count",
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds",
+        "cumulative_meter_short_trace_and_fresh_attempts"
+      ],
+      "class": null,
+      "note": "BUILD: assumes every finished interior subtree spans two terms; nested left children then misroute Seq or Alt."
+    },
+    {
+      "id": "f40cb44a482a420f",
+      "file": "src/lib.rs",
+      "line": 428,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rm-input-inclusive",
+      "file": "src/lib.rs",
+      "line": 441,
+      "op": "extra",
+      "original": "if units.len() > MAX_INPUT_UNITS",
+      "replacement": "if units.len() >= MAX_INPUT_UNITS",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "LIMIT: rejects exactly 1,048,576 source units."
+    },
+    {
+      "id": "adv-rm-utf16-split-last-pair",
+      "file": "src/lib.rs",
+      "line": 453,
+      "op": "extra",
+      "original": "&& let Some(&low) = units.get(offset + 1)",
+      "replacement": "&& offset + 2 < units.len()\n            && let Some(&low) = units.get(offset + 1)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::final_high_low_pair_is_combined"
+      ],
+      "class": null,
+      "note": "UTF16: final high-low pair needs an unrelated trailing code unit."
+    },
+    {
+      "id": "adv-rm-utf16-supplementary-plane",
+      "file": "src/lib.rs",
+      "line": 456,
+      "op": "extra",
+      "original": "<< 10) + (u32::from(low)",
+      "replacement": "<< 9) + (u32::from(low)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::final_high_low_pair_is_combined",
+        "decode_and_character_boundaries",
+        "literal_case_controls_and_call_order"
+      ],
+      "class": null,
+      "note": "UTF16: wrong value for surrogate pairs outside the first high surrogate."
+    },
+    {
+      "id": "5162ab2a2dde3401",
+      "file": "src/lib.rs",
+      "line": 466,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "a5736833923e4344",
+      "file": "src/lib.rs",
+      "line": 518,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "936f0a21c76f3d8c",
+      "file": "src/lib.rs",
+      "line": 559,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "83f7159d3b93bf9d",
+      "file": "src/lib.rs",
+      "line": 563,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "Native vector high-water differs in the independent component probe; REMATCH-SCRATCH-1 specifies logical pending state and fallible reservations. See regexp-matcher-physical-scratch."
+    },
+    {
+      "id": "150e996a5208036d",
+      "file": "src/lib.rs",
+      "line": 581,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "The release comparison changes physical recycling; independent component observation is retained in regexp-matcher-physical-scratch."
+    },
+    {
+      "id": "575d59924d92967b",
+      "file": "src/lib.rs",
+      "line": 582,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "The shared release count changes concrete retained slots. See paired observation and public scope in regexp-matcher-physical-scratch."
+    },
+    {
+      "id": "adv-rm-choices-debit-after-check",
+      "file": "src/lib.rs",
+      "line": 621,
+      "op": "extra",
+      "original": "meter.pay(Event::Fork)?;\n        if self.choices.len() == MAX_CHOICES {\n            return Err(Error::Resource(Resource::Scratch));\n        }",
+      "replacement": "if self.choices.len() == MAX_CHOICES {\n            return Err(Error::Resource(Resource::Scratch));\n        }\n        meter.pay(Event::Fork)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::alt_and_repeat_share_the_pending_choice_limit",
+        "choice_quota_precedes_saving_and_lazy_can_accept"
+      ],
+      "class": null,
+      "note": "SCRATCH/WORK: at ceiling Scratch preempts the specified Fork debit or Fuel."
+    },
+    {
+      "id": "adv-rm-snapshot-erases-captures",
+      "file": "src/lib.rs",
+      "line": 629,
+      "op": "extra",
+      "original": "state: self.state,",
+      "replacement": "state: State { captures: [None; MAX_CAPTURES], ..self.state },",
+      "outcome": "killed",
+      "killedBy": [
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "CAPTURE: restores undefined slots even for captures that closed before Fork."
+    },
+    {
+      "id": "adv-rm-snapshot-no-cursor",
+      "file": "src/lib.rs",
+      "line": 629,
+      "op": "extra",
+      "original": "state: self.state,",
+      "replacement": "state: State { cursor: self.start, ..self.state },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::resuming_a_child_choice_recovers_finite_repeat_count",
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "ORDER: resuming a nested choice rewinds to attempt start."
+    },
+    {
+      "id": "adv-rm-capture-empty-undefined",
+      "file": "src/lib.rs",
+      "line": 643,
+      "op": "extra",
+      "original": "self.state.captures[slot] = Some(Span {\n                        start,\n                        end: self.state.cursor,\n                    });",
+      "replacement": "self.state.captures[slot] = (start != self.state.cursor).then_some(Span {\n                        start,\n                        end: self.state.cursor,\n                    });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::search_honors_nonzero_start_and_reaches_end",
+        "adv-public::resuming_an_older_capture_close_recovers_its_entry_cursor",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "CAPTURE: regards a successful empty capture as undefined."
+    },
+    {
+      "id": "adv-rm-resume-fifo",
+      "file": "src/lib.rs",
+      "line": 666,
+      "op": "extra",
+      "original": "self.choices.pop().expect(\"a saved choice is present\")",
+      "replacement": "self.choices.remove(0)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::newest_choice_wins_even_when_older_choice_could_match",
+        "adv-public::resuming_a_child_choice_recovers_finite_repeat_count",
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "ORDER: chooses oldest pending alternative instead of newest."
+    },
+    {
+      "id": "adv-rm-seq-right-first",
+      "file": "src/lib.rs",
+      "line": 682,
+      "op": "extra",
+      "original": ".push(&mut self.state.continuation, Action::Visit(right))?;\n                Action::Visit(index + 1)",
+      "replacement": ".push(&mut self.state.continuation, Action::Visit(index + 1))?;\n                Action::Visit(right)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::repeat_clears_only_its_child_subtree",
+        "adv-public::final_high_low_pair_is_combined",
+        "adv-public::class_member_limit_is_per_class",
+        "adv-public::resuming_an_older_capture_close_recovers_its_entry_cursor",
+        "adv-public::resuming_a_child_choice_recovers_finite_repeat_count"
+      ],
+      "class": null,
+      "note": "ORDER: runs right sequence child before left."
+    },
+    {
+      "id": "adv-rm-alt-right-first",
+      "file": "src/lib.rs",
+      "line": 687,
+      "op": "extra",
+      "original": "self.fork(Action::Visit(right), meter)?;\n                Action::Visit(index + 1)",
+      "replacement": "self.fork(Action::Visit(index + 1), meter)?;\n                Action::Visit(right)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::newest_choice_wins_even_when_older_choice_could_match",
+        "adv-public::resuming_a_child_choice_recovers_finite_repeat_count",
+        "adv-public::alt_and_repeat_share_the_pending_choice_limit",
+        "search_order_and_exact_fuel_prefixes",
+        "capture_restoration_on_alternatives_and_failed_iterations"
+      ],
+      "class": null,
+      "note": "ORDER: tries right alternative first."
+    },
+    {
+      "id": "adv-rm-capture-open-at-attempt",
+      "file": "src/lib.rs",
+      "line": 693,
+      "op": "extra",
+      "original": "start: self.state.cursor,\n                };\n                self.continuations",
+      "replacement": "start: self.start,\n                };\n                self.continuations",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::repeat_clears_only_its_child_subtree",
+        "adv-public::final_high_low_pair_is_combined",
+        "adv-public::resuming_an_older_capture_close_recovers_its_entry_cursor",
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "CAPTURE: saves attempt start instead of the Capture entry cursor."
+    },
+    {
+      "id": "adv-rm-emit-skip-none",
+      "file": "src/lib.rs",
+      "line": 726,
+      "op": "extra",
+      "original": "meter.pay(Event::Emit)?;\n            *capture = self.state.captures[slot];",
+      "replacement": "if self.state.captures[slot].is_some() {\n                meter.pay(Event::Emit)?;\n            }\n            *capture = self.state.captures[slot];",
+      "outcome": "killed",
+      "killedBy": [
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "cumulative_meter_short_trace_and_fresh_attempts"
+      ],
+      "class": null,
+      "note": "ORDER: emits only populated capture slots."
+    },
+    {
+      "id": "adv-rm-repeat-min-extra",
+      "file": "src/lib.rs",
+      "line": 751,
+      "op": "extra",
+      "original": "if count < quantifier.min {",
+      "replacement": "if count <= quantifier.min && quantifier.max != Some(count) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::alt_and_repeat_share_the_pending_choice_limit",
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds",
+        "choice_quota_precedes_saving_and_lazy_can_accept"
+      ],
+      "class": null,
+      "note": "REPEAT: when optional growth remains, requires one too many iterations before offering exit."
+    },
+    {
+      "id": "adv-rm-repeat-zero-enters",
+      "file": "src/lib.rs",
+      "line": 754,
+      "op": "extra",
+      "original": "if quantifier.max == Some(count) {",
+      "replacement": "if quantifier.max == Some(count) && count != 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "REPEAT: lets max zero enter and opens unbounded continuation decisions afterward."
+    },
+    {
+      "id": "adv-rm-repeat-lazy-exit-unsaved",
+      "file": "src/lib.rs",
+      "line": 758,
+      "op": "extra",
+      "original": "self.fork(enter, meter)?;\n            Ok(Action::Continue)",
+      "replacement": "Ok(Action::Continue)",
+      "outcome": "killed",
+      "killedBy": [
+        "nested_nullable_iteration_progress_and_bounds",
+        "choice_quota_precedes_saving_and_lazy_can_accept"
+      ],
+      "class": null,
+      "note": "REPEAT: does not save lazy enter, so the enclosing continuation cannot ask for more input."
+    },
+    {
+      "id": "adv-rm-clear-excludes-right",
+      "file": "src/lib.rs",
+      "line": 771,
+      "op": "extra",
+      "original": "for slot in quantifier.captures_start..captures_end",
+      "replacement": "for slot in quantifier.captures_start..captures_end.saturating_sub(1)",
+      "outcome": "killed",
+      "killedBy": [
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "CAPTURE: fails to clear the final nested slot."
+    },
+    {
+      "id": "adv-rm-clear-only-defined",
+      "file": "src/lib.rs",
+      "line": 772,
+      "op": "extra",
+      "original": "meter.pay(Event::Clear)?;\n            self.state.captures[slot] = None;",
+      "replacement": "if self.state.captures[slot].is_some() {\n                meter.pay(Event::Clear)?;\n            }\n            self.state.captures[slot] = None;",
+      "outcome": "killed",
+      "killedBy": [
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "CAPTURE: skips debit for already-undefined nested captures."
+    },
+    {
+      "id": "adv-rm-repeat-empty-for-min",
+      "file": "src/lib.rs",
+      "line": 795,
+      "op": "extra",
+      "original": "start == self.state.cursor && count >= quantifier.min",
+      "replacement": "start == self.state.cursor && (count + 1) >= quantifier.min",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_program_admission_limits",
+        "nested_nullable_iteration_progress_and_bounds"
+      ],
+      "class": null,
+      "note": "REPEAT: forbids the last required empty iteration."
+    },
+    {
+      "id": "adv-rm-dot-always-cr",
+      "file": "src/lib.rs",
+      "line": 808,
+      "op": "extra",
+      "original": "0x000a | 0x000d | 0x2028 | 0x2029",
+      "replacement": "0x000a | 0x2028 | 0x2029",
+      "outcome": "killed",
+      "killedBy": [
+        "dot_anchors_and_adjacent_word_boundaries"
+      ],
+      "class": null,
+      "note": "ATOM/ASSERT: CR omitted from line terminators."
+    },
+    {
+      "id": "adv-rm-literal-equal-bypass",
+      "file": "src/lib.rs",
+      "line": 826,
+      "op": "extra",
+      "original": "if options.i {\n                    let subject",
+      "replacement": "if options.i && ch != *value {\n                    let subject",
+      "outcome": "killed",
+      "killedBy": [
+        "literal_case_controls_and_call_order"
+      ],
+      "class": null,
+      "note": "CASE: skips both mandatory calls when fetched and pattern characters are equal."
+    },
+    {
+      "id": "adv-rm-literal-pattern-first",
+      "file": "src/lib.rs",
+      "line": 827,
+      "op": "extra",
+      "original": "let subject = self.canonicalize.canonicalize(options.mode, ch);\n                    let pattern = self.canonicalize.canonicalize(options.mode, *value);",
+      "replacement": "let pattern = self.canonicalize.canonicalize(options.mode, *value);\n                    let subject = self.canonicalize.canonicalize(options.mode, ch);",
+      "outcome": "killed",
+      "killedBy": [
+        "literal_case_controls_and_call_order"
+      ],
+      "class": null,
+      "note": "CASE: backwards canonicalizer invocation order."
+    },
+    {
+      "id": "adv-rm-range-singleton-shortcut",
+      "file": "src/lib.rs",
+      "line": 854,
+      "op": "extra",
+      "original": "let count = if options.i {",
+      "replacement": "let count = if options.i && lo != hi {",
+      "outcome": "killed",
+      "killedBy": [
+        "class_candidate_order_and_union"
+      ],
+      "class": null,
+      "note": "CASE/ATOM: omits variants for singleton ranges."
+    },
+    {
+      "id": "adv-rm-range-candidates-reversed",
+      "file": "src/lib.rs",
+      "line": 860,
+      "op": "extra",
+      "original": "for candidate in &variants[..count]",
+      "replacement": "for candidate in variants[..count].iter().rev()",
+      "outcome": "killed",
+      "killedBy": [
+        "class_candidate_order_and_union"
+      ],
+      "class": null,
+      "note": "CASE/ATOM: changes candidate count at the first hit."
+    },
+    {
+      "id": "adv-rm-notset-not-negated",
+      "file": "src/lib.rs",
+      "line": 869,
+      "op": "extra",
+      "original": "Member::NotSet(set) => Ok(!self.test_set(ch, set)),",
+      "replacement": "Member::NotSet(set) => Ok(self.test_set(ch, set)),",
+      "outcome": "killed",
+      "killedBy": [
+        "class_candidate_order_and_union",
+        "sets_and_unicode_word_controls"
+      ],
+      "class": null,
+      "note": "ATOM: treats complement members as positive."
+    },
+    {
+      "id": "adv-rm-word-fold-unit",
+      "file": "src/lib.rs",
+      "line": 881,
+      "op": "extra",
+      "original": "&& options.mode == Mode::Unicode\n                        && ascii_word",
+      "replacement": "&& ascii_word",
+      "outcome": "killed",
+      "killedBy": [
+        "sets_and_unicode_word_controls"
+      ],
+      "class": null,
+      "note": "CASE/SET: calls canonicalizer for Unit non-ASCII Word probes."
+    },
+    {
+      "id": "adv-rm-space-range-intruder",
+      "file": "src/lib.rs",
+      "line": 886,
+      "op": "extra",
+      "original": "0x202f | 0x205f | 0x3000 | 0xfeff",
+      "replacement": "0x202f | 0x205f | 0x3000 | 0xfeff | 0x0085",
+      "outcome": "killed",
+      "killedBy": [
+        "sets_and_unicode_word_controls"
+      ],
+      "class": null,
+      "note": "SET: treats NEL as version-1 Space."
+    },
+    {
+      "id": "adv-rm-end-read-predecessor",
+      "file": "src/lib.rs",
+      "line": 904,
+      "op": "extra",
+      "original": "Ok(self.input.read(cursor).is_some_and(line_terminator))",
+      "replacement": "Ok(cursor.checked_sub(1).and_then(|before| self.input.read(before)).is_some_and(line_terminator))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::multiline_end_looks_only_at_its_successor"
+      ],
+      "class": null,
+      "note": "ASSERT: End with m inspects predecessor rather than successor."
+    },
+    {
+      "id": "adv-rm-boundary-absent-no-read",
+      "file": "src/lib.rs",
+      "line": 912,
+      "op": "extra",
+      "original": "meter.pay(Event::Read)?;\n                let right = self\n                    .input",
+      "replacement": "if cursor < self.input.len() { meter.pay(Event::Read)?; }\n                let right = self\n                    .input",
+      "outcome": "killed",
+      "killedBy": [
+        "dot_anchors_and_adjacent_word_boundaries"
+      ],
+      "class": null,
+      "note": "ASSERT: skips Read when WordBoundary successor is absent."
+    },
+    {
+      "id": "adv-rm-mode-mismatch-accepted",
+      "file": "src/lib.rs",
+      "line": 926,
+      "op": "extra",
+      "original": "program.options.mode != input.mode || start > input.len()",
+      "replacement": "start > input.len()",
+      "outcome": "killed",
+      "killedBy": [
+        "decode_and_character_boundaries"
+      ],
+      "class": null,
+      "note": "UTF16: runs mismatched Program/Input modes instead of returning Boundary."
+    },
+    {
+      "id": "adv-rm-search-prefilter-empty",
+      "file": "src/lib.rs",
+      "line": 940,
+      "op": "extra",
+      "original": "meter.pay(Event::Start)?;\n    let mut state",
+      "replacement": "if input.is_empty() {\n        return Ok(None);\n    }\n    meter.pay(Event::Start)?;\n    let mut state",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::full_width_fuel_is_cumulative_without_a_trace_sink",
+        "exact_program_admission_limits",
+        "capture_restoration_on_alternatives_and_failed_iterations",
+        "nested_nullable_iteration_progress_and_bounds",
+        "dot_anchors_and_adjacent_word_boundaries"
+      ],
+      "class": null,
+      "note": "ORDER: prefilters true empty input even for nullable programs."
+    },
+    {
+      "id": "adv-rm-search-excludes-eof",
+      "file": "src/lib.rs",
+      "line": 982,
+      "op": "extra",
+      "original": "for start in start..=input.len()",
+      "replacement": "for start in start..input.len()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-public::search_honors_nonzero_start_and_reaches_end",
+        "search_order_and_exact_fuel_prefixes"
+      ],
+      "class": null,
+      "note": "ORDER: skips the end-boundary attempt, changing successes and fuel on failure."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

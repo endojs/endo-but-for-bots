@@ -1,0 +1,72 @@
+mutate regexp-matcher: baseline run of the unmodified suite
+mutate regexp-matcher: baseline with 4 copies at once
+  [1/58] e32239848b9dd4bc  src/lib.rs:332  comparison: invalid
+  [2/58] cced1f7729a64e1a  src/lib.rs:299  assignment: invalid
+  [3/58] b472367623b9bcb3  src/lib.rs:371  assignment: invalid
+  [4/58] 6248fb435840ff66  src/lib.rs:293  comparison: invalid
+  [5/58] 716c039bc273283b  src/lib.rs:411  comparison: invalid
+  [6/58] 82db69df73656407  src/lib.rs:416  assignment: invalid
+  [7/58] f40cb44a482a420f  src/lib.rs:428  assignment: invalid
+  [8/58] 5162ab2a2dde3401  src/lib.rs:466  assignment: invalid
+  [9/58] a5736833923e4344  src/lib.rs:518  assignment: invalid
+  [10/58] 936f0a21c76f3d8c  src/lib.rs:559  comparison: invalid
+  [11/58] 83f7159d3b93bf9d  src/lib.rs:563  assignment: survived
+  [12/58] 150e996a5208036d  src/lib.rs:581  comparison: survived
+  [13/58] 575d59924d92967b  src/lib.rs:582  assignment: survived
+  [14/58] adv-rm-validate-tail-priority  src/lib.rs:291  extra: killed
+  [15/58] adv-rm-defer-last  src/lib.rs:327  extra: killed
+  [16/58] adv-rm-defer-before-missing  src/lib.rs:332  extra: killed
+  [17/58] adv-rm-defer-min-only  src/lib.rs:308  extra: killed
+  [18/58] adv-rm-mode-range-cap  src/lib.rs:320  extra: killed
+  [19/58] adv-rm-members-inclusive  src/lib.rs:314  extra: killed
+  [20/58] adv-rm-input-inclusive  src/lib.rs:441  extra: invalid
+  [21/58] adv-rm-build-reverses-members  src/lib.rs:404  extra: killed
+  [22/58] adv-rm-build-stale-extents  src/lib.rs:426  extra: killed
+  [23/58] adv-rm-snapshot-no-cursor  src/lib.rs:629  extra: killed
+  [24/58] adv-rm-snapshot-erases-captures  src/lib.rs:629  extra: killed
+  [25/58] adv-rm-resume-fifo  src/lib.rs:666  extra: killed
+  [26/58] adv-rm-alt-right-first  src/lib.rs:687  extra: killed
+  [27/58] adv-rm-seq-right-first  src/lib.rs:682  extra: killed
+  [28/58] adv-rm-search-excludes-eof  src/lib.rs:982  extra: killed
+  [29/58] adv-rm-search-prefilter-empty  src/lib.rs:940  extra: killed
+  [30/58] adv-rm-emit-skip-none  src/lib.rs:726  extra: killed
+  [31/58] adv-rm-clear-only-defined  src/lib.rs:772  extra: killed
+  [32/58] adv-rm-clear-includes-left  src/lib.rs:378  extra: killed
+  [33/58] adv-rm-clear-excludes-right  src/lib.rs:771  extra: killed
+  [34/58] adv-rm-capture-open-at-attempt  src/lib.rs:693  extra: killed
+  [35/58] adv-rm-capture-empty-undefined  src/lib.rs:643  extra: killed
+  [36/58] adv-rm-repeat-empty-for-min  src/lib.rs:795  extra: killed
+  [37/58] adv-rm-repeat-min-extra  src/lib.rs:751  extra: killed
+  [38/58] adv-rm-repeat-lazy-exit-unsaved  src/lib.rs:758  extra: killed
+  [39/58] adv-rm-repeat-zero-enters  src/lib.rs:754  extra: killed
+  [40/58] adv-rm-choices-offbyone  src/lib.rs:7  extra: killed
+  [41/58] adv-rm-choices-debit-after-check  src/lib.rs:621  extra: killed
+  [42/58] adv-rm-allocation-misclassified  src/lib.rs:273  extra: killed
+  [43/58] adv-rm-trace-index-after-debit  src/lib.rs:177  extra: killed
+  [44/58] adv-rm-trace-full-freeze  src/lib.rs:174  extra: killed
+  [45/58] adv-rm-utf16-supplementary-plane  src/lib.rs:456  extra: killed
+  [46/58] adv-rm-utf16-terminal-units  src/lib.rs:202  extra: killed
+  [47/58] adv-rm-utf16-split-last-pair  src/lib.rs:453  extra: killed
+  [48/58] adv-rm-mode-mismatch-accepted  src/lib.rs:926  extra: killed
+  [49/58] adv-rm-literal-equal-bypass  src/lib.rs:826  extra: killed
+  [50/58] adv-rm-literal-pattern-first  src/lib.rs:827  extra: killed
+  [51/58] adv-rm-range-candidates-reversed  src/lib.rs:860  extra: killed
+  [52/58] adv-rm-range-singleton-shortcut  src/lib.rs:854  extra: killed
+  [53/58] adv-rm-word-fold-unit  src/lib.rs:881  extra: killed
+  [54/58] adv-rm-space-range-intruder  src/lib.rs:886  extra: killed
+  [55/58] adv-rm-boundary-absent-no-read  src/lib.rs:912  extra: killed
+  [56/58] adv-rm-end-read-predecessor  src/lib.rs:904  extra: killed
+  [57/58] adv-rm-notset-not-negated  src/lib.rs:869  extra: killed
+  [58/58] adv-rm-dot-always-cr  src/lib.rs:808  extra: killed
+mutate regexp-matcher: ran 58 mutants with 4 jobs (baseline 2.0 s; timeout 30 s)
+  discarded 58 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 13 (comparison 5, assignment 8, boolean 0), 45 extras
+  run: 58 (invalid 11, killed 44, timeout 0, survived 3); not run: 0
+  mutation score: 44 of 47 = 93.6% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (3):
+  unclassified (3):
+    83f7159d3b93bf9d  src/lib.rs:563  assignment  -= → +=
+    150e996a5208036d  src/lib.rs:581  comparison  > → >=
+    575d59924d92967b  src/lib.rs:582  assignment  -= → +=
+wrote gen/regexp-matcher/mutation.json
+verdict: 3 unclassified — classify every survivor (mutate regexp-matcher --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-matcher --materialize <mutant> <dir>) and record a check-gap hole

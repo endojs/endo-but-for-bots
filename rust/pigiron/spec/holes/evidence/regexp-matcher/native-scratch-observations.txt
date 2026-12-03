@@ -1,0 +1,60 @@
+original
+
+running 1 test
+64 repetitions: peak scratch vector length 3
+4096 repetitions: peak scratch vector length 3
+test scratch_collection_length_stays_stable_across_repetition ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.51s
+
+
+83f7159d3b93bf9d
+
+running 1 test
+64 repetitions: peak scratch vector length 129
+4096 repetitions: peak scratch vector length 8193
+test scratch_collection_length_stays_stable_across_repetition ... FAILED
+
+failures:
+
+failures:
+    scratch_collection_length_stays_stable_across_repetition
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.49s
+
+scratch vector length grew with repetitions
+Error: "specgraph assertion"
+
+150e996a5208036d
+
+running 1 test
+64 repetitions: peak scratch vector length 192
+4096 repetitions: peak scratch vector length 12288
+test scratch_collection_length_stays_stable_across_repetition ... FAILED
+
+failures:
+
+failures:
+    scratch_collection_length_stays_stable_across_repetition
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.47s
+
+scratch vector length grew with repetitions
+Error: "specgraph assertion"
+
+575d59924d92967b
+
+running 1 test
+64 repetitions: peak scratch vector length 66
+4096 repetitions: peak scratch vector length 4098
+test scratch_collection_length_stays_stable_across_repetition ... FAILED
+
+failures:
+
+failures:
+    scratch_collection_length_stays_stable_across_repetition
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.49s
+
+scratch vector length grew with repetitions
+Error: "specgraph assertion"

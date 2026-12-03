@@ -1,0 +1,64 @@
+mutate regexp-matcher: baseline run of the unmodified suite
+mutate regexp-matcher: baseline with 4 copies at once
+  [1/45] adv-rm-defer-last  src/lib.rs:327  extra: killed
+  [2/45] adv-rm-validate-tail-priority  src/lib.rs:291  extra: killed
+  [3/45] adv-rm-defer-before-missing  src/lib.rs:332  extra: survived
+  [4/45] adv-rm-defer-min-only  src/lib.rs:308  extra: survived
+  [5/45] adv-rm-mode-range-cap  src/lib.rs:320  extra: killed
+  [6/45] adv-rm-members-inclusive  src/lib.rs:314  extra: killed
+  [7/45] adv-rm-input-inclusive  src/lib.rs:441  extra: invalid
+  [8/45] adv-rm-build-reverses-members  src/lib.rs:404  extra: killed
+  [9/45] adv-rm-build-stale-extents  src/lib.rs:426  extra: killed
+  [10/45] adv-rm-snapshot-no-cursor  src/lib.rs:629  extra: killed
+  [11/45] adv-rm-snapshot-erases-captures  src/lib.rs:629  extra: killed
+  [12/45] adv-rm-resume-fifo  src/lib.rs:666  extra: killed
+  [13/45] adv-rm-alt-right-first  src/lib.rs:687  extra: killed
+  [14/45] adv-rm-seq-right-first  src/lib.rs:682  extra: killed
+  [15/45] adv-rm-search-excludes-eof  src/lib.rs:982  extra: killed
+  [16/45] adv-rm-search-prefilter-empty  src/lib.rs:940  extra: killed
+  [17/45] adv-rm-emit-skip-none  src/lib.rs:726  extra: killed
+  [18/45] adv-rm-clear-only-defined  src/lib.rs:772  extra: killed
+  [19/45] adv-rm-clear-includes-left  src/lib.rs:378  extra: survived
+  [20/45] adv-rm-clear-excludes-right  src/lib.rs:771  extra: killed
+  [21/45] adv-rm-capture-open-at-attempt  src/lib.rs:693  extra: killed
+  [22/45] adv-rm-capture-empty-undefined  src/lib.rs:643  extra: killed
+  [23/45] adv-rm-repeat-empty-for-min  src/lib.rs:795  extra: killed
+  [24/45] adv-rm-repeat-min-extra  src/lib.rs:751  extra: killed
+  [25/45] adv-rm-repeat-lazy-exit-unsaved  src/lib.rs:758  extra: killed
+  [26/45] adv-rm-repeat-zero-enters  src/lib.rs:754  extra: killed
+  [27/45] adv-rm-choices-offbyone  src/lib.rs:7  extra: killed
+  [28/45] adv-rm-choices-debit-after-check  src/lib.rs:621  extra: killed
+  [29/45] adv-rm-allocation-misclassified  src/lib.rs:273  extra: survived
+  [30/45] adv-rm-trace-index-after-debit  src/lib.rs:177  extra: killed
+  [31/45] adv-rm-trace-full-freeze  src/lib.rs:174  extra: killed
+  [32/45] adv-rm-utf16-supplementary-plane  src/lib.rs:456  extra: killed
+  [33/45] adv-rm-utf16-terminal-units  src/lib.rs:202  extra: killed
+  [34/45] adv-rm-utf16-split-last-pair  src/lib.rs:453  extra: survived
+  [35/45] adv-rm-mode-mismatch-accepted  src/lib.rs:926  extra: killed
+  [36/45] adv-rm-literal-equal-bypass  src/lib.rs:826  extra: killed
+  [37/45] adv-rm-literal-pattern-first  src/lib.rs:827  extra: killed
+  [38/45] adv-rm-range-candidates-reversed  src/lib.rs:860  extra: killed
+  [39/45] adv-rm-range-singleton-shortcut  src/lib.rs:854  extra: killed
+  [40/45] adv-rm-word-fold-unit  src/lib.rs:881  extra: killed
+  [41/45] adv-rm-space-range-intruder  src/lib.rs:886  extra: killed
+  [42/45] adv-rm-boundary-absent-no-read  src/lib.rs:912  extra: killed
+  [43/45] adv-rm-end-read-predecessor  src/lib.rs:904  extra: survived
+  [44/45] adv-rm-notset-not-negated  src/lib.rs:869  extra: killed
+  [45/45] adv-rm-dot-always-cr  src/lib.rs:808  extra: killed
+mutate regexp-matcher: ran 45 mutants with 4 jobs (baseline 0.9 s; timeout 30 s)
+  generated: 13 (comparison 5, assignment 8, boolean 0), 45 extras
+  run: 58 (invalid 11, killed 38, timeout 0, survived 9); not run: 0
+  mutation score: 38 of 47 = 80.9% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (9):
+  unclassified (9):
+    83f7159d3b93bf9d  src/lib.rs:563  assignment  -= → +=
+    150e996a5208036d  src/lib.rs:581  comparison  > → >=
+    575d59924d92967b  src/lib.rs:582  assignment  -= → +=
+    adv-rm-defer-before-missing  src/lib.rs:332  extra  if pending != 0 { return Err(Error::InvalidProgram); } if l… → if let Some(feature) = deferred { return Err(Error::Deferre…  — PARSE: deferral wins over a missing right subtree.
+    adv-rm-defer-min-only  src/lib.rs:308  extra  min > MAX_REPEAT_BOUND || max.is_some_and(|max| max > MAX_R… → min > MAX_REPEAT_BOUND  — PARSE: accepts oversized maximum when minimum is small.
+    adv-rm-clear-includes-left  src/lib.rs:378  extra  captures_start: captures, → captures_start: captures.saturating_sub(1),  — CAPTURE/BUILD: clearing spills into the preceding capture register outside the repetition child.
+    adv-rm-allocation-misclassified  src/lib.rs:273  extra  .map_err(|_| Error::Resource(Resource::Allocation))?; → .map_err(|_| Error::Resource(Resource::Scratch))?;  — SCRATCH: reports failed storage reservation as logical exhaustion.
+    adv-rm-utf16-split-last-pair  src/lib.rs:453  extra  && let Some(&low) = units.get(offset + 1) → && offset + 2 < units.len() && let Some(&low) = units.get(o…  — UTF16: final high-low pair needs an unrelated trailing code unit.
+    adv-rm-end-read-predecessor  src/lib.rs:904  extra  Ok(self.input.read(cursor).is_some_and(line_terminator)) → Ok(cursor.checked_sub(1).and_then(|before| self.input.read(…  — ASSERT: End with m inspects predecessor rather than successor.
+wrote gen/regexp-matcher/mutation.json
+verdict: 9 unclassified — classify every survivor (mutate regexp-matcher --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-matcher --materialize <mutant> <dir>) and record a check-gap hole

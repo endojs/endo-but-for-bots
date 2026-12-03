@@ -1,0 +1,45 @@
+{
+  "id": "regexp-matcher",
+  "nodeHash": "3d0a41ba8735b6b06a90641550f139eba6db6db2ccfb2565839e2090ecec2a26",
+  "requirements": {
+    "REMATCH-ASSERT-1": "2cb1d94f5d8e1bd98747321cb5cd062c378f9a1011c1585878f4425e45bb3914",
+    "REMATCH-ATOM-1": "f4212dcbb9c3bbb26a2b954e7a14c5e64f81369fbbd1dbab9245adfc4fcb38ff",
+    "REMATCH-BUILD-1": "78ae826e1ab1a37a031f9c441e96167a934ec164ce1193cb657f6f4002587962",
+    "REMATCH-CAPTURE-1": "0e10c4a3c8479f561f0ce6a81f3e4d5f8e32aee6c85f9a7d0ef7ea267c48fae6",
+    "REMATCH-CASE-1": "d0b9808d5277ce04a3053a1bc46db1adee73bdd437377ae4b2804c63acc329b5",
+    "REMATCH-LIMIT-1": "dba381eaac859eac440267bac2cf1805eb1118876dbd4e077652ea83d374c304",
+    "REMATCH-ORDER-1": "87f941d604765a86973e922e95ed4dc2e49db2fea9e33261a9c6f91fad8192ef",
+    "REMATCH-PARSE-1": "eb034eb9878069ab237a9f804cbc65aadcd1e3c443a3a853b9e39d2764662f2f",
+    "REMATCH-REPEAT-1": "2cc6a10a2cb17414de31b5e5103eddb79fccbebd3240f8ab11eb85ee8ac13ff7",
+    "REMATCH-SCRATCH-1": "e9de01ef19c2673ce9ae8040f3a37c7e952b6fadb9db95dce219e9cc0ef2aa6e",
+    "REMATCH-SET-1": "77f1eee73dd8efdd7122a6e44f863c7694b852c7ef1dc3c8f91e0c6cda3d53ef",
+    "REMATCH-UTF16-1": "b1a919502e583c63c3102b6e7551687417e563be372cf8da7b268f1ce0cb179b",
+    "REMATCH-WORK-1": "382e42e725b9ecf34827a80125fbef82e880b9507219200ce0069a8b01a4e51e"
+  },
+  "sections": {
+    "contract": "d8e45a3f81e56e7bb2519988b3509a4947253aafdd530719233caca8861393c9",
+    "vectors": "1a44e3eae23602e4c4ac46b36cb2f72a9f96f55930ea7398941465d863d6fa2f",
+    "other": "6413e50c5a0ad8ad338aae9b49c06ad73704db6e56c8e61b6658771aa25fdd9b"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "8bc01515250cba50c87abf0690f197dd939f3b3f9805356890d7353621941800",
+    "Cargo.toml": "2a71dbee684ee8e84d491932e50625715db5329ec14499c164f419e39d345177",
+    "check/adv-public.rs": "2417642d20fc2f1eb2f338ea448ec827a35beaf8ba51a46e4eaeb9fd571fcca3",
+    "check/adv-scratch-collection.rs": "c9f6884ff0eee32ab0ecedf6de3a44bae8e0f4c32f04696a19c06c27dea792c1",
+    "check/checks.rs": "ceeea05afd9decab0a9b3673395e95f2a0a543325018d4c7f2da3b3b218eb2d6",
+    "check/inputs.sha256": "69b51109b6591d94f876caa31cbc5f47b6e995a086956f51c28bcfa865106b18",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "cf7b1e3884b44fea737695c74516f29e1305ab3a824709cc8e135b5eb4b33237"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

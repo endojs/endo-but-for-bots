@@ -1,0 +1,10 @@
+mutate regexp-matcher: classified 83f7159d3b93bf9d as unpromised, 150e996a5208036d as unpromised, 575d59924d92967b as unpromised; wrote gen/regexp-matcher/mutation.json
+  generated: 13 (comparison 5, assignment 8, boolean 0), 45 extras
+  run: 58 (invalid 11, killed 44, timeout 0, survived 3); not run: 0
+  mutation score: 44 of 44 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (3):
+  unpromised (3):
+    83f7159d3b93bf9d  src/lib.rs:563  assignment  -= → +=  — Native vector high-water differs in the independent component probe; REMATCH-SCRATCH-1 specifies logical pending state and fallible reservations. See regexp-matcher-physical-scratch.
+    150e996a5208036d  src/lib.rs:581  comparison  > → >=  — The release comparison changes physical recycling; independent component observation is retained in regexp-matcher-physical-scratch.
+    575d59924d92967b  src/lib.rs:582  assignment  -= → +=  — The shared release count changes concrete retained slots. See paired observation and public scope in regexp-matcher-physical-scratch.
+verdict: no unclassified survivor and no gap

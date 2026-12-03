@@ -1,0 +1,317 @@
+[
+  {
+    "id": "adv-rm-validate-tail-priority",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::ValidateTerm)?;\n        let term = *term;\n        if pending == 0 {\n            return Err(Error::InvalidProgram);\n        }",
+    "replace": "if pending == 0 {\n            return Err(Error::InvalidProgram);\n        }\n        meter.pay(Event::ValidateTerm)?;\n        let term = *term;",
+    "note": "PARSE/WORK: classifies trailing input before charging for its tag."
+  },
+  {
+    "id": "adv-rm-defer-last",
+    "file": "src/lib.rs",
+    "find": "deferred.get_or_insert(feature);",
+    "replace": "deferred = Some(feature);",
+    "note": "PARSE: later deferred terms replace the first reported feature."
+  },
+  {
+    "id": "adv-rm-defer-before-missing",
+    "file": "src/lib.rs",
+    "find": "if pending != 0 {\n        return Err(Error::InvalidProgram);\n    }\n    if let Some(feature) = deferred {\n        return Err(Error::Deferred(feature));\n    }",
+    "replace": "if let Some(feature) = deferred {\n        return Err(Error::Deferred(feature));\n    }\n    if pending != 0 {\n        return Err(Error::InvalidProgram);\n    }",
+    "note": "PARSE: deferral wins over a missing right subtree."
+  },
+  {
+    "id": "adv-rm-defer-min-only",
+    "file": "src/lib.rs",
+    "find": "min > MAX_REPEAT_BOUND || max.is_some_and(|max| max > MAX_REPEAT_BOUND)",
+    "replace": "min > MAX_REPEAT_BOUND",
+    "note": "PARSE: accepts oversized maximum when minimum is small."
+  },
+  {
+    "id": "adv-rm-mode-range-cap",
+    "file": "src/lib.rs",
+    "find": "lo > hi || hi > domain_end",
+    "replace": "lo > hi || lo > domain_end",
+    "note": "PARSE: accepts range with in-domain low endpoint and out-of-domain high endpoint."
+  },
+  {
+    "id": "adv-rm-members-inclusive",
+    "file": "src/lib.rs",
+    "find": "if members.len() > MAX_MEMBERS",
+    "replace": "if members.len() >= MAX_MEMBERS",
+    "note": "LIMIT: rejects exactly 1024 members."
+  },
+  {
+    "id": "adv-rm-input-inclusive",
+    "file": "src/lib.rs",
+    "find": "if units.len() > MAX_INPUT_UNITS",
+    "replace": "if units.len() >= MAX_INPUT_UNITS",
+    "note": "LIMIT: rejects exactly 1,048,576 source units."
+  },
+  {
+    "id": "adv-rm-build-reverses-members",
+    "file": "src/lib.rs",
+    "find": "for member in members {\n                meter.pay(Event::BuildMember)?;",
+    "replace": "for member in members.iter().rev() {\n                meter.pay(Event::BuildMember)?;",
+    "note": "BUILD/ATOM: reverses class short-circuit order while building."
+  },
+  {
+    "id": "adv-rm-build-stale-extents",
+    "file": "src/lib.rs",
+    "find": "instruction.end = end;",
+    "replace": "instruction.end = parent.index + 2;",
+    "note": "BUILD: assumes every finished interior subtree spans two terms; nested left children then misroute Seq or Alt."
+  },
+  {
+    "id": "adv-rm-snapshot-no-cursor",
+    "file": "src/lib.rs",
+    "find": "state: self.state,",
+    "replace": "state: State { cursor: self.start, ..self.state },",
+    "note": "ORDER: resuming a nested choice rewinds to attempt start."
+  },
+  {
+    "id": "adv-rm-snapshot-erases-captures",
+    "file": "src/lib.rs",
+    "find": "state: self.state,",
+    "replace": "state: State { captures: [None; MAX_CAPTURES], ..self.state },",
+    "note": "CAPTURE: restores undefined slots even for captures that closed before Fork."
+  },
+  {
+    "id": "adv-rm-resume-fifo",
+    "file": "src/lib.rs",
+    "find": "self.choices.pop().expect(\"a saved choice is present\")",
+    "replace": "self.choices.remove(0)",
+    "note": "ORDER: chooses oldest pending alternative instead of newest."
+  },
+  {
+    "id": "adv-rm-alt-right-first",
+    "file": "src/lib.rs",
+    "find": "self.fork(Action::Visit(right), meter)?;\n                Action::Visit(index + 1)",
+    "replace": "self.fork(Action::Visit(index + 1), meter)?;\n                Action::Visit(right)",
+    "note": "ORDER: tries right alternative first."
+  },
+  {
+    "id": "adv-rm-seq-right-first",
+    "file": "src/lib.rs",
+    "find": ".push(&mut self.state.continuation, Action::Visit(right))?;\n                Action::Visit(index + 1)",
+    "replace": ".push(&mut self.state.continuation, Action::Visit(index + 1))?;\n                Action::Visit(right)",
+    "note": "ORDER: runs right sequence child before left."
+  },
+  {
+    "id": "adv-rm-search-excludes-eof",
+    "file": "src/lib.rs",
+    "find": "for start in start..=input.len()",
+    "replace": "for start in start..input.len()",
+    "note": "ORDER: skips the end-boundary attempt, changing successes and fuel on failure."
+  },
+  {
+    "id": "adv-rm-search-prefilter-empty",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::Start)?;\n    let mut state",
+    "replace": "if input.is_empty() {\n        return Ok(None);\n    }\n    meter.pay(Event::Start)?;\n    let mut state",
+    "note": "ORDER: prefilters true empty input even for nullable programs."
+  },
+  {
+    "id": "adv-rm-emit-skip-none",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::Emit)?;\n            *capture = self.state.captures[slot];",
+    "replace": "if self.state.captures[slot].is_some() {\n                meter.pay(Event::Emit)?;\n            }\n            *capture = self.state.captures[slot];",
+    "note": "ORDER: emits only populated capture slots."
+  },
+  {
+    "id": "adv-rm-clear-only-defined",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::Clear)?;\n            self.state.captures[slot] = None;",
+    "replace": "if self.state.captures[slot].is_some() {\n                meter.pay(Event::Clear)?;\n            }\n            self.state.captures[slot] = None;",
+    "note": "CAPTURE: skips debit for already-undefined nested captures."
+  },
+  {
+    "id": "adv-rm-clear-includes-left",
+    "file": "src/lib.rs",
+    "find": "captures_start: captures,",
+    "replace": "captures_start: captures.saturating_sub(1),",
+    "note": "CAPTURE/BUILD: clearing spills into the preceding capture register outside the repetition child."
+  },
+  {
+    "id": "adv-rm-clear-excludes-right",
+    "file": "src/lib.rs",
+    "find": "for slot in quantifier.captures_start..captures_end",
+    "replace": "for slot in quantifier.captures_start..captures_end.saturating_sub(1)",
+    "note": "CAPTURE: fails to clear the final nested slot."
+  },
+  {
+    "id": "adv-rm-capture-open-at-attempt",
+    "file": "src/lib.rs",
+    "find": "start: self.state.cursor,\n                };\n                self.continuations",
+    "replace": "start: self.start,\n                };\n                self.continuations",
+    "note": "CAPTURE: saves attempt start instead of the Capture entry cursor."
+  },
+  {
+    "id": "adv-rm-capture-empty-undefined",
+    "file": "src/lib.rs",
+    "find": "self.state.captures[slot] = Some(Span {\n                        start,\n                        end: self.state.cursor,\n                    });",
+    "replace": "self.state.captures[slot] = (start != self.state.cursor).then_some(Span {\n                        start,\n                        end: self.state.cursor,\n                    });",
+    "note": "CAPTURE: regards a successful empty capture as undefined."
+  },
+  {
+    "id": "adv-rm-repeat-empty-for-min",
+    "file": "src/lib.rs",
+    "find": "start == self.state.cursor && count >= quantifier.min",
+    "replace": "start == self.state.cursor && (count + 1) >= quantifier.min",
+    "note": "REPEAT: forbids the last required empty iteration."
+  },
+  {
+    "id": "adv-rm-repeat-min-extra",
+    "file": "src/lib.rs",
+    "find": "if count < quantifier.min {",
+    "replace": "if count <= quantifier.min && quantifier.max != Some(count) {",
+    "note": "REPEAT: when optional growth remains, requires one too many iterations before offering exit."
+  },
+  {
+    "id": "adv-rm-repeat-lazy-exit-unsaved",
+    "file": "src/lib.rs",
+    "find": "self.fork(enter, meter)?;\n            Ok(Action::Continue)",
+    "replace": "Ok(Action::Continue)",
+    "note": "REPEAT: does not save lazy enter, so the enclosing continuation cannot ask for more input."
+  },
+  {
+    "id": "adv-rm-repeat-zero-enters",
+    "file": "src/lib.rs",
+    "find": "if quantifier.max == Some(count) {",
+    "replace": "if quantifier.max == Some(count) && count != 0 {",
+    "note": "REPEAT: lets max zero enter and opens unbounded continuation decisions afterward."
+  },
+  {
+    "id": "adv-rm-choices-offbyone",
+    "file": "src/lib.rs",
+    "find": "const MAX_CHOICES: usize = 4096;",
+    "replace": "const MAX_CHOICES: usize = 4095;",
+    "note": "SCRATCH: rejects the 4096th pending choice."
+  },
+  {
+    "id": "adv-rm-choices-debit-after-check",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::Fork)?;\n        if self.choices.len() == MAX_CHOICES {\n            return Err(Error::Resource(Resource::Scratch));\n        }",
+    "replace": "if self.choices.len() == MAX_CHOICES {\n            return Err(Error::Resource(Resource::Scratch));\n        }\n        meter.pay(Event::Fork)?;",
+    "note": "SCRATCH/WORK: at ceiling Scratch preempts the specified Fork debit or Fuel."
+  },
+  {
+    "id": "adv-rm-allocation-misclassified",
+    "file": "src/lib.rs",
+    "find": ".map_err(|_| Error::Resource(Resource::Allocation))?;",
+    "replace": ".map_err(|_| Error::Resource(Resource::Scratch))?;",
+    "note": "SCRATCH: reports failed storage reservation as logical exhaustion."
+  },
+  {
+    "id": "adv-rm-trace-index-after-debit",
+    "file": "src/lib.rs",
+    "find": "let index = usize::try_from(self.spent()).ok();\n        self.remaining -= 1;",
+    "replace": "self.remaining -= 1;\n        let index = usize::try_from(self.spent()).ok();",
+    "note": "WORK: stores the first event at index one and loses the final writable trace slot."
+  },
+  {
+    "id": "adv-rm-trace-full-freeze",
+    "file": "src/lib.rs",
+    "find": "if self.remaining == 0 {",
+    "replace": "if self.trace.as_ref().is_some_and(|trace| self.spent() >= trace.len() as u64) {\n            return Ok(());\n        }\n        if self.remaining == 0 {",
+    "note": "WORK: silently grants free events once the trace buffer fills."
+  },
+  {
+    "id": "adv-rm-utf16-supplementary-plane",
+    "file": "src/lib.rs",
+    "find": "<< 10) + (u32::from(low)",
+    "replace": "<< 9) + (u32::from(low)",
+    "note": "UTF16: wrong value for surrogate pairs outside the first high surrogate."
+  },
+  {
+    "id": "adv-rm-utf16-terminal-units",
+    "file": "src/lib.rs",
+    "find": "Some(self.units)",
+    "replace": "Some(self.len())",
+    "note": "UTF16: last boundary natural offset becomes decoded character count."
+  },
+  {
+    "id": "adv-rm-utf16-split-last-pair",
+    "file": "src/lib.rs",
+    "find": "&& let Some(&low) = units.get(offset + 1)",
+    "replace": "&& offset + 2 < units.len()\n            && let Some(&low) = units.get(offset + 1)",
+    "note": "UTF16: final high-low pair needs an unrelated trailing code unit."
+  },
+  {
+    "id": "adv-rm-mode-mismatch-accepted",
+    "file": "src/lib.rs",
+    "find": "program.options.mode != input.mode || start > input.len()",
+    "replace": "start > input.len()",
+    "note": "UTF16: runs mismatched Program/Input modes instead of returning Boundary."
+  },
+  {
+    "id": "adv-rm-literal-equal-bypass",
+    "file": "src/lib.rs",
+    "find": "if options.i {\n                    let subject",
+    "replace": "if options.i && ch != *value {\n                    let subject",
+    "note": "CASE: skips both mandatory calls when fetched and pattern characters are equal."
+  },
+  {
+    "id": "adv-rm-literal-pattern-first",
+    "file": "src/lib.rs",
+    "find": "let subject = self.canonicalize.canonicalize(options.mode, ch);\n                    let pattern = self.canonicalize.canonicalize(options.mode, *value);",
+    "replace": "let pattern = self.canonicalize.canonicalize(options.mode, *value);\n                    let subject = self.canonicalize.canonicalize(options.mode, ch);",
+    "note": "CASE: backwards canonicalizer invocation order."
+  },
+  {
+    "id": "adv-rm-range-candidates-reversed",
+    "file": "src/lib.rs",
+    "find": "for candidate in &variants[..count]",
+    "replace": "for candidate in variants[..count].iter().rev()",
+    "note": "CASE/ATOM: changes candidate count at the first hit."
+  },
+  {
+    "id": "adv-rm-range-singleton-shortcut",
+    "file": "src/lib.rs",
+    "find": "let count = if options.i {",
+    "replace": "let count = if options.i && lo != hi {",
+    "note": "CASE/ATOM: omits variants for singleton ranges."
+  },
+  {
+    "id": "adv-rm-word-fold-unit",
+    "file": "src/lib.rs",
+    "find": "&& options.mode == Mode::Unicode\n                        && ascii_word",
+    "replace": "&& ascii_word",
+    "note": "CASE/SET: calls canonicalizer for Unit non-ASCII Word probes."
+  },
+  {
+    "id": "adv-rm-space-range-intruder",
+    "file": "src/lib.rs",
+    "find": "0x202f | 0x205f | 0x3000 | 0xfeff",
+    "replace": "0x202f | 0x205f | 0x3000 | 0xfeff | 0x0085",
+    "note": "SET: treats NEL as version-1 Space."
+  },
+  {
+    "id": "adv-rm-boundary-absent-no-read",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::Read)?;\n                let right = self\n                    .input",
+    "replace": "if cursor < self.input.len() { meter.pay(Event::Read)?; }\n                let right = self\n                    .input",
+    "note": "ASSERT: skips Read when WordBoundary successor is absent."
+  },
+  {
+    "id": "adv-rm-end-read-predecessor",
+    "file": "src/lib.rs",
+    "find": "Ok(self.input.read(cursor).is_some_and(line_terminator))",
+    "replace": "Ok(cursor.checked_sub(1).and_then(|before| self.input.read(before)).is_some_and(line_terminator))",
+    "note": "ASSERT: End with m inspects predecessor rather than successor."
+  },
+  {
+    "id": "adv-rm-notset-not-negated",
+    "file": "src/lib.rs",
+    "find": "Member::NotSet(set) => Ok(!self.test_set(ch, set)),",
+    "replace": "Member::NotSet(set) => Ok(self.test_set(ch, set)),",
+    "note": "ATOM: treats complement members as positive."
+  },
+  {
+    "id": "adv-rm-dot-always-cr",
+    "file": "src/lib.rs",
+    "find": "0x000a | 0x000d | 0x2028 | 0x2029",
+    "replace": "0x000a | 0x2028 | 0x2029",
+    "note": "ATOM/ASSERT: CR omitted from line terminators."
+  }
+]
