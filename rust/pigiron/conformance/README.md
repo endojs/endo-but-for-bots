@@ -37,6 +37,8 @@ Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to r
 one case.
 Use `--shard strict-function-name-development --script-profile 16` to reproduce the
 [strict function binding-name parse negatives](../spec/registries/strict-parse-slice.md#strict-function-binding-names).
+Use `--shard strict-assignment-target-development --script-profile 51` to reproduce the
+[strict assignment-target parse negatives](#strict-assignment-target-early-errors).
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
@@ -587,6 +589,41 @@ python3 "$bundle/diagnostics.py" "$bundle"
 python3 "$bundle/classify.py" "$bundle"
 python3 "$bundle/probes.py" "$bundle"
 ```
+
+### Strict assignment-target early errors
+
+The pinned `test/language/expressions/assignmenttargettype/` directory contains 316 parse
+negatives.
+Six carry the upstream `module` flag.
+The shard attempts all 310 parse negatives eligible for strict Script.
+This includes `direct-import.meta.js` and `parenthesized-import.meta.js`, which carry
+only the `generated` flag.
+Script forbids `import.meta` independently of the assignment target rule.
+The eight upstream positive controls fall outside this parse-negative shard.
+The selection covers direct and parenthesized assignment targets, compound assignments,
+prefix and postfix updates, and synchronous `for-in` and `for-of` heads.
+It also attempts cases involving syntax that the compiler may leave unsupported.
+
+```sh
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
+  --engine target/debug/pigiron-test262 --script-profile 51 \
+  --shard strict-assignment-target-development --report /tmp/pigiron-assignment-target.json
+```
+
+| Native profile 51 | Passed | Unimplemented |
+| --- | ---: | ---: |
+| Baseline at `3acd7ba958af26d51474d7886709b520ba73e734` | 74 | 236 |
+| Strict assignment-target changes | 310 | 0 |
+
+Every variant returned a parse-phase `SyntaxError` with `harnessEvaluated: 0`.
+The 236 newly passing variants include `parenthesized-identifierreference-eval-strict.js#strict`
+and `direct-callexpression-as-for-of-lhs.js#strict`.
+
+The five positive controls eligible for strict Script cover `await` as an identifier and
+computed and named properties on ordinary members and call results.
+Each official run stopped at the existing `TypeError` in upstream `sta.js`.
+All five unchanged test bodies completed normally in separate runs with
+`--diagnose-own-method` and the corresponding `--case`.
 
 ### Strict switch early errors
 

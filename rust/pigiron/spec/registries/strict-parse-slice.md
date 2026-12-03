@@ -45,3 +45,59 @@ Those variants remain outside this strict Script shard.
 On native profile 16, all ten selected variants reported unimplemented before the binding
 name check and passed after it.
 This shard is development evidence and leaves the exclusion ledger review pending.
+
+## Strict assignment targets
+
+Use the parsed expression form to decide whether assignment, an update, or an
+expression-form `for-in` or `for-of` head has a valid target.
+Check the target during source admission so a proved early error reports a parse-phase
+SyntaxError with zero harness scripts evaluated, even when lowering is unavailable.
+A syntactic form the parser cannot classify remains unsupported.
+[ECMAScript 2025 AssignmentTargetType](https://262.ecma-international.org/16.0/#sec-static-semantics-assignmenttargettype).
+
+A simple target is an identifier reference or a property reference, including computed,
+private and `super` properties where the surrounding grammar permits them.
+In strict Script, compare the decoded identifier name and reject `eval` and `arguments`,
+including inside parentheses and in destructuring leaves.
+Property names such as `object.eval` and `object.arguments` remain valid.
+Parentheses preserve a simple target, as in `((x)) = 1` and `++(object.key)`.
+A call expression alone is invalid, while a property reference on a call result is simple.
+An optional chain is invalid as a target, including a property suffix within that chain.
+A property access outside a parenthesized optional chain, as in `(object?.key).value`,
+is a simple target.
+Literals, `this`, `new` expressions, function and class expressions, and recognized operator results
+such as conditional and comma expressions are invalid targets.
+Apply the strict rule with and without a directive prologue.
+The Annex B compatibility cases for call expressions and the sloppy identifier controls do
+not establish behavior for strict Script.
+[ECMAScript 2025 update expression early errors](https://262.ecma-international.org/16.0/#sec-update-expressions-static-semantics-early-errors).
+
+Compound assignment, logical assignment, and prefix and postfix updates require a simple
+target.
+For plain `=` and expression-form iteration heads, an unparenthesized array or object cover
+must parse as an assignment pattern.
+Check its targets recursively, with defaults allowed on assignment elements and elisions
+allowed in array patterns.
+A rest element is terminal and has no default or trailing comma.
+Object rest requires a simple target, while array rest also permits a nested assignment
+pattern.
+A parenthesized array or object does not supply a pattern, as in `([x]) = rhs`.
+Grouping the entire assignment `([x] = rhs)` and grouping simple leaves `[(x)] = rhs`
+are valid.
+Iteration declarations follow their own binding grammar.
+Keep postfix line-terminator rules and expression precedence when identifying a target.
+[ECMAScript 2025 assignment early errors](https://262.ecma-international.org/16.0/#sec-assignment-operators-static-semantics-early-errors).
+[ECMAScript 2025 iteration early errors](https://262.ecma-international.org/16.0/#sec-for-in-and-for-of-statements-static-semantics-early-errors).
+
+The pinned Test262 directory `test/language/expressions/assignmenttargettype` contains
+310 strict Script parse-negative variants and five strict Script positive controls.
+The development shard selects all 310 negatives.
+In two of them, `import.meta` is already an early error under the Script goal.
+An ordinary property chain such as `obj.import.meta` remains a simple reference.
+Six module parse negatives and three `noStrict` positives lie outside strict Script coverage.
+The Annex B directory contains separate compatibility cases.
+The corpus includes both direct and parenthesized forms and uses the parse-phase observation
+for negatives.
+Positive parse controls establish admission only, and runtime success requires a separate
+execution observation.
+[Development shard and native results](../../conformance/README.md#strict-assignment-target-early-errors).
