@@ -159,6 +159,8 @@ WAL snapshot. A later session for the previous head reports stale.
 No session, SQL connection, or cursor escapes to the caller after the operation returns.
 
 The legacy inventory interfaces retain their format 16 and empty-pack restrictions.
+The [current logical inventory contract](native-logical-inventory.md) specifies the separate opt-in
+layout-3 walk and its qualification vectors.
 
 
 The [current guest fixture](../../tests/committed_point_guest.rs) reopens both format 55
