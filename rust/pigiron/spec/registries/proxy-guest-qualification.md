@@ -15,6 +15,16 @@ delivery, including host tests of storage and metering. Run supported target
 hosts with the same semantic vectors and compare portable observable results.
 Record the selected compatibility tuple and resource schedule with the results.
 
+## Qualified building blocks
+
+The [slot transitions](../nodes/proxy-slots.md) passed eleven independent checks.
+Of 43 targeted mutations, the checks killed 23, and the runner marked 20 invalid.
+The [record codec](../nodes/proxy-record.md) passed ten checks, including strict frame
+bounds, borrowed intrinsic names and preservation of the output buffer on failure.
+The checks killed all 26 final record mutations.
+Both units have full graph locks. Guest dispatch, metering, and restart observations
+still require the end-to-end vectors below.
+
 ## Guest semantics
 
 | Vector | Required observations |

@@ -1,0 +1,400 @@
+{
+  "implHash": "0774be8cd3972f8278784051f65f4019f214c597dd2ad022405546ae46ce3e9d",
+  "checkHash": "2d58024df9697c4bd601b958479e05e98800f2a42698dc2dcb883220f74562fe",
+  "baselineMs": 1602,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "R16",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "(1..=MAX_INTRINSIC_NAME_BYTES).contains(&name.len()) =>\n        {",
+      "replacement": "(1..=MAX_INTRINSIC_NAME_BYTES).contains(&name.chars().count()) =>\n        {",
+      "outcome": "killed",
+      "killedBy": [
+        "invalid_names_leave_every_destination_untouched"
+      ],
+      "class": null,
+      "note": "Validate the intrinsic name limit in characters instead of bytes"
+    },
+    {
+      "id": "R15",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "u8::try_from(name.len() + 2).ok()",
+      "replacement": "name.is_ascii().then(|| u8::try_from(name.len() + 2).ok()).flatten()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip",
+        "live_roles_keep_reference_order_and_aliases"
+      ],
+      "class": null,
+      "note": "Restrict intrinsic names to ASCII on encode"
+    },
+    {
+      "id": "R18",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "let target_width = reference_width(target)?;",
+      "replacement": "if let Some(first) = out.first_mut() { *first = PROXY_TAG; }\n                    let target_width = reference_width(target)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_headers_preserve_all_kinds",
+        "live_roles_keep_reference_order_and_aliases",
+        "maximum_record_borrows_each_name_in_place",
+        "invalid_names_leave_every_destination_untouched"
+      ],
+      "class": null,
+      "note": "Write the first byte before validating live intrinsic names"
+    },
+    {
+      "id": "R17",
+      "file": "src/lib.rs",
+      "line": 92,
+      "op": "extra",
+      "original": "let out = out.get_mut(..len)?;\n                    out[..4]",
+      "replacement": "if let Some(first) = out.first_mut() { *first = PROXY_TAG; }\n                    let out = out.get_mut(..len)?;\n                    out[..4]",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_headers_preserve_all_kinds",
+        "live_roles_keep_reference_order_and_aliases",
+        "maximum_record_borrows_each_name_in_place"
+      ],
+      "class": null,
+      "note": "Write the first byte before checking destination capacity"
+    },
+    {
+      "id": "R02",
+      "file": "src/lib.rs",
+      "line": 96,
+      "op": "extra",
+      "original": "encode_reference(handler, &mut out[handler_start + 1..]);",
+      "replacement": "encode_reference(if target_width == handler_width { target } else { handler }, &mut out[handler_start + 1..]);",
+      "outcome": "killed",
+      "killedBy": [
+        "live_roles_keep_reference_order_and_aliases",
+        "maximum_record_borrows_each_name_in_place"
+      ],
+      "class": null,
+      "note": "Choose target for both encoded links when their widths are equal"
+    },
+    {
+      "id": "R19",
+      "file": "src/lib.rs",
+      "line": 97,
+      "op": "extra",
+      "original": "Some(len)\n",
+      "replacement": "Some(len - 1)\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip",
+        "proxy_headers_preserve_all_kinds",
+        "live_roles_keep_reference_order_and_aliases",
+        "maximum_record_borrows_each_name_in_place"
+      ],
+      "class": null,
+      "note": "Report the live frame length without one width prefix"
+    },
+    {
+      "id": "R08",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "u64::from_be_bytes(bytes.try_into().ok()?)",
+      "replacement": "u64::from_le_bytes(bytes.try_into().ok()?)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_headers_preserve_all_kinds",
+        "live_roles_keep_reference_order_and_aliases",
+        "revokers_require_exact_identity_frames"
+      ],
+      "class": null,
+      "note": "Decode identities as little endian"
+    },
+    {
+      "id": "R09",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "NonZeroU64::new(u64::from_be_bytes(bytes.try_into().ok()?))",
+      "replacement": "NonZeroU64::new(u64::from_be_bytes(bytes.try_into().ok()?)).or(NonZeroU64::new(1))",
+      "outcome": "killed",
+      "killedBy": [
+        "both_roles_reject_malformed_reference_forms",
+        "revokers_require_exact_identity_frames"
+      ],
+      "class": null,
+      "note": "Turn a zero identity into a valid identity"
+    },
+    {
+      "id": "R25",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "[0x07, 0x08, rest @ ..] if rest.len() == 12 =>",
+      "replacement": "[0x07, 0x08 | 0x09, rest @ ..] if rest.len() == 12 =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip"
+      ],
+      "class": null,
+      "note": "Accept an adjacent selector when a reference has the ByteOut width"
+    },
+    {
+      "id": "R12",
+      "file": "src/lib.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "let identity = decode_identity(&rest[..8])?;",
+      "replacement": "let identity = decode_identity(&rest[..8])?;\n            if identity.get() >= (1 << 63) { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip"
+      ],
+      "class": null,
+      "note": "Treat the unsigned endowment identity as a positive signed integer"
+    },
+    {
+      "id": "R10",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "let tag = u32::from_be_bytes(rest[8..].try_into().ok()?);",
+      "replacement": "let tag = u32::from_be_bytes(rest[8..].try_into().ok()?) & 0x00ff_ffff;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip",
+        "live_roles_keep_reference_order_and_aliases"
+      ],
+      "class": null,
+      "note": "Truncate the high byte of the output tag"
+    },
+    {
+      "id": "R11",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "let tag = u32::from_be_bytes(rest[8..].try_into().ok()?);",
+      "replacement": "let tag = u32::from_be_bytes(rest[8..].try_into().ok()?);\n            if tag == 0 { return None; }",
+      "outcome": "killed",
+      "killedBy": [
+        "live_roles_keep_reference_order_and_aliases"
+      ],
+      "class": null,
+      "note": "Treat output tag zero as reserved"
+    },
+    {
+      "id": "R26",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "[0x07, 0x11, name @ ..] if",
+      "replacement": "[0x07, 0x0f | 0x11, name @ ..] if",
+      "outcome": "killed",
+      "killedBy": [
+        "both_roles_reject_malformed_reference_forms"
+      ],
+      "class": null,
+      "note": "Accept compact TypeError bytes as an exact intrinsic name"
+    },
+    {
+      "id": "R13",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "Some(ObjectReference::Intrinsic(core::str::from_utf8(name).ok()?))",
+      "replacement": "Some(ObjectReference::Intrinsic(core::str::from_utf8(name).ok()?.trim()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip"
+      ],
+      "class": null,
+      "note": "Trim whitespace from the intrinsic name"
+    },
+    {
+      "id": "R14",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "Some(ObjectReference::Intrinsic(core::str::from_utf8(name).ok()?))",
+      "replacement": "Some(ObjectReference::Intrinsic(core::str::from_utf8(name).ok()?.split('\\0').next()?))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip"
+      ],
+      "class": null,
+      "note": "Read the intrinsic name as NUL terminated"
+    },
+    {
+      "id": "R20",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "let width = usize::from(width);",
+      "replacement": "let width = usize::from(width).min(rest.len());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::overdeclared_payload_widths_are_rejected",
+        "live_frames_reject_incomplete_and_surplus_bytes",
+        "maximum_record_borrows_each_name_in_place"
+      ],
+      "class": null,
+      "note": "Silently clamp an overdeclared reference to the available bytes"
+    },
+    {
+      "id": "R05",
+      "file": "src/lib.rs",
+      "line": 151,
+      "op": "extra",
+      "original": "[PROXY_TAG, kind, 0] =>",
+      "replacement": "[PROXY_TAG, kind, 0, ..] =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::reserved_headers_and_states_reject_complete_payloads",
+        "proxy_headers_preserve_all_kinds"
+      ],
+      "class": null,
+      "note": "Accept stale live data after a revoked header"
+    },
+    {
+      "id": "R22",
+      "file": "src/lib.rs",
+      "line": 155,
+      "op": "extra",
+      "original": "[PROXY_TAG, kind, 1, rest @ ..] =>",
+      "replacement": "[PROXY_TAG, kind, 1 | 2, rest @ ..] =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::reserved_headers_and_states_reject_complete_payloads"
+      ],
+      "class": null,
+      "note": "Treat a reserved Proxy state as live"
+    },
+    {
+      "id": "R23",
+      "file": "src/lib.rs",
+      "line": 155,
+      "op": "extra",
+      "original": "[PROXY_TAG, kind, 1, rest @ ..] =>",
+      "replacement": "[PROXY_TAG | 0x22, kind, 1, rest @ ..] =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::reserved_headers_and_states_reject_complete_payloads"
+      ],
+      "class": null,
+      "note": "Recognize a reserved record tag for live Proxy shapes"
+    },
+    {
+      "id": "R03",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "if !rest.is_empty() {",
+      "replacement": "if rest.len() > 1 {",
+      "outcome": "killed",
+      "killedBy": [
+        "live_frames_reject_incomplete_and_surplus_bytes"
+      ],
+      "class": null,
+      "note": "Allow an unconsumed trailing byte in a live record"
+    },
+    {
+      "id": "R04",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "if !rest.is_empty() {",
+      "replacement": "if !rest.is_empty() || target == handler {",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_headers_preserve_all_kinds",
+        "live_roles_keep_reference_order_and_aliases"
+      ],
+      "class": null,
+      "note": "Reject legal repeated references"
+    },
+    {
+      "id": "R01",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "links: ProxyLinks::Live { target, handler },",
+      "replacement": "links: ProxyLinks::Live { target: handler, handler: target },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::exact_intrinsic_bytes_and_high_endowment_identity_round_trip",
+        "live_roles_keep_reference_order_and_aliases",
+        "maximum_record_borrows_each_name_in_place"
+      ],
+      "class": null,
+      "note": "Reverse decoded target and handler"
+    },
+    {
+      "id": "R06",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "extra",
+      "original": "[REVOKER_TAG, 0] =>",
+      "replacement": "[REVOKER_TAG, 0, ..] =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::reserved_headers_and_states_reject_complete_payloads",
+        "revokers_require_exact_identity_frames"
+      ],
+      "class": null,
+      "note": "Accept a stale identity after an inactive revoker header"
+    },
+    {
+      "id": "R21",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "[REVOKER_TAG, 1, identity @ ..] =>",
+      "replacement": "[REVOKER_TAG, 1 | 2, identity @ ..] =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::reserved_headers_and_states_reject_complete_payloads"
+      ],
+      "class": null,
+      "note": "Treat a reserved revoker state as active"
+    },
+    {
+      "id": "R24",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "[REVOKER_TAG, 1, identity @ ..] =>",
+      "replacement": "[REVOKER_TAG | 0x22, 1, identity @ ..] =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wire-boundaries::reserved_headers_and_states_reject_complete_payloads"
+      ],
+      "class": null,
+      "note": "Recognize a reserved record tag for active revoker shapes"
+    },
+    {
+      "id": "R07",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "decode_identity(identity)?,\n        ))),",
+      "replacement": "decode_identity(identity.get(..8)?)?,\n        ))),",
+      "outcome": "killed",
+      "killedBy": [
+        "revokers_require_exact_identity_frames"
+      ],
+      "class": null,
+      "note": "Read only the first eight bytes of an active revoker identity frame"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
