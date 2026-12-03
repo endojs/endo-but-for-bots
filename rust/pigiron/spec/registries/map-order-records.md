@@ -128,3 +128,54 @@ Stage cursor changes and allocations under the current delivery's rollback bound
 | Advance an iterator, clear its Map, reinsert an old key, and reopen with both objects retained. Repeat with the clear and reinsertion staged in an earlier quiescent delivery. | Point reads see current membership and size. The iterator finds the reinsertion. No lookup or iteration reads old namespaces. |
 | Mutate size, key entry, ordinal and masks in one delivery, then fail later in that delivery. Retry while earlier quiescent changes are staged. | The prior group view is restored across all record families and iterator state. The retry selects the original next position exactly once. |
 | Interrupt store reads on a constrained work budget during an index path or selected point entry. Inject a malformed mask and a selected entry with an inconsistent ordinal in separate runs. | Waiting preserves the work and cursor result of the reference run. Corruption is a delivery failure and publishes no guest result, heap update or effect. |
+
+### Native bound Map lookup on profile 52
+
+Seed separate profile 52 checkpoints with 1,024 and 1,000,000 distinct object keys
+and object values, retaining a bound `Map.prototype.get` and the middle key.
+In a fresh process for each checkpoint, perform one lookup, access the selected
+value's marker, and publish the output.
+Observe the published head and output batch before taking the adapter counters.
+Both sizes must return the seeded identity and marker, use the same logical point
+work and guest fuel, and produce zero SQLite full-scan steps in lookup and publication.
+Each lookup must read exactly one membership point with no order or mask reads and
+no unrelated object body reads.
+Logical point work and SQLite adapter counters quantify returned records and bytes.
+The optional SQLite page probe measures pager acquisitions and VFS reads separately.
+
+The optimized native fixture on Darwin arm64 with Rust 1.91.1 recorded the following
+through commit and the published head and output reads.
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Fuel |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 610,304 | 134 | 7,143 | 117 | 7,371 | 68 |
+| 1,000,000 | 515,002,368 | 134 | 7,143 | 117 | 7,371 | 68 |
+
+The test pins the logical and adapter read counters and fuel at both sizes to catch a
+regression that equally affects both checkpoints.
+Both recorded 36 SQLite records written (4,766 bytes), 8,809 VM steps, and zero
+adapter full-scan steps for lookup and publication.
+The separate RegExp schema catalog check contributed 876 VM steps and reported
+156 catalog full-scan steps at each size.
+The checkpoint sizes describe whole files, while the byte counters describe record
+payloads crossing their respective measurement boundaries.
+
+The independent SQLite probe checked collection-scoped acquisitions from cold open
+through connection close against the provisional [cold-read ceilings](../decisions/cold-read-budget.md).
+Acquisitions include cache hits and do not represent device reads.
+The scoped byte charge includes page sizes and instrumented work inside pages.
+
+| Object keys | Acquisitions / ceiling | Scoped byte charge |
+| ---: | ---: | ---: |
+| 1,024 | 36 / 48 | 149,535 |
+| 1,000,000 | 41 / 84 | 171,112 |
+
+Both counts include 25 mixed acquisitions and had no additional independently
+attributed collection pages.
+Run the independent probe from the workspace root.
+
+```sh
+CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 \
+  python3 rust/pigiron/tests/support/sqlite-page-probe.py \
+  cold_bound_object_map_profile52_at_two_scales --exact
+```

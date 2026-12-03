@@ -23,6 +23,9 @@ contents of every backing page after import under both profile 50 tuples.
 The [browser checkpoint fixture](spec/registries/script-large-byte-views.md)
 also resumes a sparse 100 MiB view in Chrome and transfers it both ways between
 IndexedDB and native SQLite.
+The [dense browser fixture](spec/registries/native-uint8array-hardening.md#cold-browser-fixture)
+commits all 100 MiB to IndexedDB before closing Chrome.
+In a fresh Chrome process, hardening used 22 credits and touched zero backing pages.
 Native profile 51 adds [`Uint8Array#set`](spec/registries/script-typed-array-set.md),
 including full-span copies, overlapping views and array-like sources with live getters.
 Profile 52 adds [named async function expressions](spec/registries/script-async.md).

@@ -28,7 +28,7 @@ use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, Sq
 use pigiron::store::{
     Head, PrecopyRead, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, ASSIGNMENT_PATTERNS_FORMAT,
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
 };
@@ -37,7 +37,8 @@ use pigiron::vm::{
     create_assignment_patterns_compartment, create_async_generators_compartment,
     create_async_iteration_compartment, create_bigint_arithmetic_compartment,
     create_bound_functions_compartment, create_compartment, create_iterator_compartment,
-    create_map_iteration_compartment, create_optional_chains_and_logical_assignment_compartment,
+    create_map_iteration_compartment, create_named_async_functions_compartment,
+    create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, create_regexp_compartment,
     create_regexp_lookahead_compartment, run_delivery, DeliveryProgress, Endowment,
@@ -300,6 +301,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_bigint_arithmetic_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::BigIntArithmetic47
         }
+        NAMED_ASYNC_FUNCTIONS_FORMAT => {
+            create_named_async_functions_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::NamedAsyncFunctions52
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -329,6 +334,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | REGEXP_FORMAT
             | REGEXP_LOOKAHEAD_FORMAT
             | BIGINT_ARITHMETIC_FORMAT
+            | NAMED_ASYNC_FUNCTIONS_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -400,6 +406,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | REGEXP_FORMAT
             | REGEXP_LOOKAHEAD_FORMAT
             | BIGINT_ARITHMETIC_FORMAT
+            | NAMED_ASYNC_FUNCTIONS_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1056,7 +1063,16 @@ fn cold_bound_object_map_profile44_at_two_scales() {
 
 #[test]
 fn cold_bound_object_map_current_profile_at_two_scales() {
+    // Keep the historical pager-probe command's test name for profile 47.
     cold_bound_object_map_at_two_scales(BIGINT_ARITHMETIC_FORMAT, None);
+}
+
+#[test]
+fn cold_bound_object_map_profile52_at_two_scales() {
+    cold_bound_object_map_at_two_scales(
+        NAMED_ASYNC_FUNCTIONS_FORMAT,
+        Some("reads=134 bytes=7143 fuel=68 sqlite_records=117 sqlite_bytes=7371"),
+    );
 }
 
 fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&str>) {
@@ -1065,6 +1081,7 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
     for size in [1_024, 1_000_000] {
         let fixture = Fixture::new();
         fixture.profile_child("seed-objects", size, 0, "seed", format);
+        let checkpoint_bytes = fs::metadata(fixture.0.join("vat.sqlite")).unwrap().len();
         let (value, marker) = fixture.expected(size / 2);
         let result = fixture.profile_child("bound-object-hit", size, 0, "found", format);
         check_output(&result, &marker.to_le_bytes());
@@ -1093,7 +1110,9 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
             assert_eq!(schema, previous, "fixed schema-catalog work at {size}");
         }
         schema_baseline = Some(schema.to_owned());
-        println!("profile {format} bound Map.get at {size}: {counts}; {schema}");
+        println!(
+            "profile {format} bound Map.get at {size}: {counts}; checkpoint_bytes={checkpoint_bytes}; {schema}"
+        );
     }
 }
 
@@ -1346,6 +1365,7 @@ impl Trace {
                 | REGEXP_FORMAT
                 | REGEXP_LOOKAHEAD_FORMAT
                 | BIGINT_ARITHMETIC_FORMAT
+                | NAMED_ASYNC_FUNCTIONS_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1385,6 +1405,7 @@ impl Trace {
                     | REGEXP_FORMAT
                     | REGEXP_LOOKAHEAD_FORMAT
                     | BIGINT_ARITHMETIC_FORMAT
+                    | NAMED_ASYNC_FUNCTIONS_FORMAT
             ) {
                 17
             } else {
@@ -1823,6 +1844,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         REGEXP_FORMAT => (REGEXP_FORMAT, ScriptProfile::RegExp43),
         REGEXP_LOOKAHEAD_FORMAT => (REGEXP_LOOKAHEAD_FORMAT, ScriptProfile::RegExpLookahead44),
         BIGINT_ARITHMETIC_FORMAT => (BIGINT_ARITHMETIC_FORMAT, ScriptProfile::BigIntArithmetic47),
+        NAMED_ASYNC_FUNCTIONS_FORMAT => (
+            NAMED_ASYNC_FUNCTIONS_FORMAT,
+            ScriptProfile::NamedAsyncFunctions52,
+        ),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -1860,6 +1885,12 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         Publication::Committed(_)
     ));
     let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(head.revision, revision);
+    assert_eq!(head.format_version, format);
+    assert_eq!(
+        head.frontier.parse::<u64>().unwrap(),
+        before.frontier.parse::<u64>().unwrap() + 1
+    );
     let batch = store.batch(&head, revision).unwrap().unwrap();
     assert_eq!(batch.len(), 1);
     assert_eq!(batch[0].tag, OUTPUT_TAG);
@@ -1887,7 +1918,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
     println!("adapter publish released syscall {adapter:?}");
     if matches!(
         format,
-        REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT | BIGINT_ARITHMETIC_FORMAT
+        REGEXP_FORMAT
+            | REGEXP_LOOKAHEAD_FORMAT
+            | BIGINT_ARITHMETIC_FORMAT
+            | NAMED_ASYNC_FUNCTIONS_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -1982,7 +2016,10 @@ fn cold_guest_child() {
     println!("adapter open {:?}", store.work());
     if matches!(
         format.as_str(),
-        REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT | BIGINT_ARITHMETIC_FORMAT
+        REGEXP_FORMAT
+            | REGEXP_LOOKAHEAD_FORMAT
+            | BIGINT_ARITHMETIC_FORMAT
+            | NAMED_ASYNC_FUNCTIONS_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(
