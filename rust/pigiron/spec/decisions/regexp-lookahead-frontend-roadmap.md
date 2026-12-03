@@ -3,7 +3,22 @@ id: regexp-lookahead-frontend-roadmap
 kind: decision
 target: rust
 status: convention
-affects: [REEXT-CONTROL-1]
+affects:
+  - REEXT-CONTROL-1
+  - REFLOOK-GOAL-1
+  - REFLOOK-LEX-1
+  - REFLOOK-FLAGS-1
+  - REFLOOK-PATTERN-1
+  - REFLOOK-ESCAPE-1
+  - REFLOOK-CLASS-1
+  - REFLOOK-CONTROL-1
+  - REFLOOK-REFERENCE-1
+  - REFLOOK-UNCHECKED-1
+  - REFLOOK-DECIMAL-1
+  - REFLOOK-NORMAL-1
+  - REFLOOK-PROJECT-1
+  - REFLOOK-WORK-1
+  - REFLOOK-LIMIT-1
 sources: [upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-literal-lex, upstream:ecma262-regexp-construction]
 ---
 
@@ -11,7 +26,8 @@ sources: [upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-literal-lex, 
 
 ## Decision
 
-Review frontend admission as a separate successor contract. Preserve the
+The [native frontend contract](../nodes/regexp-frontend-lookahead-v2.md) defines
+lookahead and numeric reference admission. Preserve the
 strict lexical goals, raw UTF-16 source, flags and invalid-versus-unchecked
 classification. Define admission for both lookahead bodies and decimal
 references, including capture counting in syntactically checked deferred
@@ -45,6 +61,6 @@ corresponding fuel schedule.
 
 ## Remaining specification work
 
-Freeze the frontend API, event prefixes and residual deferral ordering.
+Qualify the frontend API, event prefixes and residual deferral ordering on native Rust.
 Choose the native qualification inventory and ingress rules in the
 integration specification.
