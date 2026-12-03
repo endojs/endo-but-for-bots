@@ -621,6 +621,16 @@ Every variant returned a parse-phase `SyntaxError` with `harnessEvaluated: 0`.
 The 236 newly passing variants include `parenthesized-identifierreference-eval-strict.js#strict`
 and `direct-callexpression-as-for-of-lhs.js#strict`.
 
+The full native profile 51 run attempted 38,163 variants with the original upstream harness.
+It passed 2,939, reported 1,771 unimplemented, and recorded 33,438 harness errors and 15
+failures.
+Compared with the retained full native profile 49 run on the same corpus, exactly 306
+variants moved from unimplemented to a parse-phase `SyntaxError` pass with
+`harnessEvaluated: 0`.
+The other 103,413 inventory records matched, including all existing failures and harness
+errors.
+All 310 assignment-target shard results matched their full-run records.
+
 The five positive controls eligible for strict Script cover `await` as an identifier and
 computed and named properties on ordinary members and call results.
 Each official run stopped at the existing `TypeError` in upstream `sta.js`.
@@ -636,6 +646,20 @@ Profile 52 passed all 14 parse negatives with zero harness scripts evaluated.
 The other 19 stopped in the original `sta.js` when it assigned an inherited frozen method.
 The separate `--diagnose-own-method` run passed 32 of 33.
 The remaining `name.js` case encountered a `ReferenceError` in `propertyHelper.js`.
+
+The full native profile 52 run used the same pinned corpus and original harness as profile 51.
+Both runs attempted the same 38,163 variants.
+
+| Full native run | Passed | Unimplemented | Harness errors | Failed |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 51 | 2,939 | 1,771 | 33,438 | 15 |
+| Profile 52 | 2,993 | 1,687 | 33,468 | 15 |
+
+Of the 103,719 inventory records, 84 changed.
+All 84 were unimplemented under profile 51.
+Profile 52 passed 54 with parse-phase `SyntaxError` and `harnessEvaluated: 0`.
+The other 30 reached the original `sta.js` and stopped at its existing `TypeError`.
+All 33 named async shard records matched their full-run results.
 
 The [native guest fixtures](../tests/named_async_functions52.rs) check the explicit
 name descriptor and private self binding directly.
