@@ -81,7 +81,8 @@ and profile routing are separate boundaries.
   Walk in slice order. An initially empty slice is InvalidProgram without a debit.
   A trailing term after the root closes or a missing child at the end
   of the slice is InvalidProgram. Each present term receives
-  ValidateTerm before testing for trailing term or validating its fields.
+  ValidateTerm before testing for a trailing term.
+  Reject a trailing term immediately, before inspecting its fields or applying its field quotas.
   After a Class tag, visit members in order with ValidateMember before checking
   fields. Ranges are inclusive. Reject reversed ranges, literal and range
   endpoints outside the mode's domain, or Repeat with min greater than its
@@ -105,8 +106,8 @@ and profile routing are separate boundaries.
   and 1024 members in any individual class. The input permits 1,048,576 source
   units inclusive. Oversized term slices or source inputs return
   Resource(Program) or Resource(Input), respectively, before events. Check
-  class member count immediately after ValidateTerm and before ValidateMember.
-  Check capture count immediately after ValidateTerm. Crossing either program
+  the member count of an in-tree Class immediately after ValidateTerm and before ValidateMember.
+  Check the count of an in-tree Capture immediately after ValidateTerm. Crossing either program
   limit returns Resource(Program), even if a later term would be invalid.
   A tree with at most 1024 terms permits depth up to 1024, including all unary
   chains. Infinite repetition has no numeric counter overflow: saturate the
