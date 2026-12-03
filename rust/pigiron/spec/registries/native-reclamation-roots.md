@@ -294,6 +294,63 @@ Acquisitions include SQLite cache hits.
 | 512 | 2 | 0 | 0 |
 | 131,072 | 2 | 64 | 262,158 |
 
+### Read-only storage-order inventory experiment
+
+A consumer that needs the next raw point independently of ordering may request
+storage-order inventory on the private native rowid fixture for plain format 16.
+The existing `inventory_next` retains its key order and cursor.
+Use a distinct, opaque cursor type whose continuation cannot be used with the key-order API.
+Bind it to the database path and committed revision, assuming the path continues to name the
+same lineage and that revisions are unique within that lineage.
+Verify the exact expected head in the same SQLite read transaction as the point probe.
+A wrong path, revision or expected head stales the request and preserves the cursor.
+
+The cursor stores only the last consumed signed rowid as its position.
+The first point is the minimum rowid and a continuation uses a strict signed integer
+rowid seek to the first greater rowid.
+Support the entire signed range, including `i64::MIN` and `i64::MAX`, without a sentinel
+rowid or arithmetic increment at the boundary.
+Issue at most one such point probe per step, without namespace scans, a BLOB-key index
+seek, or fetching the previous point's key.
+An empty probe certifies exhaustion for this snapshot.
+A sufficient grant advances one point or completes, so a finite stable inventory exhausts
+after one step per point and one empty step.
+The physical traversal order changes no frozen guest ordering, point identity or contents.
+
+Charge each issued head and point probe, including deferral and absence.
+Reserve fixed metadata costs before issuing the probe and account for the signed rowid
+bound when bound, the candidate rowid, namespace and stored key and value lengths when
+returned, and the full encoded point when admitted.
+Compare storage lengths with the remaining byte grant before extracting any key or value.
+Charge any key or payload extraction, including inside SQLite, against the reserved grant.
+A short positive grant may defer without consuming the candidate or advancing the cursor.
+A zero grant in either dimension issues no probe.
+Document a sufficient grant using the largest indivisible head and point in the fixture.
+
+Compare storage-order results with the key-order inventory from the same snapshot.
+Use mixed namespaces and points inserted out of rowid order, with negative and positive
+rowids and both signed endpoints.
+Verify exact namespace, key and value bytes, no duplicates or omissions, strict resume,
+and finite exhaustion. Exercise a short grant followed by a sufficient grant using the
+same cursor, as well as a reopened fixture and stale requests.
+
+The key-order control measured 393,237 bytes of B-tree payload requested while
+deferring a successor with a 131,072-byte key.
+For storage order, measure key width and value width independently at 512 and
+131,072 bytes with fixed short outer points and a deferred middle point.
+Subtract a matched fresh-process open-plus-first-point baseline for each width.
+Once a wide-key point has been consumed, also subtract a matched baseline ending at
+that point from a run that resumes to a short successor.
+Report ordinary and overflow page acquisitions and requested B-tree payload bytes
+together with logical charges and statement counters.
+The measurements must show no overflow fetch for a deferred key or value, no overflow
+fetch to recover the previously consumed wide key, and rowid search work bounded by
+table depth independently of those widths.
+When admitting wide bytes, show exact contents and a native fetch bound in terms of the
+admitted bytes and table depth.
+Large head metadata and production schema compatibility and integration remain
+separate qualifications.
+
 ### Read-only locator qualification experiment
 
 Use the three-point probe above as the control for exploring a locator that can preflight
