@@ -42,6 +42,13 @@ pub enum Request<'a> {
     Binary { op: BinaryOp, left: Int<'a>, right: Int<'a> },
 }
 pub enum BinaryOp { Compare, Add, Subtract, Multiply, DivRem }
+pub enum Shape {
+    Negate { limbs: u64 },
+    Binary { op: BinaryOp, left: u64, right: u64, same_sign: bool },
+}
+pub fn preflight(
+    shape: Shape, available_words: u64, fuel_remaining: &mut u64,
+) -> Result<u64, ArithmeticError>;
 pub enum LayoutError { UnrepresentableWorkspace }
 pub enum ArithmeticError { DivisionByZero, Workspace, Fuel }
 pub enum Outcome<'a> {
@@ -157,6 +164,19 @@ Charge and classify in this order.
 5. Execute with paid workspace, then return checked canonical views of the used
    portion or an order. No further fallible budget check occurs in the pure leaf.
 
+The public scalar preflight applies steps 1–4 to logical metadata and returns the needed
+prefix length on success. It performs no allocation and reads no operand or scratch words.
+Use the left and right magnitude lengths for a binary shape. Only Compare inspects
+`same_sign`; a caller with canonical inputs supplies whether their signs agree.
+Synthetic lengths and capacities span the full u64 domain independently of native address
+width. No usize conversion is part of this logical query.
+On either return path its fuel result is exactly the one prescribed above, including the
+dispatch debit on every failure after step 1.
+An adapter may probe a copy of its fuel balance before allocating scratch.
+Execution charges the live balance exactly once.
+For representable lengths and equal available capacity, preflight and execute agree
+on the remaining fuel and on every domain, workspace and fuel failure.
+
 These rules define atomic precharge. A future delivery adapter must reserve the
 capacity deterministically and preserve this precedence across its own resource
 boundary. Delivery traps and rollback remain responsibilities of that adapter.
@@ -211,7 +231,9 @@ An expected digit list is ordered least significant first.
 | BIGINT-ARITH-WORK-1 | Same multiply, 2 words and 11 credits | Workspace before bulk shortfall; one consumed |
 | BIGINT-ARITH-WORK-1 | Divide operands of lengths 2 and 1 with 4 workspace words | Total 521 credits independent of signs, quotient or remainder |
 | BIGINT-ARITH-WORK-1 | Repeat operation with exact workspace and then a longer slice filled with sentinels | Same result and debit; only prefix may change |
-| BIGINT-ARITH-BOUNDS-1 | Exercise term overflow with synthetic lengths in sizing/cost tests | Workspace overflow by layout; bulk overflow is Fuel after dispatch |
+| BIGINT-ARITH-BOUNDS-1 | Preflight Add with two u64::MAX lengths and u64::MAX capacity and fuel | Layout overflows, Workspace with fuel u64::MAX − 1 |
+| BIGINT-ARITH-WORK-1 | Preflight Multiply with both lengths 2^32, capacity 2^33 and u64::MAX fuel | Layout fits, bulk overflows, Fuel with only dispatch consumed |
+| BIGINT-ARITH-WORK-1 | Repeat the previous Multiply with capacity 2^33 − 1 | Workspace precedes bulk overflow, with only dispatch consumed |
 | BIGINT-ARITH-CHECK-1 | Add 1 to an operand with 4096 limbs all `U`; run randomized division at 1–512 bits and structured dense/sparse cases above 4096 bits | Full carry through all limbs; exact independent results across sizes |
 
 For oracle generation use an independent mathematical integer implementation with
