@@ -3,7 +3,7 @@ id: script-async
 kind: registry
 target: rust
 depends: [promise-jobs, promise-codec]
-affects: [LANG-ASYNC-1, LANG-COMPLETION-1, AOT-LOWERING-1, AOT-VERIFY-1, AOT-RESTART-1, REALM-DETERMINISM-1, HEAP-RECORDS-1, HEAP-ROOTS-1, HEAP-EXECUTION-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-REPLAY-1, METER-SCHEDULE-1, METER-BOUNDARY-1, BROWSER-PARITY-1]
+affects: [LANG-PROFILE-1, LANG-BINDINGS-1, LANG-ASYNC-1, LANG-COMPLETION-1, AOT-LOWERING-1, AOT-VERIFY-1, AOT-RESTART-1, REALM-DETERMINISM-1, HEAP-RECORDS-1, HEAP-ROOTS-1, HEAP-EXECUTION-1, TURN-ORDER-1, TURN-QUIESCENCE-1, TURN-EFFECT-1, TURN-REPLAY-1, METER-SCHEDULE-1, METER-BOUNDARY-1, BROWSER-PARITY-1]
 ---
 
 # Persistent async Script functions
@@ -74,6 +74,62 @@ already consumed. A suspension is reachable only through execution of that Await
 Loading a saved site as an ordinary function entry is invalid.
 Keep the existing bounds for artifacts, lexical depth, stack depth and statement
 completion depth. Derive saved frame dimensions and resume targets from verified code.
+
+### Named ordinary async expression successor
+
+Admitting `async function name(...) { ... }` as an expression requires a successor
+row under the [Script profile transition rules](script-wire-evolution.md).
+The predecessor rows reserve the Async and Self combination for async generator entries.
+The successor admits that combination on ordinary async expression entries and reuses
+the existing function flags, name operand, closure records and async suspension records.
+
+| Field | Named async function expressions |
+| --- | --- |
+| Script profile | 52 (`NamedAsyncFunctions52`) |
+| Header after PIGIRON including NUL | `02 00 34 00 01 00 00 00 00 00 00 00` |
+| Checkpoint and schedule | `52`, `pigiron-script-work-52` |
+| Consumer checkpoint and schedule | `52+consumer-invoke-1`, `pigiron-script-work-52+consumer-invoke-1` |
+| Realm manifest | `locked-realm-bootstrap-v22` |
+
+Both tuples inherit profile 51's heap layout, built-ins, byte-view limits and AOT digest rules.
+Provision the tuple on a fresh lineage.
+Its governing format selects the same verifier for installation, cold execution and typed handoff.
+
+Apply the inherited async grammar and strict early errors, including in unreachable source.
+Recognize the modifier only for unescaped `async` with no line terminator before `function`.
+Check the decoded binding identifier under `[Await]` and strict Script rules.
+The expression evaluates to a nonconstructible async closure with its explicit own `name`
+and inherited async callable behavior.
+Reuse the [named function expression self scope](script-bindings-and-operators.md).
+Its immutable initialized cell holds the exact new closure and is outside the invocation's
+parameter and body scopes, so formals and local variables can shadow it.
+NamedEvaluation for an enclosing initializer or property keeps the explicit name.
+[ECMAScript 2025 InstantiateAsyncFunctionExpression](https://262.ecma-international.org/16.0/#sec-runtime-semantics-instantiateasyncfunctionexpression).
+
+Lower with ordinary closure creation.
+Apply the profile-specific flag check in both the artifact encoder and verifier.
+The Script entry, arrows, method and class constructor entries, hoisted declarations, and
+anonymous naming edges keep their existing restrictions on Self.
+Require a valid nonempty decoded self name, including when no code reaches the closure.
+On invocation and on restoration of a suspended named ordinary async closure, the last
+captured scope must contain the initialized immutable cell for that name pointing to the
+exact callee.
+Check it against verified Code and require the saved frame scope prefix to match the
+closure, including the self scope.
+Typed handoff must enforce the same proof before accepting a pending frame.
+Use the existing capture bounds and charges and account for the self-cell proof before
+using it on resume.
+
+Qualify the explicit name and descriptor, private recursive identity, parameter shadowing,
+and strict self assignment rejecting the result Promise.
+Publish and reopen a pending frame, then recurse through the self binding and compare with
+uninterrupted execution.
+Check typed handoff, a damaged self cell, and exhaustion during restoration followed by
+retry without an extra settlement or output.
+Exercise the exact Test262 named-expression cases for name, primary-expression parsing,
+formals and binding early errors under the original harness.
+Record harness outcomes separately from direct runtime witnesses and verify that prior
+profiles still reject the newly admitted flag combination.
 
 ### Invocation and scheduling
 
