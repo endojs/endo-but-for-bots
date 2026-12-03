@@ -1,6 +1,7 @@
 // @ts-check
 import { openIndexedStore } from './indexed-store.mjs';
 import { checkLargeByteViewsPoints } from './large-byte-views-checkpoint.mjs';
+import { damagePropertySource } from './regexp-properties-checkpoint.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
 
@@ -47,6 +48,7 @@ const profiles = {
   'consumer-invoke-large-byte-views': ['50', 'large-byte-views', 96],
   'consumer-invoke-named-async-functions': ['52', 'named-async-functions', 101],
   'consumer-invoke-array-reduction': ['53', 'array-reduction', 106],
+  'consumer-invoke-regexp-properties': ['54', 'regexp-properties', 42],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -56,9 +58,11 @@ const format = `${baseFormat}+consumer-invoke-1`;
 const matchesReply = bytes =>
   scriptProfile === 'regexp43'
     ? bytes?.join(',') === '42,1,2,43'
-    : ['large-byte-views', 'array-reduction'].includes(scriptProfile)
-      ? bytes?.length === 1 && bytes[0] === replyByte
-      : bytes?.[0] === replyByte;
+    : scriptProfile === 'regexp-properties'
+      ? bytes?.join(',') === '42,1,3,2'
+      : ['large-byte-views', 'array-reduction'].includes(scriptProfile)
+        ? bytes?.length === 1 && bytes[0] === replyByte
+        : bytes?.[0] === replyByte;
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );
@@ -158,11 +162,13 @@ async function prepare(original) {
       },
       (/** @type {Transfer} */ image) => {
         const other =
-          scriptProfile === 'large-byte-views'
-            ? '49'
-            : baseFormat === '22'
-              ? '21'
-              : '22';
+          scriptProfile === 'regexp-properties'
+            ? '53'
+            : scriptProfile === 'large-byte-views'
+              ? '49'
+              : baseFormat === '22'
+                ? '21'
+                : '22';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -183,6 +189,19 @@ async function prepare(original) {
       assert(
         (await target.request({ id: 'open', op: 'open' })).status === 'fresh',
         'invalid import exposed a browser head',
+      );
+    }
+    if (scriptProfile === 'regexp-properties') {
+      const damaged = transferWire(original);
+      damagePropertySource(damaged, 'Hira');
+      assert(
+        (await target.importCheckpoint(decodeTransfer(damaged), authority))
+          .status === 'failed',
+        'malformed property source imported into consumer store',
+      );
+      assert(
+        (await target.request({ id: 'open', op: 'open' })).status === 'fresh',
+        'malformed property source exposed a browser consumer head',
       );
     }
     assert(
@@ -212,10 +231,48 @@ async function transfer(original) {
   const reopened = await open('consumer-target');
   let retired;
   let reply;
+  let retry;
   try {
-    reply = await runVm(module, reopened, { command: 'consumerReply' });
+    if (scriptProfile === 'regexp-properties') {
+      const { exhausted, exact } = fixture.retry;
+      const before = JSON.stringify(
+        transferWire(await reopened.exportCheckpoint('pending')),
+      );
+      const failed = await runVm(module, reopened, {
+        command: 'consumerReply',
+        shortBudget: exhausted.exhausted.initial,
+      });
+      assert(
+        JSON.stringify(failed) === JSON.stringify(exhausted),
+        'one-short IndexedDB consumer reply differs from SQLite',
+      );
+      const after = JSON.stringify(
+        transferWire(await reopened.exportCheckpoint('pending')),
+      );
+      assert(
+        before === after,
+        'consumer fuel exhaustion changed the checkpoint',
+      );
+      const completed = await runVm(module, reopened, {
+        command: 'consumerReply',
+        shortBudget: exact.fuel.initial,
+      });
+      assert(
+        JSON.stringify(completed) === JSON.stringify(exact),
+        'exact-fuel IndexedDB consumer retry differs from SQLite',
+      );
+      retry = { exhausted: failed, exact: completed };
+      reply = completed;
+    } else {
+      reply = await runVm(module, reopened, { command: 'consumerReply' });
+    }
     assert(
-      JSON.stringify(reply) === JSON.stringify(fixture.control.reply),
+      JSON.stringify(reply.state) ===
+        JSON.stringify(fixture.control.reply.state) &&
+        reply.fuel.consumed === fixture.control.reply.fuel.consumed &&
+        (retry !== undefined ||
+          JSON.stringify(reply.fuel) ===
+            JSON.stringify(fixture.control.reply.fuel)),
       'IndexedDB reply fuel, output or frontier differs from SQLite',
     );
     assert(
@@ -259,7 +316,7 @@ async function transfer(original) {
   } finally {
     handoff.close();
   }
-  return { browserExport, sqliteToBrowser: reply };
+  return { browserExport, sqliteToBrowser: reply, retry };
 }
 
 try {
@@ -269,9 +326,12 @@ try {
   );
   assert(original.head.formatVersion === format, 'expected ingress format');
   if (
-    !['large-byte-views', 'named-async-functions', 'array-reduction'].includes(
-      scriptProfile,
-    ) ||
+    ![
+      'large-byte-views',
+      'named-async-functions',
+      'array-reduction',
+      'regexp-properties',
+    ].includes(scriptProfile) ||
     phase === 'consumer-seed'
   ) {
     await prepare(original);

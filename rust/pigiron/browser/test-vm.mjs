@@ -188,6 +188,7 @@ const expectedOutputs = {
   'large-byte-views': [[96], [8, 97], [98]],
   'named-async-functions': [[100], [8, 101], [102]],
   'array-reduction': [[104], [8, 103], [105]],
+  'regexp-properties': [[107], [8, 108], [109]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -252,6 +253,7 @@ const profiles = [
   'large-byte-views',
   'named-async-functions',
   'array-reduction',
+  'regexp-properties',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -283,6 +285,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-large-byte-views', 'large-byte-views'],
   ['consumer-invoke-named-async-functions', 'named-async-functions'],
   ['consumer-invoke-array-reduction', 'array-reduction'],
+  ['consumer-invoke-regexp-properties', 'regexp-properties'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -307,6 +310,7 @@ const sqliteScriptProfiles = new Set([
   'large-byte-views',
   'named-async-functions',
   'array-reduction',
+  'regexp-properties',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 const denseProfile = 'dense-large-byte-views';
@@ -332,13 +336,18 @@ const fixtures = new Map(
     if (profile === denseProfile) return [profile, {}];
     const scriptProfile = consumerProfiles.get(profile);
     if (scriptProfile) {
-      const { backend, transfer, reply } = sqlite(
+      const { backend, transfer, reply, retry } = sqlite(
         'consumerNativeExport',
         scriptProfile,
       );
       return [
         profile,
-        { backend, control: { reply }, nativeExport: transfer, retry: null },
+        {
+          backend,
+          control: { reply },
+          nativeExport: transfer,
+          retry: retry ?? null,
+        },
       ];
     }
     const useSqlite = sqliteScriptProfiles.has(profile);
@@ -389,6 +398,7 @@ const fixtures = new Map(
         'large-byte-views',
         'named-async-functions',
         'array-reduction',
+        'regexp-properties',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -397,6 +407,7 @@ const fixtures = new Map(
       'large-byte-views',
       'named-async-functions',
       'array-reduction',
+      'regexp-properties',
     ].includes(profile)
       ? sqlite('scriptSqliteExport', profile)
       : native({ command: 'nativeExport', profile });
@@ -460,6 +471,7 @@ const modules = await loadFixtureModules([
   'consumer-transfer.test.mjs',
   'transfer-fixture.mjs',
   'large-byte-views-checkpoint.mjs',
+  'regexp-properties-checkpoint.mjs',
   'for-in-checkpoint.mjs',
   'spread-checkpoint.mjs',
   'object-literal-checkpoint.mjs',
@@ -535,6 +547,7 @@ try {
           'consumer-invoke-large-byte-views',
           'consumer-invoke-named-async-functions',
           'consumer-invoke-array-reduction',
+          'consumer-invoke-regexp-properties',
         ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
         : ['transfer']
@@ -577,6 +590,7 @@ try {
             'large-byte-views',
             'named-async-functions',
             'array-reduction',
+            'regexp-properties',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify'];
@@ -676,6 +690,7 @@ try {
           'large-byte-views',
           'named-async-functions',
           'array-reduction',
+          'regexp-properties',
         ].includes(executionProfile);
         const result = importedIntoSqlite
           ? sqlite('scriptSqliteImport', executionProfile, options)

@@ -34,6 +34,7 @@ use pigiron::{
         PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         REFLECT_CALL_FORMAT, REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_PROPERTIES_FORMAT,
         SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
         STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -60,11 +61,12 @@ use pigiron::{
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_regexp_compartment,
-        create_set_composition_compartment, create_spread_compartment,
-        create_string_iterator_compartment, create_template_literals_compartment,
-        create_uint8array_iteration_compartment, initialize_consumer_for_profile, open_consumer,
-        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
-        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_regexp_properties_compartment, create_set_composition_compartment,
+        create_spread_compartment, create_string_iterator_compartment,
+        create_template_literals_compartment, create_uint8array_iteration_compartment,
+        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
+        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
+        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -77,6 +79,9 @@ mod large_byte_views;
 
 #[path = "regexp-consumer-fixture.rs"]
 mod regexp_consumer;
+
+#[path = "regexp-properties-fixture.rs"]
+mod regexp_properties;
 
 mod asynchronous {
     include!("async-fixture.rs");
@@ -487,6 +492,14 @@ const NAMED_ASYNC_FUNCTIONS: Fixture = Fixture {
     ",
     settle: "finish(42);",
     verify: "out(observed === saved ? 102 : 99);",
+};
+
+const REGEXP_PROPERTIES: Fixture = Fixture {
+    profile: ScriptProfile::RegExpProperties54,
+    format: REGEXP_PROPERTIES_FORMAT,
+    setup: regexp_properties::SETUP,
+    settle: regexp_properties::SETTLE,
+    verify: regexp_properties::VERIFY,
 };
 
 const ARRAY_REDUCTION: Fixture = Fixture {
@@ -922,6 +935,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         tag: 7,
     }];
     match fixture.profile {
+        ScriptProfile::RegExpProperties54 => {
+            create_regexp_properties_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::ArrayReduction53 => {
             create_array_reduction_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1500,6 +1516,11 @@ const CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP: &str = "
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::RegExpProperties54 => (
+            regexp_properties::CONSUMER_SETUP,
+            REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_regexp_properties_compartment,
+        ),
         ScriptProfile::ArrayReduction53 => (
             array_reduction::CONSUMER_SETUP,
             ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1677,6 +1698,10 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
 }
 
 fn consumer_reply(store: &impl Store) -> Value {
+    consumer_reply_with_budget(store, BUDGET)
+}
+
+fn consumer_reply_with_budget(store: &impl Store, budget: u64) -> Value {
     let head = store.snapshot().unwrap().unwrap();
     let serial = std::num::NonZeroU128::new(u128::from_be_bytes(
         head.consumer.as_slice().try_into().unwrap(),
@@ -1686,15 +1711,21 @@ fn consumer_reply(store: &impl Store) -> Value {
         return json!({"retired": true});
     };
     let mut group = open_consumer(store, &head, CONSUMER_LINEAGE).unwrap();
-    let DeliveryProgress::Quiescent { fuel } = run_resolver_delivery(
+    let progress = run_resolver_delivery(
         &mut group,
         CONSUMER_ORIGIN,
         &token,
         Scalar::NumberBits(42.0f64.to_bits()),
-        BUDGET,
+        budget,
     )
-    .unwrap() else {
-        panic!("consumer reply did not quiesce");
+    .unwrap();
+    let fuel = match progress {
+        DeliveryProgress::Quiescent { fuel } => fuel,
+        DeliveryProgress::FuelExhausted { fuel } if budget != BUDGET => {
+            group.discard().unwrap();
+            return json!({"exhausted": fuel_json(fuel), "state": inspect(store, &[])});
+        }
+        _ => panic!("consumer reply did not quiesce"),
     };
     assert!(release_resolver(&mut group, CONSUMER_ORIGIN, &token).unwrap());
     publish(group, "retired", &head.format_version, &head.consumer);
@@ -1718,7 +1749,29 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
     let control = path.with_file_name("control.db");
     consumer_seed(&SqliteStore::open(&control).unwrap(), profile);
     let reply = consumer_reply(&SqliteStore::open(&control).unwrap());
-    json!({ "backend": "sqlite", "transfer": transfer, "reply": reply })
+    let mut export = json!({ "backend": "sqlite", "transfer": transfer, "reply": reply });
+    if profile == ScriptProfile::RegExpProperties54 {
+        let retry = path.with_file_name("retry.db");
+        consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
+        let exact = export["reply"]["fuel"]["consumed"].as_u64().unwrap();
+        let before = SqliteStore::open(&retry)
+            .unwrap()
+            .export_transfer(CONSUMER_LINEAGE_HEX)
+            .unwrap()
+            .to_json();
+        let exhausted = consumer_reply_with_budget(&SqliteStore::open(&retry).unwrap(), exact - 1);
+        let after = SqliteStore::open(&retry)
+            .unwrap()
+            .export_transfer(CONSUMER_LINEAGE_HEX)
+            .unwrap()
+            .to_json();
+        assert_eq!(before, after, "consumer exhaustion changed the checkpoint");
+        assert_eq!(exhausted["exhausted"]["remaining"], 0);
+        let exact = consumer_reply_with_budget(&SqliteStore::open(&retry).unwrap(), exact);
+        assert_eq!(exact["fuel"]["remaining"], 0);
+        export["retry"] = json!({"exhausted": exhausted, "exact": exact});
+    }
+    export
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
@@ -1813,6 +1866,7 @@ fn main() {
         Some("large-byte-views") => &LARGE_BYTE_VIEWS,
         Some("named-async-functions") => &NAMED_ASYNC_FUNCTIONS,
         Some("array-reduction") => &ARRAY_REDUCTION,
+        Some("regexp-properties") => &REGEXP_PROPERTIES,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1832,7 +1886,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::ArrayReduction53
+            profile @ (ScriptProfile::RegExpProperties54
+            | ScriptProfile::ArrayReduction53
             | ScriptProfile::NamedAsyncFunctions52
             | ScriptProfile::LargeByteViews50
             | ScriptProfile::Bitwise
@@ -1870,7 +1925,10 @@ fn main() {
             consumer_seed(&store, consumer_profile);
             inspect(&store, &[])
         }
-        Some("consumerReply") => consumer_reply(&BrowserStore::default()),
+        Some("consumerReply") => match short_budget {
+            Some(budget) => consumer_reply_with_budget(&BrowserStore::default(), budget),
+            None => consumer_reply(&BrowserStore::default()),
+        },
         #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
         Some("consumerNativeExport") => consumer_sqlite_export(&command, consumer_profile),
         #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
