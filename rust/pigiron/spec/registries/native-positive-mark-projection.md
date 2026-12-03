@@ -171,6 +171,8 @@ The format 16 evidence provides candidate rules for comparison.
 Requalify them under the exact current ABI.
 
 - **Consumer authorities and realm registrations.**
+  The [bounded consumer pin extension](native-positive-mark-consumer-pins.md) specifies the
+  first selected pin subset, enrollment and redacted evidence.
   Reuse the runtime pin codec, registration lookup, resolver slots, gate checks and enrollment
   and issuance reads.
   Enumerate pins without prior serials.
