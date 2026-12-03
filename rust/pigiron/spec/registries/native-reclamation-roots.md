@@ -97,7 +97,8 @@ must agree with its owner reaction, verified code and exact slot inventory.
 | Allocation `object` | `Heap::next_object_allocation` and `u64_record` | Monotone object identity floor. |
 | Heap object header with the ordinary-object variant | `object_change` and `Object::decode` | The ordinary object identity. Companion roles are classified at their own points. |
 | Heap string property descriptor | `property_key` and `OwnProperty::decode` | Owned by the receiver. The stored value or each present accessor is an outgoing edge when it names an identity. |
-| Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. Frame-owned slots are unclassified. |
+| Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. The traversal also uses the header to select indexed scopes and values. |
+| Execution `script-async-scope/` and `script-async-value/` (traversal only) | `scope_key`, `value_key` and the scope and value decoders in the continuation codec | The frame owns its scope slots, receiver, current completion, operands and saved completions. A populated scope slot selects an ordinary object. A value slot selects its stored identity when present. |
 | Execution `script-method-home/` | `method_home_key` and `decode_method_home` | Owned by the homed callable and directed to its home object. |
 
 ### Format 16 ordinary object, callable and realm graph
@@ -129,8 +130,9 @@ admitted artifact must also match the source hash carried by its grant.
 A read-only traversal over the classified portion of a coherent inventory can establish
 positive paths from roots through selected objects, compartments, artifacts and their owned
 records. The awaited Promise in an active async header selects the matching Promise-kind
-heap object and its ordinary properties, independently of still unresolved reaction and
-continuation slot records.
+heap object and its ordinary properties, independently of its unresolved reaction.
+Frame traversal checks each classified slot's index and value encoding against its owner header.
+The header remains unresolved pending verified code, exact slot inventory and reaction agreement.
 It may report which points it reached and which points remain unresolved.
 Unknown point families, execution edges awaiting verification, and unresolved references prevent
 interpreting unreached points as dead or using the traversal as removal authority.
@@ -139,7 +141,9 @@ or physical I/O qualification.
 
 The history fixture discovers cycle and pending root keys independently and reads their records
 through the native snapshot API.
-It verifies that a persisted frame receiver slot is unclassified.
+The standalone point diagnostic reports the persisted receiver slot as unclassified.
+The traversal follows sole-path witnesses through the receiver, scope, operand, current
+completion and saved completion slots.
 It compares hits and misses with the native diagnostic counters.
 The point classifier itself performs no storage operations.
 Those counters report record hits and bytes from point reads and are distinct from the future
@@ -154,7 +158,7 @@ The remaining classifier can be added in dependency order.
    records, collection index points, and both admission namespaces and content addresses.
 2. Complete the format 16 execution graph.
    Derive the Promise and reaction roles from their codecs.
-   Enumerate the saved frame slot types by the continuation writer and the resumed verifier sites.
+   Add the remaining frame slot types using the continuation writer and the resumed verifier sites.
    Distinguish the strong targets of owned slots and the reverse owner indexes used for validation.
 3. Extend the plain tuple inventory using each successor profile's encoder and decoder guards.
    Include guest Symbols, Set order and active membership, saved generators, template sites, and

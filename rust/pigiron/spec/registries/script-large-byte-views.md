@@ -2,8 +2,8 @@
 id: script-large-byte-views
 kind: registry
 target: rust
-depends: [script-array-callback-methods, script-binary-views, script-wire-evolution, native-uint8array-hardening]
-affects: [LANG-BINARY-1, HEAP-IDENTITY-1, METER-NATIVE-1, METER-BOUNDARY-1, METER-HARDEN-1, PERF-INPUT-1]
+depends: [script-array-callback-methods, script-binary-views, script-wire-evolution, native-uint8array-hardening, browser, sqlite, consumer-message-delivery]
+affects: [LANG-BINARY-1, HEAP-IDENTITY-1, METER-NATIVE-1, METER-BOUNDARY-1, METER-HARDEN-1, PERF-INPUT-1, BROWSER-EXECUTE-1, BROWSER-STORE-1, BROWSER-PARITY-1]
 ---
 
 # Fixed byte views up to 100 MiB
@@ -77,3 +77,59 @@ The [15 focused strict Test262 cases](large-byte-views-test262.tsv) use revision
 All 15 stopped in the original `sta.js` setup. The separate own-method diagnostic
 passed six, stopped eight in `testTypedArray.js`, and reached the VM byte quota
 in the 7 PiB allocation case. The selected records matched their profile 49 controls.
+
+## Browser qualification
+
+Enroll profile 50 explicitly in the IndexedDB prototype after native qualification.
+Use the same artifact header, realm manifest, profile-specific quotas and base and
+consumer tuples as native.
+The browser store and the Wasm verifier admit the exact base or consumer tuple and reject
+incompatible formats before guest execution or destination publication.
+This enrollment preserves each earlier profile's existing target admission and replay policy.
+The [browser checkpoint registry](browser-checkpoint.md) governs quiescence, publication,
+adapter response correlation and transfer authority.
+A real Chrome run with SQLite disabled in Wasm is the browser witness.
+The Node WASI observation above is a separate engine regression.
+
+Use the [browser fixture driver](../../browser/test-vm.mjs) and an uninterrupted native
+control with identical Code, logical checkpoint, ordered inputs, budget and publication
+decisions.
+Use typed SQLite export and import for both directions of each checkpoint format.
+After a successfully submitted image reaches its authoritative destination, a new instance
+must be able to resume it at the recorded frontier with zero source compilations.
+Keep the source frozen and any conformance copy isolated with simulated dispatch.
+
+| Fixture | Required comparisons |
+| --- | --- |
+| `large-byte-views` | Preserve an awaited continuation, its captured references, and a sparsely populated 104,857,600-byte buffer with overlapping views. Check length, shared buffer identity, indexed writes across a backing-page boundary and at the last byte, and an untouched zero. Observe restored values by executing guest Code. Compare uninterrupted native, fresh Chrome process with the same IndexedDB origin and browser profile, typed SQLite to IndexedDB, and typed IndexedDB to a fresh SQLite store. |
+| `large-byte-views`, failure and retry | Run with a delayed committed point read during resume and compare it with the immediate-read path. With one credit less than the corresponding successful delivery, compare delivery failure and rollback of attempted writes and output. On publication, compare revision, frontier, retained batch IDs, ordered syscall tags and payload bytes, and consumed fuel with the native control. Reopen and retry with the successful budget. |
+| `consumer-invoke-large-byte-views` | Persist a live resolver with access to the large view. Reopen and settle it in a fresh browser process. Exercise typed transfer both ways between SQLite and IndexedDB under `50+consumer-invoke-1`. Compare the guest's reply bytes, fuel, frontier and retained batch identity. Verify that subsequent reopen observes the resolver's disposition and cannot repeat its reply. |
+| Transfer controls | Reject a profile or tuple mismatch before a head becomes visible. Keep the source authoritative until successful relinquishment. Keep undisposed retained output associated with its original revision and ordinal on both transfer paths. |
+
+Build the native driver and Wasm module, then run both fixture selections from the repository root.
+
+```sh
+cargo build --locked -p pigiron --features browser-cli,native-sqlite --bin pigiron-browser
+cargo build --locked -p pigiron --features browser-cli --bin pigiron-browser --target wasm32-wasip1
+PIGIRON_VM_PROFILE=large-byte-views node rust/pigiron/browser/test-vm.mjs
+PIGIRON_VM_PROFILE=consumer-invoke-large-byte-views node rust/pigiron/browser/test-vm.mjs
+```
+
+The sparse fixture represents unwritten pages implicitly and fits within the existing
+64 MiB serialized JSON frame limit.
+That limit is independent of the guest backing allocation quota.
+Dense 100 MiB cross-target transfer requires a separate transport and qualification.
+The dense native hardening workload remains part of native qualification.
+
+## Browser observations
+
+Chrome 158.0.8127.37 resumed the sparse 100 MiB guest against IndexedDB.
+Under the base tuple, setup used 1,639,690 credits and settlement used 1,156.
+At 1,155 credits the same settlement rolled back.
+The retry reached the same frontier and published the same ordered outputs as the
+uninterrupted native control, including when the driver delayed a point read.
+Restored guest code checked the overlapping views, retained BigInt property and
+Map entry, and the identity of a saved Array prototype method.
+Under the consumer tuple, both transfer directions produced the one-byte reply
+`[96]` at frontier 3 using 3,303 credits.
+Resumption and verification used previously compiled Code.

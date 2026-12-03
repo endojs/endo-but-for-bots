@@ -58,6 +58,16 @@ A memory-resident private delta is adequate for this prototype.
 Its size depends on the staged work.
 Closing or killing its writer before publication discards it.
 
+Profile 50 supports a size query on an ordinary committed point and can read a
+single byte at a specified offset to validate its tag or encoded length.
+Each query observes the same expected head as the final bounded read.
+The VM can therefore assess the deterministic charge before requesting the full value.
+An ordinary debit refusal leaves the point unread and the delivery can roll back.
+A probe or validation error invalidates the store group.
+Earlier profiles retain their existing Code length query.
+The [IndexedDB adapter test](../../browser/indexed-store.test.mjs) checks the size
+and a single byte of a 1 MiB record and exercises stale reads and invalid offsets.
+
 On the consumer's publish request at quiescence, use one readwrite transaction with strict
 durability requested and all required record groups in scope.
 Compare the expected head inside that transaction.
