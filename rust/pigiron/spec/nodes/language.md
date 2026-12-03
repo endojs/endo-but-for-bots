@@ -33,7 +33,8 @@ The release supports the ECMAScript 2025 Script grammar and standard built-in li
 under strict semantics, subject to the documented deterministic and authority boundaries in
 the [realm decision](../decisions/realm-capabilities.md).
 Admitted features include ASI, full Unicode identifiers and UTF-16 strings, arrow functions,
-lexical and variable declarations, classes, generators, strict `arguments`, iteration,
+lexical and variable declarations, classes, generators,
+[ordinary strict `arguments`](arguments-object.md), iteration,
 Promises and async functions, Arrays, boxed primitives, Map, Set, WeakMap and WeakSet,
 Symbols and BigInt, regular expressions, and unshared ArrayBuffers and typed arrays.
 The [artifact decision](../decisions/aot-artifact.md) distinguishes these release requirements

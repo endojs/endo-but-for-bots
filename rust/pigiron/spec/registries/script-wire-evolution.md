@@ -44,6 +44,8 @@ Features still gate on their named introduction points in the cumulative Script
 profile; the reserved fields confer no capability.
 A future non-cumulative goal or a revision that cannot be expressed by these rows needs a
 new decision. Exhausting the u16 ID space likewise requires a new decision.
+The [ordinary strict arguments registry](script-arguments-object.md) registers the staged
+profile 36 row and retains manifest v16.
 
 ## Canonical envelope and digests
 

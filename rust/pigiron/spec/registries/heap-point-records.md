@@ -117,3 +117,9 @@ order, followed by other strings and then symbols in their respective creation o
 An exotic object's virtual properties participate under that object's own-key rules.
 Reading a single property needs no index enumeration.
 Traversing ordinary own properties of a Map wrapper reads none of its Map entries.
+
+## Ordinary strict arguments objects
+
+The [ordinary strict arguments registry](script-arguments-object.md#slot-points-and-transfer)
+registers the profile 36 object metadata byte `1d`. Its descriptors and references use
+the ordinary point formats above.
