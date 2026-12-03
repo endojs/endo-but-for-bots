@@ -62,3 +62,10 @@ Both base and consumer checkpoints reopened in fresh processes after typed trans
 The sparse transfer fixture occupied 131,072 and 135,168 database bytes respectively.
 The [hardening observations](native-uint8array-hardening.md) separate populating
 100 MiB of store pages from hardening its ordinary descriptor graph.
+
+The [15 focused strict Test262 cases](large-byte-views-test262.tsv) use revision
+`380d42b73e4b386bdd4364655ca130b03c3ba735`. Run individual originals using
+`--script-profile 50 --case PATH#strict` with the native conformance adapter.
+All 15 stopped in the original `sta.js` setup. The separate own-method diagnostic
+passed six, stopped eight in `testTypedArray.js`, and reached the VM byte quota
+in the 7 PiB allocation case. The selected records matched their profile 49 controls.
