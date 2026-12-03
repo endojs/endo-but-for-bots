@@ -325,3 +325,15 @@ The separate schema check used 24 statements, 1,332 VM steps and 156 catalog
 full-scan steps for each size.
 Reproduce with the profile 58 command above using
 `cold_bound_object_map_profile60_at_two_scales`.
+
+### Native bound Map lookup on profile 61
+
+The cold native SQLite lookup returned the requested object from both a 1,024-entry
+Map and a 1,000,000-entry Map using 68 credits and 134 logical reads (7,143 bytes).
+The checkpoints were 610,304 and 530,702,336 bytes.
+At both sizes the adapter returned 117 records (7,371 bytes) and wrote 36 records
+(4,766 bytes) to publish the delivery, with 9,349 SQLite VM steps and zero foreground
+full-scan steps. The separate schema check used 24 statements and 1,332 SQLite
+VM steps, including 156 catalog full-scan steps.
+Reproduce with the profile 58 command above using
+`cold_bound_object_map_profile61_at_two_scales`.

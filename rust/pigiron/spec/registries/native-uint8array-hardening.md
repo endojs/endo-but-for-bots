@@ -346,3 +346,21 @@ On both sparse and fully populated backings, requesting every descriptor of the
 Requesting the descriptors of an eight-byte view of the same buffer performed eight
 backing-page reads.
 Reproduce with the profile 58 command above using `native_uint8_harden_profile_60`.
+
+## Native release profile 61
+
+The JSON successor ran the same SQLite hardening and descriptor probes three times.
+The full 100 MiB view used 22 credits and zero payload reads or writes for both
+three populated pages and all 25,600 populated pages.
+Each hardening delivery read 59 metadata records (1,332 bytes) and wrote nine (180 bytes).
+The 21-credit rollback and the mutations through overlapping views also passed.
+
+| View | Populated 4 KiB pages | Median warm (ms) | Median fresh process (ms) |
+| ---: | ---: | ---: | ---: |
+| 8 B | 3 | 0.445 | 2.625 |
+| 100 MiB | 3 | 0.464 | 2.721 |
+| 8 B | 25,600 | 0.683 | 3.022 |
+| 100 MiB | 25,600 | 0.619 | 3.052 |
+
+Timings exclude filling the buffers. Reproduce with the profile 58 command above
+using `native_uint8_harden_profile_61`.
