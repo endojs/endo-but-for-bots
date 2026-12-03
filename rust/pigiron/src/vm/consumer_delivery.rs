@@ -52,6 +52,8 @@ pub const ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE;
 pub const PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE;
+pub const PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +131,7 @@ fn execute<G: StoreGroup>(
         heap,
         frame,
         call_depth: 0,
+        private_live_owners: Default::default(),
         active_array_iterators: Vec::new(),
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),

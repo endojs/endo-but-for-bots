@@ -26,6 +26,7 @@ use super::{
     ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
     OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
     PROMISE_FORMAT, PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
@@ -569,6 +570,18 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_private_class_elements_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -621,6 +634,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_public_class_elements_format(&mut self) -> Result<(), StoreError> {
         self.select_format(PUBLIC_CLASS_ELEMENTS_FORMAT)
+    }
+    fn enable_private_class_elements_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(PRIVATE_CLASS_ELEMENTS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

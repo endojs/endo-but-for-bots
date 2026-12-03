@@ -247,6 +247,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::PublicClassElements => {
             group.enable_public_class_elements_consumer_message_delivery_format()?
         }
+        ScriptProfile::PrivateClassElements => {
+            group.enable_private_class_elements_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

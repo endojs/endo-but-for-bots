@@ -1,5 +1,8 @@
 //! Enumerate all class records only during explicit checkpoint transfer.
 
+mod private;
+use private::PrivateRecords;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
@@ -176,6 +179,9 @@ pub(crate) fn validate_transfer(
     let mut suspended = BTreeMap::new();
     let mut elements = ElementRecords::default();
     for (key, bytes) in points {
+        elements
+            .private
+            .observe(points, key, bytes, profile, object_frontier)?;
         if key.space == Space::Heap
             && key.key.first() == Some(&1)
             && bytes.first() == Some(&DERIVED_SCOPE_TAG)
@@ -343,6 +349,7 @@ pub(crate) fn validate_transfer(
 /// Only the explicit transfer pass enumerates every constructor and field point.
 #[derive(Default)]
 struct ElementRecords {
+    private: PrivateRecords,
     constructors: BTreeMap<ObjectId, ClassConstructor>,
     keys: BTreeMap<ObjectId, BTreeSet<u32>>,
 }
@@ -367,6 +374,15 @@ impl ElementRecords {
             let plan = program
                 .class_element_plan(class.function, opener)
                 .ok_or_else(|| corrupt("missing verified class element plan"))?;
+            if profile.supports_private_class_elements() {
+                self.private.validate_class(
+                    (id, &class),
+                    &program,
+                    plan,
+                    suspended.get(&id).map(|item| item.0),
+                    members.get(&id),
+                )?;
+            }
             let mut found = self.keys.remove(&id).unwrap_or_default();
             let expected = match class.lifecycle {
                 ClassLifecycle::Abandoned => &[][..],
@@ -392,7 +408,7 @@ impl ElementRecords {
                         if offset >= frame_offset {
                             return Err(corrupt("transferred class progress exceeds parked site"));
                         }
-                        if matches!(op, Op::ClassMethod { .. }) {
+                        if matches!(op, Op::ClassMethod { .. } | Op::ClassPrivateMethod { .. }) {
                             expected_methods.insert(offset);
                         }
                     }
@@ -432,6 +448,7 @@ impl ElementRecords {
                 return Err(corrupt("unexpected transferred computed class field key"));
             }
         }
+        self.private.finish()?;
         if !self.keys.is_empty() {
             return Err(corrupt("transferred field key has no class owner"));
         }

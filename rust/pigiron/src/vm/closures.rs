@@ -668,11 +668,67 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.profile.supports_base_classes() && function.class_role.is_none() {
             self.validate_ordinary_closure_realm(&closure)?;
         }
+        self.validate_private_captures(&closure, &program)?;
         let method_home = self.invocation_method_home(id, &closure, &program, function, true)?;
+        self.invoke_guest_function(
+            (id, closure),
+            &program,
+            method_home,
+            receiver,
+            constructor_target,
+            args,
+        )
+    }
+
+    pub(super) fn call_selected_private_accessor(
+        &mut self,
+        program: &crate::compiler::ScriptProgram,
+        method: super::private_classes::SelectedPrivateMethod,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        if self.call_depth == MAX_CALL_DEPTH {
+            return Err(Stop::Resource("call-depth"));
+        }
+        self.charge(1)?;
+        let function = program
+            .functions()
+            .get((method.closure.function - 1) as usize)
+            .ok_or_else(|| invalid_code("missing selected private accessor body"))?;
+        if !matches!(
+            function.method,
+            Some(MethodKind::Getter | MethodKind::Setter)
+        ) {
+            return Err(invalid_code(
+                "private accessor slot selected another method kind",
+            ));
+        }
+        self.check_guest_function_kind(method.id, function)?;
+        self.validate_private_captures_except(&method.closure, program, Some(method.owner_scope))?;
+        self.invoke_guest_function(
+            (method.id, method.closure),
+            program,
+            Some(method.home),
+            receiver,
+            None,
+            args,
+        )
+    }
+
+    fn invoke_guest_function(
+        &mut self,
+        (id, closure): (ObjectId, Closure),
+        program: &crate::compiler::ScriptProgram,
+        method_home: Option<ObjectId>,
+        receiver: &Value,
+        constructor_target: Option<Value>,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        let function = &program.functions()[(closure.function - 1) as usize];
         let new_target = match constructor_target {
             Some(target) => target,
             None => self
-                .read_new_target(id, function, &program, &closure)?
+                .read_new_target(id, function, program, &closure)?
                 .unwrap_or(Value::Undefined),
         };
         if matches!(
@@ -696,7 +752,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.restore_derived_arrow(
                     id,
                     &closure,
-                    &program,
+                    program,
                     function.captures_new_target.then_some(&new_target),
                 )?
                 .0,
@@ -706,7 +762,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         self.activate_function(
             closure,
-            &program,
+            program,
             id,
             CallContext {
                 method_home,
@@ -905,6 +961,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .get((closure.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing constructor body"))?;
         self.check_guest_function_kind(id, function)?;
+        self.validate_private_captures(&closure, &program)?;
         if function.is_async
             || function.is_generator
             || function.is_arrow

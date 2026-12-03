@@ -20,7 +20,7 @@ use super::{
 
 mod class;
 mod pattern;
-use class::ClassDefinition;
+use class::{ClassDefinition, PrivateNames};
 use pattern::{Formals, Pattern, PatternLoop};
 
 type Parsed<T> = Result<T, CompileError>;
@@ -46,10 +46,12 @@ enum Form {
     Literal(Op),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
+    PrivateMember(Box<Expr>, Vec<u16>),
     SuperMember(Box<Expr>),
     SuperCall(Vec<ListItem>),
     SuperDelete(Box<Expr>),
-    OptionalChain,
+    OptionalChain { private_target: bool },
+    PrivateIn(Vec<u16>, Box<Expr>),
     Delete(Box<Expr>, Box<Expr>),
     DeleteValue(Box<Expr>),
     Call(Box<Expr>, Vec<ListItem>),
@@ -160,6 +162,7 @@ enum IterationTarget {
     Lexical(Binding),
     Name(String),
     Member(Box<Expr>, Box<Expr>),
+    PrivateMember(Box<Expr>, Vec<u16>),
     SuperMember(Box<Expr>),
     Pattern(Pattern, Option<Vec<Binding>>),
     Discard,
@@ -219,6 +222,18 @@ enum FunctionFlavor {
     Ordinary,
     Async,
     Generator,
+    /// Parse-only until async generators have their own execution profile.
+    AsyncGenerator,
+}
+
+impl FunctionFlavor {
+    fn is_async(self) -> bool {
+        matches!(self, Self::Async | Self::AsyncGenerator)
+    }
+
+    fn is_generator(self) -> bool {
+        matches!(self, Self::Generator | Self::AsyncGenerator)
+    }
 }
 
 #[derive(Default)]
@@ -229,6 +244,7 @@ struct ListDeclarations {
     functions: BTreeSet<String>,
     hoisted: Vec<Op>,
     body_functions: BTreeMap<String, u32>,
+    overwritten_functions: Vec<u32>,
 }
 
 struct SwitchClause {
@@ -260,6 +276,7 @@ pub(super) struct Parser {
     tokens: Vec<Lexeme>,
     closing_parens: Vec<Option<usize>>,
     profile: ScriptProfile,
+    private_names: Vec<PrivateNames>,
     offset: usize,
     unsupported_pattern: bool,
     nesting: usize,
@@ -308,6 +325,7 @@ impl Parser {
             tokens,
             closing_parens,
             profile,
+            private_names: Vec::new(),
             offset: 0,
             unsupported_pattern: false,
             nesting: 0,
@@ -492,6 +510,21 @@ impl Parser {
                 unreachable!()
             };
             self.ops[enter_at] = Op::InstantiateBody(mem::take(bindings), functions, vars);
+            if !declarations.overwritten_functions.is_empty() {
+                // The verifier checks lexical authority even for overridden
+                // declarations whose closures never form. Keep a dead creation
+                // edge at the same instantiation scope as the selected closure.
+                let after_body = enter_at + 1;
+                let offset = after_body
+                    + usize::from(matches!(self.ops.get(after_body), Some(Op::GeneratorStart)));
+                let mut edges = vec![Op::Jump(
+                    (offset + 1 + 2 * declarations.overwritten_functions.len()) as u32,
+                )];
+                for index in declarations.overwritten_functions {
+                    edges.extend([Op::MakeFunction(index), Op::Pop]);
+                }
+                self.insert_prologue(offset, edges);
+            }
         } else {
             self.insert_prologue(enter_at + 1, declarations.hoisted);
         }
@@ -504,7 +537,7 @@ impl Parser {
             !matches!(
                 scope,
                 Scope::Script | Scope::StaticBlock | Scope::Function(..)
-            ) && reachable,
+            ) && (reachable || self.profile.supports_private_class_elements()),
         );
         Ok(reachable)
     }
@@ -592,7 +625,10 @@ impl Parser {
                 let index = self.nested(|parser| parser.function(flavor))?;
                 self.name_function(index, name.encode_utf16());
                 if body_function {
-                    declarations.body_functions.insert(name, index);
+                    let overwritten = declarations.body_functions.insert(name, index);
+                    if self.profile.supports_private_class_elements() {
+                        declarations.overwritten_functions.extend(overwritten);
+                    }
                 } else if matches!(scope, Scope::Script) {
                     declarations.hoisted.push(Op::MakeFunction(index));
                     declarations.hoisted.push(Op::DeclareGlobalFunction(name));
@@ -1050,14 +1086,16 @@ impl Parser {
                     }
                     self.ops.extend(body);
                 }
-                // The wire verifier rejects unreachable instructions. When the
-                // default and every path to the end return, there is no normal exit.
+                // When the default and every path return, no normal exit runs.
+                // Profile 38 still describes the lexical boundary to verification.
                 Step::LeaveScope => {
                     if self.has_transfer(break_to) {
                         self.transfer_destination(break_to, TransferKind::Break);
                         exit_reachable = true;
                     }
-                    self.leave_scope(exit_reachable);
+                    self.leave_scope(
+                        exit_reachable || self.profile.supports_private_class_elements(),
+                    );
                 }
             }
         }
@@ -1237,6 +1275,9 @@ impl Parser {
                                 IterationTarget::Name(name)
                             }
                             Form::Member(receiver, key) => IterationTarget::Member(receiver, key),
+                            Form::PrivateMember(receiver, name) => {
+                                IterationTarget::PrivateMember(receiver, name)
+                            }
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
                             Form::Class(_) if !for_in => return Err(ClassSyntax),
                             Form::Template(..) => return Err(TemplateSyntax),
@@ -1556,6 +1597,11 @@ impl Parser {
                     self.leave_scope(true);
                     self.ops.push(Op::Get);
                 }
+                Form::PrivateMember(receiver, name) => {
+                    self.lower(*receiver);
+                    self.leave_scope(true);
+                    self.ops.push(Op::PrivateGet(name));
+                }
                 _ => {
                     self.lower(rhs);
                     self.leave_scope(true);
@@ -1590,6 +1636,11 @@ impl Parser {
             IterationTarget::Member(receiver, key) => {
                 self.property(*receiver, *key);
                 self.ops.push(Op::ForOfSetMember);
+                None
+            }
+            IterationTarget::PrivateMember(receiver, name) => {
+                self.lower(*receiver);
+                self.ops.push(Op::PrivateSet { name, mode: 1 });
                 None
             }
             IterationTarget::SuperMember(key) => {
@@ -1648,7 +1699,7 @@ impl Parser {
                     },
                 );
             }
-            self.leave_scope(reachable);
+            self.leave_scope(reachable || self.profile.supports_private_class_elements());
         }
         self.transfer_destination(continue_to, TransferKind::Continue);
         self.ops.push(match delimiter {
@@ -1715,9 +1766,8 @@ impl Parser {
     }
 
     fn function(&mut self, flavor: FunctionFlavor) -> Parsed<u32> {
-        let is_async = flavor == FunctionFlavor::Async;
-        let enclosing_yield =
-            mem::replace(&mut self.yield_allowed, flavor == FunctionFlavor::Generator);
+        let is_async = flavor.is_async();
+        let enclosing_yield = mem::replace(&mut self.yield_allowed, flavor.is_generator());
         let enclosing_formal_yield =
             mem::replace(&mut self.formal_yield_forbidden, self.yield_allowed);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
@@ -1808,8 +1858,8 @@ impl Parser {
         concise: bool,
         formals: Option<Formals>,
     ) -> Parsed<u32> {
-        let is_async = flavor == FunctionFlavor::Async;
-        let is_generator = flavor == FunctionFlavor::Generator;
+        let is_async = flavor.is_async();
+        let is_generator = flavor.is_generator();
         let is_arrow = kind.is_arrow();
         let method = kind.method();
         let inherits_home = is_arrow && self.super_allowed;
@@ -2311,7 +2361,7 @@ impl Parser {
     fn update_expression(&self, mode: UpdateMode, target: Expr) -> Parsed<Expr> {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
-            Form::Member(_, _) | Form::SuperMember(_) => (),
+            Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => (),
             Form::Class(_) => return Err(ClassSyntax),
             Form::Template(..) => return Err(TemplateSyntax),
             Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
@@ -2526,6 +2576,20 @@ impl Parser {
             self.expression(2)?;
             self.unsupported_pattern = true;
             Expr::new(Form::Literal(Op::Undefined), 0)?
+        } else if matches!(self.token(), Token::PrivateName(_)) {
+            // PrivateIdentifier is only an operand of the dedicated relational
+            // production. Parsing at shift precedence excludes other relations.
+            if minimum > RELATIONAL_PRECEDENCE || !self.in_allowed {
+                return Err(ClassSyntax);
+            }
+            let Token::PrivateName(name) = self.next() else {
+                unreachable!();
+            };
+            self.expect("in").map_err(|_| ClassSyntax)?;
+            let name = self.private_name_use(name)?;
+            let rhs = self.expression(RELATIONAL_PRECEDENCE + 1)?;
+            let depth = rhs.depth;
+            Expr::new(Form::PrivateIn(name, Box::new(rhs)), depth)?
         } else {
             let prefix_update = self.is("++") || self.is("--");
             let left = self.prefix()?;
@@ -2602,7 +2666,7 @@ impl Parser {
             if assignment {
                 match &left.form {
                     Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
-                    Form::Member(_, _) | Form::SuperMember(_) => (),
+                    Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => (),
                     Form::Class(_) => return Err(ClassSyntax),
                     Form::Template(..) => return Err(TemplateSyntax),
                     Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
@@ -2619,8 +2683,16 @@ impl Parser {
                     _ => return Err(Syntax),
                 }
             }
-            if matches!(operator, Infix::LogicalAssign(_)) && !matches!(left.form, Form::Name(_)) {
-                return Err(Unsupported);
+            if matches!(operator, Infix::LogicalAssign(_)) {
+                match left.form {
+                    Form::Name(_) => {}
+                    Form::PrivateMember(..) => {
+                        // Logical assignment to a member is independently gated.
+                        // Continue through the class to validate private uses.
+                        self.unsupported_pattern = true;
+                    }
+                    _ => return Err(Unsupported),
+                }
             }
             let right_associative = exponentiation || assignment;
             // Coalescing binds at the short-circuit level, but its right
@@ -2653,6 +2725,9 @@ impl Parser {
                 Infix::Logical(op) => Form::Logical(op, left_box, right_box),
                 Infix::Coalesce => Form::Coalesce(left_box, right_box),
                 Infix::Assign(op) => Form::Assign(op, left_box, right_box),
+                Infix::LogicalAssign(_) if matches!(left_box.form, Form::PrivateMember(..)) => {
+                    Form::Literal(Op::Undefined)
+                }
                 Infix::LogicalAssign(op) => Form::LogicalAssign(op, left_box, right_box),
                 Infix::Sequence => Form::Sequence(left_box, right_box),
             };
@@ -2765,6 +2840,7 @@ impl Parser {
                 && matches!(
                     self.token(),
                     Token::Name(..)
+                        | Token::PrivateName(_)
                         | Token::Number(_)
                         | Token::String(_)
                         | Token::TemplateStart(_)
@@ -2793,6 +2869,7 @@ impl Parser {
 
     fn prefix(&mut self) -> Parsed<Expr> {
         match self.next() {
+            Token::PrivateName(_) | Token::InvalidPrivateName => Err(ClassSyntax),
             Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
             Token::String(units) => Expr::new(Form::Literal(Op::String(units)), 0),
             Token::TemplateStart(Some(segment)) => self.template(None, segment),
@@ -2817,6 +2894,10 @@ impl Parser {
                         let target = self.unary_operand()?;
                         return match target.form {
                             Form::Name(_) => Err(Syntax),
+                            Form::PrivateMember(..)
+                            | Form::OptionalChain {
+                                private_target: true,
+                            } => Err(ClassSyntax),
                             Form::SuperMember(key) => {
                                 Expr::new(Form::SuperDelete(key), target.depth)
                             }
@@ -3036,18 +3117,32 @@ impl Parser {
 
     fn suffix(&mut self, mut receiver: Expr, calls: bool) -> Parsed<Expr> {
         let mut optional = false;
+        let mut private_target = false;
         loop {
             if self.eat(".") {
-                let Token::Name(name, _) = self.next() else {
-                    return Err(Syntax);
-                };
-                let key = Expr::new(Form::Literal(Op::String(name.encode_utf16().collect())), 0)?;
-                receiver = Expr::member(receiver, key)?;
+                private_target = false;
+                match self.next() {
+                    Token::Name(name, _) => {
+                        let key =
+                            Expr::new(Form::Literal(Op::String(name.encode_utf16().collect())), 0)?;
+                        receiver = Expr::member(receiver, key)?;
+                    }
+                    Token::PrivateName(name) => {
+                        private_target = true;
+                        let name = self.private_name_use(name)?;
+                        let depth = receiver.depth;
+                        receiver = Expr::new(Form::PrivateMember(Box::new(receiver), name), depth)?;
+                    }
+                    Token::InvalidPrivateName => return Err(ClassSyntax),
+                    _ => return Err(Syntax),
+                }
             } else if self.eat("[") {
+                private_target = false;
                 let key = self.expression_with_in(1)?;
                 self.expect("]")?;
                 receiver = Expr::member(receiver, key)?;
             } else if calls && self.eat("(") {
+                private_target = false;
                 let arguments = self.arguments()?;
                 let depth = receiver
                     .depth
@@ -3069,6 +3164,7 @@ impl Parser {
                 // checked whether the chain constitutes an assignment target.
                 self.unsupported_pattern = true;
                 optional = true;
+                private_target = false;
                 if matches!(self.token(), Token::TemplateStart(_)) {
                     return Err(TemplateSyntax);
                 }
@@ -3077,12 +3173,20 @@ impl Parser {
                 } else if self.eat("[") {
                     self.expression_with_in(1)?;
                     self.expect("]")?;
-                } else if !matches!(self.next(), Token::Name(..)) {
-                    return Err(Syntax);
+                } else {
+                    match self.next() {
+                        Token::Name(..) => {}
+                        Token::PrivateName(name) => {
+                            self.private_name_use(name)?;
+                            private_target = true;
+                        }
+                        Token::InvalidPrivateName => return Err(ClassSyntax),
+                        _ => return Err(Syntax),
+                    }
                 }
             } else {
                 return if optional {
-                    Expr::new(Form::OptionalChain, receiver.depth)
+                    Expr::new(Form::OptionalChain { private_target }, receiver.depth)
                 } else {
                     Ok(receiver)
                 };
@@ -3200,7 +3304,11 @@ impl Parser {
             } else if let Some(next) = self.tokens.get(self.offset + 1).filter(|next| {
                 matches!(
                     next.token,
-                    Token::Name(..) | Token::String(_) | Token::Number(_) | Token::Punct("[" | "*")
+                    Token::Name(..)
+                        | Token::PrivateName(_)
+                        | Token::String(_)
+                        | Token::Number(_)
+                        | Token::Punct("[" | "*")
                 )
             }) {
                 let modifier = if self.is("get") {
@@ -3212,7 +3320,13 @@ impl Parser {
                         return Err(ObjectMethodSyntax);
                     }
                     if matches!(next.token, Token::Punct("*")) {
-                        return Err(Unsupported);
+                        return Err(
+                            if matches!(self.tokens[self.offset + 2].token, Token::PrivateName(_)) {
+                                ClassSyntax
+                            } else {
+                                Unsupported
+                            },
+                        );
                     }
                     Some((MethodKind::Ordinary, FunctionFlavor::Async))
                 } else {
@@ -3226,6 +3340,7 @@ impl Parser {
         }
         let key_token = self.offset;
         let (key, shorthand) = match self.next() {
+            Token::PrivateName(_) | Token::InvalidPrivateName => return Err(ClassSyntax),
             Token::Name(name, _) => (
                 LiteralName::Static(name.encode_utf16().collect()),
                 Some(name),
@@ -3317,9 +3432,8 @@ impl Parser {
         flavor: FunctionFlavor,
         constructor: Option<u32>,
     ) -> Parsed<u32> {
-        let is_async = flavor == FunctionFlavor::Async;
-        let enclosing_yield =
-            mem::replace(&mut self.yield_allowed, flavor == FunctionFlavor::Generator);
+        let is_async = flavor.is_async();
+        let enclosing_yield = mem::replace(&mut self.yield_allowed, flavor.is_generator());
         let enclosing_formal_yield =
             mem::replace(&mut self.formal_yield_forbidden, self.yield_allowed);
         let enclosing_super = mem::replace(&mut self.super_allowed, true);
@@ -3391,6 +3505,11 @@ impl Parser {
                 self.lower(*key);
                 self.ops.push(Op::Get);
             }
+            Form::PrivateMember(receiver, name) => {
+                self.lower(*receiver);
+                self.ops.push(Op::Dup);
+                self.ops.push(Op::PrivateGet(name));
+            }
             Form::SuperMember(key) => {
                 self.prepare_super(*key, 0);
                 self.ops.push(Op::SuperGet(1));
@@ -3405,7 +3524,15 @@ impl Parser {
     fn lower(&mut self, expression: Expr) {
         match expression.form {
             Form::Literal(op) => self.ops.push(op),
-            Form::OptionalChain => self.ops.push(Op::Undefined),
+            Form::OptionalChain { .. } => self.ops.push(Op::Undefined),
+            Form::PrivateIn(name, receiver) => {
+                self.lower(*receiver);
+                self.ops.push(Op::PrivateIn(name));
+            }
+            Form::PrivateMember(receiver, name) => {
+                self.lower(*receiver);
+                self.ops.push(Op::PrivateGet(name));
+            }
             Form::Name(name) => self.ops.push(Op::Load(name)),
             Form::Member(receiver, key) => {
                 self.property(*receiver, *key);
@@ -3503,6 +3630,16 @@ impl Parser {
                     self.property(*receiver, *key);
                     self.ops.push(Op::UpdateMember(mode));
                 }
+                Form::PrivateMember(receiver, name) => {
+                    self.lower(*receiver);
+                    let mode = match mode {
+                        UpdateMode::PrefixIncrement => 0,
+                        UpdateMode::PrefixDecrement => 1,
+                        UpdateMode::PostfixIncrement => 2,
+                        UpdateMode::PostfixDecrement => 3,
+                    };
+                    self.ops.push(Op::PrivateUpdate { name, mode });
+                }
                 Form::SuperMember(key) => {
                     self.prepare_super(*key, 0);
                     self.ops.push(Op::SuperGet(2));
@@ -3590,6 +3727,18 @@ impl Parser {
                         self.lower(*value);
                     }
                     self.ops.push(Op::Set);
+                }
+                Form::PrivateMember(receiver, name) => {
+                    self.lower(*receiver);
+                    if let Some(operator) = operator {
+                        self.ops.push(Op::Dup);
+                        self.ops.push(Op::PrivateGet(name.clone()));
+                        self.lower(*value);
+                        self.ops.push(Op::Binary(operator));
+                    } else {
+                        self.lower(*value);
+                    }
+                    self.ops.push(Op::PrivateSet { name, mode: 0 });
                 }
                 Form::SuperMember(key) => {
                     self.prepare_super(*key, 0);

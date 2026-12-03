@@ -6,7 +6,8 @@ use crate::heap::classes::{
     class_builder_key, class_builder_owner_key, ClassBuilder, ClassBuilderOwner,
 };
 use crate::heap::derived::{derived_heritage_key, derived_heritage_owner_key, SavedHeritage};
-use crate::vm::classes::LiveClass;
+use crate::vm::classes::{ClassSlot, LiveClass};
+use std::{cell::Cell as SlotCell, rc::Rc};
 
 fn builder_owner(id: SuspensionId, slot: u32) -> ClassBuilderOwner {
     ClassBuilderOwner {
@@ -27,11 +28,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("class stack differs from verified suspension"));
         }
         let mut seen = BTreeSet::new();
-        for (slot, (live, role)) in (0..).zip(
+        for (slot, (class_slot, role)) in (0..).zip(
             std::mem::take(&mut self.frame.classes)
                 .into_iter()
                 .zip(roles),
         ) {
+            let live = class_slot.get();
             self.charge(1)?;
             if live.layout != *role || !seen.insert(live.scope) {
                 return Err(invalid_code("invalid active class at suspension"));
@@ -52,6 +54,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ownership.push(Change::Put(reverse, owner.encode()));
                 continue;
             };
+            self.release_private_owner(live)?;
             let owner_key = class_builder_owner_key(constructor);
             self.check_class_owner_absent(&owner_key)?;
             let stored = ClassBuilder {
@@ -124,6 +127,23 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(invalid_code("invalid suspended heritage scope"));
         }
+        if self.profile.supports_private_class_elements() {
+            self.charge(1)?;
+            let authority = crate::heap::private_classes::private_class_scope_key(saved.scope);
+            if self
+                .heap
+                .group()
+                .read_bounded(
+                    &authority,
+                    crate::heap::private_classes::PrivateClassScope::WIDTH,
+                )?
+                .is_some()
+            {
+                return Err(invalid_code(
+                    "preformation scope has private owner authority",
+                ));
+            }
+        }
         let Some((_, Op::DerivedClassBegin { binding, .. })) = frame
             .program
             .class_site_at_offset(frame.header.function, saved.opener)
@@ -149,6 +169,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             layout,
             scope: saved.scope,
             formed: None,
+            has_private_scope: false,
         })
     }
 
@@ -158,7 +179,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         roles: &[ActiveClass],
         frame: &ClassFrame<'_>,
         ownership: &mut Vec<Change>,
-    ) -> VmResult<Vec<LiveClass>> {
+    ) -> VmResult<Vec<ClassSlot>> {
         let mut classes = Vec::new();
         let mut seen = BTreeSet::new();
         for (slot, role) in (0..).zip(roles) {
@@ -169,7 +190,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if !seen.insert(class.scope) {
                     return Err(invalid_code("duplicate suspended class scope"));
                 }
-                classes.push(class);
+                classes.push(Rc::new(SlotCell::new(class)));
                 continue;
             }
             let forward = class_builder_key(owner.kind, owner.id, slot);
@@ -198,7 +219,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             if !seen.insert(class.scope) {
                 return Err(invalid_code("duplicate suspended class scope"));
             }
-            classes.push(class);
+            let slot = Rc::new(SlotCell::new(class));
+            self.restore_private_scope(&slot, frame.program)?;
+            classes.push(slot);
             self.charge(2)?;
             ownership.push(Change::Delete(forward));
             ownership.push(Change::Delete(reverse));

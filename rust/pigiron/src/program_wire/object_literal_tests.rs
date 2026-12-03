@@ -88,6 +88,7 @@ fn verify(
         destinations,
         protected_flow::FunctionContext {
             public_class_elements: false,
+            private_lexical_scopes: None,
             index: 0,
             functions: 0,
             is_async: false,

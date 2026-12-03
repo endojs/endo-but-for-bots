@@ -37,6 +37,7 @@ struct EntryKind {
     captures_new_target: bool,
     captures_derived_receiver: bool,
     synthetic_arrow_home: bool,
+    private_captures: bool,
 }
 
 /// Retain only the flags needed to validate closures after the artifact pass.
@@ -55,6 +56,7 @@ impl MethodEntries {
                 .iter()
                 .enumerate()
                 .map(|(index, function)| EntryKind {
+                    private_captures: program.private_captures(index as u32 + 1).next().is_some(),
                     synthetic_arrow_home: program.class_arrow_home(index as u32 + 1).is_some(),
                     home: if function.method.is_some() {
                         HomeKind::Method
@@ -155,6 +157,11 @@ impl MethodEntries {
             Some(ClassRole::FieldInitializer | ClassRole::StaticBlock)
         ) {
             return Err(corrupt("private class element entry exposed as a closure"));
+        }
+        if kind.private_captures {
+            crate::vm::class_transfer::validate_private_closure_transfer(
+                view, profile, closure, class_code,
+            )?;
         }
         if profile.supports_public_class_elements() {
             if points.contains_key(&class_element_arrow_key(closure)) != kind.synthetic_arrow_home {

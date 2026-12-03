@@ -699,6 +699,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(invalid_code("continuation callee realm mismatch"));
         }
+        self.validate_private_captures(&closure, program)?;
         let method_home =
             self.invocation_method_home(header.callee, &closure, program, function, !generator)?;
         let new_target = self

@@ -129,3 +129,27 @@ in short exact-source cases independent of aggregate source size.
   historical work and compatibility rejection both ways.
   After native acceptance, compare Wasm and IndexedDB results and explicit transfer
   with SQLite in both directions, including shared native receiver encoding.
+
+## Native persistence and metering results
+
+The frozen Rust qualification passed 108 targeted native tests across SQLite,
+checkpoint transfer, private element execution and the conformance adapter.
+Nine helper entries run as subprocesses from their parent tests.
+The native host matched Memory and SQLite on setup (454 credits), settlement (182),
+verification (227), and retained transfer (1,095, publishing byte 79).
+One-credit-short setup and settlement rolled back. Exact-budget retries used all
+remaining credits and published the original outputs.
+
+The cold SQLite tests restarted during derived heritage and between a private getter
+and setter definition. They exercised successful settlement, rejection and a
+generator throw, and compared the published points with uninterrupted execution.
+The transfer tests retained an abandoned class and its escaped lexical closure.
+They also rejected an internal derived scope as a private receiver or field value.
+The frozen profile 37 checkpoints replayed at their historical fuel and point digests.
+
+| Cold selected operation | Other private brands on the same native Map constructor | Fuel | Logical reads / bytes | SQLite records / bytes | SQLite VM steps |
+| --- | --- | ---: | --- | --- | ---: |
+| Read a private field | 1 and 256 | 104 | 137 / 8,208 | 112 / 8,412 | 4,112 |
+| Check private membership and emit marker | 1 and 256 | 107 | 137 / 8,242 | 112 / 8,446 | 4,112 |
+
+Both probes published byte 41 and performed zero full-scan steps at both scales.

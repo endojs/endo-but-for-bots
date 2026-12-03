@@ -1,6 +1,11 @@
 //! Verify private class entry protocols and materialize authenticated class plans.
 
-use crate::compiler::{ClassElementIndexes, ClassElementPlan, ClassElementSite, ClassName};
+use std::collections::BTreeMap;
+
+use crate::compiler::{
+    ClassElementIndexes, ClassElementPlan, ClassElementSite, ClassName, MethodKind,
+    PrivateDeclaration,
+};
 
 use super::{ClassRole, Op, ScriptProfile, ScriptProgram, WireError};
 
@@ -136,28 +141,70 @@ pub(super) fn index(program: &ScriptProgram) -> Result<ClassElementIndexes, Wire
     {
         let owner = entry as u32;
         let mut openers = Vec::new();
+        let mut private_names = Vec::new();
         for (pc, op) in ops.iter().enumerate() {
             match op {
                 Op::ClassBegin { .. } | Op::DerivedClassBegin { .. } => {
                     openers.push(pc);
+                    private_names.push(BTreeMap::<&[u16], u32>::new());
                     indexes.plans.insert(
                         (owner, pc),
                         ClassElementPlan {
                             computed_prefix_lengths: vec![0],
+                            private_method_prefix_lengths: if program
+                                .profile()
+                                .supports_private_class_elements()
+                            {
+                                vec![0]
+                            } else {
+                                Vec::new()
+                            },
                             ..ClassElementPlan::default()
                         },
                     );
                 }
                 Op::ClassEnd => {
                     openers.pop().ok_or(WireError::ControlFlow)?;
+                    private_names.pop();
                 }
-                Op::ClassField { .. } | Op::ClassStaticBlock(_) | Op::ClassMethod { .. } => {
+                Op::ClassField { .. }
+                | Op::ClassStaticBlock(_)
+                | Op::ClassMethod { .. }
+                | Op::ClassPrivateField { .. }
+                | Op::ClassPrivateMethod { .. } => {
                     let opener = *openers.last().ok_or(WireError::ControlFlow)?;
                     let plan = indexes
                         .plans
                         .get_mut(&(owner, opener))
                         .ok_or(WireError::ControlFlow)?;
                     indexes.owners.insert((owner, pc), opener);
+                    let (name, kind, static_flag) = match op {
+                        Op::ClassPrivateField {
+                            name, is_static, ..
+                        } => (Some(name.as_slice()), None, *is_static),
+                        Op::ClassPrivateMethod {
+                            name,
+                            is_static,
+                            function,
+                        } => (
+                            Some(name.as_slice()),
+                            Some(
+                                program.functions()[*function as usize - 1]
+                                    .method
+                                    .ok_or(WireError::Format)?,
+                            ),
+                            *is_static,
+                        ),
+                        _ => (None, None, false),
+                    };
+                    if let Some(name) = name {
+                        let names = private_names.last_mut().ok_or(WireError::ControlFlow)?;
+                        let ordinal =
+                            index_private_declaration(plan, names, name, kind, static_flag, pc)?;
+                        indexes
+                            .private_declaration_sites
+                            .insert((owner, pc), ordinal);
+                    }
                     let (private_entry, is_static) = match op {
                         Op::ClassField {
                             initializer,
@@ -177,6 +224,18 @@ pub(super) fn index(program: &ScriptProgram) -> Result<ClassElementIndexes, Wire
                             }
                             (*initializer, *is_static)
                         }
+                        Op::ClassPrivateField {
+                            initializer,
+                            is_static,
+                            ..
+                        } => {
+                            if *is_static {
+                                plan.static_elements.push(pc);
+                            } else {
+                                plan.instance_fields.push(pc);
+                            }
+                            (*initializer, *is_static)
+                        }
                         Op::ClassStaticBlock(entry) => {
                             plan.static_elements.push(pc);
                             (Some(*entry), true)
@@ -186,6 +245,10 @@ pub(super) fn index(program: &ScriptProgram) -> Result<ClassElementIndexes, Wire
                     plan.discovery.push(pc);
                     plan.computed_prefix_lengths
                         .push(plan.computed_fields.len());
+                    if program.profile().supports_private_class_elements() {
+                        plan.private_method_prefix_lengths
+                            .push(plan.private_method_halves.len());
+                    }
                     if let Some(entry) = private_entry {
                         indexes.private_sites[entry as usize] = Some(ClassElementSite {
                             owner,
@@ -235,4 +298,64 @@ pub(super) fn index(program: &ScriptProgram) -> Result<ClassElementIndexes, Wire
         }
     }
     Ok(indexes)
+}
+
+fn index_private_declaration<'a>(
+    plan: &mut ClassElementPlan,
+    names: &mut BTreeMap<&'a [u16], u32>,
+    name: &'a [u16],
+    kind: Option<MethodKind>,
+    is_static: bool,
+    pc: usize,
+) -> Result<u32, WireError> {
+    use std::collections::btree_map::Entry;
+
+    let ordinal = match names.entry(name) {
+        Entry::Vacant(slot) => {
+            let ordinal =
+                u32::try_from(plan.private_declarations.len()).map_err(|_| WireError::Bounds)?;
+            slot.insert(ordinal);
+            plan.private_declarations.push(PrivateDeclaration {
+                name: name.to_vec(),
+                is_static,
+                field: None,
+                method: None,
+                getter: None,
+                setter: None,
+            });
+            if kind.is_some() {
+                if is_static {
+                    plan.static_private_methods.push(ordinal);
+                } else {
+                    plan.instance_private_methods.push(ordinal);
+                }
+            }
+            ordinal
+        }
+        Entry::Occupied(slot) => {
+            let existing = &plan.private_declarations[*slot.get() as usize];
+            if existing.is_static != is_static
+                || existing.field.is_some()
+                || existing.method.is_some()
+                || !matches!(kind, Some(MethodKind::Getter | MethodKind::Setter))
+            {
+                return Err(WireError::Format);
+            }
+            *slot.get()
+        }
+    };
+    let declaration = &mut plan.private_declarations[ordinal as usize];
+    let slot = match kind {
+        None => &mut declaration.field,
+        Some(MethodKind::Ordinary) => &mut declaration.method,
+        Some(MethodKind::Getter) => &mut declaration.getter,
+        Some(MethodKind::Setter) => &mut declaration.setter,
+    };
+    if slot.replace(pc).is_some() {
+        return Err(WireError::Format);
+    }
+    if kind.is_some() {
+        plan.private_method_halves.push(pc);
+    }
+    Ok(ordinal)
 }

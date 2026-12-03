@@ -223,7 +223,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    fn update_values(&mut self, mode: UpdateMode, value: &Value) -> VmResult<(Value, Value)> {
+    pub(super) fn update_values(
+        &mut self,
+        mode: UpdateMode,
+        value: &Value,
+    ) -> VmResult<(Value, Value)> {
         let old = self.number(value)?;
         let next = match mode {
             UpdateMode::PrefixIncrement | UpdateMode::PostfixIncrement => old + 1.0,

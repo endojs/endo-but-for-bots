@@ -276,6 +276,8 @@ impl Structure<'_> {
                     | ClassKey
                     | ClassMethod { .. }
                     | ClassField { .. }
+                    | ClassPrivateMethod { .. }
+                    | ClassPrivateField { .. }
                     | ClassStaticBlock(_) => {
                         let region = inner.ok_or(WireError::ControlFlow)?;
                         if !matches!(region.kind, Kind::Class { .. }) {
@@ -327,7 +329,12 @@ impl Structure<'_> {
                                 self.sequential_entries.insert(pc);
                                 *progress += 1;
                             }
-                            ClassStaticBlock(_) => {
+                            ClassPrivateMethod { .. }
+                            | ClassPrivateField { .. }
+                            | ClassStaticBlock(_) => {
+                                if matches!(op, ClassPrivateMethod { .. }) {
+                                    self.class_method_owners.insert(pc, *begin);
+                                }
                                 self.sequential_entries.insert(pc);
                                 *progress += 1;
                             }

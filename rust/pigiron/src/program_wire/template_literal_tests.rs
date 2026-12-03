@@ -189,6 +189,7 @@ fn template_literal_join_checks_types_and_captures_only_retained_strings() {
             &[],
             protected_flow::FunctionContext {
                 public_class_elements: false,
+                private_lexical_scopes: None,
                 index: 1,
                 functions: 1,
                 is_async: false,

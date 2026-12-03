@@ -120,6 +120,9 @@ mod new_target_tests;
 mod object_literal_tests;
 #[cfg(test)]
 mod object_method_role_tests;
+mod private_class_elements;
+#[cfg(test)]
+mod private_class_elements_tests;
 mod protected_flow;
 mod protection;
 #[cfg(test)]
@@ -132,7 +135,7 @@ pub use crate::compiler::ScriptProfile;
 use crate::compiler::{
     compile_script_for_profile, strict_binding_name, strict_reference_name, BindingMode,
     ClassElementIndexes, ClassRole, CompileError, DerivedArrowSite, FormalLayout, Function,
-    MethodKind, Op, ScriptProgram,
+    MethodKind, Op, ScriptProgram, SuspensionMap,
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
@@ -142,10 +145,10 @@ use crate::store::{
     DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
     FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-    PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT,
-    SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
-    UINT8ARRAY_ITERATION_FORMAT,
+    PRIVATE_CLASS_ELEMENTS_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT,
+    PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
+    REFLECT_CALL_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 use instructions::{collect_constants, decode_code, encode_code};
@@ -184,6 +187,7 @@ const DERIVED_CLASSES_HEADER: [u8; 12] = [2, 0, 34, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REFLECT_CALL_HEADER: [u8; 12] = [2, 0, 35, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ARGUMENTS_OBJECT_HEADER: [u8; 12] = [2, 0, 36, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const PUBLIC_CLASS_ELEMENTS_HEADER: [u8; 12] = [2, 0, 37, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const PRIVATE_CLASS_ELEMENTS_HEADER: [u8; 12] = [2, 0, 38, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -286,8 +290,14 @@ fn verify_class_references(program: &ScriptProgram) -> Result<(), WireError> {
                 Op::ClassBegin { constructor, .. } | Op::DerivedClassBegin { constructor, .. } => {
                     *constructor
                 }
-                Op::ClassMethod { function, .. } => *function,
+                Op::ClassMethod { function, .. } | Op::ClassPrivateMethod { function, .. } => {
+                    *function
+                }
                 Op::ClassField {
+                    initializer: Some(entry),
+                    ..
+                }
+                | Op::ClassPrivateField {
                     initializer: Some(entry),
                     ..
                 }
@@ -313,8 +323,12 @@ fn verify_class_references(program: &ScriptProgram) -> Result<(), WireError> {
                             )
                         )
                 }
-                Op::ClassMethod { .. } => role == Some(ClassRole::Member),
-                Op::ClassField { .. } => role == Some(ClassRole::FieldInitializer),
+                Op::ClassMethod { .. } | Op::ClassPrivateMethod { .. } => {
+                    role == Some(ClassRole::Member)
+                }
+                Op::ClassField { .. } | Op::ClassPrivateField { .. } => {
+                    role == Some(ClassRole::FieldInitializer)
+                }
                 Op::ClassStaticBlock(_) => role == Some(ClassRole::StaticBlock),
                 _ => unreachable!(),
             };
@@ -461,6 +475,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         REFLECT_CALL_FORMAT => ScriptProfile::ReflectCall,
         ARGUMENTS_OBJECT_FORMAT => ScriptProfile::ArgumentsObject,
         PUBLIC_CLASS_ELEMENTS_FORMAT => ScriptProfile::PublicClassElements,
+        PRIVATE_CLASS_ELEMENTS_FORMAT => ScriptProfile::PrivateClassElements,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -496,6 +511,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::PublicClassElements) => {
             group.enable_public_class_elements_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::PrivateClassElements) => {
+            group.enable_private_class_elements_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -562,6 +580,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::ReflectCall => &REFLECT_CALL_HEADER,
         ScriptProfile::ArgumentsObject => &ARGUMENTS_OBJECT_HEADER,
         ScriptProfile::PublicClassElements => &PUBLIC_CLASS_ELEMENTS_HEADER,
+        ScriptProfile::PrivateClassElements => &PRIVATE_CLASS_ELEMENTS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -916,11 +935,25 @@ fn verify_new_target(program: &ScriptProgram) -> Result<(), WireError> {
 struct ArtifactIndexes {
     derived_arrow_sites: Vec<Option<DerivedArrowSite>>,
     class_elements: ClassElementIndexes,
+    runtime: Option<RuntimeProofs>,
+}
+
+struct RuntimeProofs {
+    protected: Vec<crate::compiler::Protection>,
+    suspensions: BTreeMap<usize, SuspensionMap>,
 }
 
 fn encode(
     program: &ScriptProgram,
     source: &[u8; 32],
+) -> Result<(Vec<u8>, ArtifactIndexes), WireError> {
+    encode_with_proofs(program, source, None)
+}
+
+fn encode_with_proofs(
+    program: &ScriptProgram,
+    source: &[u8; 32],
+    wire_depths: Option<&[u16]>,
 ) -> Result<(Vec<u8>, ArtifactIndexes), WireError> {
     let bodies = std::iter::once((
         &[][..],
@@ -1042,6 +1075,8 @@ fn encode(
     }
     verify_new_target(program)?;
     let derived_arrow_sites = verify_derived_arrows(program)?;
+    let mut class_elements = class_elements::index(program)?;
+    let lexical_scopes = private_class_elements::index(program, &mut class_elements)?;
     let mut constants = Vec::new();
     count(&mut constants, keys.len());
     let mut indexes = BTreeMap::new();
@@ -1053,6 +1088,10 @@ fn encode(
     count(&mut functions, entries);
     let mut code = Vec::new();
     let mut budget = protected_flow::MAX_STATES;
+    let mut runtime = wire_depths.map(|_| RuntimeProofs {
+        protected: Vec::new(),
+        suspensions: BTreeMap::new(),
+    });
     for (
         index,
         (
@@ -1079,13 +1118,15 @@ fn encode(
             return Err(WireError::Incompatible);
         }
         let (body, offsets) = encode_code(ops, &indexes, program.profile())?;
-        let depth = if program.profile().has_protected() {
-            protected_flow::verify(
+        let offsets_for_proof = wire_depths.map(|_| offsets.as_slice());
+        let (depth, sites) = if program.profile().has_protected() {
+            let verified = protected_flow::verify(
                 ops,
                 program.regions(index),
                 program.destinations(index),
                 protected_flow::FunctionContext {
                     public_class_elements: program.profile().supports_public_class_elements(),
+                    private_lexical_scopes: lexical_scopes.get(index),
                     index,
                     functions: entries - 1,
                     is_async,
@@ -1106,13 +1147,34 @@ fn encode(
                     formals,
                     parameters: params,
                 },
-                None,
+                offsets_for_proof,
                 &mut budget,
-            )?
-            .max_operands
+            )?;
+            if let Some(runtime) = &mut runtime {
+                runtime.protected.push(crate::compiler::Protection {
+                    regions: program.regions(index).to_vec(),
+                    destinations: program.destinations(index).to_vec(),
+                    destination_depths: verified.destination_depths,
+                    loops: verified.loops,
+                    spread_offsets: verified.spread_offsets,
+                    object_literal_offsets: verified.object_literal_offsets,
+                    class_offsets: verified.class_offsets,
+                    class_method_owners: verified.class_method_owners,
+                    canonical_super_keys: verified.canonical_super_keys,
+                });
+            }
+            (verified.max_operands, verified.suspensions)
         } else {
-            flow::verify(ops, index, entries - 1, is_async, None)?.0
+            flow::verify(ops, index, entries - 1, is_async, offsets_for_proof)?
         };
+        if wire_depths.is_some_and(|depths| depths[index] != depth) {
+            return Err(WireError::ControlFlow);
+        }
+        if let Some(runtime) = &mut runtime {
+            if !sites.sites.is_empty() {
+                runtime.suspensions.insert(index, sites);
+            }
+        }
         count(&mut functions, code.len());
         count(&mut functions, body.len());
         let arity = formals.map_or(params.len(), |layout| layout.arity);
@@ -1183,12 +1245,12 @@ fn encode(
         section(&mut body, field);
     }
     let envelope = encode_envelope(profile_header(program.profile()), source, &body)?;
-    let class_elements = class_elements::index(program)?;
     Ok((
         envelope,
         ArtifactIndexes {
             derived_arrow_sites,
             class_elements,
+            runtime,
         },
     ))
 }
@@ -1410,11 +1472,10 @@ fn decode_artifact(
     }
     let mut script = Vec::new();
     let mut functions = Vec::new();
-    let mut suspensions = BTreeMap::new();
     let mut template_offsets = Vec::new();
+    let mut depths = Vec::with_capacity(entries);
     let mut total = 0;
     let mut protected = Vec::new();
-    let mut budget = protected_flow::MAX_STATES;
     for (
         index,
         (
@@ -1448,60 +1509,15 @@ fn decode_artifact(
         if total > MAX_OPS {
             return Err(WireError::Bounds);
         }
-        let (actual_depth, sites) = if profile.has_protected() {
-            let mut tables = wire_tables.decode(
+        depths.push(depth);
+        if profile.has_protected() {
+            protected.push(wire_tables.decode(
                 &offsets,
                 &table,
                 &mut remaining,
                 is_async,
                 profile.has_patterns(),
-            )?;
-            let verified = protected_flow::verify(
-                &ops,
-                &tables.regions,
-                &tables.destinations,
-                protected_flow::FunctionContext {
-                    public_class_elements: profile.supports_public_class_elements(),
-                    index,
-                    functions: entries - 1,
-                    is_async,
-                    is_generator,
-                    has_templates: profile.supports_template_literals(),
-                    has_patterns: profile.has_patterns(),
-                    has_spread: profile.has_spread(),
-                    has_object_rest_spread: profile.has_object_rest_spread(),
-                    has_object_methods: profile.has_object_methods(),
-                    has_base_classes: profile.supports_base_classes(),
-                    has_derived_classes: profile.supports_derived_classes(),
-                    derived_receiver: captures_derived_receiver
-                        || class_role == Some(ClassRole::ExplicitDerivedConstructor),
-                    has_home: method.is_some()
-                        || inherits_home
-                        || is_explicit_constructor(class_role)
-                        || class_elements::is_private(class_role),
-                    formals,
-                    parameters: &parameters,
-                },
-                Some(&offsets),
-                &mut budget,
-            )?;
-            tables.destination_depths = verified.destination_depths;
-            tables.loops = verified.loops;
-            tables.spread_offsets = verified.spread_offsets;
-            tables.object_literal_offsets = verified.object_literal_offsets;
-            tables.class_offsets = verified.class_offsets;
-            tables.class_method_owners = verified.class_method_owners;
-            tables.canonical_super_keys = verified.canonical_super_keys;
-            protected.push(tables);
-            (verified.max_operands, verified.suspensions)
-        } else {
-            flow::verify(&ops, index, entries - 1, is_async, Some(&offsets))?
-        };
-        if actual_depth != depth {
-            return Err(WireError::ControlFlow);
-        }
-        if !sites.sites.is_empty() {
-            suspensions.insert(index, sites);
+            )?);
         }
         if profile.supports_template_literals() {
             template_offsets.push(
@@ -1513,6 +1529,8 @@ fn decode_artifact(
                             | Op::DerivedClassBegin { .. }
                             | Op::ClassMethod { .. }
                             | Op::ClassField { .. }
+                            | Op::ClassPrivateMethod { .. }
+                            | Op::ClassPrivateField { .. }
                             | Op::ClassStaticBlock(_)
                     )
                 }) {
@@ -1542,12 +1560,16 @@ fn decode_artifact(
             });
         }
     }
-    let program = ScriptProgram::from_parts(script, functions, profile, suspensions, protected);
-    let (canonical, indexes) = encode(&program, source)?;
+    let program = ScriptProgram::from_parts(script, functions, profile, BTreeMap::new(), protected);
+    let (canonical, indexes) = encode_with_proofs(&program, source, Some(&depths))?;
     if canonical != bytes {
         return Err(WireError::Noncanonical);
     }
+    let runtime = indexes
+        .runtime
+        .expect("wire verification produces runtime proofs");
     Ok(program
+        .with_wire_proofs(runtime.suspensions, runtime.protected)
         .with_class_element_indexes(indexes.class_elements)
         .with_derived_arrow_sites(indexes.derived_arrow_sites)
         .with_template_offsets(template_offsets)

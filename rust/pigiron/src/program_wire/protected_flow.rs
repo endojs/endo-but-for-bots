@@ -30,6 +30,7 @@ type UnwindPath = (PhasePath, Option<usize>);
 #[derive(Clone, Copy)]
 pub(super) struct FunctionContext<'a> {
     pub(super) public_class_elements: bool,
+    pub(super) private_lexical_scopes: Option<&'a super::private_class_elements::LocalScopes>,
     pub(super) index: usize,
     pub(super) functions: usize,
     pub(super) is_async: bool,
@@ -670,6 +671,11 @@ fn can_throw(op: &Op) -> bool {
         | SuperReceiverBegin { .. }
         | ClassKey
         | ClassMethod { .. }
+        | ClassPrivateMethod { .. }
+        | PrivateGet(_)
+        | PrivateSet { .. }
+        | PrivateIn(_)
+        | PrivateUpdate { .. }
         | SuperGet(_)
         | SuperFinish(0 | 2 | 3 | 4) => true,
         Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
@@ -1110,6 +1116,8 @@ impl Flow<'_> {
             ClassKey
                 | ClassMethod { .. }
                 | ClassField { .. }
+                | ClassPrivateMethod { .. }
+                | ClassPrivateField { .. }
                 | ClassStaticBlock(_)
                 | ClassEnd
                 | DerivedClassHeritage
@@ -1189,7 +1197,12 @@ impl Flow<'_> {
                     },
                 );
             }
-            ClassMethod { .. } | ClassField { .. } | ClassStaticBlock(_) | DerivedClassHeritage => {
+            ClassMethod { .. }
+            | ClassField { .. }
+            | ClassPrivateMethod { .. }
+            | ClassPrivateField { .. }
+            | ClassStaticBlock(_)
+            | DerivedClassHeritage => {
                 let (parent, mut slot) = self
                     .private
                     .pop(layout.private)
@@ -1425,6 +1438,12 @@ pub(super) fn verify(
     while let Some((pc, mut layout, tail)) = flow.queue.pop() {
         if flow.states[pc].as_ref().unwrap().layout.strings != layout.strings {
             continue;
+        }
+        if context
+            .private_lexical_scopes
+            .is_some_and(|scopes| scopes.flow_anchor(pc) != layout.scope)
+        {
+            return Err(WireError::ControlFlow);
         }
         let op = &ops[pc];
         let pattern = flow.structure.patterns[pc];
@@ -2104,6 +2123,8 @@ pub(super) fn verify(
                         | DerivedClassBegin { .. }
                         | ClassMethod { .. }
                         | ClassField { .. }
+                        | ClassPrivateMethod { .. }
+                        | ClassPrivateField { .. }
                         | ClassStaticBlock(_)
                 )
                 .then_some((pc, offsets[pc]))

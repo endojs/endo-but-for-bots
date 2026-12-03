@@ -58,6 +58,7 @@ pub enum ScriptProfile {
     ReflectCall = 35,
     ArgumentsObject = 36,
     PublicClassElements = 37,
+    PrivateClassElements = 38,
 }
 
 impl ScriptProfile {
@@ -100,6 +101,7 @@ impl ScriptProfile {
             35 => Self::ReflectCall,
             36 => Self::ArgumentsObject,
             37 => Self::PublicClassElements,
+            38 => Self::PrivateClassElements,
             _ => return None,
         })
     }
@@ -246,6 +248,10 @@ impl ScriptProfile {
         self.includes(Self::PublicClassElements)
     }
 
+    pub const fn supports_private_class_elements(self) -> bool {
+        self.includes(Self::PrivateClassElements)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_reflect_call() {
             crate::realm_manifest::RealmManifest::V16
@@ -321,6 +327,7 @@ impl ScriptProfile {
             Self::ReflectCall => "pigiron-script-work-35",
             Self::ArgumentsObject => "pigiron-script-work-36",
             Self::PublicClassElements => "pigiron-script-work-37",
+            Self::PrivateClassElements => "pigiron-script-work-38",
         }
     }
 }
@@ -623,6 +630,26 @@ pub enum Op {
         is_static: bool,
         key: Option<Vec<u16>>,
     },
+    ClassPrivateMethod {
+        function: u32,
+        is_static: bool,
+        name: Vec<u16>,
+    },
+    ClassPrivateField {
+        initializer: Option<u32>,
+        is_static: bool,
+        name: Vec<u16>,
+    },
+    PrivateGet(Vec<u16>),
+    PrivateSet {
+        name: Vec<u16>,
+        mode: u8,
+    },
+    PrivateIn(Vec<u16>),
+    PrivateUpdate {
+        name: Vec<u16>,
+        mode: u8,
+    },
     ClassStaticBlock(u32),
     ClassFieldMakeNamed(u32),
     ClassEnd,
@@ -812,6 +839,11 @@ pub struct ClassElementPlan {
     pub computed_fields: Vec<usize>,
     pub computed_static_fields: Vec<usize>,
     pub(crate) computed_prefix_lengths: Vec<usize>,
+    pub private_declarations: Vec<PrivateDeclaration>,
+    pub private_method_halves: Vec<usize>,
+    pub instance_private_methods: Vec<u32>,
+    pub static_private_methods: Vec<u32>,
+    pub(crate) private_method_prefix_lengths: Vec<usize>,
 }
 
 impl ClassElementPlan {
@@ -819,6 +851,54 @@ impl ClassElementPlan {
         self.computed_fields
             .get(..*self.computed_prefix_lengths.get(ordinal)?)
     }
+
+    pub fn private_method_prefix(&self, ordinal: usize) -> Option<&[usize]> {
+        self.private_method_halves
+            .get(..*self.private_method_prefix_lengths.get(ordinal)?)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateDeclaration {
+    pub name: Vec<u16>,
+    pub is_static: bool,
+    pub field: Option<usize>,
+    pub method: Option<usize>,
+    pub getter: Option<usize>,
+    pub setter: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PrivateOwner {
+    pub entry: u32,
+    pub opener: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrivateUse {
+    pub owner: PrivateOwner,
+    pub capture: usize,
+    pub frame_slot: usize,
+    pub ordinal: u32,
+    pub(crate) local_scope: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrivateCapture {
+    pub owner: PrivateOwner,
+    pub position: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PrivateCaptureLink {
+    pub(crate) capture: PrivateCapture,
+    pub(crate) parent: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PrivateFrameScopeLink {
+    pub(crate) slot: usize,
+    pub(crate) parent: Option<usize>,
 }
 
 /// Exact class declaration site of a private entry.
@@ -837,6 +917,12 @@ pub(crate) struct ClassElementIndexes {
     pub(crate) private_sites: Vec<Option<ClassElementSite>>,
     pub(crate) arrow_homes: Vec<Option<ClassElementSite>>,
     pub(crate) synthetic_new_targets: Vec<bool>,
+    pub(crate) private_declaration_sites: BTreeMap<(u32, usize), u32>,
+    pub(crate) private_uses: BTreeMap<(u32, usize), PrivateUse>,
+    pub(crate) private_capture_links: Vec<PrivateCaptureLink>,
+    pub(crate) private_capture_heads: Vec<Option<usize>>,
+    pub(crate) private_capture_counts: Vec<usize>,
+    pub(crate) private_frame_scope_links: Vec<PrivateFrameScopeLink>,
 }
 
 impl ScriptProgram {
@@ -859,6 +945,16 @@ impl ScriptProgram {
             derived_arrow_sites: Vec::new(),
             class_element_indexes: ClassElementIndexes::default(),
         }
+    }
+
+    pub(crate) fn with_wire_proofs(
+        mut self,
+        suspensions: BTreeMap<usize, SuspensionMap>,
+        protected: Vec<Protection>,
+    ) -> Self {
+        self.suspensions = suspensions;
+        self.protected = protected;
+        self
     }
 
     pub(crate) fn with_template_offsets(mut self, offsets: Vec<Vec<u32>>) -> Self {
@@ -893,6 +989,63 @@ impl ScriptProgram {
             .owners
             .get(&(owner, site))
             .copied()
+    }
+
+    pub fn class_private_declaration(&self, owner: u32, site: usize) -> Option<u32> {
+        self.class_element_indexes
+            .private_declaration_sites
+            .get(&(owner, site))
+            .copied()
+    }
+
+    pub fn private_use(&self, entry: u32, pc: usize) -> Option<PrivateUse> {
+        self.class_element_indexes
+            .private_uses
+            .get(&(entry, pc))
+            .copied()
+    }
+
+    /// Iterate over the captured private owners, starting at the innermost.
+    pub fn private_captures(&self, entry: u32) -> impl Iterator<Item = PrivateCapture> + '_ {
+        let indexes = &self.class_element_indexes;
+        let mut head = indexes
+            .private_capture_heads
+            .get(entry as usize)
+            .copied()
+            .flatten();
+        std::iter::from_fn(move || {
+            let link = indexes.private_capture_links[head?];
+            head = link.parent;
+            Some(link.capture)
+        })
+    }
+
+    pub fn private_capture_count(&self, entry: u32) -> Option<usize> {
+        self.class_element_indexes
+            .private_capture_counts
+            .get(entry as usize)
+            .copied()
+    }
+
+    /// Visit the materialized prefix through the selected class scope, in
+    /// descending frame-slot order.
+    pub fn private_frame_scope_slots(
+        &self,
+        entry: u32,
+        use_site: PrivateUse,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let mut head = use_site.local_scope;
+        let inherited = if head.is_some() {
+            self.private_capture_count(entry).unwrap_or(0)
+        } else {
+            use_site.capture + 1
+        };
+        std::iter::from_fn(move || {
+            let link = self.class_element_indexes.private_frame_scope_links[head?];
+            head = link.parent;
+            Some(link.slot)
+        })
+        .chain((0..inherited).rev())
     }
 
     pub fn class_private_site(&self, entry: u32) -> Option<ClassElementSite> {
@@ -1120,7 +1273,9 @@ pub fn compile_script_for_profile(
     if source.len() > MAX_SOURCE_BYTES {
         return Err(CompileError::SourceLimit);
     }
-    let tokens = Lexer::new(source).tokenize(profile.supports_template_literals())?;
+    let tokens = Lexer::new(source)
+        .with_private_identifiers(profile.supports_private_class_elements())
+        .tokenize(profile.supports_template_literals())?;
     let (ops, functions, protected) = Parser::new(tokens, profile).script()?;
     Ok(ScriptProgram::from_parts(
         ops,

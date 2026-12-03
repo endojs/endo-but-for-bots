@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::{
     strict_binding_name, ClassName, ClassRole, ClassSyntax,
     CompileError::{ArrowSyntax, BindingSyntax, GeneratorSyntax, ObjectMethodSyntax},
@@ -13,14 +15,47 @@ pub(super) struct ClassDefinition {
     heritage: Option<Box<Expr>>,
 }
 
+enum ClassKey {
+    Public(LiteralName),
+    Private(String),
+}
+
+#[derive(Default)]
+pub(super) struct PrivateNames {
+    declarations: BTreeMap<String, (bool, u8)>,
+    uses: BTreeSet<String>,
+}
+
+impl PrivateNames {
+    fn declare(&mut self, name: &str, is_static: bool, kind: MethodKind) -> Parsed<()> {
+        if name == "#constructor" {
+            return Err(ClassSyntax);
+        }
+        let mask = match kind {
+            MethodKind::Getter => 1,
+            MethodKind::Setter => 2,
+            MethodKind::Ordinary => 3,
+        };
+        let (previous_static, previous) = self
+            .declarations
+            .entry(name.to_owned())
+            .or_insert((is_static, 0));
+        if *previous_static != is_static || *previous & mask != 0 {
+            return Err(ClassSyntax);
+        }
+        *previous |= mask;
+        Ok(())
+    }
+}
+
 enum ClassElement {
     Method {
-        key: LiteralName,
+        key: ClassKey,
         is_static: bool,
         function: u32,
     },
     Field {
-        key: LiteralName,
+        key: ClassKey,
         is_static: bool,
         initializer: Option<u32>,
     },
@@ -38,7 +73,11 @@ impl ClassDefinition {
 fn is_property_name(token: &Token) -> bool {
     matches!(
         token,
-        Token::Name(..) | Token::String(_) | Token::Number(_) | Token::Punct("[")
+        Token::Name(..)
+            | Token::PrivateName(_)
+            | Token::String(_)
+            | Token::Number(_)
+            | Token::Punct("[")
     )
 }
 
@@ -104,6 +143,7 @@ impl Parser {
             Op::Undefined,
             Op::ReturnFunction,
         ];
+        self.private_names.push(PrivateNames::default());
         let mut explicit_constructor = false;
         let mut members = Vec::new();
         let mut depth = heritage.as_ref().map_or(0, |expression| expression.depth);
@@ -135,14 +175,19 @@ impl Parser {
                         return Err(Unsupported);
                     }
                     match &key {
-                        LiteralName::Static(name) => {
+                        ClassKey::Public(LiteralName::Static(name)) => {
                             if name.iter().copied().eq("constructor".encode_utf16())
                                 || is_static && name.iter().copied().eq("prototype".encode_utf16())
                             {
                                 return Err(ClassSyntax);
                             }
                         }
-                        LiteralName::Computed(key) => depth = depth.max(key.depth),
+                        ClassKey::Public(LiteralName::Computed(key)) => {
+                            depth = depth.max(key.depth)
+                        }
+                        ClassKey::Private(name) => {
+                            self.declare_private_name(name, is_static, MethodKind::Ordinary)?;
+                        }
                     }
                     let initializer = if self.eat("=") {
                         Some(
@@ -165,14 +210,18 @@ impl Parser {
                 return Err(ClassSyntax);
             }
             let is_constructor = match &key {
-                LiteralName::Static(name) => {
+                ClassKey::Public(LiteralName::Static(name)) => {
                     if is_static && name.iter().copied().eq("prototype".encode_utf16()) {
                         return Err(ClassSyntax);
                     }
                     !is_static && name.iter().copied().eq("constructor".encode_utf16())
                 }
-                LiteralName::Computed(key) => {
+                ClassKey::Public(LiteralName::Computed(key)) => {
                     depth = depth.max(key.depth);
+                    false
+                }
+                ClassKey::Private(name) => {
+                    self.declare_private_name(name, is_static, method)?;
                     false
                 }
             };
@@ -185,9 +234,15 @@ impl Parser {
                 }
                 explicit_constructor = true;
             }
-            if async_generator {
-                return Err(Unsupported);
-            }
+            let flavor = if async_generator {
+                if !matches!(key, ClassKey::Private(_)) {
+                    return Err(Unsupported);
+                }
+                self.unsupported_pattern = true;
+                FunctionFlavor::AsyncGenerator
+            } else {
+                flavor
+            };
             let function = self
                 .nested(|parser| {
                     parser.method_definition(method, flavor, is_constructor.then_some(constructor))
@@ -202,6 +257,16 @@ impl Parser {
                 });
             }
         }
+        let private_names = self.private_names.pop().expect("class body scope");
+        let unresolved = private_names
+            .uses
+            .into_iter()
+            .filter(|name| !private_names.declarations.contains_key(name));
+        if let Some(enclosing) = self.private_names.last_mut() {
+            enclosing.uses.extend(unresolved);
+        } else if unresolved.into_iter().next().is_some() {
+            return Err(ClassSyntax);
+        }
         Expr::new(
             Form::Class(ClassDefinition {
                 binding,
@@ -212,6 +277,25 @@ impl Parser {
             }),
             depth,
         )
+    }
+
+    fn declare_private_name(
+        &mut self,
+        name: &str,
+        is_static: bool,
+        kind: MethodKind,
+    ) -> Parsed<()> {
+        self.private_names
+            .last_mut()
+            .expect("class body scope")
+            .declare(name, is_static, kind)
+    }
+
+    pub(super) fn private_name_use(&mut self, name: String) -> Parsed<Vec<u16>> {
+        let scope = self.private_names.last_mut().ok_or(ClassSyntax)?;
+        let units = name.encode_utf16().collect();
+        scope.uses.insert(name);
+        Ok(units)
     }
 
     fn class_static(&mut self) -> Parsed<bool> {
@@ -365,8 +449,9 @@ impl Parser {
         Ok(entry)
     }
 
-    fn class_name(&mut self) -> Parsed<LiteralName> {
-        Ok(match self.next() {
+    fn class_name(&mut self) -> Parsed<ClassKey> {
+        Ok(ClassKey::Public(match self.next() {
+            Token::PrivateName(name) => return Ok(ClassKey::Private(name)),
             Token::Name(name, _) => LiteralName::Static(name.encode_utf16().collect()),
             Token::String(name) => LiteralName::Static(name),
             Token::Number(number) => LiteralName::Static(
@@ -380,7 +465,7 @@ impl Parser {
                 LiteralName::Computed(expression)
             }
             _ => return Err(ClassSyntax),
-        })
+        }))
     }
 
     pub(super) fn lower_class(&mut self, class: ClassDefinition) {
@@ -415,19 +500,33 @@ impl Parser {
                     key,
                     is_static,
                     function,
-                } => Op::ClassMethod {
-                    function,
-                    is_static,
-                    key: self.lower_class_key(key),
+                } => match key {
+                    ClassKey::Public(key) => Op::ClassMethod {
+                        function,
+                        is_static,
+                        key: self.lower_class_key(key),
+                    },
+                    ClassKey::Private(name) => Op::ClassPrivateMethod {
+                        function,
+                        is_static,
+                        name: name.encode_utf16().collect(),
+                    },
                 },
                 ClassElement::Field {
                     key,
                     is_static,
                     initializer,
-                } => Op::ClassField {
-                    initializer,
-                    is_static,
-                    key: self.lower_class_key(key),
+                } => match key {
+                    ClassKey::Public(key) => Op::ClassField {
+                        initializer,
+                        is_static,
+                        key: self.lower_class_key(key),
+                    },
+                    ClassKey::Private(name) => Op::ClassPrivateField {
+                        initializer,
+                        is_static,
+                        name: name.encode_utf16().collect(),
+                    },
                 },
                 ClassElement::StaticBlock(body) => Op::ClassStaticBlock(body),
             };

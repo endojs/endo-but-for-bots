@@ -499,6 +499,16 @@ impl<G: StoreGroup> Heap<'_, G> {
         identity: ObjectId,
         tag: u32,
     ) -> Result<CompartmentId, StoreError> {
+        self.promise_endowment_home_with(identity, tag, || Ok(()))
+    }
+
+    pub(crate) fn promise_endowment_home_with<E: From<StoreError>>(
+        &mut self,
+        identity: ObjectId,
+        tag: u32,
+        mut before_read: impl FnMut() -> Result<(), E>,
+    ) -> Result<CompartmentId, E> {
+        before_read()?;
         let object = self.object(identity)?;
         let valid = if self.script_profile().has_promise_methods() {
             matches!(object, Object::Function)
@@ -506,19 +516,22 @@ impl<G: StoreGroup> Heap<'_, G> {
             object.kind() == ObjectKind::Function
         };
         if !valid {
-            return Err(corrupt("endowment identity is not a function"));
+            return Err(corrupt("endowment identity is not a function").into());
         }
+        before_read()?;
         let home = self
             .group
             .read_bounded(&endowment_home_key(identity, tag), 8)?
             .ok_or_else(|| corrupt("missing endowment authority"))?;
         let home = CompartmentId(u64_record(&home).map_err(|_| corrupt("invalid endowment home"))?);
+        before_read()?;
         let global = self
             .group
             .read_bounded(&compartment_key(home.0), 8)?
             .ok_or_else(|| corrupt("missing Promise job compartment"))?;
+        before_read()?;
         if self.kind(ObjectId::read(&global)?)? != ObjectKind::Ordinary {
-            return Err(corrupt("invalid Promise job compartment global"));
+            return Err(corrupt("invalid Promise job compartment global").into());
         }
         Ok(home)
     }
@@ -712,7 +725,7 @@ fn script_point(prefix: &[u8], identity: [u8; 8]) -> PointKey {
     execution([prefix, &identity].concat())
 }
 
-fn resolver_key(function: ObjectId) -> PointKey {
+pub(super) fn resolver_key(function: ObjectId) -> PointKey {
     script_point(b"script-resolver/", function.to_bytes())
 }
 

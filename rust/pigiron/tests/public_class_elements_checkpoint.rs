@@ -14,11 +14,12 @@ use pigiron::{
     },
 };
 
+#[path = "support/checkpoint_points.rs"]
+mod checkpoint_points;
 #[path = "support/cold.rs"]
 #[allow(dead_code)]
 mod cold;
-#[path = "../src/artifact/sha256.rs"]
-mod sha256;
+use checkpoint_points::{digest, point_digest, points, Point};
 
 const ALLOWANCE: u64 = 1_000_000;
 const PROFILE: ScriptProfile = ScriptProfile::PublicClassElements;
@@ -106,43 +107,6 @@ fn assert_batch(store: &SqliteStore, revision: &str, expected: &[&[u8]]) {
         assert_eq!(record.tag, 37);
         assert_eq!(&record.payload, payload);
     }
-}
-
-fn digest(bytes: &[u8]) -> String {
-    sha256::sha256(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-type Point = (u8, Vec<u8>, Vec<u8>);
-
-fn points(path: &Path) -> Vec<Point> {
-    let db = rusqlite::Connection::open(path).unwrap();
-    let mut query = db
-        .prepare(
-            "SELECT space, key, value FROM pigiron_record
-             UNION ALL SELECT 1, key, value FROM pigiron_collection
-             UNION ALL SELECT 5, key, value FROM pigiron_set_mask_pack ORDER BY 1, 2",
-        )
-        .unwrap();
-    query
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap()
-}
-
-fn point_digest(points: &[Point]) -> String {
-    let mut bytes = Vec::new();
-    for (space, key, value) in points {
-        bytes.push(*space);
-        for field in [key, value] {
-            bytes.extend((field.len() as u64).to_be_bytes());
-            bytes.extend(field);
-        }
-    }
-    digest(&bytes)
 }
 
 fn selected_points<'a>(points: &'a [Point], prefix: &[u8]) -> Vec<&'a Point> {

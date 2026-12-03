@@ -140,6 +140,7 @@ const expectedOutputs = {
   'reflect-call': [[64], [8, 65], [66]],
   'arguments-object': [[68], [8, 69], [70]],
   'public-class-elements': [[72], [8, 73], [74]],
+  'private-class-elements': [[76], [8, 77], [78]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -236,6 +237,7 @@ const profiles = [
   'reflect-call',
   'arguments-object',
   'public-class-elements',
+  'private-class-elements',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
@@ -255,6 +257,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-reflect-call', 'reflect-call'],
   ['consumer-invoke-arguments-object', 'arguments-object'],
   ['consumer-invoke-public-class-elements', 'public-class-elements'],
+  ['consumer-invoke-private-class-elements', 'private-class-elements'],
 ]);
 const sqliteScriptProfiles = new Set([
   'set-composition',
@@ -270,6 +273,7 @@ const sqliteScriptProfiles = new Set([
   'reflect-call',
   'arguments-object',
   'public-class-elements',
+  'private-class-elements',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -336,6 +340,7 @@ const fixtures = new Map(
         'reflect-call',
         'arguments-object',
         'public-class-elements',
+        'private-class-elements',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -498,6 +503,7 @@ try {
             'reflect-call',
             'arguments-object',
             'public-class-elements',
+            'private-class-elements',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {

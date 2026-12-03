@@ -558,7 +558,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "protected trim crosses a live object literal floor",
             ));
         }
-        if self.frame.classes.last().is_some_and(|class| {
+        if self.frame.classes.last().is_some_and(|slot| {
+            let class = slot.get();
             operands < class.layout.operand_floor
                 || scopes < self.frame.protected.scope_prefix + class.layout.scope_depth
         }) {

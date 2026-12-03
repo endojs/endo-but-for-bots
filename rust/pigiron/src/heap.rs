@@ -23,6 +23,7 @@ mod map_iterator;
 pub(crate) mod method_home;
 #[cfg(feature = "browser-cli")]
 pub(crate) mod method_transfer;
+pub(crate) mod private_classes;
 pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
 pub(crate) mod promise_combinators;

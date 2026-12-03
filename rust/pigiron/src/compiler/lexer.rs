@@ -2,12 +2,15 @@ use crate::syntax::{
     identifier_part, identifier_start, identifier_unit, line_terminator, whitespace,
 };
 
-use super::CompileError::{self, SourceLimit, Syntax, Unsupported};
+use super::CompileError::{self, ClassSyntax, SourceLimit, Syntax, Unsupported};
 
 #[derive(Debug)]
 pub(super) enum Token {
     End,
     Name(String, bool),
+    PrivateName(String),
+    // Terminal lexical error, deferred so an earlier unsupported token can win.
+    InvalidPrivateName,
     Number(f64),
     String(Vec<u16>),
     Punct(&'static str),
@@ -42,11 +45,20 @@ pub(super) struct Lexeme {
 
 pub(super) struct Lexer<'a> {
     rest: &'a str,
+    private_identifiers: bool,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(rest: &'a str) -> Self {
-        Self { rest }
+        Self {
+            rest,
+            private_identifiers: false,
+        }
+    }
+
+    pub(super) fn with_private_identifiers(mut self, enabled: bool) -> Self {
+        self.private_identifiers = enabled;
+        self
     }
 
     pub fn tokenize(mut self, templates: bool) -> Result<Vec<Lexeme>, CompileError> {
@@ -81,8 +93,9 @@ impl<'a> Lexer<'a> {
                     (line_break, Token::TemplateResume(None))
                 }
                 (Ok(line_break), _) => {
-                    let token = match self.token(templates) {
+                    let token = match self.token(templates, start.len() == source_len) {
                         Ok(token) => token,
+                        Err(ClassSyntax) => Token::InvalidPrivateName,
                         Err(Syntax) if !interpolations.is_empty() => Token::TemplateResume(None),
                         Err(error) => return Err(error),
                     };
@@ -110,9 +123,11 @@ impl<'a> Lexer<'a> {
                 _ => DirectiveToken::Other,
             };
             let done = matches!(token, Token::End);
-            let template_error = matches!(
+            let terminal_error = matches!(
                 token,
-                Token::TemplateStart(None) | Token::TemplateResume(None)
+                Token::TemplateStart(None)
+                    | Token::TemplateResume(None)
+                    | Token::InvalidPrivateName
             );
             tokens.push(Lexeme {
                 token,
@@ -129,7 +144,7 @@ impl<'a> Lexer<'a> {
             }
             // The parser can encounter an earlier unsupported expression, e.g.
             // a RegExp containing a backtick, before these lexical errors.
-            if template_error {
+            if terminal_error {
                 tokens.push(Lexeme {
                     token: Token::End,
                     line_break: false,
@@ -182,7 +197,11 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn token(&mut self, template_profile: bool) -> Result<Token, CompileError> {
+    fn token(
+        &mut self,
+        template_profile: bool,
+        at_script_start: bool,
+    ) -> Result<Token, CompileError> {
         let Some(ch) = self.peek() else {
             return Ok(Token::End);
         };
@@ -219,7 +238,17 @@ impl<'a> Lexer<'a> {
             }
         }
         if ch == '#' {
-            return Err(Unsupported);
+            if !self.private_identifiers || at_script_start && self.rest.starts_with("#!") {
+                return Err(Unsupported);
+            }
+            self.take();
+            let Token::Name(name, _) = self.name().map_err(|_| ClassSyntax)? else {
+                unreachable!("identifier lexer produces an identifier");
+            };
+            if name.is_empty() {
+                return Err(ClassSyntax);
+            }
+            return Ok(Token::PrivateName(format!("#{name}")));
         }
         Err(Syntax)
     }
@@ -236,7 +265,11 @@ impl<'a> Lexer<'a> {
             if ch == '\\' {
                 let (unit, len) = identifier_unit(self.rest).ok_or(Syntax)?;
                 if !part(unit) {
-                    return Err(Syntax);
+                    return Err(if self.private_identifiers && unit == '#' {
+                        ClassSyntax
+                    } else {
+                        Syntax
+                    });
                 }
                 self.rest = &self.rest[len..];
                 name.push(unit);

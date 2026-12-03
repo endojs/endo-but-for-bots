@@ -1,5 +1,7 @@
 //! Private class construction and immutable Code-to-heap associations.
 
+use std::{cell::Cell as SlotCell, rc::Rc};
+
 use crate::{
     compiler::{
         ActiveClass, ClassElementPlan, ClassName, ClassRole, Function, MethodKind, Op,
@@ -40,7 +42,10 @@ pub(super) struct LiveClass {
     pub(super) layout: ActiveClass,
     pub(super) scope: ObjectId,
     pub(super) formed: Option<(ObjectId, ClassConstructor)>,
+    pub(super) has_private_scope: bool,
 }
+
+pub(super) type ClassSlot = Rc<SlotCell<LiveClass>>;
 
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn private_region_count(&self) -> usize {
@@ -54,6 +59,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn class_begin(
         &mut self,
+        program: &ScriptProgram,
         site: (u32, usize, u32),
         end: usize,
         entry: u32,
@@ -61,7 +67,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         name: &ClassName,
     ) -> VmResult<()> {
         self.class_scope(site, end, binding, false)?;
-        self.form_class(site.0, entry, binding, name, None)
+        self.form_class(program, site.0, entry, binding, name, None)
     }
 
     pub(super) fn class_scope(
@@ -80,9 +86,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.add_cell(scoped_key(scope, binding), false, None)?;
         }
         self.frame.scopes.push(Some(scope));
-        self.frame.classes.push(LiveClass {
+        self.frame.classes.push(Rc::new(SlotCell::new(LiveClass {
             scope,
             formed: None,
+            has_private_scope: false,
             layout: ActiveClass {
                 opener,
                 byte_offset,
@@ -92,12 +99,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 operand_floor: self.frame.operands.len(),
                 scope_depth: self.frame.scopes.len() - self.frame.protected.scope_prefix,
             },
-        });
+        })));
         Ok(())
     }
 
     fn form_class(
         &mut self,
+        program: &ScriptProgram,
         function: u32,
         entry: u32,
         binding: Option<&str>,
@@ -135,14 +143,18 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.heap.set_prototype_override(constructor, parent)?;
             }
         }
-        let class = self.frame.classes.last_mut().expect("active builder");
-        class.formed = Some((constructor, companion));
-        class.layout.preformation = false;
+        let slot = self.frame.classes.last().expect("active builder").clone();
+        let mut formed = slot.get();
+        formed.formed = Some((constructor, companion));
+        formed.layout.preformation = false;
+        slot.set(formed);
+        self.form_private_scope(program, &slot, constructor, companion)?;
         Ok(())
     }
 
     pub(super) fn class_heritage(
         &mut self,
+        program: &ScriptProgram,
         function: usize,
         index: usize,
         ops: &[Op],
@@ -179,6 +191,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             (superclass, parent)
         };
         self.form_class(
+            program,
             function as u32,
             *constructor,
             binding.as_deref(),
@@ -201,7 +214,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .frame
             .classes
             .last()
-            .copied()
+            .map(|slot| slot.get())
             .ok_or_else(|| invalid_code("missing active class builder"))?;
         if class.layout.operand_floor + extra_operands != self.frame.operands.len()
             || self.frame.scopes.len()
@@ -285,6 +298,39 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.advance_class_discovery()
     }
 
+    pub(super) fn class_private_method(
+        &mut self,
+        entry: u32,
+        offset: u32,
+        is_static: bool,
+        name: &[u16],
+    ) -> VmResult<()> {
+        let class = self.active_class(0)?;
+        let (constructor, companion) = class
+            .formed
+            .ok_or_else(|| invalid_code("private method before heritage commit"))?;
+        let home = if is_static {
+            constructor
+        } else {
+            companion.prototype
+        };
+        let member = ClassMember {
+            constructor,
+            offset,
+        };
+        let (method, kind) = self.make_guest_callable(
+            entry,
+            None,
+            Some(home),
+            Some(ClassFormation::Member(member, Some(name))),
+        )?;
+        let (Value::Object(method), Some(_)) = (method, kind) else {
+            return Err(invalid_code("private method is not a guest method"));
+        };
+        self.write_private_method(class.scope, offset, method)?;
+        self.advance_class_discovery()
+    }
+
     pub(super) fn class_field(&mut self, offset: u32, computed: bool) -> VmResult<()> {
         let class = self.active_class(usize::from(computed))?;
         let (constructor, _) = class
@@ -315,20 +361,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.advance_class_discovery()
     }
 
-    pub(super) fn class_static_block(&mut self) -> VmResult<()> {
+    pub(super) fn class_element_declaration(&mut self) -> VmResult<()> {
         if self.active_class(0)?.formed.is_none() {
-            return Err(invalid_code("static block before heritage commit"));
+            return Err(invalid_code("class element before heritage commit"));
         }
         self.advance_class_discovery()
     }
 
     fn advance_class_discovery(&mut self) -> VmResult<()> {
-        self.frame
+        let slot = self
+            .frame
             .classes
-            .last_mut()
-            .ok_or_else(|| invalid_code("missing class discovery slot"))?
-            .layout
-            .next_member += 1;
+            .last()
+            .ok_or_else(|| invalid_code("missing class discovery slot"))?;
+        let mut class = slot.get();
+        class.layout.next_member += 1;
+        slot.set(class);
         Ok(())
     }
 
@@ -379,6 +427,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         owner: ClassElementOwner<'_>,
         receiver: &Value,
+        private_receiver_authenticated: &mut bool,
         site: usize,
         static_cursor: Option<&mut usize>,
     ) -> VmResult<()> {
@@ -435,6 +484,40 @@ impl<G: StoreGroup> Vm<'_, G> {
                     (Value::Undefined, field_key)
                 };
                 self.define_class_field(receiver, &field_key, &value)
+            }
+            Some(Op::ClassPrivateField {
+                initializer,
+                is_static,
+                name,
+            }) => {
+                let ordinal = program
+                    .class_private_declaration(companion.function, site)
+                    .ok_or_else(|| invalid_code("missing private field ordinal"))?;
+                let value = if let Some(entry) = initializer {
+                    let home = if *is_static {
+                        constructor
+                    } else {
+                        companion.prototype
+                    };
+                    self.run_class_element(
+                        owner,
+                        home,
+                        receiver,
+                        *entry,
+                        Some(PropertyKey::String(name.clone())),
+                    )?
+                    .0
+                } else {
+                    Value::Undefined
+                };
+                self.attach_private_field(
+                    companion,
+                    receiver,
+                    private_receiver_authenticated,
+                    ordinal,
+                    value,
+                    *is_static,
+                )
             }
             Some(Op::ClassStaticBlock(entry)) => {
                 self.run_class_element(owner, constructor, receiver, *entry, None)?;
@@ -527,8 +610,20 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Ok(());
         }
         let plan = Self::instance_field_plan(program, companion)?;
-        if !plan.instance_fields.is_empty() && !grant_checked {
+        if (!plan.instance_fields.is_empty() || !plan.instance_private_methods.is_empty())
+            && !grant_checked
+        {
             self.validate_derived_closure_grant(closure.compartment, program)?;
+        }
+        let mut private_receiver_authenticated = false;
+        if self.profile.supports_private_class_elements() {
+            self.attach_private_methods(
+                program,
+                companion,
+                receiver,
+                &mut private_receiver_authenticated,
+                false,
+            )?;
         }
         for &site in &plan.instance_fields {
             self.class_element(
@@ -539,6 +634,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     closure,
                 },
                 receiver,
+                &mut private_receiver_authenticated,
                 site,
                 None,
             )?;
@@ -586,8 +682,19 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         companion.lifecycle = ClassLifecycle::Complete;
         self.write_class_companion(constructor, companion)?;
+        self.release_private_owner(class)?;
         self.frame.classes.pop();
         let receiver = Value::Object(constructor);
+        let mut private_receiver_authenticated = true;
+        if self.profile.supports_private_class_elements() {
+            self.attach_private_methods(
+                program,
+                companion,
+                &receiver,
+                &mut private_receiver_authenticated,
+                true,
+            )?;
+        }
         if let Some(plan) = plan.filter(|plan| !plan.static_elements.is_empty()) {
             self.charge(1)?;
             let closure = self.read_closure(constructor)?;
@@ -602,6 +709,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         closure: &closure,
                     },
                     &receiver,
+                    &mut private_receiver_authenticated,
                     site,
                     Some(&mut cursor),
                 ) {
@@ -636,7 +744,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn retire_classes_to(&mut self, destination: Option<usize>) -> VmResult<()> {
-        while let Some(class) = self.frame.classes.last().copied() {
+        while let Some(class) = self.frame.classes.last().map(|slot| slot.get()) {
             if destination
                 .is_some_and(|target| class.layout.opener < target && target <= class.layout.end)
             {
@@ -660,6 +768,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         self.delete_class_field_key(constructor, offset)?;
                     }
                 }
+                self.abandon_private_scope(class)?;
                 companion.lifecycle = ClassLifecycle::Abandoned;
                 self.write_class_companion(constructor, companion)?;
             }
@@ -959,14 +1068,41 @@ impl<G: StoreGroup> Vm<'_, G> {
         let constructor = self.read_closure(member.constructor)?;
         let (companion, _) =
             self.validate_class_constructor(member.constructor, &constructor, program, lifecycle)?;
+        let home =
+            self.validate_class_member_site(id, closure, program, member, companion, &constructor)?;
+        if self.profile.supports_private_class_elements()
+            && matches!(
+                program.class_site_at_offset(companion.function, member.offset),
+                Some((_, Op::ClassPrivateMethod { .. }))
+            )
+        {
+            self.validate_private_method_link(member, companion, id)?;
+        }
+        Ok(home)
+    }
+
+    pub(super) fn validate_class_member_site(
+        &mut self,
+        id: ObjectId,
+        closure: &Closure,
+        program: &ScriptProgram,
+        member: ClassMember,
+        companion: ClassConstructor,
+        constructor: &Closure,
+    ) -> VmResult<ObjectId> {
         let (index, method) = program
             .class_site_at_offset(companion.function, member.offset)
             .ok_or_else(|| invalid_code("missing class member site"))?;
-        let Op::ClassMethod {
+        let (Op::ClassMethod {
             function,
             is_static,
             ..
-        } = method
+        }
+        | Op::ClassPrivateMethod {
+            function,
+            is_static,
+            ..
+        }) = method
         else {
             return Err(invalid_code("class member does not point to ClassMethod"));
         };
@@ -997,7 +1133,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(home)
     }
 
-    fn compare_class_captures(
+    pub(super) fn compare_class_captures(
         &mut self,
         captures: &[ObjectId],
         mut actual: impl Iterator<Item = ObjectId>,
@@ -1074,6 +1210,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             layout,
             scope: companion.scope,
             formed: Some((constructor, companion)),
+            has_private_scope: false,
         })
     }
 }

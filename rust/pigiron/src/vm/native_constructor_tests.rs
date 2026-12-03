@@ -116,6 +116,7 @@ fn qualification(store: &impl Store) {
         heap: Heap::new(&mut group),
         frame: Frame::new(1, global, Value::Undefined, None, Vec::new()),
         call_depth: 0,
+        private_live_owners: Default::default(),
         active_array_iterators: Vec::new(),
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),

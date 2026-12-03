@@ -19,6 +19,7 @@ fn with_transfer_vm<G: StoreGroup, T>(
         heap: Heap::new(group),
         frame: Frame::new(0, id, Value::Undefined, None, Vec::new()),
         call_depth: 0,
+        private_live_owners: Default::default(),
         executing_generators: Vec::new(),
         active_array_iterators: Vec::new(),
         aggregate_error_list: Default::default(),
@@ -218,5 +219,18 @@ pub(crate) fn class_element_program_for_transfer(
             vm.validate_derived_closure_grant(closure.compartment, &program)?;
         }
         Ok(program)
+    })
+}
+
+pub(crate) fn validate_private_closure_transfer(
+    group: &mut impl StoreGroup,
+    profile: ScriptProfile,
+    id: ObjectId,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let closure = vm.read_closure(id)?;
+        let program = vm.load_closure_program(closure.code)?;
+        vm.validate_private_captures(&closure, &program)
     })
 }

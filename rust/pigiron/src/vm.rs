@@ -11,6 +11,7 @@ pub(crate) use class_transfer::validate_new_target_transfer;
 mod classes;
 mod closures;
 mod derived;
+mod private_classes;
 #[cfg(feature = "browser-cli")]
 pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
 mod compartment;
@@ -26,9 +27,10 @@ pub use consumer_delivery::{
     CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
     DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
     NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
-    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE,
-    REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
-    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
+    PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
+    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
+    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -470,6 +472,19 @@ pub fn create_public_class_elements_compartment(
         ScriptProfile::PublicClassElements,
     )
 }
+/// Provision a compartment with private class elements.
+pub fn create_private_class_elements_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::PrivateClassElements,
+    )
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -730,6 +745,7 @@ fn execute_granted_delivery(
             Vec::new(),
         ),
         call_depth: 0,
+        private_live_owners: Default::default(),
         active_array_iterators: Vec::new(),
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
@@ -877,7 +893,7 @@ struct Frame {
     loops: Vec<for_of::LiveLoop>,
     spreads: Vec<spread::ActiveSpread>,
     object_literals: Vec<crate::compiler::ActiveObjectLiteral>,
-    classes: Vec<classes::LiveClass>,
+    classes: Vec<classes::ClassSlot>,
     patterns: Vec<patterns::LivePattern>,
     references: Vec<patterns::LiveReference>,
     formal_arguments: Option<patterns::FormalArguments>,
@@ -924,6 +940,7 @@ struct Vm<'a, G: StoreGroup> {
     heap: Heap<'a, G>,
     frame: Frame,
     call_depth: u32,
+    private_live_owners: BTreeMap<ObjectId, private_classes::LivePrivateOwner>,
     active_array_iterators: Vec<ObjectId>,
     executing_generators: Vec<ObjectId>,
     aggregate_error_list: realm::native_errors::ListUsage,
@@ -1452,6 +1469,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .class_site_offset(function, index)
                     .ok_or_else(|| invalid_code("missing verified class begin"))?;
                 self.class_begin(
+                    program,
                     (function as u32, index, offset),
                     *end as usize,
                     *constructor,
@@ -1473,7 +1491,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::DerivedClassHeritage => {
-                self.class_heritage(function, index, ops)?;
+                self.class_heritage(program, function, index, ops)?;
                 return Ok(Instruction::Next);
             }
             Op::SuperCallBegin { .. } => {
@@ -1506,6 +1524,61 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.class_method(*entry, offset, *is_static, key.as_deref())?;
                 return Ok(Instruction::Next);
             }
+            Op::ClassPrivateMethod {
+                function: entry,
+                is_static,
+                name,
+            } => {
+                let offset = program
+                    .class_site_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified private class member"))?;
+                self.class_private_method(*entry, offset, *is_static, name)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ClassPrivateField { .. } => {
+                self.class_element_declaration()?;
+                return Ok(Instruction::Next);
+            }
+            Op::PrivateGet(_) => {
+                let receiver = self.pop()?;
+                let selection = self.select_private(program, function, index, &receiver)?;
+                self.private_get(program, &selection, &receiver)?
+            }
+            Op::PrivateSet { mode, .. } => {
+                let top = self.pop()?;
+                let bottom = self.pop()?;
+                let (receiver, value) = if *mode == 0 {
+                    (bottom, top)
+                } else {
+                    (top, bottom)
+                };
+                let selection = self.select_private(program, function, index, &receiver)?;
+                if *mode == 0 {
+                    self.private_set(program, &selection, &receiver, value.clone())?;
+                    value
+                } else {
+                    self.private_set(program, &selection, &receiver, value)?;
+                    return Ok(Instruction::Next);
+                }
+            }
+            Op::PrivateIn(_) => {
+                let receiver = self.pop()?;
+                let selection = self.select_private(program, function, index, &receiver)?;
+                self.private_in(&selection)?
+            }
+            Op::PrivateUpdate { mode, .. } => {
+                use crate::compiler::UpdateMode;
+                let mode = match mode {
+                    0 => UpdateMode::PrefixIncrement,
+                    1 => UpdateMode::PrefixDecrement,
+                    2 => UpdateMode::PostfixIncrement,
+                    3 => UpdateMode::PostfixDecrement,
+                    _ => return Err(invalid_code("invalid private update mode")),
+                };
+                let receiver = self.pop()?;
+                let selection = self.select_private(program, function, index, &receiver)?;
+                self.private_update(program, &selection, &receiver, mode)?
+            }
             Op::ClassField { key, .. } => {
                 let offset = program
                     .class_site_offset(function, index)
@@ -1514,7 +1587,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::ClassStaticBlock(_) => {
-                self.class_static_block()?;
+                self.class_element_declaration()?;
                 return Ok(Instruction::Next);
             }
             Op::ClassFieldMakeNamed(entry) => self.class_field_make_named(*entry)?,

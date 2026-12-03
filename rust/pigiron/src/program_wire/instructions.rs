@@ -88,6 +88,18 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             ClassMethod { key: Some(key), .. } | ClassField { key: Some(key), .. } => {
                 keys.insert(text_key(key.iter().copied()));
             }
+            ClassPrivateMethod { name, .. }
+            | ClassPrivateField { name, .. }
+            | PrivateGet(name)
+            | PrivateSet { name, .. }
+            | PrivateIn(name)
+            | PrivateUpdate { name, .. } => {
+                verify_private_name(
+                    name,
+                    matches!(op, ClassPrivateMethod { .. } | ClassPrivateField { .. }),
+                )?;
+                keys.insert(text_key(name.iter().copied()));
+            }
             TemplateObject(segments) => {
                 for (cooked, raw) in segments {
                     if let Some(cooked) = cooked {
@@ -274,6 +286,12 @@ pub(super) fn encode_code(
             ClassField { .. } => 0x7b,
             ClassStaticBlock(_) => 0x7c,
             ClassFieldMakeNamed(_) => 0x7d,
+            ClassPrivateMethod { .. } => 0x7e,
+            ClassPrivateField { .. } => 0x7f,
+            PrivateGet(_) => 0x80,
+            PrivateSet { .. } => 0x81,
+            PrivateIn(_) => 0x82,
+            PrivateUpdate { .. } => 0x83,
             LoadNewTarget => 0x75,
             DerivedClassBegin { .. } => 0x76,
             DerivedClassHeritage => 0x77,
@@ -313,6 +331,9 @@ pub(super) fn encode_code(
             FormalRest => 0x51,
             FinishFormals => 0x52,
         };
+        if tag >= 0x7e && !profile.supports_private_class_elements() {
+            return Err(WireError::Incompatible);
+        }
         bytes.push(tag);
         match op {
             Number(x) => bytes.extend_from_slice(&table[&number_key(*x)].to_le_bytes()),
@@ -470,6 +491,37 @@ pub(super) fn encode_code(
                     .map_or(0, |key| table[&text_key(key.iter().copied())] + 1);
                 bytes.extend_from_slice(&key.to_le_bytes());
             }
+            ClassPrivateMethod {
+                is_static, name, ..
+            }
+            | ClassPrivateField {
+                is_static, name, ..
+            } => {
+                let entry = match op {
+                    ClassPrivateMethod { function, .. } if *function != 0 => *function,
+                    ClassPrivateField { initializer, .. } if *initializer != Some(0) => {
+                        initializer.unwrap_or(0)
+                    }
+                    _ => return Err(WireError::Format),
+                };
+                bytes.extend_from_slice(&entry.to_le_bytes());
+                bytes.push(u8::from(*is_static));
+                bytes
+                    .extend_from_slice(&(table[&text_key(name.iter().copied())] + 1).to_le_bytes());
+            }
+            PrivateGet(name)
+            | PrivateIn(name)
+            | PrivateSet { name, .. }
+            | PrivateUpdate { name, .. } => {
+                bytes
+                    .extend_from_slice(&(table[&text_key(name.iter().copied())] + 1).to_le_bytes());
+                match op {
+                    PrivateSet { mode, .. } if *mode <= 1 => bytes.push(*mode),
+                    PrivateUpdate { mode, .. } if *mode <= 3 => bytes.push(*mode),
+                    PrivateSet { .. } | PrivateUpdate { .. } => return Err(WireError::Format),
+                    _ => {}
+                }
+            }
             _ => {}
         }
         if let InstantiateBody(_, functions, vars) = op {
@@ -512,6 +564,35 @@ pub(super) fn read_name(key: &[u8], remaining: &mut usize) -> Result<String, Wir
     if !chars.next().is_some_and(identifier_start) || !chars.all(identifier_part) {
         return Err(WireError::Format);
     }
+    Ok(name)
+}
+
+fn verify_private_name(units: &[u16], declaration: bool) -> Result<(), WireError> {
+    use crate::syntax::{identifier_part, identifier_start};
+    let text = String::from_utf16(units).map_err(|_| WireError::Format)?;
+    let mut chars = text.chars();
+    if chars.next() != Some('#')
+        || !chars.next().is_some_and(identifier_start)
+        || !chars.all(identifier_part)
+        || declaration && text == "#constructor"
+    {
+        return Err(WireError::Format);
+    }
+    Ok(())
+}
+
+fn read_private_name(
+    r: &mut Reader<'_>,
+    table: &[&[u8]],
+    remaining: &mut usize,
+    declaration: bool,
+) -> Result<Vec<u16>, WireError> {
+    let index = r.u32()?.checked_sub(1).ok_or(WireError::Format)?;
+    let name = read_string(
+        table.get(index as usize).ok_or(WireError::Format)?,
+        remaining,
+    )?;
+    verify_private_name(&name, declaration)?;
     Ok(name)
 }
 
@@ -891,7 +972,42 @@ pub(super) fn decode_code(
             0x7a if profile.supports_derived_classes() => Op::SuperReceiverBegin { end: r.u32()? },
             0x7c if profile.supports_public_class_elements() => Op::ClassStaticBlock(r.u32()?),
             0x7d if profile.supports_public_class_elements() => Op::ClassFieldMakeNamed(r.u32()?),
-            0x32..=0x7d => return Err(WireError::Incompatible),
+            0x7e | 0x7f if profile.supports_private_class_elements() => {
+                let function = r.u32()?;
+                let is_static = read_flag(&mut r)?;
+                let name = read_private_name(&mut r, table, remaining, true)?;
+                if tag == 0x7e && function != 0 {
+                    Op::ClassPrivateMethod {
+                        function,
+                        is_static,
+                        name,
+                    }
+                } else if tag == 0x7f {
+                    Op::ClassPrivateField {
+                        initializer: (function != 0).then_some(function),
+                        is_static,
+                        name,
+                    }
+                } else {
+                    return Err(WireError::Format);
+                }
+            }
+            0x80..=0x83 if profile.supports_private_class_elements() => {
+                let name = read_private_name(&mut r, table, remaining, false)?;
+                match tag {
+                    0x80 => Op::PrivateGet(name),
+                    0x81 => Op::PrivateSet {
+                        name,
+                        mode: read_mode(&mut r, 1)?,
+                    },
+                    0x82 => Op::PrivateIn(name),
+                    _ => Op::PrivateUpdate {
+                        name,
+                        mode: read_mode(&mut r, 3)?,
+                    },
+                }
+            }
+            0x32..=0x83 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

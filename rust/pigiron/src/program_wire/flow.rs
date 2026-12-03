@@ -140,6 +140,12 @@ pub(super) fn verify(
             | ObjectLiteralKey
             | ObjectLiteralDefineComputed
             | ClassField { .. }
+            | ClassPrivateField { .. }
+            | ClassPrivateMethod { .. }
+            | PrivateGet(_)
+            | PrivateSet { .. }
+            | PrivateIn(_)
+            | PrivateUpdate { .. }
             | ClassStaticBlock(_)
             | ClassFieldMakeNamed(_)
             | ObjectLiteralMakeNamed(_)
@@ -240,7 +246,11 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         ObjectLiteralKey => (1, 1),
         ObjectLiteralDefineComputed => (2, 0),
         ObjectLiteralMakeNamed(_) | ClassFieldMakeNamed(_) => (0, 1),
-        ClassStaticBlock(_) => (0, 0),
+        ClassStaticBlock(_) | ClassPrivateField { .. } | ClassPrivateMethod { .. } => (0, 0),
+        PrivateGet(_) | PrivateIn(_) | PrivateUpdate { mode: 0..=3, .. } => (1, 1),
+        PrivateSet { mode: 0, .. } => (2, 1),
+        PrivateSet { mode: 1, .. } => (2, 0),
+        PrivateSet { .. } | PrivateUpdate { .. } => return Err(WireError::Format),
         ObjectLiteralMethod(_) => (1, 0),
         GetMemberReference => (2, 3),
         SetMemberReference => (3, 1),

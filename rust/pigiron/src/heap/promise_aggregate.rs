@@ -45,7 +45,7 @@ fn point(prefix: &[u8], identity: u64, tail: &[u8]) -> PointKey {
     }
 }
 
-fn executor_key(id: ObjectId) -> PointKey {
+pub(super) fn executor_key(id: ObjectId) -> PointKey {
     point(
         b"script-promise-executor/",
         u64::from_be_bytes(id.to_bytes()),
@@ -53,7 +53,7 @@ fn executor_key(id: ObjectId) -> PointKey {
     )
 }
 
-fn element_key(id: ObjectId) -> PointKey {
+pub(super) fn element_key(id: ObjectId) -> PointKey {
     point(
         b"script-promise-all-element/",
         u64::from_be_bytes(id.to_bytes()),
