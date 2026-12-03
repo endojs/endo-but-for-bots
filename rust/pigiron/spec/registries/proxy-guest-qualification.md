@@ -1,0 +1,78 @@
+---
+id: proxy-guest-qualification
+kind: registry
+target: rust
+depends: [proxy-guest-family, test262]
+affects: [PROXY-INTRINSICS-1, PROXY-DISPATCH-1, PROXY-TRAPS-1, PROXY-REFLECT-1, PROXY-CLASSIFY-1, PROXY-HARDEN-1, PROXY-DURABLE-1, PROXY-WORK-1]
+---
+
+# Proxy and Reflect qualification
+
+These are release acceptance criteria. Require independent expected values,
+completions and event traces derived from the pinned algorithms and PigIron
+contracts. Observe the guest boundary through native Script admission and
+delivery, including host tests of storage and metering. Run supported target
+hosts with the same semantic vectors and compare portable observable results.
+Record the selected compatibility tuple and resource schedule with the results.
+
+## Guest semantics
+
+| Vector | Required observations |
+| --- | --- |
+| Primordial surface | Compare ordered own keys, frozen descriptors, alias identity across compartments, names, lengths and roles for Proxy, Proxy.revocable and complete Reflect against an independently authored inventory. Test extracted native methods and the Proxy call without new. Verify a supplied newTarget with observable property lookup does not participate in allocating the Proxy. |
+| Creation and revocation | Distinct allocations, ordinary result wrapper shape, revoker metadata and return value, repeated revoke, and object operands that are themselves revoked Proxies. Cover noncallable, call-only and constructive targets. Exercise all installed internal methods on a revoked Proxy and observe TypeError before trap lookup, with role bits unchanged. |
+| Trap lookup | Inherited accessor returns a callable with a trace of its receiver and order. Repeat with a Proxy handler, a throwing lookup, null, undefined and a noncallable. Check actual trap arguments and handler as this. A selected trap that throws must prevent later target observations. |
+| Prototype and extensibility traps | For get/setPrototypeOf, distinguish extensible from nonextensible targets, identical from different prototypes, and a primitive getPrototypeOf result. For isExtensible and preventExtensions, cover agreeing and disagreeing results, plus a false preventExtensions result before target queries. Use a Proxy target with a trace for the invariant queries. |
+| GetOwnProperty and DefineOwnProperty | Use absence, a configurable property, a fixed accessor, and a nonconfigurable writable data property. Exercise adding to a nonextensible target, claiming an incompatible descriptor, hiding a required property, an invalid trap-result type, omitted fields and the writable-to-frozen edge. Use descriptor getters and a nested target Proxy to assert exact conversion/target-observation order and the winning throw. Inspect the field presence of the descriptor object received by defineProperty. |
+| Get and Set | Verify fixed own data with NaN and both zero signs, and absent accessor getter and setter cases. Check a false Set against Reflect and strict assignment. Use accessor receivers distinct from target and Proxy, inherited traps and nested forwarding. Exercise a receiver Proxy that supplies its own descriptor and definition methods. |
+| Has and Delete | Verify legal absence, failure to hide nonconfigurable or nonextensible own properties, and outcome translation in Reflect, `in` and strict `delete`. Check the branches where a trap result skips target reads. |
+| OwnPropertyKeys | Use inherited and accessor array-like indices, mixed String and Symbol keys, invalid element types, duplicates by exact identity, noncanonical index order and a throwing later index. Verify list conversion, duplicate detection, nested-target queries and descriptor checks in order. Cover omitted nonconfigurable keys and omitted or extra keys on a nonextensible target. Observe the returned order in Reflect.ownKeys and through Object.keys, Object.assign and object spread. |
+| Call and Construct | Test apply result and construct's required object result, argument array identity and shape, exact thisArgument and effective newTarget, forwarding through a target Proxy, bound forwarding and distinct constructor target. Vary omitted and explicit undefined newTarget. With reentrant list getters record Reflect's role validation and first abrupt completion before dispatch. |
+| Reentrant mutation | Revoke during trap lookup and during trap execution. Check current dispatch completes with its captured handler/target when permitted, including missing-trap forwarding, and a fresh operation throws. Mutate or freeze the target inside the trap and verify the subsequent target observations and result. Include a nested target trap that revokes or throws during outer invariant checks. |
+| Ordinary-prototype boundary | Install trap-bearing and revoked Proxies as ordinary prototypes without running GetPrototypeOf. Then exercise Get, Set, HasProperty, super receiver handling and prototype reflection. Compare rejected ordinary prototype cycles with metered recursive guest operations across an exotic edge. |
+| Consumer integration | Trace traps for descriptor APIs, Object integrity APIs, rest/spread, Object.assign, for-in, instanceof, coercion, JSON, array methods and species. For Object.freeze/seal and Object.isFrozen/isSealed compare extensibility, keys, descriptor reads and definitions with the specified order, including a false or throwing trap that terminates the operation. For for-in assert the required observations under the permitted Proxy latitude. |
+| Classification and authority | Compare callable classification before and after revocation. Check Array.isArray through nested live and revoked proxies and corresponding JSON, array species and Object.prototype.toString effects. Exercise GetFunctionRealm via native constructor fallback with a logical foreign-compartment Proxy newTarget. Distinguish authorized intercepting traps from trapless delegation into the target's checked call or construction path. Check retained receiver authority and defining lexical compartment. Exercise private-element, Map, Promise, typed-array and Compartment receiver checks with a wrapper whose target alone has the brand. |
+| Native harden | A Proxy as the root or reachable via a prototype, data descriptor or accessor-function edge rejects before invoking any of its spies, including revoked and callable cases. Compare every original descriptor, prototype and extensibility flag before and after rejection, including siblings visited earlier. Compare these results with Object.freeze's observable traps. Harden a revoker before calling it and verify revocation. |
+
+## Storage and resource witnesses
+
+- Persist a live Proxy and its revoker, reopen and confirm shared identity through
+  multiple roots, exact roles, intact target/handler authority, and subsequent
+  revocation. Persist the revoked state, reopen and observe the same TypeError
+  and stable roles. Repeat with a revoker-only root and with alternately rooted
+  target or handler. Include codecs and transfer paths admitted by the profile.
+- Observe logical inventory and storage projection before and after revocation.
+  Target and handler reachable only through the cleared slots become collectible.
+  Revoker-only reachability retains a live Proxy. A consumed revoker no longer
+  retains it. Independent roots still retain their objects. Exercise unreachable
+  records and lazy accesses with reads instrumented to detect a whole-heap scan.
+- Exercise malformed paired slots, invalid identities or roles, invalid revoker
+  links and compatibility tuples at their validated boundaries. Compare the
+  durable snapshot across a successful delivery, a revocation followed by guest
+  throw, and a failed unpublished checkpoint followed by retry from the same
+  committed state. Compare operation results, logs, authority and logical fuel.
+- Sweep the charged boundary for trapless forwarding chains, callable trap
+  recursion, prototype reentry, OwnKeys duplicate work, list conversion,
+  descriptor conversion and nested argument arrays. Verify deterministic stops,
+  aggregate scratch exhaustion, capacity release after throw, and absence of later
+  observations after a stop. Confirm a subsequent independent delivery can run.
+- Validate predecessor tuples with independent admission, reopen and exact
+  manifest observations. A successor's versioned records and intrinsic names
+  require the registered compatibility tuple.
+
+## Pinned Test262 originals
+
+Inventory the pinned original corpus before changing the release selection.
+Select the strict applicable originals in Proxy and Reflect directories and
+inventory affected language, Object, Array, JSON and other built-in consumers.
+Keep all original frontmatter and includes. Compare focused before/after reports
+and the full corpus for changed dispositions.
+Store case IDs, variants, reasons, outcomes, exact adapter replies, corpus and
+selector revisions, and engine build identities.
+Keep missing implementation distinct from scope exclusions and record harness
+failures as such, without claiming body coverage.
+Apply existing case-level applicability for non-strict variants, proper tail
+calls, foreign intrinsic realms, runtime compilation and writes to locked
+primordials. Proxy or Reflect feature tags alone do not justify a release
+exclusion. Report any trace probes or altered-harness diagnostics independently
+of original results.
