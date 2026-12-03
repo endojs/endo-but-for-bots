@@ -19,10 +19,10 @@ use pigiron::{
     store::{
         Change, NextHead, Output, PointKey, PrecopyRead, Publication, Space, StoreError, StoreGroup,
     },
-    vm::{create_iterator_compartment, evaluate, DeliveryProgress, Evaluation},
+    vm::{create_array_callback_methods_compartment, evaluate, DeliveryProgress, Evaluation},
 };
 
-const PROFILE: ScriptProfile = ScriptProfile::Iterators;
+const PROFILE: ScriptProfile = ScriptProfile::ArrayCallbackMethods49;
 const PAGE_BYTES: u32 = 4096;
 const SETUP_BUDGET: u64 = 100_000;
 const HARDEN_BUDGET: u64 = 100;
@@ -256,7 +256,7 @@ fn seed(store: &SqliteStore, view: u32, backing: u32, more_descriptors: bool) {
         },
     );
     let mut group = store.begin(None).unwrap();
-    create_iterator_compartment(&mut group, 1, &[]).unwrap();
+    create_array_callback_methods_compartment(&mut group, 1, &[]).unwrap();
     for source in [&setup, HARDEN, VERIFY] {
         let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
         install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
