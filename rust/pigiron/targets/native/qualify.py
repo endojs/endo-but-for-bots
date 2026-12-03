@@ -46,6 +46,8 @@ def manifest(paths):
     files = {}
     for path in paths:
         for item in sorted(path.rglob("*")) if path.is_dir() else [path]:
+            if "__pycache__" in item.parts:
+                continue
             label = item.relative_to(ROOT).as_posix()
             require(not item.is_symlink(), f"symlink in evidence scope: {label}")
             if item.is_file():
@@ -252,6 +254,9 @@ def main():
             {"name": recipe["generatedLeaf"], "outcome": "pass", "log": "check-leaf.stdout"})
         test262(run, recipe, target, args.corpus, result)
         require(inputs() == result["inputs"], "qualification inputs changed during the run")
+        missing = [name for name, requirement in result["requirements"].items()
+                   if not requirement["witnesses"]]
+        require(not missing, f"graph requirements without a native witness: {', '.join(missing)}")
         result["outcome"] = "bounded-witnesses-observed"
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
