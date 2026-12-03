@@ -231,6 +231,39 @@ cargo test --release --locked -p pigiron --features native-sqlite,conformance-cl
   -- --nocapture --test-threads=1
 ```
 
+## Native release profile 58
+
+Three optimized runs on Darwin arm64 with Rust 1.91.1 used the normal SQLite adapter
+and authenticated Code under `pigiron-script-work-58`.
+The table reports median elapsed time inside each successful hardening delivery.
+
+| View | Backing | Populated 4 KiB pages | Warm (ms) | Fresh-process delivery (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 MiB | 1 MiB | 256 | 0.474 | 2.202 |
+| 8 B | 100 MiB | 3 | 0.402 | 2.052 |
+| 100 MiB | 100 MiB | 3 | 0.398 | 2.031 |
+| 8 B | 100 MiB | 25,600 | 0.620 | 2.349 |
+| 100 MiB | 100 MiB | 25,600 | 0.542 | 2.176 |
+
+Each delivery used 22 credits, 59 metadata reads (1,332 bytes), nine writes (180 bytes),
+and zero backing-page reads or writes.
+The dense seed staged 104,857,600 payload bytes using 2,560,158 credits.
+The sparse and dense 100 MiB one-short controls exhausted 21 credits without touching
+backing pages and preserved the original descriptors before discard and after reopen.
+Each replay succeeded with 22 credits from the same seed head.
+The dense delivery in the table runs first in its own fresh process.
+A separate fresh process performed rollback and reopen, then replayed with a median
+hardening time of 0.726 ms.
+Follow-up guest verification checked the hardened descriptors and changed a byte through
+an overlapping alias, reading four backing pages and writing one.
+Wall times are observations only.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test workload_uint8_harden native_uint8_harden_profile_58 \
+  -- --nocapture --test-threads=1
+```
+
 ## Cold browser fixture
 
 The profile 50 fixture seeds IndexedDB from guest Code, delivers `harden(view);` in

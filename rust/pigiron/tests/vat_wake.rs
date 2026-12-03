@@ -28,19 +28,20 @@ use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, Sq
 use pigiron::store::{
     Head, PrecopyRead, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT,
     ARRAY_PROTOTYPE_TO_STRING_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_GENERATORS_FORMAT,
-    ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT, BIGINT_OBJECTS_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
-    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
-    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
-    STRING_FROM_CODE_POINT_FORMAT,
+    ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT, BIGINT_COMPARISONS_FORMAT,
+    BIGINT_OBJECTS_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    NAMED_ASYNC_FUNCTIONS_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
+    PRIVATE_CLASS_ELEMENTS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
+    REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
     create_array_prototype_to_string_compartment, create_assignment_patterns_compartment,
     create_async_generators_compartment, create_async_iteration_compartment,
-    create_bigint_arithmetic_compartment, create_bigint_objects_compartment,
-    create_bound_functions_compartment, create_compartment, create_iterator_compartment,
-    create_map_iteration_compartment, create_named_async_functions_compartment,
+    create_bigint_arithmetic_compartment, create_bigint_comparisons_compartment,
+    create_bigint_objects_compartment, create_bound_functions_compartment, create_compartment,
+    create_iterator_compartment, create_map_iteration_compartment,
+    create_named_async_functions_compartment,
     create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, create_regexp_compartment,
@@ -323,6 +324,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_bigint_objects_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::BigIntObjects57
         }
+        BIGINT_COMPARISONS_FORMAT => {
+            create_bigint_comparisons_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::BigIntComparisons58
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -356,6 +361,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | STRING_FROM_CODE_POINT_FORMAT
             | ARRAY_PROTOTYPE_TO_STRING_FORMAT
             | BIGINT_OBJECTS_FORMAT
+            | BIGINT_COMPARISONS_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -431,6 +437,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | STRING_FROM_CODE_POINT_FORMAT
             | ARRAY_PROTOTYPE_TO_STRING_FORMAT
             | BIGINT_OBJECTS_FORMAT
+            | BIGINT_COMPARISONS_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1096,6 +1103,14 @@ fn cold_bound_object_map_profile57_at_two_scales() {
 }
 
 #[test]
+fn cold_bound_object_map_profile58_at_two_scales() {
+    cold_bound_object_map_at_two_scales(
+        BIGINT_COMPARISONS_FORMAT,
+        Some("reads=134 bytes=7143 fuel=68 sqlite_records=117 sqlite_bytes=7371"),
+    );
+}
+
+#[test]
 fn cold_bound_object_map_profile55_at_two_scales() {
     cold_bound_object_map_at_two_scales(STRING_FROM_CODE_POINT_FORMAT, None);
 }
@@ -1247,7 +1262,7 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
         println!(
             "profile {format} bound Map.get at {size}: {counts}; checkpoint_bytes={checkpoint_bytes}; {schema}"
         );
-        if format == BIGINT_OBJECTS_FORMAT {
+        if matches!(format, BIGINT_OBJECTS_FORMAT | BIGINT_COMPARISONS_FORMAT) {
             let adapter = result
                 .lines()
                 .find_map(|line| line.strip_prefix("adapter publish released syscall "))
@@ -1510,6 +1525,7 @@ impl Trace {
                 | STRING_FROM_CODE_POINT_FORMAT
                 | ARRAY_PROTOTYPE_TO_STRING_FORMAT
                 | BIGINT_OBJECTS_FORMAT
+                | BIGINT_COMPARISONS_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1553,6 +1569,7 @@ impl Trace {
                     | STRING_FROM_CODE_POINT_FORMAT
                     | ARRAY_PROTOTYPE_TO_STRING_FORMAT
                     | BIGINT_OBJECTS_FORMAT
+                    | BIGINT_COMPARISONS_FORMAT
             ) {
                 17
             } else {
@@ -2004,6 +2021,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             ScriptProfile::ArrayPrototypeToString56,
         ),
         BIGINT_OBJECTS_FORMAT => (BIGINT_OBJECTS_FORMAT, ScriptProfile::BigIntObjects57),
+        BIGINT_COMPARISONS_FORMAT => (
+            BIGINT_COMPARISONS_FORMAT,
+            ScriptProfile::BigIntComparisons58,
+        ),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -2081,6 +2102,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             | STRING_FROM_CODE_POINT_FORMAT
             | ARRAY_PROTOTYPE_TO_STRING_FORMAT
             | BIGINT_OBJECTS_FORMAT
+            | BIGINT_COMPARISONS_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -2182,6 +2204,7 @@ fn cold_guest_child() {
             | STRING_FROM_CODE_POINT_FORMAT
             | ARRAY_PROTOTYPE_TO_STRING_FORMAT
             | BIGINT_OBJECTS_FORMAT
+            | BIGINT_COMPARISONS_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(

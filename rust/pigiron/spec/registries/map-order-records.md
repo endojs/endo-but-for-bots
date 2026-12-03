@@ -273,3 +273,28 @@ catalog full-scan steps at each size.
 cargo test --release --locked -p pigiron --features native-sqlite --test vat_wake \
   cold_bound_object_map_profile57_at_two_scales -- --exact --nocapture
 ```
+
+### Native bound Map lookup on profile 58
+
+The release fixture on Darwin arm64 with Rust 1.91.1 used the normal Rust SQLite adapter.
+Each fresh process invoked the persisted, bound `Map.prototype.get` on the retained
+middle object key and checked the published result against the selected object's identity
+and marker.
+The measurements cover foreground adapter work through publication and output readback.
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 622,592 | 134 | 7,143 | 117 | 7,371 | 68 |
+| 1,000,000 | 523,747,328 | 134 | 7,143 | 117 | 7,371 | 68 |
+
+Both wakes read one Map membership record and the selected object body.
+They read zero unrelated value bodies and made zero collection writes.
+Each wake wrote 36 SQLite records totaling 4,766 bytes and used 9,349 SQLite VM steps
+with zero adapter full-scan steps.
+The separate RegExp schema check used 24 statements, 1,332 VM steps, and 156 catalog
+full-scan steps at both sizes.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test vat_wake cold_bound_object_map_profile58_at_two_scales -- --exact --nocapture
+```

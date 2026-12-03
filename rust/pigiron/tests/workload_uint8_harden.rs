@@ -20,10 +20,11 @@ use pigiron::{
         Change, NextHead, Output, PointKey, PrecopyRead, Publication, Space, StoreError, StoreGroup,
     },
     vm::{
-        create_array_prototype_to_string_compartment, create_bigint_objects_compartment,
-        create_large_byte_views_compartment, create_named_async_functions_compartment,
-        create_regexp_properties_compartment, create_string_from_code_point_compartment,
-        create_typed_array_set_compartment, evaluate, DeliveryProgress, Evaluation,
+        create_array_prototype_to_string_compartment, create_bigint_comparisons_compartment,
+        create_bigint_objects_compartment, create_large_byte_views_compartment,
+        create_named_async_functions_compartment, create_regexp_properties_compartment,
+        create_string_from_code_point_compartment, create_typed_array_set_compartment, evaluate,
+        DeliveryProgress, Evaluation,
     },
 };
 
@@ -34,6 +35,7 @@ const PROFILE_54: ScriptProfile = ScriptProfile::RegExpProperties54;
 const PROFILE_55: ScriptProfile = ScriptProfile::StringFromCodePoint55;
 const PROFILE_56: ScriptProfile = ScriptProfile::ArrayPrototypeToString56;
 const PROFILE_57: ScriptProfile = ScriptProfile::BigIntObjects57;
+const PROFILE_58: ScriptProfile = ScriptProfile::BigIntComparisons58;
 const ONE_MIB: u32 = 1 << 20;
 const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
@@ -333,6 +335,7 @@ fn seed(
         PROFILE_55 => create_string_from_code_point_compartment(&mut group, 1, &[]),
         PROFILE_56 => create_array_prototype_to_string_compartment(&mut group, 1, &[]),
         PROFILE_57 => create_bigint_objects_compartment(&mut group, 1, &[]),
+        PROFILE_58 => create_bigint_comparisons_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
@@ -457,12 +460,14 @@ fn reopen_uint8_harden_child() {
         "empty" => Sample::Empty,
         "full" => Sample::Full,
         "retain-small" => Sample::RetainSmall,
+        "retain-full" => Sample::RetainFull,
         "rollback" => Sample::Rollback,
         other => panic!("unexpected sample {other:?}"),
     };
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
     let profile = [
         PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56, PROFILE_57,
+        PROFILE_58,
     ]
     .into_iter()
     .find(|profile| profile.schedule() == schedule)
@@ -492,7 +497,7 @@ fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {
                 Sample::Full => "full",
                 Sample::RetainSmall => "retain-small",
                 Sample::Rollback => "rollback",
-                Sample::RetainFull => unreachable!("the final cold sample publishes"),
+                Sample::RetainFull => "retain-full",
             },
         );
     let output = command.output().unwrap();
@@ -555,6 +560,12 @@ fn native_uint8_harden_profile_56_workload() {
 fn native_uint8_harden_profile_57_workload() {
     run_workload(PROFILE_57);
     run_rollback_workload(PROFILE_57);
+}
+
+#[test]
+fn native_uint8_harden_profile_58_workload() {
+    run_workload(PROFILE_58);
+    run_rollback_workload(PROFILE_58);
 }
 
 const BASELINE_WORK: Work = Work {
@@ -654,6 +665,11 @@ fn native_uint8_harden_profile_57_100_mib_dense() {
     run_dense_workload(PROFILE_57);
 }
 
+#[test]
+fn native_uint8_harden_profile_58_100_mib_dense() {
+    run_dense_workload(PROFILE_58);
+}
+
 fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
@@ -666,7 +682,13 @@ fn run_dense_workload(profile: ScriptProfile) {
     let scratch = Scratch::new(profile, variant.name, false);
     let path = scratch.db();
     let store = SqliteStore::open(&path).unwrap();
-    seed(&store, profile, &variant, None);
+    let rollback = profile == PROFILE_58;
+    seed(
+        &store,
+        profile,
+        &variant,
+        rollback.then_some(VERIFY_ROLLBACK),
+    );
     for entry in fs::read_dir(&scratch.0).unwrap() {
         let entry = entry.unwrap();
         println!(
@@ -685,7 +707,13 @@ fn run_dense_workload(profile: ScriptProfile) {
     println!("CASE small_on_100_mib_dense cold=true");
     assert_eq!(cold_run(&path, profile, Sample::RetainSmall), small);
     println!("CASE {} cold=true", variant.name);
-    assert_eq!(cold_run(&path, profile, Sample::Full), warm);
+    if rollback {
+        assert_eq!(cold_run(&path, profile, Sample::RetainFull), warm);
+        println!("CASE {} cold=true rollback=true", variant.name);
+        assert_eq!(cold_run(&path, profile, Sample::Rollback), warm);
+    } else {
+        assert_eq!(cold_run(&path, profile, Sample::Full), warm);
+    }
 }
 
 fn verify_failed_harden(path: &Path, profile: ScriptProfile) {
