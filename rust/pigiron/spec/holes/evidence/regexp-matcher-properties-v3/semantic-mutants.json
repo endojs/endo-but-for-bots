@@ -1,0 +1,72 @@
+[
+  {
+    "id": "P-unit",
+    "file": "src/lib.rs",
+    "find": "                        ClassMember::Property { .. } if mode == Mode::Unit => {\n                            return Err(Error::InvalidProgram);\n                        }\n",
+    "replace": "",
+    "note": "Accept typed properties in Unit mode."
+  },
+  {
+    "id": "P-polarity",
+    "file": "src/lib.rs",
+    "find": "contains(property, candidate) != negate",
+    "replace": "contains(property, candidate) == negate",
+    "note": "Invert property polarity."
+  },
+  {
+    "id": "P-complement",
+    "file": "src/lib.rs",
+    "find": "self.any_candidate(ch, meter, |candidate| {\n                        contains(property, candidate) != negate\n                    })?",
+    "replace": "self.any_candidate(ch, meter, |candidate| contains(property, candidate))? != negate",
+    "note": "Complement the case-closed positive set."
+  },
+  {
+    "id": "P-raw-case",
+    "file": "src/lib.rs",
+    "find": "contains(property, candidate) != negate",
+    "replace": "contains(property, ch) != negate",
+    "note": "Query only the input point even in ignore-case mode."
+  },
+  {
+    "id": "P-candidate-order",
+    "file": "src/lib.rs",
+    "find": "for &candidate in &variants[..count] {",
+    "replace": "for &candidate in variants[..count].iter().rev() {",
+    "note": "Visit candidate characters in descending order."
+  },
+  {
+    "id": "P-no-candidate",
+    "file": "src/lib.rs",
+    "find": "            meter.debit(Event::Candidate)?;",
+    "replace": "",
+    "note": "Skip the debit before membership queries and range checks."
+  },
+  {
+    "id": "P-late-variants",
+    "file": "src/lib.rs",
+    "find": "            meter.debit(Event::Variants)?;\n            self.provider.variants(options.mode, ch, &mut variants)",
+    "replace": "            let count = self.provider.variants(options.mode, ch, &mut variants);\n            meter.debit(Event::Variants)?;\n            count",
+    "note": "Call the provider before checking fuel for Variants."
+  },
+  {
+    "id": "P-no-consume",
+    "file": "src/lib.rs",
+    "find": "        if accepted {\n            self.cursor += 1;",
+    "replace": "        if accepted && !matches!(op, Op::Class { members, .. }\n            if members.iter().any(|member| matches!(member, ClassMember::Property { .. }))) {\n            self.cursor += 1;",
+    "note": "Succeed on a property without consuming a prepared character."
+  },
+  {
+    "id": "P-mutate-order",
+    "file": "src/lib.rs",
+    "find": "        for member in members {\n            meter.debit(Event::Member)?;",
+    "replace": "        for member in members.iter().rev() {\n            meter.debit(Event::Member)?;",
+    "note": "Reverse matching order of class members."
+  },
+  {
+    "id": "P-no-member",
+    "file": "src/lib.rs",
+    "find": "            meter.debit(Event::Member)?;",
+    "replace": "",
+    "note": "Skip the debit before consulting a class member."
+  }
+]

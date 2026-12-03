@@ -1,0 +1,386 @@
+{
+  "implHash": "e4cdd5a2186924bbaff0723066795c1b61022b768e1cb516f0981cd0a539dbcc",
+  "checkHash": "2ab8cbfbeb14117705698fcb54c9faf41ea696af16089f2da10b3a4720d388b4",
+  "baselineMs": 2904,
+  "operators": {
+    "comparison": 8,
+    "assignment": 8,
+    "boolean": 0
+  },
+  "generated": 16,
+  "mutants": [
+    {
+      "id": "e91193bbda7048ec",
+      "file": "src/lib.rs",
+      "line": 206,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "01b5bb50e14c52c5",
+      "file": "src/lib.rs",
+      "line": 212,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "P-unit",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "                        ClassMember::Property { .. } if mode == Mode::Unit => {\n                            return Err(Error::InvalidProgram);\n                        }\n",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "property_validation_and_member_short_circuit"
+      ],
+      "class": null,
+      "note": "Accept typed properties in Unit mode."
+    },
+    {
+      "id": "480d7618cb60a33a",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "4d94300b254c291d",
+      "file": "src/lib.rs",
+      "line": 253,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "4d5dd1eca993ffff",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "Moves initial node vector reservation from the first BuildTerm to later BuildTerm events; allocation timing and occurrence are outside deterministic equivalence under REMPROP-STORAGE-1."
+    },
+    {
+      "id": "18d51ac7dbf8c265",
+      "file": "src/lib.rs",
+      "line": 291,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "c18bb9d1a6772de5",
+      "file": "src/lib.rs",
+      "line": 301,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "Moves class member vector reservation from the first BuildMember to later BuildMember events; allocation timing and occurrence are outside deterministic equivalence under REMPROP-STORAGE-1."
+    },
+    {
+      "id": "ffce5a9947c15f0f",
+      "file": "src/lib.rs",
+      "line": 326,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "644052612dc81aca",
+      "file": "src/lib.rs",
+      "line": 328,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "022e4eed55b4dad5",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-successor-paths::comparison_provider_receives_ordered_and_identical_pairs",
+        "failed_positive_resumes_local_then_outer_choice",
+        "negative_success_restores_entry_captures_before_reference",
+        "negative_failure_discards_then_resumes_outer",
+        "child_choices_are_atomic_when_parent_continuation_fails"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "4b9619e833d665ce",
+      "file": "src/lib.rs",
+      "line": 334,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "a3d15611246000a4",
+      "file": "src/lib.rs",
+      "line": 339,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "b46374cec7bf4cc4",
+      "file": "src/lib.rs",
+      "line": 391,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "Moves prepared character vector reservation from the first Decode to later Decode events; allocation timing and occurrence are outside deterministic equivalence under REMPROP-STORAGE-1."
+    },
+    {
+      "id": "b6a4121046651ee2",
+      "file": "src/lib.rs",
+      "line": 396,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "8961ea7428f7d9ab",
+      "file": "src/lib.rs",
+      "line": 403,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "timeout",
+      "killedBy": [],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "P-late-variants",
+      "file": "src/lib.rs",
+      "line": 622,
+      "op": "extra",
+      "original": "            meter.debit(Event::Variants)?;\n            self.provider.variants(options.mode, ch, &mut variants)",
+      "replacement": "            let count = self.provider.variants(options.mode, ch, &mut variants);\n            meter.debit(Event::Variants)?;\n            count",
+      "outcome": "killed",
+      "killedBy": [
+        "provider_called_only_after_variants_debit"
+      ],
+      "class": null,
+      "note": "Call the provider before checking fuel for Variants."
+    },
+    {
+      "id": "P-candidate-order",
+      "file": "src/lib.rs",
+      "line": 627,
+      "op": "extra",
+      "original": "for &candidate in &variants[..count] {",
+      "replacement": "for &candidate in variants[..count].iter().rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "property_complement_precedes_case_closure"
+      ],
+      "class": null,
+      "note": "Visit candidate characters in descending order."
+    },
+    {
+      "id": "P-no-candidate",
+      "file": "src/lib.rs",
+      "line": 628,
+      "op": "extra",
+      "original": "            meter.debit(Event::Candidate)?;",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation",
+        "inherited_class_and_boundary_use_case_rules",
+        "property_complement_precedes_case_closure",
+        "property_universe_and_assertion_capture",
+        "property_validation_and_member_short_circuit"
+      ],
+      "class": null,
+      "note": "Skip the debit before membership queries and range checks."
+    },
+    {
+      "id": "P-mutate-order",
+      "file": "src/lib.rs",
+      "line": 643,
+      "op": "extra",
+      "original": "        for member in members {\n            meter.debit(Event::Member)?;",
+      "replacement": "        for member in members.iter().rev() {\n            meter.debit(Event::Member)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation",
+        "property_validation_and_member_short_circuit"
+      ],
+      "class": null,
+      "note": "Reverse matching order of class members."
+    },
+    {
+      "id": "P-no-member",
+      "file": "src/lib.rs",
+      "line": 644,
+      "op": "extra",
+      "original": "            meter.debit(Event::Member)?;",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation",
+        "inherited_class_and_boundary_use_case_rules",
+        "property_complement_precedes_case_closure",
+        "property_universe_and_assertion_capture",
+        "property_validation_and_member_short_circuit"
+      ],
+      "class": null,
+      "note": "Skip the debit before consulting a class member."
+    },
+    {
+      "id": "P-complement",
+      "file": "src/lib.rs",
+      "line": 652,
+      "op": "extra",
+      "original": "self.any_candidate(ch, meter, |candidate| {\n                        contains(property, candidate) != negate\n                    })?",
+      "replacement": "self.any_candidate(ch, meter, |candidate| contains(property, candidate))? != negate",
+      "outcome": "killed",
+      "killedBy": [
+        "property_complement_precedes_case_closure"
+      ],
+      "class": null,
+      "note": "Complement the case-closed positive set."
+    },
+    {
+      "id": "P-polarity",
+      "file": "src/lib.rs",
+      "line": 653,
+      "op": "extra",
+      "original": "contains(property, candidate) != negate",
+      "replacement": "contains(property, candidate) == negate",
+      "outcome": "killed",
+      "killedBy": [
+        "property_complement_precedes_case_closure",
+        "property_universe_and_assertion_capture",
+        "property_validation_and_member_short_circuit"
+      ],
+      "class": null,
+      "note": "Invert property polarity."
+    },
+    {
+      "id": "P-raw-case",
+      "file": "src/lib.rs",
+      "line": 653,
+      "op": "extra",
+      "original": "contains(property, candidate) != negate",
+      "replacement": "contains(property, ch) != negate",
+      "outcome": "killed",
+      "killedBy": [
+        "property_complement_precedes_case_closure"
+      ],
+      "class": null,
+      "note": "Query only the input point even in ignore-case mode."
+    },
+    {
+      "id": "P-no-consume",
+      "file": "src/lib.rs",
+      "line": 679,
+      "op": "extra",
+      "original": "        if accepted {\n            self.cursor += 1;",
+      "replacement": "        if accepted && !matches!(op, Op::Class { members, .. }\n            if members.iter().any(|member| matches!(member, ClassMember::Property { .. }))) {\n            self.cursor += 1;",
+      "outcome": "killed",
+      "killedBy": [
+        "property_complement_precedes_case_closure",
+        "property_universe_and_assertion_capture",
+        "property_validation_and_member_short_circuit"
+      ],
+      "class": null,
+      "note": "Succeed on a property without consuming a prepared character."
+    },
+    {
+      "id": "86172cf31b729b6c",
+      "file": "src/lib.rs",
+      "line": 926,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "Moves result vector reservation from the first Emit to later Emit events; allocation timing and occurrence are outside deterministic equivalence under REMPROP-STORAGE-1."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

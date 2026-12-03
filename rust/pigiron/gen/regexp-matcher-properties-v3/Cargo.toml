@@ -1,0 +1,21 @@
+[package]
+name = "pigiron-regexp-matcher-properties-v3"
+version = "0.0.0"
+edition = "2024"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "checks"
+path = "check/checks.rs"
+
+[dependencies]
+pigiron-regexp-matcher-lookahead-v2 = { path = "../regexp-matcher-lookahead-v2" }
+pigiron-regexp-property-data = { path = "../regexp-property-data" }
