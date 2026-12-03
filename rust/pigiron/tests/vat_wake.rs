@@ -26,19 +26,21 @@ use pigiron::heap::{decode_value, Heap, Native, ObjectId, ObjectKind, Value};
 use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
-    Head, PrecopyRead, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, ASSIGNMENT_PATTERNS_FORMAT,
-    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
+    Head, PrecopyRead, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT,
+    ARRAY_PROTOTYPE_TO_STRING_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_GENERATORS_FORMAT,
+    ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT,
+    MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
     STRING_FROM_CODE_POINT_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
-    create_assignment_patterns_compartment, create_async_generators_compartment,
-    create_async_iteration_compartment, create_bigint_arithmetic_compartment,
-    create_bound_functions_compartment, create_compartment, create_iterator_compartment,
-    create_map_iteration_compartment, create_named_async_functions_compartment,
+    create_array_prototype_to_string_compartment, create_assignment_patterns_compartment,
+    create_async_generators_compartment, create_async_iteration_compartment,
+    create_bigint_arithmetic_compartment, create_bound_functions_compartment, create_compartment,
+    create_iterator_compartment, create_map_iteration_compartment,
+    create_named_async_functions_compartment,
     create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, create_regexp_compartment,
@@ -312,6 +314,11 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
                 .unwrap();
             ScriptProfile::StringFromCodePoint55
         }
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT => {
+            create_array_prototype_to_string_compartment(&mut group, COMPARTMENT, &endowments)
+                .unwrap();
+            ScriptProfile::ArrayPrototypeToString56
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -343,6 +350,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
             | STRING_FROM_CODE_POINT_FORMAT
+            | ARRAY_PROTOTYPE_TO_STRING_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -416,6 +424,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
             | STRING_FROM_CODE_POINT_FORMAT
+            | ARRAY_PROTOTYPE_TO_STRING_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1072,6 +1081,11 @@ fn cold_bound_object_map_profile44_at_two_scales() {
 
 #[test]
 fn cold_bound_object_map_current_profile_at_two_scales() {
+    cold_bound_object_map_at_two_scales(ARRAY_PROTOTYPE_TO_STRING_FORMAT, None);
+}
+
+#[test]
+fn cold_bound_object_map_profile55_at_two_scales() {
     cold_bound_object_map_at_two_scales(STRING_FROM_CODE_POINT_FORMAT, None);
 }
 
@@ -1096,7 +1110,10 @@ fn verify_committed_marker(
     path: &Path,
     value: ObjectId,
     marker: u32,
-) -> pigiron::sqlite::InventoryWork {
+) -> (
+    pigiron::sqlite::InventoryWork,
+    pigiron::sqlite::InventoryWork,
+) {
     use pigiron::{
         heap::projection::{
             targets::{ProjectionObligation, ProjectionObligationRole, ProjectionObligationStatus},
@@ -1125,11 +1142,8 @@ fn verify_committed_marker(
         record_operations: 64,
         logical_bytes: 128 * 1024,
     };
-    let InventoryPointProgress::Point(bytes) = store
-        .read_committed_point(&head, &key, budget)
-        .progress
-        .unwrap()
-    else {
+    let point = store.read_committed_point(&head, &key, budget);
+    let InventoryPointProgress::Point(bytes) = point.progress.unwrap() else {
         panic!("selected marker missing")
     };
     assert_eq!(
@@ -1156,10 +1170,12 @@ fn verify_committed_marker(
         )]
     );
     assert_eq!(coverage_gaps, vec![ProjectionCoverageGap::OwnKeyIndex]);
-    assert_eq!(step.work.fullscan_steps, 0);
-    assert_eq!(step.work.sorts, 0);
-    assert_eq!(step.work.autoindex_rows, 0);
-    step.work
+    for work in [point.work, step.work] {
+        assert_eq!(work.fullscan_steps, 0);
+        assert_eq!(work.sorts, 0);
+        assert_eq!(work.autoindex_rows, 0);
+    }
+    (point.work, step.work)
 }
 
 fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&str>) {
@@ -1173,13 +1189,24 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
         let (value, marker) = fixture.expected(size / 2);
         let result = fixture.profile_child("bound-object-hit", size, 0, "found", format);
         check_output(&result, &marker.to_le_bytes());
-        if format == STRING_FROM_CODE_POINT_FORMAT {
-            let work = verify_committed_marker(&fixture.0.join("vat.sqlite"), value, marker);
-            println!("offline marker verification entries={size} {work:?}");
+        if matches!(
+            format,
+            STRING_FROM_CODE_POINT_FORMAT | ARRAY_PROTOTYPE_TO_STRING_FORMAT
+        ) {
+            let (point, verification) =
+                verify_committed_marker(&fixture.0.join("vat.sqlite"), value, marker);
+            println!("profile {format} offline marker point entries={size} {point:?}");
+            println!(
+                "profile {format} offline marker verification entries={size} {verification:?}"
+            );
             if let Some(previous) = marker_baseline {
-                assert_eq!(work, previous, "selected marker verification at {size}");
+                assert_eq!(
+                    (point, verification),
+                    previous,
+                    "selected marker checks at {size}"
+                );
             }
-            marker_baseline = Some(work);
+            marker_baseline = Some((point, verification));
         }
         assert_eq!(
             result
@@ -1463,6 +1490,7 @@ impl Trace {
                 | BIGINT_ARITHMETIC_FORMAT
                 | NAMED_ASYNC_FUNCTIONS_FORMAT
                 | STRING_FROM_CODE_POINT_FORMAT
+                | ARRAY_PROTOTYPE_TO_STRING_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1504,6 +1532,7 @@ impl Trace {
                     | BIGINT_ARITHMETIC_FORMAT
                     | NAMED_ASYNC_FUNCTIONS_FORMAT
                     | STRING_FROM_CODE_POINT_FORMAT
+                    | ARRAY_PROTOTYPE_TO_STRING_FORMAT
             ) {
                 17
             } else {
@@ -1950,6 +1979,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             STRING_FROM_CODE_POINT_FORMAT,
             ScriptProfile::StringFromCodePoint55,
         ),
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT => (
+            ARRAY_PROTOTYPE_TO_STRING_FORMAT,
+            ScriptProfile::ArrayPrototypeToString56,
+        ),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -2025,6 +2058,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
             | STRING_FROM_CODE_POINT_FORMAT
+            | ARRAY_PROTOTYPE_TO_STRING_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -2124,6 +2158,7 @@ fn cold_guest_child() {
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
             | STRING_FROM_CODE_POINT_FORMAT
+            | ARRAY_PROTOTYPE_TO_STRING_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(

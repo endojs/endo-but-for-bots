@@ -182,13 +182,13 @@ CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 \
 
 ### Native bound Map lookup on profile 55
 
-The current-profile fixture persists the bound `Map.prototype.get` and the middle
+The profile 55 control persists the bound `Map.prototype.get` and the middle
 object key, then reopens each checkpoint in a fresh native process.
 Both scales returned the independently recorded value identity and marker.
 Each wake read one Map membership point and examined only the selected value body.
 The observer verified zero unrelated value body reads and zero collection writes.
 
-On Darwin arm64 with Rust 1.91.1, the optimized fixture recorded:
+On Darwin arm64 with Rust 1.91.1, the previous optimized run recorded:
 
 | Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -199,6 +199,51 @@ Both wakes wrote 36 SQLite records (4,766 bytes) and used 8,809 adapter VM steps
 with zero adapter full-scan steps through publication and reading the output batch.
 The separate RegExp schema catalog check used 24 statements, 876 VM steps and 156
 catalog full-scan steps at both sizes.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite --test vat_wake \
+  cold_bound_object_map_profile55_at_two_scales -- --exact --nocapture
+```
+
+### Native bound Map lookup on profile 56
+
+Use the same object-key seeds at 1,024 and 1,000,000 entries for the current profile.
+Each wake runs in a fresh process with the saved bound `Map.prototype.get` and the same
+retained middle-key role.
+Compare the independently recorded marker and value identity, the logical and SQLite
+foreground counters, and guest credits across both scales.
+After the wake measurements end, read the selected marker under the exact committed head
+and verify its descriptor owner using the bounded projection reader.
+Compare native proof and point counters across scales separately from the foreground wake.
+
+The release fixture on Darwin arm64 with Rust 1.91.1 recorded the following through
+publication and reading the output batch.
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 618,496 | 134 | 7,143 | 117 | 7,371 | 68 |
+| 1,000,000 | 526,569,472 | 134 | 7,143 | 117 | 7,371 | 68 |
+
+Each wake read one Map membership record and the selected object body, with zero unrelated
+value bodies read and zero collection writes.
+Both wakes wrote 36 SQLite records totaling 4,766 bytes and used 9,349 SQLite VM steps with
+zero adapter full-scan steps.
+The separately tracked RegExp schema check used 24 statements, 1,332 VM steps and 156 catalog
+full-scan steps at each size.
+
+The offline checks saw the following identical work at both scales.
+
+| Exact-head check | Record operations | Logical bytes | SQLite VM steps | Catalog full-scan steps |
+| --- | ---: | ---: | ---: | ---: |
+| Read the selected marker point | 9 | 25,884 | 315 | 26 |
+| Read the marker and verify its descriptor owner | 12 | 25,945 | 332 | 26 |
+
+The two checks recorded zero checkpoint full-scan steps, sorts and automatic-index inserts.
+The profile 55 control rerun on the same build matched all foreground and offline counters
+above, including the separately tracked schema work.
+Its checkpoint file sizes remained 610,304 and 512,913,408 bytes.
+These foreground and offline figures report adapter work.
+The optional probe can measure pager acquisitions separately.
 
 ```sh
 cargo test --release --locked -p pigiron --features native-sqlite --test vat_wake \
