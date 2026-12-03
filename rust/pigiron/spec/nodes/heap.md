@@ -106,9 +106,9 @@ export interface IntrinsicReference {
   Compartment admission records reachable from realm roots retain their code references even
   when no closure references the admitted artifact.
   This retention preserves the admission's compartment scope.
-  The first format may retain unreachable records without providing access to them.
-  Any later reclamation must preserve live identities, consistent snapshots, and pending execution
-  state.
+  A checkpoint may retain unreachable records without providing access to them.
+  Explicitly supported native maintenance follows the
+  [bounded reclamation contract](heap-reclamation.md).
 - **HEAP-COLLECTION-1** — Represent a persistent native collection with small metadata records
   and independently addressable entry or index records.
   Cold wake, one native `Map` lookup, and publication of an explicit scalar syscall require no read, decode,
@@ -221,4 +221,3 @@ export interface IntrinsicReference {
 ## Open questions
 
 - What limits apply to durable pin counts or pin lifetimes?
-- Which physical reclamation strategy preserves ephemeron reachability and incremental writes?

@@ -17,6 +17,8 @@ for the vat. The checkpoint comparison protects publication against a stale expe
 The adapter can stream private writes in an abortable transaction or prepare versions for
 atomic publication. Streaming preserves the delivery rollback boundary inside a checkpoint group.
 The same logical interface applies to native and browser WebAssembly embeddings.
+[Native heap maintenance](heap-reclamation.md) uses the same snapshot and expected-head
+publication contract at a resolved committed boundary.
 
 ```ts
 export interface Checkpoint {

@@ -39,6 +39,9 @@ The cold comparison closes that store and settles from a fresh process with only
 database path, using committed source grants.
 The process shares the host's filesystem cache.
 
+The [native reclamation qualification](native-reclamation-checks.md) uses this history to
+check live pending captures and dead settled state independently.
+
 ## Observations
 
 Logical retained bytes are the sum of key and value lengths in the stated SQLite namespace.

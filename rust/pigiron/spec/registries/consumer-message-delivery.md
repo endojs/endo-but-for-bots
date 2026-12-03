@@ -174,7 +174,9 @@ through the function for its promise and gate. Reachability includes any other p
 state reachable by ordinary heap rules. The stage and publication paths must keep reachable
 new allocations even if the setup property has already been cleared. A retired pin key is
 absent. The issuance mark persists after retirement.
-Unreachable heap rows may remain with their existing persistence semantics.
+Retired pins cease to retain their targets. Optional
+[native heap maintenance](../nodes/heap-reclamation.md) preserves every independently
+authorized path and the issuance mark.
 
 Extend the [logical checkpoint transfer](browser-checkpoint.md) at its existing maintenance
 safe point. Use canonical lowercase hex of the 32-byte lineage ID in the image's `lineage`

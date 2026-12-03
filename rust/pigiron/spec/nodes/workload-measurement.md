@@ -73,6 +73,8 @@ export interface WorkloadWindow {
   heap growth, and the cost of a subsequent fixed input.
   Identify guest roots, pending continuations, and consumer-retained outputs separately.
   Record maintenance frequency, duration and the delivery or checkpoint delayed by it.
+  For native reclamation, apply the
+  [slice accounting and retention checks](../registries/native-reclamation-checks.md).
 - **PERF-PUBLICATION-1** — Hold logical dirty bytes fixed while increasing untouched durable
   state, then increase dirty bytes at fixed starting state.
   Count dirty records, staging writes, encoded bytes, bytes at the SQLite filesystem

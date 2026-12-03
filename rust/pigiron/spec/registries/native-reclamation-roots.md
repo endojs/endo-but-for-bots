@@ -1,0 +1,82 @@
+---
+id: native-reclamation-roots
+kind: registry
+target: rust
+depends: [heap, store, heap-reclamation]
+affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-COMPAT-1]
+---
+
+# Native checkpoint root and edge inventory
+
+A root is a durable authority or live execution obligation independent of incoming guest
+references. A companion belongs to a selected identity or record family and preserves its
+behavior or validity. Decode keys and values under the selected checkpoint tuple.
+Native implementation review accounts for each key pattern and reference-bearing field,
+including selected records serving dual roles as validation links and data.
+Qualifying a tuple requires an exhaustive classifier over the logical key encoders and value
+decoders used by that tuple. Classify each admitted namespace and key shape by root status,
+owner, edge direction, companions, profile guards and whether unknown or malformed inputs
+prevent safe removal. Cover variable payload variants as well as fixed tags.
+Use record writers and decoders as the authority and compare their coverage with the transfer
+validators and real checkpoint inventories. Passing transfer validation alone does not
+establish coverage of all edge-bearing records.
+Record the classifier coverage alongside the tuple qualification.
+
+## Roots and durable obligations
+
+| Root or obligation | Retention |
+| --- | --- |
+| Explicit named heap roots and realm roots | Retain each value with its type and scope. Retain the selected realm or compartment global, global lexical and variable binding state, guest receiver and constructor identities where applicable, mutable intrinsic state, and their authority and brand indexes. Preserve committed compartment registrations even if a guest dropped its receiver. |
+| [Trusted execution admissions](script-compartments.md) | Retain every active grant's binding, scope, and verified artifact bytes or authorized immutable content reference, even if no closure refers to the artifact. Preserve provisioned legacy numeric grants that the format permits before the corresponding global is created. Preserve the separate guest-compartment grant namespace and its receiver validation. Retain host-authorized code admission independently of an executable's process cache. |
+| [Consumer authority](consumer-message-delivery.md) | Retain every valid pin, its origin and home bindings, resolver function, target promise, gate and required role or validation records. Retain enrollment, pin issuance and allocation floors after retirement. Keep other authorized roots independent of a removed pin. Raw IDs, tokens for retired pins and unpublished receipts confer no authority. |
+| Registered identities | Retain observable Symbol registry mappings, metadata and descriptions, and canonical manifest identities. A fresh symbol with equal description is a distinct identity and ordinary edge target. Preserve identity maps required by the profile, including [realm template sites and frozen cooked and raw Arrays](script-template-literals.md). A template site's artifact and effective executable coordinates remain available for validation. |
+| Retained execution | Retain active persisted async roots and their frame, awaited Promise, result capability, owner and all reachable execution state. Preserve independently admitted delivery, resolver and continuation links the consumer can use in a later input. Runnable queues are empty at the committed quiescent boundary. A suspended generator is owned by the reachable generator unless independently covered by an admitted execution obligation. A consumed activation's owner index gives no independent root. |
+| Protocol state | Retain compatibility, lineage, head, consumer bytes, input frontier, retained batches, uniqueness frontiers and allocation state under their contracts. Consumer-directed output batches, scalar payload copies and bookkeeping have no heap edges. The engine maintains execution obligations and respects explicit consumer authority records. The consumer owns disposition of retained outputs and retirement of pins. Older snapshots and backups obey snapshot and authority rules independently of the current graph. |
+
+Object bodies, execution-table entries, index leaves, unused artifact bodies and stale cache
+entries have only the liveness assigned by their actual roles.
+An embedding that exposes additional durable references documents their roots before enabling
+maintenance for that combination.
+
+## Strong edges and companions
+
+| Selected owner | Closure of the live set |
+| --- | --- |
+| Ordinary object, environment and callable | Follow prototypes, own keys including Symbol keys, descriptor values and accessors, environment parent and bindings, aliased parameter slots, closure context, method home, code and intrinsic identity, bound target, receiver and arguments, and lexical receiver or new-target captures. Keep descriptors, integrity and order points, realm and endowment home and operation associations, boxed data, and admitted exotic record state. |
+| Arrays, buffers and native iterators | Follow present elements, view backing storage and shared identities, iterator source and state, enumerator current object, proof, cursor, and any retained de-duplication keys. Keep required buffer chunks and view metadata, iterator modes, completion state, and inherited index companions. |
+| Strong Map and Set | Follow active Map keys and values and active Set members, including identities encoded in point keys or order entries. Follow each iterator's persisted collection reference and other applicable saved state. Retain required order, cursor, index and point metadata. Deleted entries do not establish strong guest edges merely because order or index history remains. Preserve live iteration order and fuel accounting. |
+| Promise, reaction, resolver or combinator | Follow settled result, pending reactions and handlers, capability targets and gates, combinator or bridge state and saved values, finally and close state, and exact associations needed for ordering and validation. A Promise, capability, gate, argument cell or Script association record has only the roots and incoming edges assigned by its role. |
+| Saved activation or generator | Follow receiver, retained environment and Code, operand stack, pending and saved completions, assignment references, access and call authority, builder objects, loop/delegate and iterator state, close/step state and restored slots. Associated owner indexes and frame metadata agree. Exhausted generators retain their observable identity and phase. |
+| Public and private class state | Follow reachable constructors, prototypes, method homes and callables, saved new-target values, private scope authorities, class plans and live builder owners. A live receiver retains its installed private elements and their required scope and method links. A scope does not retain every instance merely because its name appears in a receiver's private point key. Retain the required authority and declared method prefix of a Building or Abandoned class with an escaped scope. |
+| Retained identities and indexes | Retain canonical points and validation companions across Root, Heap, Execution, Code and Allocation wherever the tuple places them. Reverse indexes belong to the records they index unless a specified admitted authority makes the index an independent root. |
+
+## Native aliases and owned points
+
+Classify identity aliases by decoded type, namespace, owner and direction, independent of
+their shared numeric payloads. For example, an async Root entry and its Execution frame and
+slots represent one activation obligation, whereas a generator frame follows its generator.
+A closure and its method home, a reverse builder index and its owner, and a Promise resolver
+and its shared gate have distinct roles even when they are validated together. A Symbol
+registry entry selects the registered Symbol identity, while description equality alone gives
+no path to a fresh Symbol.
+
+Map and Set canonical entry keys, order keys, and generation or mask points describe one
+collection's contents and iteration position. Use active membership and required iterator
+state to classify their edges. Resolve a packed Set mask to its logical slots before
+classifying it, including escaped slots stored separately. Charge logical points and native
+pack and spill work under their respective accounting rules.
+
+## Conditional edges
+
+In a profile that admits WeakSet and WeakMap, a reachable WeakSet's key and reachable
+WeakMap's key are weak. From the strong closure, repeatedly retain a reachable WeakMap entry's
+value if its key is already live. Propagate strong edges from each added value and continue
+until no entry adds reachable state. Neither an unreachable map nor a value reachable only
+through its own entry establishes the relevant path. Apply this rule to every admitted key
+kind, including an unregistered symbol where supported. Weak membership and ephemeron rows
+for dead keys need no live membership record. Manifest-backed identities follow the profile's
+key admissibility rules.
+
+Profiles exposing neither weak collection supply evidence for the strong-edge contract.
+A profile exposing weak collections qualifies the fixed-point and membership checks before
+advertising reclamation. This contract adds no WeakRef, finalizers or observable cleanup timing.

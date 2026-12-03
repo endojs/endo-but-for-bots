@@ -1,0 +1,103 @@
+---
+id: native-reclamation-checks
+kind: registry
+target: rust
+depends: [heap-reclamation, native-reclamation-roots, native-workload-history]
+affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-DURABLE-1, RECLAIM-INVISIBLE-1, RECLAIM-WAKE-1, RECLAIM-COMPAT-1, PERF-HISTORY-1, PERF-PUBLICATION-1]
+---
+
+# Native reclamation qualification
+
+Run the checks against the native Rust runtime and SQLite adapter with recovery through a
+fresh process. Use a read-only inventory independent of the collector, outside its budget
+and timed window. Use the memory adapter for a second snapshot and fault oracle where
+applicable. Existing baseline success supplies no reclamation qualification.
+
+## Acceptance checks
+
+1. Reuse [native workload history](native-workload-history.md) with 8 and 16 inputs,
+   reused and distinct names, and immediate and grouped publication.
+   Complete maintenance after the pending checkpoint and again after settlement.
+   After pending maintenance, scratch-cycle witnesses have zero surviving logical points,
+   while all 8 or 16 active suspensions and captured objects still participate in settlement.
+   After settled maintenance, all cycle, capture and related dead execution points are absent.
+   Enumerate associated dead subrecords and index companions by fixture-assigned identity.
+   Compare post-collection retained bytes against a matched control with the same live scalar
+   counter, marker, grants and output policy and without the historical transient allocation.
+   Explain each history-dependent item by a live record or other durable obligation.
+   Preserve rollback and cold-settlement payloads [0, 7, 8, 8] and [0, 7, 16, 16],
+   settlement charges 420 and 788, and probe charge 108 in format 16.
+   Use an independently computed baseline on any successor execution tuple.
+2. At a held-live workload size, vary churn and history length independently.
+   At fixed operation and byte allowance, vary untouched live rows, maximum owner fanout,
+   dead component size, and distinct versus reused names.
+   Include an unreachable cross-family cycle with one member reachable through just one
+   root in the positive control. Exercise each root and strong edge from the role inventory
+   with removal of its sole path, including never-run grants, registered and fresh symbols,
+   private-field values, template sites and an externally resolved async frame.
+   Exercise mixed strong and weak edges when weak collections are admitted.
+   A positive witness remains callable, observable or valid through the original path.
+   A paired dead witness and unneeded companions have zero surviving logical points.
+   Verify total classifier coverage independently against the selected tuple's key writers,
+   decoders, payload variants and supported layouts. An unknown role or malformed edge
+   blocks destructive work that depends on it.
+3. Instrument all slice work, including the first scan, fresh-process restart, proof or
+   cursor recovery, stale revalidation, and publishing.
+   Report record visits and logical key/value bytes, including scopes, code, maintained
+   metadata and repetition. Charge bytes read or encoded for issued work and deleted bytes
+   examined for proof or accounting. Count each absent probe's key and operation, and
+   every range item visited, including filtered and cache-served items.
+   Account separately for native index traversals, transaction and WAL work, and traversal
+   and decode memory. Repeat with undersized and zero budgets, faulted slices, and sufficient
+   allowances for many visits to a large dead component. Verify both limits with independent
+   counters, including hidden work, honest progress and completion on a stable graph.
+   Exercise the documented minimum operation allowance and its byte condition, including
+   an oversized admitted record or metadata value when the layout permits one.
+4. Inject failures before each durable transition, during staging, after durable commit
+   with acknowledgement lost, and while reconciling. Verify a coherent predecessor or
+   successor, exact retained batch IDs and payloads, and unchanged frontier.
+   Query removed and unaffected live points through an old token. An old token returns
+   coherent old values or stale. Publish an authorized guest mutation, pin or admission
+   between slices to invalidate work. Replay exact-budget and one-short deliveries after
+   recovery and collect to completion on a stable graph. Transfer or validate a coherent
+   image after every committed maintenance step in the dead cross-reference fixture.
+5. Run [cold wake](../nodes/vat-wake.md) and the native point update at 1,024 and
+   1,000,000 object-valued Map entries with maintenance disabled, pending and interrupted.
+   Preserve native index-work ceilings, absence of unrelated value decoding, output, fuel
+   and collection write-set bounds. Charge work triggered by a normal wake or commit to
+   that foreground measurement. Grant a separate maintenance slice at both sizes with
+   equal budgets. Large whole-graph completion may require additional slices.
+6. Exercise historical format 16 behavior and current admitted plain and resolver-capable
+   checkpoint tuples, including native transfer and older SQLite layout behavior.
+   Qualify every tuple and layout claiming maintenance support against its profile inventory.
+   Unsupported maintenance preserves current execution and transfer behavior. First
+   qualification includes the format 16 history workload and the current plain and
+   resolver-capable graph under compatible execution tuples, either directly or through
+   explicit compatible promotion.
+
+## Implementation units
+
+- Read-only role classification and edge extraction, with tuple-specific coverage evidence
+  derived from the native record writers and decoders and fixtures for sole-path witnesses.
+- Metered native inventory, point I/O and private progress storage, including packed points,
+  oversized values, a fresh-process resume and independent SQLite work instrumentation.
+- Resumable reachability and reclamation planning with a revision-bound proof and stable
+  graph completion. Exercise the planner without writes using the memory adapter.
+- Consumer-authorized native publication, snapshot or stale reads, fault recovery and
+  transfer invariants. Integrate the planner only after coverage and bounded I/O qualify.
+- End-to-end workload history, retained outputs and pin lifecycle, exact-budget replay,
+  and native Map foreground point access with maintenance pending.
+
+## Measurements
+
+Report recovered and fresh guest publications separately from maintenance publications.
+Report host-only records, bytes, index visits, native transaction or WAL work, pause and
+elapsed time for each maintenance slice and total collection.
+Report completed coverage, heap and execution rows and bytes retained, records and bytes
+logically removed, and physical database/WAL/temp space and lifecycle high-water marks where
+observed. Identify older snapshots delaying physical reuse.
+Report guest fuel, warm and cold output and retention policy, runnable and suspended work,
+compile/runtime build, native SQLite version and durability settings.
+Wall-clock timing, actual reclaimed pages and resident memory are observations. Logical
+absence, both allowance dimensions, recovery, foreground wake bounds and proof of live-state
+preservation decide qualification.
