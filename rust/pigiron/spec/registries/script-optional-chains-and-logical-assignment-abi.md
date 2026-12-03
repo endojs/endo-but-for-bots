@@ -134,9 +134,16 @@ ordinary operands at the inherited Code offset. Existing protected role
 projections describe an ordinary member pair and canonical super reference
 with their inherited shape and type checks. The retained private receiver
 uses the existing operand Value encoding and an inferred position and
-producer selected by verified Code. Accept an admitted object receiver,
-including an eligible Native object, and verify its authority under the
-inherited object and resume checks.
+producer selected by verified Code.
+Before guest reentry, validate each retained private receiver as a guest object.
+A live internal derived-constructor scope in that slot is a corrupt checkpoint.
+Apply the same rule when validating an explicit heap transfer.
+The resume debit includes one unit for the operand point.
+A heap object costs two further units for the object frontier and guest metadata.
+A manifest Native reference is checked against the pinned manifest.
+A ByteOut reference costs five further units for the frontier, function metadata,
+authority home, compartment global and global metadata.
+Charge each reached read once, using the receiver check at the original operand slot.
 The producer established the brand by a successful private read. Recovery
 does not repeat that lookup. The setter performs its inherited checks at
 execution. The verified private use site selects the same lexical authority after wake; the receiver value
