@@ -621,7 +621,6 @@ fn native_uint8_harden_profile_54_100_mib_dense() {
 }
 
 #[test]
-#[ignore = "populates a 100 MiB native SQLite checkpoint"]
 fn native_uint8_harden_profile_55_100_mib_dense() {
     run_dense_workload(PROFILE_55);
 }

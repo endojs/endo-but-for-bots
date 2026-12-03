@@ -169,6 +169,10 @@ Replay from the same committed seed completed with exactly 22 credits and zero
 backing-page I/O.
 The alias verification after replay read four backing pages and wrote one.
 
+The standard native profile 55 workload tests the entire 100 MiB view on both sparse
+and fully populated backing stores.
+The dense case uses a single initial checkpoint for the warm and fresh-process reads.
+
 Run the profile 55 cases three times to reproduce the measurements.
 
 ```sh
