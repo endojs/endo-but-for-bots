@@ -14,6 +14,8 @@ pub(super) mod reflection_keys;
 mod scalar_objects;
 mod set_composition;
 mod set_objects;
+#[cfg(test)]
+mod set_tests;
 mod string_methods;
 mod string_objects;
 mod typed_array_set;
@@ -854,12 +856,26 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
     ) -> VmResult<()> {
+        self.try_set_binding_property(receiver, key, value)?
+            .then_some(())
+            .ok_or(Stop::TYPE_ERROR)
+    }
+
+    // Keep the binding write lookup and its unmetered prototype edges.
+    fn try_set_binding_property(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        value: &Value,
+    ) -> VmResult<bool> {
         self.validate_dynamic_key(key)?;
         if let (Value::Object(id), PropertyKey::String(key)) = (receiver, key) {
             if self.checked_kind(*id)? == ObjectKind::Uint8Array
                 && index_key_for_profile(key, self.profile).is_some()
             {
-                return self.set_legacy_property(receiver, key, value);
+                return self
+                    .set_legacy_property(receiver, key, value)
+                    .map(|()| true);
             }
         }
         match self.lookup_binding_property(receiver, key, false)? {
@@ -868,13 +884,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Err(invalid_code("accessor setter is not callable"));
                 }
                 self.call(receiver, &set, std::slice::from_ref(value))?;
-                return Ok(());
+                return Ok(true);
             }
-            Some(property) if !property.writable() => return Err(Stop::TYPE_ERROR),
+            Some(property) if !property.writable() => return Ok(false),
             _ => {}
         };
         let Value::Object(id) = receiver else {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         };
         let own = self.binding_own_property_validated(receiver, key)?;
         self.write_receiver_data(*id, key, value, own.as_ref())
@@ -887,6 +903,19 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
     ) -> VmResult<()> {
+        self.try_set_binding_property_from(base, receiver, key, value)?
+            .then_some(())
+            .ok_or(Stop::TYPE_ERROR)
+    }
+
+    // The base and receiver remain distinct through prototype lookup and definition.
+    fn try_set_binding_property_from(
+        &mut self,
+        base: &Value,
+        receiver: &Value,
+        key: &PropertyKey,
+        value: &Value,
+    ) -> VmResult<bool> {
         self.validate_dynamic_key(key)?;
         let mut current = Cow::Borrowed(base);
         let mut seen = Vec::new();
@@ -896,13 +925,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                     if self.checked_kind(*id)? == ObjectKind::Uint8Array {
                         if current.as_ref() == receiver {
                             if self.profile.has_array_methods() {
-                                return self.set_uint8_element(*id, index, value);
+                                return self.set_uint8_element(*id, index, value).map(|()| true);
                             }
-                            return self.set_legacy_property(receiver, units, value);
+                            return self
+                                .set_legacy_property(receiver, units, value)
+                                .map(|()| true);
                         }
                         let length = self.heap.uint8_length(*id)?;
                         if index.is_none_or(|index| index >= length) {
-                            return Ok(());
+                            return Ok(true);
                         }
                         break;
                     }
@@ -914,9 +945,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                         return Err(invalid_code("accessor setter is not callable"));
                     }
                     self.call(receiver, &set, std::slice::from_ref(value))?;
-                    return Ok(());
+                    return Ok(true);
                 }
-                Some(property) if !property.writable() => return Err(Stop::TYPE_ERROR),
+                Some(property) if !property.writable() => return Ok(false),
                 Some(_) => break,
                 None => {
                     let next = self.next_prototype(&current, &mut seen, true)?;
@@ -928,18 +959,20 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
         let Value::Object(id) = receiver else {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         };
         if let PropertyKey::String(units) = key {
             if let Some(index) = index_key_for_profile(units, self.profile) {
                 if self.checked_kind(*id)? == ObjectKind::Uint8Array {
-                    return self.define_uint8_index(
+                    return self.try_define_uint8_index(
                         *id,
                         index,
                         indexed::IndexedDescriptor {
                             value: Some(value),
                             ..Default::default()
                         },
+                        Self::number,
+                        |_| Ok(()),
                     );
                 }
             }
@@ -949,7 +982,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .as_ref()
             .is_some_and(|descriptor| !descriptor.writable())
         {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         }
         self.write_receiver_data(*id, key, value, own.as_ref())
     }
@@ -1131,43 +1164,42 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
         own: Option<&OwnProperty>,
-    ) -> VmResult<()> {
+    ) -> VmResult<bool> {
         if own.is_none() && !self.heap.is_extensible(id)? {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         }
         let enumerable = own.is_none_or(OwnProperty::enumerable);
         let configurable = own.is_none_or(OwnProperty::configurable);
         self.meter_bigint_property_write(key, value, true, enumerable, configurable)?;
-        let accepted = match key {
+        match key {
             PropertyKey::String(key)
                 if is_key(key, "length") && self.checked_kind(id)? == ObjectKind::Array =>
             {
-                self.define_array_length(
+                self.try_define_array_length(
                     id,
                     indexed::IndexedDescriptor {
                         value: Some(value),
                         ..Default::default()
                     },
-                )?;
-                true
+                    Self::number,
+                )
             }
-            PropertyKey::String(key) => {
-                self.heap
-                    .define_data_property(id, key, value, true, enumerable, configurable)?
-            }
-            _ => self.heap.define_symbol_data_property(
+            PropertyKey::String(key) => Ok(self.heap.define_data_property(
+                id,
+                key,
+                value,
+                true,
+                enumerable,
+                configurable,
+            )?),
+            _ => Ok(self.heap.define_symbol_data_property(
                 id,
                 key.symbol_key().unwrap(),
                 value,
                 true,
                 enumerable,
                 configurable,
-            )?,
-        };
-        if accepted {
-            Ok(())
-        } else {
-            Err(Stop::TYPE_ERROR)
+            )?),
         }
     }
 

@@ -129,7 +129,7 @@ fn string_work(value: &Value) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{
         compiler::ScriptProfile,
@@ -160,7 +160,7 @@ mod tests {
         scratch_with_setup("", probe)
     }
 
-    fn scratch_with_setup<T>(
+    pub(in crate::vm) fn scratch_with_setup<T>(
         source: &str,
         probe: impl FnOnce(&mut Vm<'_, <MemoryStore as Store>::Group<'_>>) -> T,
     ) -> T {

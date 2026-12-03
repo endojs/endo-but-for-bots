@@ -69,20 +69,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    pub(super) fn define_uint8_index(
-        &mut self,
-        object: ObjectId,
-        index: Option<u32>,
-        desc: IndexedDescriptor<'_>,
-    ) -> VmResult<()> {
-        if self.try_define_uint8_index(object, index, desc, Self::number, |_| Ok(()))? {
-            Ok(())
-        } else {
-            Err(Stop::TYPE_ERROR)
-        }
-    }
-
-    fn try_define_uint8_index(
+    pub(super) fn try_define_uint8_index(
         &mut self,
         object: ObjectId,
         index: Option<u32>,
@@ -152,7 +139,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         )
     }
 
-    pub(super) fn define_array_length(
+    fn define_array_length(
         &mut self,
         object: ObjectId,
         desc: IndexedDescriptor<'_>,
@@ -164,7 +151,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn try_define_array_length(
+    pub(super) fn try_define_array_length(
         &mut self,
         object: ObjectId,
         desc: IndexedDescriptor<'_>,
