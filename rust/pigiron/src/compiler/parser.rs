@@ -344,6 +344,8 @@ pub(super) struct Parser<'a> {
     tables: Vec<Protection>,
 }
 
+type LookaheadCache = BTreeMap<(usize, Probe, u16), Option<ProbeEnd>>;
+
 #[derive(Clone)]
 struct RegExpSource<'a> {
     text: &'a str,
@@ -354,7 +356,7 @@ struct RegExpSource<'a> {
     active_slash: Option<usize>,
     token_base: usize,
     fuel: u64,
-    lookahead: Rc<RefCell<BTreeMap<(usize, Probe, u16), Option<ProbeEnd>>>>,
+    lookahead: Rc<RefCell<LookaheadCache>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

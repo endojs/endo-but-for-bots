@@ -221,7 +221,9 @@ impl Object {
         match record {
             [1] => Ok(Self::Ordinary),
             [regexp::OBJECT_TAG] if profile.has_regexp() => Ok(Self::RegExp),
-            [async_generators::OBJECT_TAG] if profile.supports_async_generators() => Ok(Self::AsyncGenerator),
+            [async_generators::OBJECT_TAG] if profile.supports_async_generators() => {
+                Ok(Self::AsyncGenerator)
+            }
             [ARGUMENTS_OBJECT_TAG] if profile.supports_arguments_object() => Ok(Self::Arguments),
             [derived::DERIVED_SCOPE_TAG] if profile.supports_derived_classes() => {
                 Ok(Self::DerivedScope)
@@ -423,12 +425,13 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     pub(crate) fn private_handler_tag(&mut self, id: ObjectId) -> Result<Option<u8>, StoreError> {
-        Ok(self.group.read_bounded(&object_key(id, 1), 25)?.and_then(|bytes| {
-            match bytes.as_slice() {
+        Ok(self
+            .group
+            .read_bounded(&object_key(id, 1), 25)?
+            .and_then(|bytes| match bytes.as_slice() {
                 [tag @ (async_from_sync::OBJECT_TAG | async_generators::HANDLER_TAG)] => Some(*tag),
                 _ => None,
-            }
-        }))
+            }))
     }
 
     pub(crate) fn allocate_async_generator_handler(
