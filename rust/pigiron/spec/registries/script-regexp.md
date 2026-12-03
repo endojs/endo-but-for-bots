@@ -3,7 +3,7 @@ id: script-regexp
 kind: registry
 target: rust
 depends: [regexp-profile, regexp-frontend, regexp-matcher, regexp-case-data, script-assignment-patterns-tuple, intrinsic-manifest-v18, heap-point-records, native-reclamation-roots, fuel]
-affects: [REPROFILE-LITERAL-1, REPROFILE-OBJECT-1, REPROFILE-STATE-1, REPROFILE-WIRE-1, REPROFILE-REALM-1, REPROFILE-QUAL-1, AOT-FORMAT-1, AOT-VERIFY-1, AOT-RESTART-1, HEAP-RECORDS-1, HEAP-ROOTS-1, METER-SCHEDULE-1]
+affects: [REPROFILE-LITERAL-1, REPROFILE-OBJECT-1, REPROFILE-STATE-1, REPROFILE-WIRE-1, REPROFILE-REALM-1, REPROFILE-QUAL-1, AOT-FORMAT-1, AOT-VERIFY-1, AOT-RESTART-1, HEAP-RECORDS-1, HEAP-ROOTS-1, METER-SCHEDULE-1, WAKE-HIT-1, WAKE-ACCOUNTING-1]
 ---
 
 # Proposed native Script RegExp ABI
@@ -45,6 +45,10 @@ including escapes, flag order and any raw supplementary characters.
 Scan, admit and compile every syntactically reached literal during ingestion, including
 dead statements and dormant function or class bodies.
 Invalid lexical tokens, flags and proven invalid patterns are Script syntax errors.
+The scanner stops before a backslash in the flags position.
+At that exact Script token boundary, reject an adjacent Unicode escape denoting
+an IdentifierPartChar as a forbidden flag escape.
+An escape separated by trivia belongs to subsequent Script syntax.
 Deferred and unchecked patterns are unsupported source. Preserve that distinction even
 when an unchecked introducer prevents a conclusion about the rest of the pattern.
 Source, verifier and compile limits are administrative admission failures.
@@ -290,11 +294,30 @@ lengths, flags and owner before using the record to read the source. Only admitt
 flags are legal, with no duplicate, u/v combination or v. Flag order is preserved
 and is not constrained to sorted order. The source is bounded at 131,072 bytes.
 Validate matching source length before use. No valid state exists without both
-companions. Transfer and reopen validation must also admit the source under the
-original flags, project the terms and compile in that order, and reject any missing, orphaned or incorrectly
-owned companions, invalid source, bad point framing or profile mismatch.
+companions. A typed import must validate all RegExp owners, point framing, descriptors,
+and companions and reject missing, orphaned, or incorrectly owned state.
+For each original source and flags pair, admit the source, project the terms, and
+compile in that order before the image becomes authoritative.
 Validation consumes host verification work. Corruption follows the inherited
 store failure path. No guest hook can replace validation.
+
+A native checkpoint may carry storage-managed validation metadata maintained in
+the transaction that publishes its points. Verify the affected owners before
+publication, including any new or altered source/flags pair, and verify the shape
+and ownership of changed lastIndex and property index records. Check a changed
+allocation frontier for canonical encoding and monotonicity.
+Rollback must discard the corresponding validation worklist.
+An ordinary lastIndex assignment on a previously validated owner does not require
+revalidating its unchanged source.
+
+Reopen a trusted native checkpoint by checking the validation metadata in the
+same snapshot as its head. This check must have bounded work independent of total
+objects and total RegExp instances. Preserve cold wake accounting from before open
+through publication. An out-of-band edit to a protected point must invalidate the
+recorded validation and fail closed before using the checkpoint. A native store
+may reject checkpoint files whose validation metadata is missing or inconsistent.
+Restoration during execution still validates and reconstructs each instance it uses
+under the prescribed work schedule.
 
 For id 1 and original source `a` with flags `ig`, the three key/value pairs in
 table order are
@@ -411,7 +434,7 @@ the inherited delivery path, including constructor hooks and any prior
 lastIndex write in that delivery. Guest throws preserve inherited effects
 and completion handling. Independent native qualification must include exact
 and one-short budget witnesses, resource ceilings and rollback, malicious Code
-and heap imports, separate-process SQL reopen of branded instances and dormant
+and heap imports, bounded separate-process SQL reopen of branded instances and dormant
 literal Code, callable/descriptor aliases, unchanged 42 replay, and classified
 official cases for the exact admitted subset. The tuple is unqualified until
 native integration, manifest qualification and the open result-projection
