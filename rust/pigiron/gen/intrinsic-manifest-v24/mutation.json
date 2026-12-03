@@ -1,0 +1,287 @@
+{
+  "implHash": "d6908d9377dfba446a1a12da67d8e2beb54bd3ba4fed28894a875343b3b740e7",
+  "checkHash": "7946acd34964801fdd7245a258adfe9af6d0939535271b4510d8ad485b5ac73c",
+  "baselineMs": 19934,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "FCP-lift-projection",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "            Identity::FromCodePoint => None,",
+      "replacement": "            Identity::FromCodePoint => v23::intrinsic(\"String.fromCharCode\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact"
+      ],
+      "class": null,
+      "note": "Project the new callable to the existing String static method."
+    },
+    {
+      "id": "FCP-length",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "Value::NumberBits(0x3ff0_0000_0000_0000)",
+      "replacement": "Value::NumberBits(0)",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make the method length zero."
+    },
+    {
+      "id": "FCP-name",
+      "file": "src/lib.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "Value::String(\"fromCodePoint\")",
+      "replacement": "Value::String(\"String.fromCodePoint\")",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Expose the canonical identity as the callable name."
+    },
+    {
+      "id": "FCP-prototype",
+      "file": "src/lib.rs",
+      "line": 102,
+      "op": "extra",
+      "original": "        prototype: Some(function_prototype),",
+      "replacement": "        prototype: Some(Id::from_v23(v23::intrinsic(\"Object.prototype\").unwrap())),",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Use Object.prototype for the new callable."
+    },
+    {
+      "id": "FCP-call",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "        call: Dispatch::Native,",
+      "replacement": "        call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Remove native call dispatch."
+    },
+    {
+      "id": "FCP-construct",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "        construct: Dispatch::Absent,",
+      "replacement": "        construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make the new method constructible."
+    },
+    {
+      "id": "FCP-extensible",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "        extensible: false,",
+      "replacement": "        extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Mark the new method extensible."
+    },
+    {
+      "id": "FCP-enumerable",
+      "file": "src/lib.rs",
+      "line": 113,
+      "op": "extra",
+      "original": "        enumerable: false,",
+      "replacement": "        enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make the new descriptors enumerable."
+    },
+    {
+      "id": "FCP-configurable",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "        configurable: false,",
+      "replacement": "        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make the new descriptors configurable."
+    },
+    {
+      "id": "FCP-writability",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make the new descriptors writable."
+    },
+    {
+      "id": "FCP-lift-accessor",
+      "file": "src/lib.rs",
+      "line": 141,
+      "op": "extra",
+      "original": "            set: set.map(Id::from_v23),",
+      "replacement": "            set: get.map(Id::from_v23),",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property"
+      ],
+      "class": null,
+      "note": "Duplicate each inherited getter into its corresponding setter slot."
+    },
+    {
+      "id": "FCP-owner",
+      "file": "src/lib.rs",
+      "line": 172,
+      "op": "extra",
+      "original": "    if id.name() == \"String\" {",
+      "replacement": "    if id.name() == \"String.prototype\" {",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Attach the new property to the String prototype."
+    },
+    {
+      "id": "FCP-owner-alias",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "        own.push(locked_data(\"fromCodePoint\", Value::Object(FROM_CODE_POINT)));",
+      "replacement": "        own.push(locked_data(\"fromCodePoint\", Value::Object(Id::from_v23(v23::intrinsic(\"String.fromCharCode\").unwrap()))));",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Alias the added owner key to fromCharCode."
+    },
+    {
+      "id": "FCP-owner-order",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "        own.push(locked_data(\"fromCodePoint\", Value::Object(FROM_CODE_POINT)));",
+      "replacement": "        own.insert(0, locked_data(\"fromCodePoint\", Value::Object(FROM_CODE_POINT)));",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property"
+      ],
+      "class": null,
+      "note": "Insert the new owner key before inherited keys."
+    },
+    {
+      "id": "FCP-lift-prototype",
+      "file": "src/lib.rs",
+      "line": 176,
+      "op": "extra",
+      "original": "        prototype: inherited.prototype.map(Id::from_v23),",
+      "replacement": "        prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_string_constructor_gains_a_property"
+      ],
+      "class": null,
+      "note": "Drop inherited prototype edges."
+    },
+    {
+      "id": "FCP-index-order",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "    &manifest().ids",
+      "replacement": "    static REVERSED: OnceLock<Box<[Id]>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ids.iter().rev().copied().collect())",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact",
+        "only_the_string_constructor_gains_a_property"
+      ],
+      "class": null,
+      "note": "Reverse canonical identity enumeration."
+    },
+    {
+      "id": "FCP-intrinsic-name",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "    manifest.index(name.trim_end_matches('\\0')).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact"
+      ],
+      "class": null,
+      "note": "Ignore a trailing NUL in intrinsic names."
+    },
+    {
+      "id": "FCP-own-prefix",
+      "file": "src/lib.rs",
+      "line": 246,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+      "outcome": "killed",
+      "killedBy": [
+        "descriptor_queries_match_exact_code_units_on_each_object"
+      ],
+      "class": null,
+      "note": "Accept prefixes or suffixed matches in own string queries."
+    },
+    {
+      "id": "FCP-protected-name",
+      "file": "src/lib.rs",
+      "line": 268,
+      "op": "extra",
+      "original": "    v23::is_protected(name)",
+      "replacement": "    v23::is_protected(name) || \"fromCodePoint\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_protections_and_symbols_match"
+      ],
+      "class": null,
+      "note": "Treat the String static method name as a protected global."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

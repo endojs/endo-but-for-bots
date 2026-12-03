@@ -1,0 +1,40 @@
+{
+  "id": "intrinsic-manifest-v24",
+  "nodeHash": "8b4c5735f30b73cd2ffbeccd390b269a19fc43f7000ab1c3a1227b71aa739e90",
+  "requirements": {
+    "INTRINSIC-FROM-CODE-POINT-GLOBALS-1": "5e877ddae53bf11a4e5b984cb693eaeb092122073ea7eb12d50714fb529717a7",
+    "INTRINSIC-FROM-CODE-POINT-ID-1": "6831df0576c6d22dc028af37d258f109c180dee8098ca38ffdd494850caee4d1",
+    "INTRINSIC-FROM-CODE-POINT-LIFT-1": "889f269ec6f34712b16373daad509ccdcc7c9bc978cfca5597e03fa7c4d4e0fc",
+    "INTRINSIC-FROM-CODE-POINT-QUERY-1": "12fda4e3a40df18512f0b56d4c671fe5f6c2a74870429c08930009de8f52b4a2",
+    "INTRINSIC-FROM-CODE-POINT-SHAPE-1": "914ff7c5127c59b4057c08dd1be83ce6777cfe0c374b4cac01f6a31a1934b398"
+  },
+  "sections": {
+    "contract": "251778c3212514dcb024eeaf3c1452b5f7f0bc35e9dbc558fb12ab42bafe3956",
+    "vectors": "dc9f7c895eeddda84abbb2397df41cfd10a0ee11fe8e469a8ee04c3b3098eb34",
+    "other": "253aae452d4c6b3e8034f7d2f38593eea68817dd2bf406d1b994daab546e1c35"
+  },
+  "deps": {
+    "intrinsic-manifest-v23": {
+      "contract": "b750d175c8f58fbf8bec865596e21c9def350711f7b6c8749248ce18b15d86b3",
+      "node": "da20c4ef7f874fe94e5042dc992cea33fd3c69a6bff6d42b8141c0d5a38b9280"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "a1d759b935eb683e5c61b95757cffe47eefd30216948e09f72d3d9be86624c29",
+    "Cargo.toml": "098ba97a4d7156fc07a7e21df46528feecc63c5d1ba11e2f37c6c0708626727c",
+    "check/checks.rs": "a87f3f8d71bc8a53e11a0b695bc421f272e1c4473a9716405f2873397e53c4ce",
+    "check/inputs.sha256": "573c243f113ec85cf850d9fd442f8ae66f56afffe4a1bf6de1a5cdd36aefaf19",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "58b4cb80bae0525cd488af3b27811fd19e5599e50226e9201614e0d85db2f052"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

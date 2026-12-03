@@ -1,0 +1,135 @@
+[
+  {
+    "id": "FCP-index-order",
+    "file": "src/lib.rs",
+    "find": "    &manifest().ids",
+    "replace": "    static REVERSED: OnceLock<Box<[Id]>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ids.iter().rev().copied().collect())",
+    "note": "Reverse canonical identity enumeration."
+  },
+  {
+    "id": "FCP-lift-projection",
+    "file": "src/lib.rs",
+    "find": "            Identity::FromCodePoint => None,",
+    "replace": "            Identity::FromCodePoint => v23::intrinsic(\"String.fromCharCode\"),",
+    "note": "Project the new callable to the existing String static method."
+  },
+  {
+    "id": "FCP-lift-prototype",
+    "file": "src/lib.rs",
+    "find": "        prototype: inherited.prototype.map(Id::from_v23),",
+    "replace": "        prototype: None,",
+    "note": "Drop inherited prototype edges."
+  },
+  {
+    "id": "FCP-lift-accessor",
+    "file": "src/lib.rs",
+    "find": "            set: set.map(Id::from_v23),",
+    "replace": "            set: get.map(Id::from_v23),",
+    "note": "Duplicate each inherited getter into its corresponding setter slot."
+  },
+  {
+    "id": "FCP-owner",
+    "file": "src/lib.rs",
+    "find": "    if id.name() == \"String\" {",
+    "replace": "    if id.name() == \"String.prototype\" {",
+    "note": "Attach the new property to the String prototype."
+  },
+  {
+    "id": "FCP-owner-order",
+    "file": "src/lib.rs",
+    "find": "        own.push(locked_data(\"fromCodePoint\", Value::Object(FROM_CODE_POINT)));",
+    "replace": "        own.insert(0, locked_data(\"fromCodePoint\", Value::Object(FROM_CODE_POINT)));",
+    "note": "Insert the new owner key before inherited keys."
+  },
+  {
+    "id": "FCP-owner-alias",
+    "file": "src/lib.rs",
+    "find": "        own.push(locked_data(\"fromCodePoint\", Value::Object(FROM_CODE_POINT)));",
+    "replace": "        own.push(locked_data(\"fromCodePoint\", Value::Object(Id::from_v23(v23::intrinsic(\"String.fromCharCode\").unwrap()))));",
+    "note": "Alias the added owner key to fromCharCode."
+  },
+  {
+    "id": "FCP-writability",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Make the new descriptors writable."
+  },
+  {
+    "id": "FCP-configurable",
+    "file": "src/lib.rs",
+    "find": "        configurable: false,",
+    "replace": "        configurable: true,",
+    "note": "Make the new descriptors configurable."
+  },
+  {
+    "id": "FCP-enumerable",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,",
+    "replace": "        enumerable: true,",
+    "note": "Make the new descriptors enumerable."
+  },
+  {
+    "id": "FCP-length",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(0x3ff0_0000_0000_0000)",
+    "replace": "Value::NumberBits(0)",
+    "note": "Make the method length zero."
+  },
+  {
+    "id": "FCP-name",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"fromCodePoint\")",
+    "replace": "Value::String(\"String.fromCodePoint\")",
+    "note": "Expose the canonical identity as the callable name."
+  },
+  {
+    "id": "FCP-construct",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,",
+    "replace": "        construct: Dispatch::Native,",
+    "note": "Make the new method constructible."
+  },
+  {
+    "id": "FCP-call",
+    "file": "src/lib.rs",
+    "find": "        call: Dispatch::Native,",
+    "replace": "        call: Dispatch::Absent,",
+    "note": "Remove native call dispatch."
+  },
+  {
+    "id": "FCP-prototype",
+    "file": "src/lib.rs",
+    "find": "        prototype: Some(function_prototype),",
+    "replace": "        prototype: Some(Id::from_v23(v23::intrinsic(\"Object.prototype\").unwrap())),",
+    "note": "Use Object.prototype for the new callable."
+  },
+  {
+    "id": "FCP-extensible",
+    "file": "src/lib.rs",
+    "find": "        extensible: false,",
+    "replace": "        extensible: true,",
+    "note": "Mark the new method extensible."
+  },
+  {
+    "id": "FCP-own-prefix",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+    "note": "Accept prefixes or suffixed matches in own string queries."
+  },
+  {
+    "id": "FCP-intrinsic-name",
+    "file": "src/lib.rs",
+    "find": "    manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "    manifest.index(name.trim_end_matches('\\0')).map(|index| manifest.ids[index])",
+    "note": "Ignore a trailing NUL in intrinsic names."
+  },
+  {
+    "id": "FCP-protected-name",
+    "file": "src/lib.rs",
+    "find": "    v23::is_protected(name)",
+    "replace": "    v23::is_protected(name) || \"fromCodePoint\".encode_utf16().eq(name.iter().copied())",
+    "note": "Treat the String static method name as a protected global."
+  }
+]
