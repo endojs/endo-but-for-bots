@@ -189,8 +189,9 @@ The profile needs its separate VM integration and qualification before advertisi
   queries, native roles, scalar slots and shared graph edges specified above.
 - **INTRINSIC-V18-GLOBALS-1** — Ship the exact global recipe and protection delta,
   preserve the predecessor prefix and reuse the symbol registry.
-- **INTRINSIC-V18-REALM-1** — Select the view consistently in realm operations and
-  reference validation. Preserve shared hardening and stable native alias identity.
+- **INTRINSIC-V18-REALM-1** — Every prototype, global and accessor edge resolves within
+  the selected manifest. Repeated lookups of a shared alias return the same ID, including
+  the RegExp constructor/prototype cycle and the reflected methods and getters.
 
 ## Vectors
 
@@ -231,6 +232,14 @@ including accessor IDs, symbol descriptors, recorded recipe order and scalar slo
   Exercise exact protected endowment rejection at both native entry paths and accept
   a valid unrelated name.
 - **INTRINSIC-V18-REALM-1.**
+  Traverse the constructor/prototype cycle in both directions.
+  Resolve each method and getter by descriptor and canonical ID and compare identities.
+  Verify every object-valued recipe, prototype and descriptor edge names an enumerated ID.
+
+### Guest integration vectors
+
+  The [guest profile](regexp-profile.md) owns live checks for REPROFILE-REALM-1 and
+  REPROFILE-WIRE-1, including hardening, authority and native reference decoding.
   Compare own-key order on the constructor, prototype, all callables and both compartment
   globals.
   Verify frozen descriptors and alias identity across compartments and restart, including

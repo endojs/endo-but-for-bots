@@ -37,6 +37,9 @@ protocol requirements that remain open.
 | REPROFILE-REALM-1 | Distinct compartment globals expose realm-policy intrinsic identities and a hardened instance's ordinary lastIndex write cannot succeed. |
 | REPROFILE-QUAL-1 | Join exact native IDs, publish predecessor results, reconcile harness staging and independently test restart and budget rollback. |
 
+Run the [guest integration vectors](intrinsic-manifest-v18.md#guest-integration-vectors)
+on the native VM, including descriptor aliases across compartments and fresh-process reopen.
+
 ## Decisions
 
 The [profile decision](../decisions/regexp-profile-roadmap.md) and
