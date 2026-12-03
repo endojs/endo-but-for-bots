@@ -1,0 +1,84 @@
+mutate intrinsic-manifest-v20: baseline run of the unmodified suite
+mutate intrinsic-manifest-v20: baseline with 3 copies at once
+  [1/70] S03  src/lib.rs:114  extra: invalid
+  [2/70] S01  src/lib.rs:113  extra: invalid
+  [3/70] S02  src/lib.rs:114  extra: invalid
+  [4/70] S04  src/lib.rs:36  extra: killed
+  [5/70] S05  src/lib.rs:42  extra: killed
+  [6/70] S06  src/lib.rs:43  extra: killed
+  [7/70] S07  src/lib.rs:195  extra: killed
+  [8/70] S08  src/lib.rs:148  extra: killed
+  [9/70] S09  src/lib.rs:152  extra: killed
+  [10/70] S10  src/lib.rs:153  extra: killed
+  [11/70] S11  src/lib.rs:153  extra: killed
+  [12/70] S12  src/lib.rs:164  extra: killed
+  [13/70] S13  src/lib.rs:165  extra: killed
+  [14/70] S14  src/lib.rs:123  extra: killed
+  [15/70] S15  src/lib.rs:162  extra: killed
+  [16/70] S16  src/lib.rs:168  extra: killed
+  [17/70] S17  src/lib.rs:144  extra: killed
+  [18/70] S18  src/lib.rs:144  extra: killed
+  [19/70] S19  src/lib.rs:198  extra: killed
+  [20/70] S20  src/lib.rs:197  extra: killed
+  [21/70] S21  src/lib.rs:259  extra: survived
+  [22/70] S22  src/lib.rs:192  extra: killed
+  [23/70] S23  src/lib.rs:192  extra: killed
+  [24/70] S24  src/lib.rs:192  extra: killed
+  [25/70] S25  src/lib.rs:192  extra: killed
+  [26/70] S26  src/lib.rs:192  extra: killed
+  [27/70] S27  src/lib.rs:210  extra: killed
+  [28/70] S28  src/lib.rs:213  extra: killed
+  [29/70] S29  src/lib.rs:214  extra: killed
+  [30/70] S30  src/lib.rs:215  extra: killed
+  [31/70] S31  src/lib.rs:207  extra: killed
+  [32/70] S32  src/lib.rs:208  extra: killed
+  [33/70] S33  src/lib.rs:207  extra: killed
+  [34/70] S34  src/lib.rs:182  extra: killed
+  [35/70] S35  src/lib.rs:232  extra: killed
+  [36/70] S36  src/lib.rs:232  extra: killed
+  [37/70] S37  src/lib.rs:232  extra: killed
+  [38/70] S38  src/lib.rs:232  extra: killed
+  [39/70] S39  src/lib.rs:232  extra: killed
+  [40/70] S40  src/lib.rs:232  extra: killed
+  [41/70] S41  src/lib.rs:243  extra: killed
+  [42/70] S42  src/lib.rs:243  extra: killed
+  [43/70] S43  src/lib.rs:243  extra: killed
+  [44/70] S44  src/lib.rs:243  extra: killed
+  [45/70] S45  src/lib.rs:243  extra: killed
+  [46/70] S46  src/lib.rs:243  extra: killed
+  [47/70] S47  src/lib.rs:254  extra: killed
+  [48/70] S48  src/lib.rs:269  extra: killed
+  [49/70] S49  src/lib.rs:269  extra: killed
+  [50/70] S50  src/lib.rs:269  extra: killed
+  [51/70] S51  src/lib.rs:8  extra: killed
+  [52/70] S52  src/lib.rs:8  extra: killed
+  [53/70] S53  src/lib.rs:114  extra: survived
+  [54/70] S54  src/lib.rs:244  extra: survived
+  [55/70] S55  src/lib.rs:259  extra: killed
+  [56/70] Q01  src/lib.rs:232  extra: killed
+  [57/70] Q02  src/lib.rs:244  extra: killed
+  [58/70] Q03  src/lib.rs:269  extra: killed
+  [59/70] Q04  src/lib.rs:245  extra: killed
+  [60/70] Q05  src/lib.rs:244  extra: killed
+  [61/70] F20-01  src/lib.rs:245  extra: killed
+  [62/70] F20-02  src/lib.rs:269  extra: killed
+  [63/70] F20-03  src/lib.rs:8  extra: killed
+  [64/70] F20-04  src/lib.rs:243  extra: killed
+  [65/70] F20-05  src/lib.rs:232  extra: killed
+  [66/70] F20-06  src/lib.rs:269  extra: killed
+  [67/70] T20-01  src/lib.rs:244  extra: killed
+  [68/70] T20-02  src/lib.rs:269  extra: killed
+  [69/70] T20-03  src/lib.rs:232  extra: killed
+  [70/70] T20-04  src/lib.rs:269  extra: killed
+mutate intrinsic-manifest-v20: ran 70 mutants with 3 jobs (baseline 14.7 s; timeout 59 s)
+  discarded 66 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 70 extras
+  run: 70 (invalid 3, killed 64, timeout 0, survived 3); not run: 0
+  mutation score: 64 of 64 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (3):
+  equivalent (3):
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — The v19 String.prototype has no scalar slot. Falling back to it preserves every absent slot. Control S55 uses the present Boolean.prototype slot and is killed.
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — Canonical names are unique; stable and unstable byte-order sorts produce the same order for every v20 record.
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — Both cloned() and copied() yield the same u16 code units in the same order.
+wrote gen/intrinsic-manifest-v20/mutation.json
+verdict: no unclassified survivor and no gap

@@ -1,0 +1,23 @@
+{
+  "graph_revision": "5dcd91e74",
+  "generation_revision": "f20ef9d25",
+  "inputs": {
+    "spec/nodes/intrinsic-manifest-v19.md": "a07adb59d21027f4c26b2ac1ef35011785f7b4d1de83b57b3807fc9723956a13",
+    "spec/nodes/intrinsic-manifest-v20.md": "b49659ea68a8e703aef67b61fdef3b00dbd2d81bae6a71a8e8b4f4e8c6d39d7c",
+    "gen/intrinsic-manifest-v19/lock.json": "bac5efd3413eef6c87110bed1170d65b29a71e085678e30775f4ae521981e8fe",
+    "gen/intrinsic-manifest-v19/src/lib.rs": "b4934cba7a26b13d362d412dd7c8bdf1fe02517007f688931ff89eeb478fbd61",
+    "gen/intrinsic-manifest-v19/check/inputs.sha256": "421c074bb19961a8e8407acf5e921064905a825ef8fffb48c481ddb2ffcfac96",
+    "gen/intrinsic-manifest-v20/Cargo.toml": "e6893b705d8deaff0d3351a5da897c280b7674846feda406bfe22c8392121f1e",
+    "gen/intrinsic-manifest-v20/Cargo.lock": "5ca15faa774bf16c93bfe5a83af10be28f06979699be87f8de7894057d7c0cc0",
+    "gen/intrinsic-manifest-v20/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/intrinsic-manifest-v20/check/inputs.sha256": "cf20445b39967103ad24078fb9cb4206d57e4efffa03e2b8a6762d36e1745e2b",
+    "gen/intrinsic-manifest-v20/src/lib.rs": "ba312b8d9410cea90b349d93c92b08731c3a38eb73c2d22b6e322cdce042ede1",
+    "gen/intrinsic-manifest-v20/check/adv-exact-queries.rs": "5a370fb7b6db19dcdb943cdc8489df2c50d251151a1a0430a294360231a8df43",
+    "gen/intrinsic-manifest-v20/check/adv-protected-exceptions.rs": "a177ab1650bae32fb3ec8484559d519a09e909f9a03165d7ede891427e3b14a1",
+    "gen/intrinsic-manifest-v20/check/adv-query-spellings.rs": "a5f8793b0253d39a02684f242561bc17ecd39cba5b96c3ae0607b40d6fccb54d",
+    "gen/intrinsic-manifest-v20/check/adv-retained-query-boundaries.rs": "cd2aff697fd6a3dab094e7f194213b23d986910b13b5acec2ea5c87f6806a063",
+    "gen/intrinsic-manifest-v20/check/checks.rs": "e21ca7504ebe2f836cef3a4ed48d613a4521506da66f96e31aced867125d9b1d",
+    "gen/intrinsic-manifest-v20/check/adv-exact-query-variants.rs": "5d00718c7e82a062c59817083c8a2209e0bf629541681e0f0607b9ba00bc4aa3",
+    "gen/intrinsic-manifest-v20/check/adv-normalization.rs": "0f8ea5582649be99ee0f0a5ecf9d85eaa7f1f7dd5ff398e5e67feaf5b7a215d2"
+  }
+}

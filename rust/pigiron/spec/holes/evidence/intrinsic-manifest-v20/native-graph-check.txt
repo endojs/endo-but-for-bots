@@ -8,5 +8,5 @@ check gen/intrinsic-manifest-v20/  OK
   pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
   pass   TRACE-2   traceability   literal Rust implementation citations
   pass   TRACE-3   traceability   citation IDs exist in the graph
-  pass   tests     cargo          18/18 passed
+  pass   tests     cargo          24/24 passed
 check: 1 unit(s), 0 failed

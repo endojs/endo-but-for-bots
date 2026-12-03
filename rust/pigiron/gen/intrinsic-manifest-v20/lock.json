@@ -1,0 +1,44 @@
+{
+  "id": "intrinsic-manifest-v20",
+  "nodeHash": "b593494a7b3b706e57983a0d008d523ab3d75d9abcfecd09a31842c4e504dd7a",
+  "requirements": {
+    "INTRINSIC-STRCCA-API-1": "dd1e015cf4e297136a304fb55f54b289731fbdfd922574ad94284f13ba5f147f",
+    "INTRINSIC-STRCCA-ID-1": "05ddf02578b1da90772763fae42487b97b48799fb9ede39d59f9fa58e93b83a3",
+    "INTRINSIC-STRCCA-SHAPE-1": "d26e659ab85d880d61b78855da75e24129cdbdd41a248e4206d6dfa449bc5508"
+  },
+  "sections": {
+    "contract": "c8b799c1abd4d6a0a83751121a89644c03342ef9d548e656e2828a6ac66fb46e",
+    "vectors": "68907b103f468e0c1b4a6ffdd7ab9fec80caf32a6bfdd281e65318c538a4db89",
+    "other": "7c3e3f22f3fa4b21b1ba38d11a703953938c23f5935ce7875ec95bfb954f1eed"
+  },
+  "deps": {
+    "intrinsic-manifest-v19": {
+      "contract": "3203ec2a5e1c2636f54bc2db34392c8b99e2474e3ac2f138599c44bfe2c43507",
+      "node": "7b75874357a16cf14dfbf2dd5ce1621d1ec433aadc5a960381cd1ed2011faa16"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "5ca15faa774bf16c93bfe5a83af10be28f06979699be87f8de7894057d7c0cc0",
+    "Cargo.toml": "e6893b705d8deaff0d3351a5da897c280b7674846feda406bfe22c8392121f1e",
+    "check/adv-exact-queries.rs": "5a370fb7b6db19dcdb943cdc8489df2c50d251151a1a0430a294360231a8df43",
+    "check/adv-exact-query-variants.rs": "5d00718c7e82a062c59817083c8a2209e0bf629541681e0f0607b9ba00bc4aa3",
+    "check/adv-normalization.rs": "0f8ea5582649be99ee0f0a5ecf9d85eaa7f1f7dd5ff398e5e67feaf5b7a215d2",
+    "check/adv-protected-exceptions.rs": "a177ab1650bae32fb3ec8484559d519a09e909f9a03165d7ede891427e3b14a1",
+    "check/adv-query-spellings.rs": "a5f8793b0253d39a02684f242561bc17ecd39cba5b96c3ae0607b40d6fccb54d",
+    "check/adv-retained-query-boundaries.rs": "cd2aff697fd6a3dab094e7f194213b23d986910b13b5acec2ea5c87f6806a063",
+    "check/checks.rs": "e21ca7504ebe2f836cef3a4ed48d613a4521506da66f96e31aced867125d9b1d",
+    "check/inputs.sha256": "cf20445b39967103ad24078fb9cb4206d57e4efffa03e2b8a6762d36e1745e2b",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "ba312b8d9410cea90b349d93c92b08731c3a38eb73c2d22b6e322cdce042ede1"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

@@ -1,0 +1,18 @@
+mutate intrinsic-manifest-v20: classified S21 as equivalent, S53 as equivalent, S54 as equivalent, A20-01 as gap, A20-02 as gap, A20-03 as gap, A20-04 as gap, A20-05 as gap, A20-06 as gap, A20-07 as gap; wrote gen/intrinsic-manifest-v20/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 26 extras
+  run: 26 (invalid 0, killed 16, timeout 0, survived 10); not run: 0
+  mutation score: 16 of 23 = 69.6% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (10):
+  gap (7):
+    A20-01  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → let normalized = name.chars().map(|c| char::from_u32(if ('\…  — INTRINSIC-STRCCA-API-1: a fullwidth S is not a byte-exact canonical String component.
+    A20-02  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → let normalized = name.replace("..", "."); lookup(&normalize…  — INTRINSIC-STRCCA-API-1: a doubled dot is not part of the canonical name.
+    A20-03  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → let normalized = name.replace("[\"", ".").replace("\"]", ""…  — INTRINSIC-STRCCA-API-1: a JavaScript bracket member expression is not the canonical name.
+    A20-04  src/lib.rs:244  extra  Key::String(name) => name.encode_utf16().eq(key.iter().copi… → Key::String(name) => name.encode_utf16().eq(key.iter().copi…  — INTRINSIC-STRCCA-API-1: fullwidth c and ASCII c are distinct own string key units.
+    A20-05  src/lib.rs:244  extra  Key::String(name) => name.encode_utf16().eq(key.iter().copi… → Key::String(name) => name.encode_utf16().eq(key.iter().copi…  — INTRINSIC-STRCCA-API-1: a zero-width joiner changes the exact own string key.
+    A20-06  src/lib.rs:269  extra  v19::is_protected(name) → let normalized: Vec<_> = name.iter().copied().map(|unit| if…  — INTRINSIC-STRCCA-ID-1: protected-global queries preserve the v19 predicate over fullwidth spellings.
+    A20-07  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(name) || name == [0x5f, 0x5f, 0x70, 0x72,…  — INTRINSIC-STRCCA-ID-1: __proto__ is outside the frozen v19 protected-name predicate.
+  equivalent (3):
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — INTRINSIC-STRCCA-ID-1: all keys are unique, so stable and unstable byte ordering produce the same identity list.
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — INTRINSIC-STRCCA-API-1: cloning each u16 gives the same UTF-16 unit as copying it.
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — INTRINSIC-STRCCA-ID-1: retained String.prototype has no scalar slot in v19, so the fallback is None.
+verdict: 7 gap — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole

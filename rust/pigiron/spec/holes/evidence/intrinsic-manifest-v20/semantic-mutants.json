@@ -460,5 +460,103 @@
     "find": "    v19::is_protected(name)",
     "replace": "    initial_globals().iter().any(|row| row.name.encode_utf16().eq(name.iter().copied()))",
     "note": "Derive protected names from globals and lose the reserved names eval and Function"
+  },
+  {
+    "id": "T20-01",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.bytes().eq(key.iter().map(|&unit| unit as u8))",
+    "note": "Use an unchecked ASCII fast path that truncates UTF-16 units"
+  },
+  {
+    "id": "T20-02",
+    "file": "src/lib.rs",
+    "find": "v19::is_protected(name)",
+    "replace": "v19::is_protected(&name.iter().map(|&unit| u16::from(unit as u8)).collect::<Vec<_>>())",
+    "note": "Narrow UTF-16 protected-global queries through an unchecked ASCII conversion"
+  },
+  {
+    "id": "T20-03",
+    "file": "src/lib.rs",
+    "find": "lookup(name).ok().map(|index| objects()[index])",
+    "replace": "lookup(name).ok().map(|index| objects()[index]).or_else(|| v19::objects().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name)).map(Id::from_v19))",
+    "note": "Keep a case-insensitive compatibility fallback for the predecessor catalogue only"
+  },
+  {
+    "id": "T20-04",
+    "file": "src/lib.rs",
+    "find": "v19::is_protected(name)",
+    "replace": "v19::is_protected(name) || [\"eval\", \"Function\"].iter().any(|alias| String::from_utf16_lossy(name).eq_ignore_ascii_case(alias))",
+    "note": "Apply case-insensitive fallback to reserved names handled independently from global recipes"
+  },
+  {
+    "id": "A20-01",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    let normalized = name.chars().map(|c| char::from_u32(if ('\\u{ff01}'..='\\u{ff5e}').contains(&c) { c as u32 - 0xfee0 } else { c as u32 }).unwrap()).collect::<String>();\n    lookup(&normalized).ok().map(|index| objects()[index])",
+    "note": "Apply compatibility-width normalization to canonical names"
+  },
+  {
+    "id": "A20-02",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    let normalized = name.replace(\"..\", \".\");\n    lookup(&normalized).ok().map(|index| objects()[index])",
+    "note": "Collapse repeated path separators"
+  },
+  {
+    "id": "A20-03",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    let normalized = name.replace(\"[\\\"\", \".\").replace(\"\\\"]\", \"\");\n    lookup(&normalized).ok().map(|index| objects()[index])",
+    "note": "Accept quoted bracket member syntax for canonical names"
+  },
+  {
+    "id": "A20-04",
+    "file": "src/lib.rs",
+    "find": "        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "        Key::String(name) => name.encode_utf16().eq(key.iter().copied().map(|unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit })),",
+    "note": "Apply compatibility-width normalization to UTF-16 own keys"
+  },
+  {
+    "id": "A20-05",
+    "file": "src/lib.rs",
+    "find": "        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "        Key::String(name) => name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x200d)),",
+    "note": "Ignore join controls as in some Unicode string collation"
+  },
+  {
+    "id": "A20-06",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)",
+    "replace": "    let normalized: Vec<_> = name.iter().copied().map(|unit| if (0xff01..=0xff5e).contains(&unit) { unit - 0xfee0 } else { unit }).collect();\n    v19::is_protected(&normalized)",
+    "note": "Use compatibility-width normalization for protected property names"
+  },
+  {
+    "id": "A20-07",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)",
+    "replace": "    v19::is_protected(name) || name == [0x5f, 0x5f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x5f, 0x5f]",
+    "note": "Conflate the prototype-pollution denylist with the frozen protected-name predicate"
+  },
+  {
+    "id": "A20-08",
+    "file": "src/lib.rs",
+    "find": "                writable,",
+    "replace": "                writable: !writable,",
+    "note": "Invert retained data-descriptor writability"
+  },
+  {
+    "id": "A20-09",
+    "file": "src/lib.rs",
+    "find": "    let mut own: Vec<_> = prior.own.iter().map(lift_own).collect();",
+    "replace": "    let mut own: Vec<_> = prior.own.iter().map(lift_own).collect();\n    if id.name() != \"String.prototype\" { own.reverse(); }",
+    "note": "Reverse retained descriptor arrays off the new owner"
+  },
+  {
+    "id": "A20-10",
+    "file": "src/lib.rs",
+    "find": "        enumerable: row.enumerable,\n        configurable: row.configurable,\n    }",
+    "replace": "        enumerable: !row.enumerable,\n        configurable: row.configurable,\n    }",
+    "note": "Change enumerability of existing global recipes"
   }
 ]

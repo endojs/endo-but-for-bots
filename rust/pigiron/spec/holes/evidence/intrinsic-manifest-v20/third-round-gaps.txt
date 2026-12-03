@@ -1,0 +1,63 @@
+mutate intrinsic-manifest-v20: classified T20-01 as gap; wrote gen/intrinsic-manifest-v20/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 70 extras
+  run: 70 (invalid 3, killed 60, timeout 0, survived 7); not run: 0
+  mutation score: 60 of 64 = 93.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (7):
+  unclassified (3):
+    T20-03  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → lookup(name).ok().map(|index| objects()[index]).or_else(||…  — Keep a case-insensitive compatibility fallback for the predecessor catalogue only
+    T20-02  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(&name.iter().map(|&unit| u16::from(unit a…  — Narrow UTF-16 protected-global queries through an unchecked ASCII conversion
+    T20-04  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(name) || ["eval", "Function"].iter().any(…  — Apply case-insensitive fallback to reserved names handled independently from global recipes
+  gap (1):
+    T20-01  src/lib.rs:244  extra  name.encode_utf16().eq(key.iter().copied()) → name.bytes().eq(key.iter().map(|&unit| unit as u8))  — INTRINSIC-STRCCA-API-1: same-length code-unit substitution aliases a valid own key after narrowing; UTF-16 units must compare exactly and lone surrogates must miss.
+  equivalent (3):
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — Canonical names are unique; stable and unstable byte-order sorts produce the same order for every v20 record.
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — Both cloned() and copied() yield the same u16 code units in the same order.
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — The v19 String.prototype has no scalar slot. Falling back to it preserves every absent slot. Control S55 uses the present Boolean.prototype slot and is killed.
+verdict: 3 unclassified, 1 gap — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v20: classified T20-02 as gap; wrote gen/intrinsic-manifest-v20/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 70 extras
+  run: 70 (invalid 3, killed 60, timeout 0, survived 7); not run: 0
+  mutation score: 60 of 64 = 93.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (7):
+  unclassified (2):
+    T20-03  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → lookup(name).ok().map(|index| objects()[index]).or_else(||…  — Keep a case-insensitive compatibility fallback for the predecessor catalogue only
+    T20-04  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(name) || ["eval", "Function"].iter().any(…  — Apply case-insensitive fallback to reserved names handled independently from global recipes
+  gap (2):
+    T20-01  src/lib.rs:244  extra  name.encode_utf16().eq(key.iter().copied()) → name.bytes().eq(key.iter().map(|&unit| unit as u8))  — INTRINSIC-STRCCA-API-1: same-length code-unit substitution aliases a valid own key after narrowing; UTF-16 units must compare exactly and lone surrogates must miss.
+    T20-02  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(&name.iter().map(|&unit| u16::from(unit a…  — INTRINSIC-STRCCA-ID-1: same-length code-unit substitution aliases an exactly protected name after narrowing; the v19 predicate rejects it.
+  equivalent (3):
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — Canonical names are unique; stable and unstable byte-order sorts produce the same order for every v20 record.
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — Both cloned() and copied() yield the same u16 code units in the same order.
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — The v19 String.prototype has no scalar slot. Falling back to it preserves every absent slot. Control S55 uses the present Boolean.prototype slot and is killed.
+verdict: 2 unclassified, 2 gap — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v20: classified T20-03 as gap; wrote gen/intrinsic-manifest-v20/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 70 extras
+  run: 70 (invalid 3, killed 60, timeout 0, survived 7); not run: 0
+  mutation score: 60 of 64 = 93.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (7):
+  unclassified (1):
+    T20-04  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(name) || ["eval", "Function"].iter().any(…  — Apply case-insensitive fallback to reserved names handled independently from global recipes
+  gap (3):
+    T20-03  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → lookup(name).ok().map(|index| objects()[index]).or_else(||…  — INTRINSIC-STRCCA-API-1: lower/uppercase predecessor-name aliases are accepted by a fallback although retained canonical spelling is exact.
+    T20-01  src/lib.rs:244  extra  name.encode_utf16().eq(key.iter().copied()) → name.bytes().eq(key.iter().map(|&unit| unit as u8))  — INTRINSIC-STRCCA-API-1: same-length code-unit substitution aliases a valid own key after narrowing; UTF-16 units must compare exactly and lone surrogates must miss.
+    T20-02  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(&name.iter().map(|&unit| u16::from(unit a…  — INTRINSIC-STRCCA-ID-1: same-length code-unit substitution aliases an exactly protected name after narrowing; the v19 predicate rejects it.
+  equivalent (3):
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — Canonical names are unique; stable and unstable byte-order sorts produce the same order for every v20 record.
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — Both cloned() and copied() yield the same u16 code units in the same order.
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — The v19 String.prototype has no scalar slot. Falling back to it preserves every absent slot. Control S55 uses the present Boolean.prototype slot and is killed.
+verdict: 1 unclassified, 3 gap — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v20: classified T20-04 as gap; wrote gen/intrinsic-manifest-v20/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 70 extras
+  run: 70 (invalid 3, killed 60, timeout 0, survived 7); not run: 0
+  mutation score: 60 of 64 = 93.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (7):
+  gap (4):
+    T20-03  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → lookup(name).ok().map(|index| objects()[index]).or_else(||…  — INTRINSIC-STRCCA-API-1: lower/uppercase predecessor-name aliases are accepted by a fallback although retained canonical spelling is exact.
+    T20-01  src/lib.rs:244  extra  name.encode_utf16().eq(key.iter().copied()) → name.bytes().eq(key.iter().map(|&unit| unit as u8))  — INTRINSIC-STRCCA-API-1: same-length code-unit substitution aliases a valid own key after narrowing; UTF-16 units must compare exactly and lone surrogates must miss.
+    T20-02  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(&name.iter().map(|&unit| u16::from(unit a…  — INTRINSIC-STRCCA-ID-1: same-length code-unit substitution aliases an exactly protected name after narrowing; the v19 predicate rejects it.
+    T20-04  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(name) || ["eval", "Function"].iter().any(…  — INTRINSIC-STRCCA-ID-1: case aliases of reserved eval and Function names are accepted, changing the protected-name predicate.
+  equivalent (3):
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — Canonical names are unique; stable and unstable byte-order sorts produce the same order for every v20 record.
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — Both cloned() and copied() yield the same u16 code units in the same order.
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — The v19 String.prototype has no scalar slot. Falling back to it preserves every absent slot. Control S55 uses the present Boolean.prototype slot and is killed.
+verdict: 4 gap — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole
