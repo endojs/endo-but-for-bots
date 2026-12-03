@@ -99,6 +99,7 @@ must agree with its owner reaction, verified code and exact slot inventory.
 | Heap string property descriptor | `property_key` and `OwnProperty::decode` | Owned by the receiver. The stored value or each present accessor is an outgoing edge when it names an identity. |
 | Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. The traversal also uses the header to select indexed scopes and values. |
 | Execution `script-async-scope/` and `script-async-value/` (traversal only) | `scope_key`, `value_key` and the scope and value decoders in the continuation codec | The frame owns its scope slots, receiver, current completion, operands and saved completions. A populated scope slot selects an ordinary object. A value slot selects its stored identity when present. |
+| Allocation `script-for-in` and Execution for-in cursor, snapshot, visit and seen points | `ForInCursor::decode`, the enumeration key constructors and name codec in `heap/for_in.rs` | Preserve the issued identity floor. A suspended frame selects its cursor, which follows its current object and the matching scalar names and membership points. |
 | Execution `script-method-home/` | `method_home_key` and `decode_method_home` | Owned by the homed callable and directed to its home object. |
 | Execution Promise state, reaction and gate | `decode_promise_state`, `decode_reaction` and `decode_resolver_gate` | A Promise owns its state and active ordered reactions. A selected gate retains its scalar state. |
 | Execution `script-promise-value/`, `script-promise-capability/` and `script-resolver/` | `decode_promise_value`, `CapabilityFields::decode`, `check_capability_pair` and `ResolverSlots::decode` | Value cells and capabilities are selected by typed incoming references. A resolver function owns its resolver slots. |
@@ -134,8 +135,8 @@ positive paths from roots through selected objects, compartments, artifacts and 
 records. The awaited Promise in an active async header selects the matching Promise-kind
 heap object and its ordinary properties independently of reaction agreement.
 Frame traversal checks each classified slot's index and value encoding against its owner header.
-Even when its reaction matches, the header remains unresolved until its code and exact
-slot inventory have been verified.
+Matching the reaction alone cannot resolve the header.
+The ordinary async frame checks below also establish the verified site and exact slot inventory.
 It may report which points it reached and which points remain unresolved.
 Unknown point families, execution edges awaiting verification, and unresolved references prevent
 interpreting unreached points as dead or using the traversal as removal authority.
@@ -208,7 +209,7 @@ The active `script-async/` root and `script-async-frame/` header must identify t
 continuation. The frame's home and its pending owner `(awaited Promise, index)` must
 agree with the reaction. Check this association in both directions. An invalid association
 does not erase the active root's independently established paths through its frame's other
-fields. Verified code and exact continuation slot inventory remain separate checks.
+fields. Apply the verified code and exact continuation inventory checks below.
 
 Malformed recognized wire records report corruption. Missing companions, wrong kinds
 and mismatched relationships are unresolved even without a root path. Promise Value
@@ -227,6 +228,147 @@ profiles. This diagnostic supplies positive reachability evidence only.
 | A pending Promise with multiple ordered reactions, distinct handlers in both branches, and intrinsic and generic capability results. | Every present in-range index has a positive path. Both branches retain their typed handler and capability targets. A standalone historical cell or capability remains unreached unless independently selected. |
 | An active async frame with an admitted pending owner, then an independent change to the recorded index, action or home. | The original relationship reaches the reaction and frame. The inconsistent association is unresolved and other admitted frame edges remain traversable. |
 | Missing state or settled cell, sparse or excessive pending count, stale reaction, wrong-kind handler or capability result, and incompatible resolver polarity or gate. | Missing and mismatched references stay unresolved, with surviving independent edges. Excessive count and malformed local encodings report corruption. A gap never drives point enumeration. |
+
+### Format 16 ordinary async frame graph
+
+Use the plain Object Methods profile and the continuation writer and decoders in
+`heap/continuation.rs`.
+The active Root marker, Execution header, awaited Promise, pending reaction and result
+capability use the bidirectional checks above.
+A quiescent checkpoint admits the pending-reaction owner and no runnable-job owner.
+A header or slot without its required owner is unresolved even when it is unreached.
+Each async invocation allocates its own result capability, reply Promise and resolver gate.
+If more than one frame claims any of these identities, mark each competing frame unresolved
+and withhold its reply edge while following its independently supported paths.
+Distinct capability records can still conflict by pointing to the same reply Promise
+or using resolvers with the same gate.
+The marker is the single byte `01`.
+The marker and header keys end with the same nonzero eight-byte continuation ID.
+The header body records the 32-byte digest, four-byte function and Await offset, eight-byte
+callee, home, global, result and awaited identities, the one-byte owner tag and eight-byte
+owner index, and the ordered four-byte table dimensions.
+Pending owner tag `00` identifies a reaction index.
+Decode the format 16 header widths and omitted trailing zero dimensions using
+`decode_async_header`.
+
+Resolve the header's artifact digest to a present Code point and verify content addressing,
+the Object Methods profile and the artifact's program structure using the existing verifier.
+Use the one-based effective function coordinate in that program and require an async,
+non-generator function at that coordinate.
+Use the header's exact function-relative byte offset to select a verifier-reachable Await in that function.
+An offset in the middle of an instruction, an offset for another operation, and an Await
+without a reachable verifier state fail this check.
+Async iterator step and close sites, generators and class continuations enter later profiles.
+The artifact's digest, function coordinate and byte offset select code without introducing
+separate function or instruction points.
+Verify each present artifact once per diagnostic and reuse its verified program for the frames
+that refer to it.
+Materialize an Await verifier site once per artifact, function and byte offset
+and reuse it for frame selection and restore checks.
+
+The callee needs a Function-kind header and a Script closure for the same digest, effective
+function, compartment and global.
+Validate the artifact grant for the frame home using the closure grant rules.
+Resolve the compartment registration and require the same ordinary global object and its
+required identity marker.
+Check method identity and home under the callable graph for functions that use a method home.
+The closure determines the captured scope prefix, followed by the occupied parameter scope
+and then the ordered scope entries at the site.
+Captured positions must match the closure's scope identities.
+Occupied scopes are distinct ordinary objects.
+The site determines occupied versus empty lexical scopes and the catch binding's scope.
+For an arrow the VM compares the frame receiver to the closure's separately saved receiver.
+If these differ, keep the receiver slot unresolved and omit the edge to its substituted value.
+The VM also validates required parameter, body, lexical and catch cells and their applicable
+initialization and mutability rules.
+
+The verified site supplies the operand and saved completion counts, active protected regions,
+loops, pattern iterators, binding references, spread builders and object literal builders.
+The header counts must agree with those layouts, including the number of active Finally
+regions and the separate for-of and for-in counts.
+Check each present operand against its applicable verifier-supplied representation constraints.
+Catch and other protected-region metadata comes from verified code.
+There is no additional handler point for those layouts.
+For each of the following Execution families, the key starts with `script-async-` followed
+by the listed suffix, a nonzero eight-byte continuation ID and a four-byte slot index.
+Integer fields in these slot keys and bodies use big-endian encoding.
+
+| Suffix | Ordered role and owned edges |
+| --- | --- |
+| `scope/` | Each scope position has an explicit empty encoding or an occupied encoding with an ordinary scope object ID. |
+| `value/` | Index 0 is the required receiver, index 1 is the optional current statement completion, indices starting at 2 carry the required operands, and the saved completions immediately follow the operands. An optional value is byte `00` for absence or `01` followed by a complete Value. Follow each present profile Value. Empty scopes and absent completions still need their points. |
+| `pending/` | One per active Finally region in restoration order. Decode the region, kind, target and optional Value with the continuation decoder. Return and Throw require a value. Normal, Return and Throw use the no-target marker. Break and Continue carry the target coordinate. Test the full ordered region, kind and target signature against the site's allowed pending relations. Follow each present Value. |
+| `for-of/` | One per active for-of layout. Check its acquisition byte offset and synchronous mode. Follow the iterator object or native reference and the separately saved next Value. The saved loop accumulator at the layout's completion depth must be present. |
+| `for-in/` | One per active for-in layout. Check its acquisition byte offset and distinct enumeration identity. Select the cursor with the same acquisition offset and suspended owner pair of continuation ID and slot index. The loop also needs its saved accumulator. |
+| `binding-iterator/` | Check the acquisition byte offset and the site's permitted open or done state. An open record follows the iterator object or native reference and the saved next Value. A done record retains no such values. |
+| `binding-reference/` | Check the resolve byte offset and permitted scope, global or unresolvable base. A scope base selects the named object and a global base uses the frame's global. The VM validates the selected binding against the verified resolve instruction and applicable scope cells. |
+| `spread/` | Check the begin byte offset and distinct builder ID. Select the builder with the matching verified kind, begin offset and suspended owner pair. Its applicable callee, receiver and dense entry points carry profile Values. |
+| `object-literal/` | Check the begin byte offset, operand position and distinct target. The same target must occupy the verified operand position, be an extensible ordinary object and have the matching target-keyed `script-object-literal-owner/` companion. The reverse companion validates ownership and confers no independent root. |
+
+For-in cursor ownership uses the `script-for-in-cursor/` point and its
+`script-for-in-snapshot/`, `script-for-in-visit/` and `script-for-in-seen/` companions.
+All four keys carry the nonzero eight-byte enumeration identity after the prefix.
+The cursor key ends there.
+A snapshot key appends a four-byte prototype level and a four-byte index.
+A visit key appends a four-byte index.
+A seen key appends the complete name encoding and stores the four-byte visit index.
+The cursor stores the acquisition offset, owner tag and owner pair, level and list counters,
+and the current object as a complete profile Value.
+Follow that object Value.
+Require exact snapshot coverage at the selected level, exact visited indices and an agreeing
+reverse membership point for each visited name.
+Check name encoding, uniqueness, byte totals, cursor dimensions and aggregate activation
+name bytes under the existing limits.
+Names in these three tables are scalar property names.
+The enumeration allocation floor is bookkeeping independent of cursor reachability.
+Spread companion ownership uses `script-spread-builder/`, `script-spread-callee/`,
+`script-spread-receiver/` and `script-spread-entry/`.
+A call requires callee and receiver, a construct requires callee, and an array requires
+neither singleton.
+Entries are dense by record index even when an array builder has holes in its logical position.
+Check the required singletons, exact ordered entry coverage and recorded byte totals, and
+the aggregate activation limits for the selected builders.
+Each cursor and builder identity must be at or below its respective allocation floor.
+The spread allocation floor is the Allocation point `script-spread`.
+
+Test exact coverage by indexing supplied points by owner, family and index.
+Reject extra and orphaned points from an ownership relationship, and report a missing slot
+by comparing the distinct in-range count against the verified dimension.
+Use the same present-point method for cursor names and builder entries.
+Claimed counts and byte totals must never cause allocation, probes or iteration over
+absent indices.
+The diagnostic may process present artifact bytes and verified metadata and examine
+supplied points and their references.
+It acquires no extra points, runs no guest code and changes no checkpoint state.
+
+Malformed recognized encodings report corruption.
+Missing or mismatched owners, ranges, code coordinates, layouts or targets leave the
+associated records unresolved.
+An unresolved frame retains its independently supported positive paths, including valid
+ordinary header references and present slots whose ownership and encoding can be checked.
+A locally valid value reaches its typed target through a valid ownership edge even when
+another slot or relationship is unresolved.
+An endowed output function in a frame slot, spread builder or enumeration cursor requires
+the matching identity, tag and a registered home compartment with its ordinary global.
+If that check fails, the structurally owned record remains visible and unresolved.
+Its value supplies no edge to the function.
+An out-of-range slot or stale reverse marker supplies no ownership edge.
+
+Use the verified Await site and reuse the VM's `restore_activation` checks for the frame layout,
+value roles, lexical cells and ordered protected-state constraints.
+Run them against a read-only view of the supplied points only after verifying the site's
+dimensions and preflighting exact companion coverage.
+Inspect surplus and ownerless input points separately because restoration reads its expected
+records.
+The result certifies these restoration checks and graph associations.
+Executing the resumed code and consuming a runnable job require the dispatcher and its
+separate job protocol checks.
+
+| Reopened format 16 probe | Expected observation |
+| --- | --- |
+| Suspend at a reachable Await with nested protected regions and active loops, with distinct otherwise unrooted references in receiver, operands, pending completion, loop iterator and next value, and for-in cursor. | Each valid route has a positive path. Captured scopes, pending signatures, loop acquisition offsets and cursor ownership agree with the verified site. |
+| Independently change the artifact, function or Await offset, the closure or realm association, or an encoded pending kind or target. | Code, layout and ownership failures are unresolved. Malformed wire data reports corruption. Independent valid paths remain visible. |
+| Omit a required point, add an out-of-range slot or ownerless companion, or change one owner, role, index or byte total without changing the recorded size. | Exact coverage reports the inconsistency even with no root path. No claimed count causes probes for absent indices. |
 
 ### Format 16 binary backing graph
 
@@ -434,8 +576,6 @@ The remaining classifier can be added in dependency order.
    records, and both admission namespaces and content addresses.
 2. Complete the format 16 execution graph.
    Add the remaining Promise scheduler and finally capture roles from their codecs.
-   Add the remaining frame slot types using the continuation writer and the resumed verifier sites.
-   Distinguish the strong targets of owned slots and the reverse owner indexes used for validation.
 3. Extend the plain tuple inventory using each successor profile's encoder and decoder guards.
    Include guest Symbols, Set order and active membership, saved generators, template sites, and
    class and async iterator records.
