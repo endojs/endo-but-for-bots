@@ -312,3 +312,16 @@ unrelated object bodies and zero collection writes.
 The checkpoint files were 606,208 and 522,444,800 bytes respectively.
 Reproduce with the profile 58 command above using
 `cold_bound_object_map_profile59_at_two_scales`.
+
+### Native bound Map lookup on profile 60
+
+The cold SQLite lookup used 68 credits and 134 logical point reads (7,143 bytes)
+for both a 1,024-entry Map and a 1,000,000-entry Map.
+Their checkpoints occupied 618,496 bytes and 526,807,040 bytes respectively.
+Both lookups read only the requested entry, returned 117 SQLite records (7,371 bytes)
+and wrote 36 records (4,766 bytes) to publish the delivery.
+Both ran 9,349 SQLite VM steps with zero foreground full-scan steps.
+The separate schema check used 24 statements, 1,332 VM steps and 156 catalog
+full-scan steps for each size.
+Reproduce with the profile 58 command above using
+`cold_bound_object_map_profile60_at_two_scales`.

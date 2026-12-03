@@ -322,3 +322,27 @@ two backing-page reads (8,192 bytes) and one backing-page write (4,096 bytes).
 Both directions were exercised on the full and 8-byte views with dense and sparse
 backing, warm and in a fresh process.
 Reproduce with the profile 58 command above using `native_uint8_harden_profile_59`.
+
+## Native release profile 60
+
+Three optimized native runs exercised the descriptor APIs and hardened byte views backed
+by the same 100 MiB SQLite fixtures.
+Hardening consumed 22 credits, read 59 metadata records (1,332 bytes) and wrote nine
+metadata records (180 bytes), with zero backing-page reads or writes in every case.
+Elapsed delivery times below are medians and exclude creating and populating the buffer.
+
+| View | Populated 4 KiB pages | Warm (ms) | Fresh process (ms) |
+| ---: | ---: | ---: | ---: |
+| 8 B | 3 | 0.450 | 2.650 |
+| 100 MiB | 3 | 0.454 | 2.609 |
+| 8 B | 25,600 | 0.694 | 3.024 |
+| 100 MiB | 25,600 | 0.648 | 3.063 |
+
+Separate deliveries exhausted 21 credits, reopened the unchanged checkpoint and
+replayed successfully with 22 credits.
+Both aliases remained writable and reflected each other's byte updates.
+On both sparse and fully populated backings, requesting every descriptor of the
+100 MiB view hit the own-key count limit before any backing-page I/O.
+Requesting the descriptors of an eight-byte view of the same buffer performed eight
+backing-page reads.
+Reproduce with the profile 58 command above using `native_uint8_harden_profile_60`.
