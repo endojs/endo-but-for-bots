@@ -42,6 +42,10 @@ The caller is responsible for metering key probes, record reads and admitted byt
 A well-known symbol or intrinsic uses the format 16 Value or descriptor-key codec and its selected
 manifest.
 The checker confirms membership and, for getter and setter roles, native callability.
+The checker rejects role and target combinations outside the codec.
+Owners and scope slots require heap identities, and symbol-key roles require well-known symbols.
+Prototype and accessor roles accept heap objects, intrinsics, or byte-out endowments.
+A noncallable intrinsic cannot be encoded as an accessor.
 The prototype decoder already verifies the required intrinsic reference encoding.
 Byte-out references defer endowment verification, including home, authority identity and tag
 agreement.

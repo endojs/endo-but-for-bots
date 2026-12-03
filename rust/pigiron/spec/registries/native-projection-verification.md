@@ -45,4 +45,16 @@ bytes.
 The reported native statement counters include work before errors and deferral.
 A short grant returns a deferral without retaining partial evidence.
 A later attempt starts at the same explicit source key with a new grant.
-There is no scan, durable cursor, or modification of any database.
+This single-key operation leaves both databases unchanged.
+The [resumable verification pass](native-inventory-projection.md) uses it to check
+each staged key and record the result in private scratch storage.
+
+The [native guest fixture](../../tests/projection_guest/header_checks.rs) verifies
+a descriptor with separate getter and setter identities.
+Adding an unrelated 60,000-unit string to the checkpoint leaves its verification
+operation and byte counts unchanged.
+A later checkpoint gives the getter an ordinary object header and removes the setter's
+header.
+After a child process verifies seven keys and exits, the parent resumes, checks the
+remaining keys, reopens the scratch store, and recovers both distinct failed outcomes
+and the unchecked own-key index obligation.

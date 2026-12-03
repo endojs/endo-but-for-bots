@@ -158,17 +158,30 @@ pub fn projection_obligations(
 
 /// Check a single obligation. Supply the record at `header_key()` for a heap
 /// target when present, and `None` for a missing heap header or a target with
-/// no heap lookup. This check does not validate the target's companions.
+/// no heap lookup. Role and target combinations must be admissible in format
+/// 16. This check does not validate the target's companions.
 pub fn check_projection_obligation(
     obligation: &ProjectionObligation,
     header: Option<&[u8]>,
 ) -> Result<ProjectionObligationStatus, StoreError> {
+    use ProjectionObligationRole::*;
     use ProjectionObligationStatus::*;
 
-    if obligation.role == ProjectionObligationRole::AsyncScope
-        && !matches!(obligation.target, ProjectionEdge::Object(_))
-    {
-        return Err(corrupt("projected async scope requires a heap object"));
+    let admissible = match obligation.role {
+        RootValue | DescriptorValue | AsyncValue => true,
+        PrototypeOwner | DescriptorOwner | AsyncScope => {
+            matches!(obligation.target, ProjectionEdge::Object(_))
+        }
+        PrototypeValue | Getter | Setter => matches!(
+            obligation.target,
+            ProjectionEdge::Object(_)
+                | ProjectionEdge::Intrinsic(_)
+                | ProjectionEdge::Endowment { .. }
+        ),
+        DescriptorSymbolKey => matches!(obligation.target, ProjectionEdge::WellKnownSymbol(_)),
+    };
+    if !admissible {
+        return Err(corrupt("invalid projected target for obligation role"));
     }
     let requires_callable = obligation.role.requires_callable();
     let status = match obligation.target {
@@ -180,9 +193,7 @@ pub fn check_projection_obligation(
                 return Ok(MissingHeader);
             };
             let object = decode_projection_header(bytes)?;
-            if obligation.role == ProjectionObligationRole::AsyncScope
-                && object.kind() != ObjectKind::Ordinary
-            {
+            if obligation.role == AsyncScope && object.kind() != ObjectKind::Ordinary {
                 NotOrdinary
             } else if requires_callable && object.kind() != ObjectKind::Function {
                 NotCallable
@@ -205,20 +216,15 @@ pub fn check_projection_obligation(
                 return Err(corrupt("projected intrinsic identity outside format 16"));
             }
             if requires_callable && !native.is_callable(PROFILE) {
-                NotCallable
-            } else {
-                IntrinsicValid
+                return Err(corrupt("projected intrinsic accessor is not callable"));
             }
+            IntrinsicValid
         }
         ProjectionEdge::WellKnownSymbol(symbol) => {
             if PROFILE.manifest().symbol(symbol.name()).is_none() {
                 return Err(corrupt("projected symbol identity outside format 16"));
             }
-            if requires_callable {
-                NotCallable
-            } else {
-                IntrinsicValid
-            }
+            IntrinsicValid
         }
     };
     Ok(status)
@@ -346,6 +352,43 @@ mod tests {
     }
 
     #[test]
+    fn fabricated_role_target_combinations_fail_before_header_checks() {
+        use ProjectionObligationRole::*;
+
+        let object = ProjectionEdge::Object(id(1));
+        let symbol = ProjectionEdge::WellKnownSymbol(PROFILE.manifest().symbol("species").unwrap());
+        let endowment = ProjectionEdge::Endowment {
+            identity: id(2),
+            tag: 12,
+        };
+        let intrinsic = ProjectionEdge::Intrinsic(Native::PromisePrototype);
+        let invalid = [
+            (DescriptorSymbolKey, object.clone()),
+            (DescriptorSymbolKey, endowment.clone()),
+            (DescriptorSymbolKey, intrinsic.clone()),
+            (DescriptorOwner, symbol.clone()),
+            (PrototypeOwner, endowment),
+            (AsyncScope, intrinsic.clone()),
+            (PrototypeValue, symbol.clone()),
+            (Getter, symbol.clone()),
+            (Setter, symbol),
+            (Getter, intrinsic),
+        ];
+        for (role, target) in invalid {
+            assert_eq!(
+                check(role, target, None).unwrap_err().kind,
+                StoreErrorKind::Corrupt
+            );
+        }
+        assert_eq!(
+            check(DescriptorSymbolKey, object, Some(&[1]))
+                .unwrap_err()
+                .kind,
+            StoreErrorKind::Corrupt,
+        );
+    }
+
+    #[test]
     fn scope_requires_ordinary_header_while_value_accepts_array() {
         use ProjectionObligationRole::*;
         use ProjectionObligationStatus::*;
@@ -381,15 +424,10 @@ mod tests {
             .unwrap(),
             IntrinsicValid,
         );
-        for (native, status) in [
-            (Native::MapGet, IntrinsicValid),
-            (Native::PromisePrototype, NotCallable),
-        ] {
-            assert_eq!(
-                check(Getter, ProjectionEdge::Intrinsic(native), None).unwrap(),
-                status
-            );
-        }
+        assert_eq!(
+            check(Getter, ProjectionEdge::Intrinsic(Native::MapGet), None).unwrap(),
+            IntrinsicValid,
+        );
         assert_eq!(
             check(
                 Getter,

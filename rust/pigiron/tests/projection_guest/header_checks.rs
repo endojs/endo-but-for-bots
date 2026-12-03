@@ -6,7 +6,9 @@ use pigiron::{
     },
     sqlite::{
         projection::{
-            verify_point, ProjectionCoverageGap, ProjectionVerificationProgress as Progress,
+            verify_next, verify_point, ProjectionCoverageGap,
+            ProjectionVerificationBatchProgress as Batch,
+            ProjectionVerificationProgress as Progress,
         },
         InventoryWork,
     },
@@ -178,4 +180,113 @@ fn guest_accessor_checks_survive_reopen_and_report_each_broken_reference() {
         Progress::Missing
     );
     assert_eq!(db.snapshot().unwrap().unwrap(), broken);
+}
+
+#[test]
+#[ignore = "fresh-process entry for resumable projection verification"]
+fn verify_child() {
+    let path = std::env::var_os("PIGIRON_GUEST_VERIFICATION").unwrap();
+    let path = Path::new(&path);
+    let db = SqliteStore::open(path).unwrap();
+    let head = db.snapshot().unwrap().unwrap();
+    let mut workspace =
+        ProjectionWorkspace::open(path.with_file_name("headers.sqlite"), path, ID, &head).unwrap();
+    for _ in 0..7 {
+        assert_eq!(
+            verify_next(&db, &mut workspace, &head, ID, GRANT)
+                .progress
+                .unwrap(),
+            Batch::Point
+        );
+    }
+    std::process::exit(0);
+}
+
+#[test]
+fn broken_accessor_receipt_survives_process_exit_and_is_bound_to_its_head() {
+    let fixture = cold::Fixture::new();
+    let path = fixture.path();
+    let scratch = path.with_file_name("headers.sqlite");
+    let db = SqliteStore::open(&path).unwrap();
+    let ids = seed(&db);
+    let original = db.snapshot().unwrap().unwrap();
+    let head = publish(
+        &db,
+        &original,
+        "bad1",
+        &[
+            Change::Put(object_header(ids[3]), vec![1]),
+            Change::Delete(object_header(ids[4])),
+        ],
+    );
+    let mut workspace = ProjectionWorkspace::initialize(&scratch, &path, ID, &head).unwrap();
+    assert_eq!(
+        verify_next(&db, &mut workspace, &head, ID, GRANT)
+            .progress
+            .unwrap(),
+        Batch::IngestIncomplete
+    );
+    let mut points = 0;
+    loop {
+        match advance(&db, &mut workspace, &head) {
+            ProjectionProgress::Point => points += 1,
+            ProjectionProgress::RangeBoundary => (),
+            ProjectionProgress::ScanExhausted => break,
+            ProjectionProgress::Deferred => unreachable!(),
+        }
+    }
+    drop(workspace);
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "header_checks::verify_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("PIGIRON_GUEST_VERIFICATION", &path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let mut workspace = ProjectionWorkspace::open(&scratch, &path, ID, &head).unwrap();
+    let mut checked = 7;
+    loop {
+        let step = verify_next(&db, &mut workspace, &head, ID, GRANT);
+        assert!(step.work.record_operations <= GRANT.record_operations);
+        assert!(step.work.logical_bytes <= GRANT.logical_bytes);
+        match step.progress.unwrap() {
+            Batch::Point => checked += 1,
+            Batch::ScanExhausted => break,
+            other => panic!("unexpected verification progress {other:?}"),
+        }
+    }
+    assert_eq!(checked, points);
+    assert_eq!(db.snapshot().unwrap().unwrap(), head);
+    drop(workspace);
+    let mut workspace = ProjectionWorkspace::open(&scratch, &path, ID, &head).unwrap();
+    let receipt = workspace
+        .staged_verification(&property(ids[0], "slot"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        receipt.outcomes,
+        vec![
+            (Role::DescriptorOwner, Status::HeaderPresent),
+            (Role::Getter, Status::NotCallable),
+            (Role::Setter, Status::MissingHeader)
+        ]
+    );
+    assert_eq!(
+        receipt.coverage_gaps,
+        vec![ProjectionCoverageGap::OwnKeyIndex]
+    );
+    publish(&db, &head, "done", &[]);
+    assert!(
+        matches!(verify_next(&db,&mut workspace,&head,ID,GRANT).progress,
+        Err(ProjectionError::Store(error)) if error.kind == StoreErrorKind::Stale)
+    );
 }

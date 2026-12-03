@@ -2,7 +2,7 @@
 id: native-inventory-projection
 kind: registry
 target: rust
-depends: [native-inventory-bookmarks, native-projection-facts, native-projection-staging, native-reclamation-roots, sqlite]
+depends: [native-inventory-bookmarks, native-projection-facts, native-projection-receipts, native-projection-staging, native-projection-verification, native-reclamation-roots, sqlite]
 affects: [RECLAIM-BOUNDS-1, RECLAIM-COMPAT-1, RECLAIM-RACE-1]
 ---
 
@@ -54,6 +54,31 @@ An exhausted scan is positional evidence.
 Coverage blockers remain durable evidence and are distinct from scan exhaustion.
 The scan supplies no reachability judgment, completeness certificate, promotion, or
 deletion authority.
+
+Once ingestion is exhausted, `sqlite::projection::verify_next` can verify at most
+one staged source key per call and record its compact receipt.
+Each admitted verification call checks the authoritative head and layout and the
+workspace binding, including on a terminal call.
+The least unverified key in native namespace and BLOB key order is selected through
+the pending index.
+Selection obtains the key's length before materializing it.
+[Point verification](native-projection-verification.md) derives its input from the
+source, including a new exact lookup for the staged key.
+A staged point missing from the bound head is corruption.
+
+A single scratch transaction compares the pending position and records the receipt.
+An ambiguous outcome requires reopening the workspace.
+All logical source, selection, receipt encoding, comparison and write work is
+charged before it is performed.
+Deferral leaves the key pending with no partial receipt.
+Reopening retains previously committed receipts and resumes at the least pending
+key.
+
+[Receipts](native-projection-receipts.md) retain per-role outcomes and explicit coverage gaps, including missing
+or wrong-kind headers and remaining cross-point obligations.
+Verification exhaustion reports that there is no pending key.
+It leaves the receipts available for inspection and supplies no certification or
+reclamation authority.
 
 ## Native checkpoint acceptance
 

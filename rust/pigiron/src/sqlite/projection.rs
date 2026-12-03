@@ -6,13 +6,16 @@ use super::{
 };
 use crate::heap::projection::{classify_projection_point, ProjectionClassification};
 
+mod receipt;
 mod store;
 mod verify;
 
+pub use receipt::ProjectionReceipt;
 pub use store::ProjectionWorkspace;
 use store::{install_bytes, ProjectionPosition};
 pub use verify::{
-    verify_point, ProjectionCoverageGap, ProjectionVerificationProgress, ProjectionVerificationStep,
+    verify_next, verify_point, ProjectionCoverageGap, ProjectionVerificationBatchProgress,
+    ProjectionVerificationBatchStep, ProjectionVerificationProgress, ProjectionVerificationStep,
 };
 
 /// Progress made by one ingestion call. Only durable transitions are returned.
@@ -34,7 +37,7 @@ pub enum ProjectionProgress {
 pub enum ProjectionError {
     /// Source, classification, or scratch failure with a known transaction outcome.
     Store(StoreError),
-    /// Reopen the scratch workspace to establish the durable position before retrying.
+    /// Reopen the scratch workspace to establish what committed before retrying.
     OutcomeUnknown(StoreError),
 }
 
@@ -135,19 +138,17 @@ impl Meter {
     }
 }
 
-fn ingest(
+fn validate_binding(
     source: &SqliteStore,
-    workspace: &mut ProjectionWorkspace,
+    workspace: &ProjectionWorkspace,
     expected: &Head,
     source_id: InventorySourceId,
     meter: &mut Meter,
-) -> Result<ProjectionProgress, ProjectionError> {
-    use ProjectionProgress::{Deferred, Point, RangeBoundary, ScanExhausted};
-
+) -> Result<bool, ProjectionError> {
     let validated = source.validate_projection_source(expected, meter.remaining());
     meter.observe_source(validated.work);
     if matches!(validated.progress?, InventoryBookmarkProgress::Deferred) {
-        return Ok(Deferred);
+        return Ok(false);
     }
 
     let binding_bytes = source_id.0.len()
@@ -157,10 +158,24 @@ fn ingest(
         + expected.frontier.len()
         + expected.consumer.len();
     if !meter.reserve(1, binding_bytes) {
-        return Ok(Deferred);
+        return Ok(false);
     }
     workspace.check_binding(&source.path, source_id, expected)?;
+    Ok(true)
+}
 
+fn ingest(
+    source: &SqliteStore,
+    workspace: &mut ProjectionWorkspace,
+    expected: &Head,
+    source_id: InventorySourceId,
+    meter: &mut Meter,
+) -> Result<ProjectionProgress, ProjectionError> {
+    use ProjectionProgress::{Deferred, Point, RangeBoundary, ScanExhausted};
+
+    if !validate_binding(source, workspace, expected, source_id, meter)? {
+        return Ok(Deferred);
+    }
     if !meter.reserve(1, 8) {
         return Ok(Deferred);
     }

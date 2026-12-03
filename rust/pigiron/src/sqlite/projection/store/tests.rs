@@ -3,6 +3,8 @@ use std::io::Read;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rusqlite::StatementStatus;
+
 use super::*;
 
 const SOURCE: InventorySourceId = InventorySourceId([3; 32]);
@@ -93,7 +95,7 @@ fn exact_binding_and_no_clobber() {
 }
 
 #[test]
-fn version_one_completed_workspace_requires_rebuild_and_is_preserved() {
+fn completed_legacy_workspaces_require_rebuild_and_are_preserved() {
     const FACTS_V1: &str = "CREATE TABLE projection_fact (
         space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
         key BLOB NOT NULL,
@@ -110,58 +112,91 @@ fn version_one_completed_workspace_requires_rebuild_and_is_preserved() {
     ) WITHOUT ROWID, STRICT";
     const BLOCKERS_V1: &str =
         "CREATE INDEX projection_blocker ON projection_fact (space, key) WHERE kind = 0";
+    const FACTS_V2: &str = "CREATE TABLE projection_fact (
+        space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+        key BLOB NOT NULL,
+        kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 9),
+        owner BLOB CHECK (length(owner) = 8),
+        edge0 BLOB,
+        edge1 BLOB,
+        edge2 BLOB,
+        record BLOB,
+        PRIMARY KEY (space, key),
+        CHECK ((kind BETWEEN 2 AND 8) = (owner IS NOT NULL)),
+        CHECK ((kind = 9) = (record IS NOT NULL)),
+        CHECK (kind NOT IN (0, 2, 9) OR edge0 IS NULL),
+        CHECK (edge1 IS NULL OR edge0 IS NOT NULL),
+        CHECK (edge2 IS NULL OR edge1 IS NOT NULL)
+    ) WITHOUT ROWID, STRICT";
 
     let scratch = Scratch::new();
-    let path = scratch.0.join("v1.sqlite");
     let authoritative = scratch.0.join(SOURCE_PATH);
     fs::write(&authoritative, b"authoritative contents").unwrap();
     let source_head = head();
-    mark::initialize_workspace(&path, APPLICATION, 1, |tx| {
-        for definition in [STATE, FACTS_V1, BLOCKERS_V1] {
-            tx.execute_batch(definition).map_err(database_error)?;
-        }
-        tx.execute(
-            "INSERT INTO projection_state
-                (id, source_path, source, version, revision, frontier, consumer, phase)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, 2)",
-            params![
-                authoritative.as_os_str().as_encoded_bytes(),
-                SOURCE.0,
-                source_head.format_version,
-                source_head.revision,
-                source_head.frontier,
-                source_head.consumer,
-            ],
-        )
-        .map_err(database_error)?;
-        tx.execute(
+    for (version, facts, blockers, insert) in [
+        (
+            1,
+            FACTS_V1,
+            BLOCKERS_V1,
             "INSERT INTO projection_fact (space, key, kind) VALUES (?1, ?2, 0)",
-            params![
-                Space::Execution as u8,
-                [
-                    &b"script-async-value/"[..],
-                    &1u64.to_be_bytes(),
-                    &0u32.to_be_bytes(),
-                ]
-                .concat()
-            ],
-        )
-        .map_err(database_error)?;
-        Ok(())
-    })
-    .unwrap();
-
-    let old_workspace = fs::read(&path).unwrap();
-    let error = ProjectionWorkspace::open(&path, &authoritative, SOURCE, &source_head)
-        .err()
+        ),
+        (
+            2,
+            FACTS_V2,
+            BLOCKERS,
+            "INSERT INTO projection_fact (space, key, kind, record) VALUES (?1, ?2, 9, x'00')",
+        ),
+    ] {
+        let path = scratch.0.join(format!("v{version}.sqlite"));
+        mark::initialize_workspace(&path, APPLICATION, version, |tx| {
+            for definition in [STATE, facts, blockers] {
+                tx.execute_batch(definition).map_err(database_error)?;
+            }
+            tx.execute(
+                "INSERT INTO projection_state
+                    (id, source_path, source, version, revision, frontier, consumer, phase)
+                 VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, 2)",
+                params![
+                    authoritative.as_os_str().as_encoded_bytes(),
+                    SOURCE.0,
+                    source_head.format_version,
+                    source_head.revision,
+                    source_head.frontier,
+                    source_head.consumer,
+                ],
+            )
+            .map_err(database_error)?;
+            tx.execute(
+                insert,
+                params![
+                    Space::Execution as u8,
+                    [
+                        &b"script-async-value/"[..],
+                        &1u64.to_be_bytes(),
+                        &0u32.to_be_bytes(),
+                    ]
+                    .concat()
+                ],
+            )
+            .map_err(database_error)?;
+            Ok(())
+        })
         .unwrap();
-    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
-    assert_eq!(
-        error.diagnostic,
-        "native projection workspace version 1 requires rebuilding from the start",
-    );
-    assert_eq!(fs::read(&path).unwrap(), old_workspace);
-    assert_eq!(fs::read(&authoritative).unwrap(), b"authoritative contents");
+
+        let old_workspace = fs::read(&path).unwrap();
+        let error = ProjectionWorkspace::open(&path, &authoritative, SOURCE, &source_head)
+            .err()
+            .unwrap();
+        assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
+        assert_eq!(
+            error.diagnostic,
+            format!(
+                "native projection workspace version {version} requires rebuilding from the start"
+            ),
+        );
+        assert_eq!(fs::read(&path).unwrap(), old_workspace);
+        assert_eq!(fs::read(&authoritative).unwrap(), b"authoritative contents");
+    }
 }
 
 #[test]
@@ -263,6 +298,223 @@ fn insertion_and_bookmark_compare_and_swap_are_atomic() {
     assert_eq!(
         reopened.position(1).unwrap(),
         Some(ProjectionPosition::Complete)
+    );
+}
+
+fn blocker_receipt() -> Vec<u8> {
+    super::super::receipt::encode_receipt(
+        &ProjectionFact::CoverageBlocker,
+        &[],
+        &[super::super::ProjectionCoverageGap::SourceFamily],
+    )
+    .unwrap()
+}
+
+#[test]
+fn pending_queries_and_receipt_update_do_not_scan_checked_rows() {
+    let scratch = Scratch::new();
+    let key = &b"99999999"[..];
+    let width = 1 + key.len();
+    let receipt = blocker_receipt();
+    let checked_steps = |statement: &rusqlite::Statement<'_>| {
+        assert_eq!(statement.get_status(StatementStatus::FullscanStep), 0);
+        assert_eq!(statement.get_status(StatementStatus::Sort), 0);
+        assert_eq!(statement.get_status(StatementStatus::AutoIndex), 0);
+        statement.get_status(StatementStatus::VmStep)
+    };
+    let measure = |checked: u32| {
+        let path = scratch.0.join(format!("checked-{checked}.sqlite"));
+        let mut workspace =
+            ProjectionWorkspace::initialize(path, SOURCE_PATH, SOURCE, &head()).unwrap();
+        let tx = workspace.connection.transaction().unwrap();
+        tx.execute(
+            "WITH RECURSIVE ids(n) AS (
+                VALUES (0) UNION ALL SELECT n + 1 FROM ids WHERE n + 1 < ?1
+             )
+             INSERT INTO projection_fact (space, key, kind, verification)
+             SELECT 0, CAST(printf('%08d', n) AS BLOB), 0, ?2 FROM ids",
+            params![checked, receipt],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO projection_fact (space, key, kind) VALUES (0, ?1, 0)",
+            [key],
+        )
+        .unwrap();
+        tx.execute("UPDATE projection_state SET phase = 2 WHERE id = 1", [])
+            .unwrap();
+        tx.commit().unwrap();
+
+        let mut size = workspace.connection.prepare(PENDING_KEY_SIZE).unwrap();
+        let mut pending = workspace.connection.prepare(PENDING_KEY).unwrap();
+        assert_eq!(
+            size.query_row([], |row| Ok((
+                row.get::<_, u8>(0)?,
+                row.get::<_, usize>(1)?
+            )))
+            .unwrap(),
+            (2, width)
+        );
+        assert_eq!(
+            pending
+                .query_row([width], |row| Ok((
+                    row.get::<_, u8>(0)?,
+                    row.get::<_, Vec<u8>>(1)?
+                )))
+                .unwrap(),
+            (0, key.to_vec())
+        );
+        let size_steps = checked_steps(&size);
+        let pending_steps = checked_steps(&pending);
+        drop(size);
+        drop(pending);
+
+        let tx = workspace
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let mut update = tx.prepare(RECORD_VERIFICATION).unwrap();
+        assert_eq!(update.execute(params![0, key, receipt]).unwrap(), 1);
+        let update_steps = checked_steps(&update);
+        drop(update);
+        tx.commit().unwrap();
+        [size_steps, pending_steps, update_steps]
+    };
+    let small = measure(1_024);
+    let large = measure(65_536);
+    assert_eq!(small, large);
+    assert!(
+        large.into_iter().all(|steps| (1..=256).contains(&steps)),
+        "pending size, guarded key, and receipt update VM steps: {large:?}",
+    );
+}
+
+#[test]
+fn receipt_advances_only_the_earliest_pending_key_after_ingestion() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("scratch.sqlite");
+    let mut workspace =
+        ProjectionWorkspace::initialize(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    let mut other = ProjectionWorkspace::open(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    let earliest = PointKey {
+        space: Space::Root,
+        key: vec![0; 16_384],
+    };
+    let later = point(Space::Heap);
+    let fact = ProjectionFact::CoverageBlocker;
+    let receipt = blocker_receipt();
+    let expected = decode_receipt(&receipt).unwrap();
+    let first_bookmark = ProjectionPosition::Bookmark(vec![1]);
+    let second_bookmark = ProjectionPosition::Bookmark(vec![2]);
+    workspace
+        .install(
+            &ProjectionPosition::Start,
+            &first_bookmark,
+            Some((&earliest, &fact)),
+        )
+        .unwrap();
+    workspace
+        .install(&first_bookmark, &second_bookmark, Some((&later, &fact)))
+        .unwrap();
+    assert_eq!(
+        other.pending_key_size().unwrap(),
+        PendingKeySize::IngestIncomplete
+    );
+    assert_eq!(other.pending_key(usize::MAX).unwrap(), None);
+    assert!(matches!(
+        other.record_verification(&earliest, &receipt),
+        Err(ProjectionError::Store(error)) if error.kind == StoreErrorKind::Conflict
+    ));
+    workspace
+        .install(&second_bookmark, &ProjectionPosition::Complete, None)
+        .unwrap();
+    let width = 1 + earliest.key.len();
+    assert_eq!(
+        other.pending_key_size().unwrap(),
+        PendingKeySize::Bytes(width)
+    );
+    assert_eq!(other.pending_key(width - 1).unwrap(), None);
+    assert_eq!(other.pending_key(width).unwrap(), Some(earliest.clone()));
+    assert!(matches!(
+        other.record_verification(&later, &receipt),
+        Err(ProjectionError::Store(error)) if error.kind == StoreErrorKind::Conflict
+    ));
+    assert_eq!(other.staged_verification(&later).unwrap(), None);
+    workspace.record_verification(&earliest, &receipt).unwrap();
+    assert!(matches!(
+        other.record_verification(&earliest, &receipt),
+        Err(ProjectionError::Store(error)) if error.kind == StoreErrorKind::Conflict
+    ));
+    assert_eq!(
+        other.staged_verification(&earliest).unwrap(),
+        Some(expected.clone())
+    );
+    drop(other);
+    drop(workspace);
+
+    let mut reopened = ProjectionWorkspace::open(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    assert_eq!(
+        reopened.pending_key(1 + later.key.len()).unwrap(),
+        Some(later.clone())
+    );
+    reopened.record_verification(&later, &receipt).unwrap();
+    assert_eq!(
+        reopened.pending_key_size().unwrap(),
+        PendingKeySize::Complete
+    );
+    assert_eq!(
+        reopened.staged_verification(&later).unwrap(),
+        Some(expected)
+    );
+    assert_eq!(reopened.first_blocker().unwrap(), Some(earliest));
+}
+
+#[test]
+fn failed_receipt_commit_requires_reopen_and_can_be_retried() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("scratch.sqlite");
+    let mut workspace =
+        ProjectionWorkspace::initialize(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    let key = point(Space::Heap);
+    let bookmark = ProjectionPosition::Bookmark(vec![1]);
+    workspace
+        .install(
+            &ProjectionPosition::Start,
+            &bookmark,
+            Some((&key, &ProjectionFact::CoverageBlocker)),
+        )
+        .unwrap();
+    workspace
+        .install(&bookmark, &ProjectionPosition::Complete, None)
+        .unwrap();
+
+    let other = ProjectionWorkspace::open(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    let reader = other.connection.unchecked_transaction().unwrap();
+    let _: u8 = reader
+        .query_row(
+            "SELECT phase FROM projection_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let receipt = blocker_receipt();
+    assert!(matches!(
+        workspace.record_verification(&key, &receipt),
+        Err(ProjectionError::OutcomeUnknown(error)) if error.kind == StoreErrorKind::Contention
+    ));
+    reader.rollback().unwrap();
+    assert!(matches!(
+        workspace.record_verification(&key, &receipt),
+        Err(ProjectionError::OutcomeUnknown(_))
+    ));
+    assert!(workspace.staged_verification(&key).is_err());
+    drop(workspace);
+    let mut workspace = ProjectionWorkspace::open(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    assert_eq!(workspace.staged_verification(&key).unwrap(), None);
+    workspace.record_verification(&key, &receipt).unwrap();
+    assert_eq!(
+        workspace.pending_key_size().unwrap(),
+        PendingKeySize::Complete
     );
 }
 

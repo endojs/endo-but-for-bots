@@ -2,7 +2,7 @@
 id: native-projection-staging
 kind: registry
 target: rust
-depends: [native-inventory-bookmarks, native-strong-mark-workspace, native-projection-facts]
+depends: [native-inventory-bookmarks, native-strong-mark-workspace, native-projection-facts, native-projection-receipts]
 affects: [MARK-EPOCH-1, MARK-RETRY-1, MARK-BUDGET-1, RECLAIM-RACE-1]
 ---
 
@@ -18,8 +18,9 @@ workspace.
 The scratch database uses the staged, no-replace creation protocol of the
 [strong mark workspace](native-strong-mark-workspace.md).
 It never writes the authoritative store.
-Scratch schema version 2 adds async frame slot evidence.
-Version 1 workspace files require a rebuild from the start in a newly initialized workspace.
+Scratch schema version 2 adds async frame slot evidence, and version 3 adds per-point
+verification receipts.
+Version 1 and 2 files require a rebuild from the start in a newly initialized workspace.
 A version 1 bookmark may already have skipped slot evidence.
 
 The persistent scan position is start, a native exclusive inventory bookmark, or complete.
@@ -46,3 +47,31 @@ These diagnostic reads materialize at most one row and do not charge the ingesti
 
 The completion position records scan exhaustion.
 It supplies neither verified coverage nor authority for marking, publication or deletion.
+
+After scan exhaustion, a second pass can record a bounded verification receipt for each
+staged fact.
+An absent receipt denotes a pending fact.
+A partial index orders pending facts by the original namespace and key.
+A size probe reads the first pending key's logical width without materializing the key.
+A second probe supplies the key only if that same selection rule admits its width.
+The second probe never skips a pending key to find a smaller one.
+The caller charges these probes before asking for their work and may observe another
+writer advancing the pending selection between probes.
+
+In a single immediate transaction, compare the supplied typed key with the least pending
+key and install its receipt only if ingestion is complete and the row is still pending.
+A losing writer reports a conflict.
+A reported commit or rollback failure requires reopening to determine whether the receipt
+was installed.
+An indexed exact-key diagnostic returns a stored receipt or reports its absence.
+A receipt reports local roles, their header-check outcomes, and unresolved coverage gaps.
+Exhausting pending receipts provides no transitive liveness or reclamation proof.
+
+The native SQLite regression test runs the production statements with 1,024 and 65,536
+checked rows before the same pending key.
+The pending size probe, guarded key probe, and receipt update measured 34, 33, and 101
+SQLite VM steps respectively at both sizes.
+The provisional test ceiling of 256 steps rounds twice the largest observed count
+(101) up to a power of two to allow for SQLite instruction changes.
+The regression also requires equal counts at both sizes and zero full-scan steps,
+sorts, and automatic-index insertions.

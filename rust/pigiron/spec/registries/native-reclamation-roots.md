@@ -624,6 +624,10 @@ Production reclamation still requires the following work.
    A positional bookmark alone supplies no evidence about earlier records.
 2. Verify cross-record relationships in bounded steps before sealing the strong-reference
    projection for the [mark workspace](native-strong-mark-workspace.md).
+   [Native header verification](native-projection-verification.md) checks the original
+   source and its typed object references, one source point per call.
+   The private workspace preserves each role's result, including missing or incompatible
+   headers, and the remaining coverage gaps across restart.
    For example, a [single async frame slot](native-reclamation-frame-slot-candidates.md)
    supplies its owner, index and optional reference.
    Validating the owner, its Code, the frame layout, and attachment to a suspended reaction
