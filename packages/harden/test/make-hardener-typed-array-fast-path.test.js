@@ -252,6 +252,38 @@ for (const traversePrototypes of [false, true]) {
     );
   });
 
+  /**
+   * Harden a view over a resizable or growable buffer. ECMA-262 refuses
+   * `preventExtensions` on such a view unless its length is fixed and its
+   * buffer cannot shrink, and newer engines (V8 in Node.js 24) enforce that, so
+   * `harden` throws there before the fast-path decision, exactly as it did
+   * before the fast path; older engines (Node.js 22) allow it, and then the view
+   * is purely indexed. Either way the fast path changes nothing about which
+   * views `harden` accepts.
+   */
+  const assertResizableViewHardens = (t, view, label) => {
+    const extensible = Object.isExtensible(view);
+    const probe = Reflect.preventExtensions(new Uint8Array(view.buffer));
+    if (extensible && !probe) {
+      let count;
+      t.throws(
+        () => {
+          count = fastPathsDuring(() => makeHardener()(view));
+        },
+        { instanceOf: TypeError },
+        `${label}: the engine refuses preventExtensions`,
+      );
+      t.is(count, undefined);
+      return false;
+    }
+    t.is(
+      fastPathsDuring(() => makeHardener()(view)),
+      1,
+      label,
+    );
+    return true;
+  };
+
   test(`detached and resizable views (traversePrototypes: ${traversePrototypes})`, t => {
     if (typeof ArrayBuffer.prototype.transfer === 'function') {
       const buffer = new ArrayBuffer(8);
@@ -280,19 +312,14 @@ for (const traversePrototypes of [false, true]) {
       // No resizable buffers on this engine.
     }
     if (resizable !== undefined && resizable.resizable) {
-      const tracking = new Uint8Array(resizable);
-      t.is(
-        fastPathsDuring(() => makeHardener()(tracking)),
-        1,
+      assertResizableViewHardens(
+        t,
+        new Uint8Array(resizable),
         'length-tracking',
       );
       const fixed = new Uint8Array(resizable, 4, 4);
       resizable.resize(2);
-      t.is(
-        fastPathsDuring(() => makeHardener()(fixed)),
-        1,
-        'out of bounds',
-      );
+      assertResizableViewHardens(t, fixed, 'out of bounds');
     }
   });
 
@@ -309,10 +336,9 @@ for (const traversePrototypes of [false, true]) {
       return;
     }
     const view = new Uint8Array(shared);
-    t.is(
-      fastPathsDuring(() => makeHardener()(view)),
-      1,
-    );
+    if (!assertResizableViewHardens(t, view, 'growable shared')) {
+      return;
+    }
     // The pre-existing gap the design notes (endojs/endo-but-for-bots#1062),
     // not one the fast path introduces: growth still exposes fresh writable
     // indices on a hardened length-tracking view.
