@@ -15,6 +15,10 @@ Native Script profile 50 supports fixed ArrayBuffer and Uint8Array allocations t
 [SQLite hardening workload](spec/registries/native-uint8array-hardening.md) covers
 sparse 100 MiB views and views with all 25,600 backing pages present, including a
 fresh-process restart.
+Hardening fixes the view's ordinary properties and recursively hardens their values.
+Its indexed bytes remain writable through the view and its aliases.
+On native profile 61, hardening a fully populated 100 MiB view used 22 fuel credits and
+touched zero backing pages, including after reopening the SQLite store.
 For a native Rust handoff, enable `native-sqlite` and `checkpoint-transfer`.
 Pass the image from `SqliteStore::export_transfer` directly to
 `SqliteStore::import_transfer` on a fresh destination.
