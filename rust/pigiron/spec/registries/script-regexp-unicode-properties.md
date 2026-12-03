@@ -216,3 +216,26 @@ The generated Rust table reproduced byte for byte from the pinned inputs.
 The native profile 53 baseline for `regexp-unicode-properties-development` covers
 585 strict variants. It passed 12 parse negatives before evaluating any harness.
 The 443 positive variants and 130 other parse negatives returned unimplemented.
+
+## Native integration observations
+
+Profile 54 routes literal and constructor admission, stored-source verification and
+execution through the qualified frontend and matcher.
+Their 27 frontend and 34 matcher checks passed natively and under WASI.
+A valid `\p{Ll}` with the Unicode flag required 21 credits to reconstruct, and its
+invalid case variant `\p{ll}` returned a syntax error after 14.
+In the [native consumer transfer fixture](../../tests/regexp_properties54_consumer_transfer.rs)
+the stops at 1,914 and 1,915 credits discarded the attempted delivery and preserved
+the previous checkpoint.
+Replay at 2,099 credits published the expected ordered effects from the original input.
+A separately produced profile 53 checkpoint retained its original 218-credit replay.
+
+The [Test262 ledger](regexp-properties-test262.md) records the dispositions of 585
+strict variants and the first observed blocker for each group of positive cases.
+
+The [Chrome replay](../holes/evidence/regexp-properties54/browser-replay.md) exercised
+the base and consumer tuples in fresh processes and transferred each in both directions
+between SQLite and IndexedDB.
+Base resumption exhausted 603 credits and succeeded at 604.
+The consumer settlement exhausted 2,156 and succeeded at 2,157.
+The native and browser runs observed the same ordered effects.
