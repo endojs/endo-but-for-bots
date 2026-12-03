@@ -8,7 +8,7 @@ use pigiron_bigint_representation::{self as representation, Payload};
 use crate::{
     compiler::{bigint_literal::MAX_BIGINT_PAYLOAD, Binary},
     heap::{BigInt, Value, BIGINT_TAG},
-    store::{problem, PointKey, PrecopyRead, StoreErrorKind, StoreGroup},
+    store::{problem, PointKey, PrecopyPoint, PrecopyRead, StoreError, StoreErrorKind, StoreGroup},
 };
 
 use super::{invalid_code, Cell, Stop, Vm, VmResult, MAX_STRING_UNITS};
@@ -198,7 +198,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         offset: usize,
     ) -> VmResult<Option<Vec<u8>>> {
         self.read_bigint_record(key, max, |body| {
-            body.get(offset..).map_or(0, bigint_value_width)
+            let width = body.len().saturating_sub(offset);
+            bigint_value_width(body, offset, width)
         })
     }
 
@@ -206,18 +207,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         key: &PointKey,
         max: usize,
-        bigint_width: impl Fn(&[u8]) -> usize,
+        bigint_width: impl Fn(&mut dyn PrecopyPoint) -> Result<usize, StoreError>,
     ) -> VmResult<Option<Vec<u8>>> {
         if !self.profile.supports_bigint_primitive() {
             return Ok(self.heap.group().read_bounded(key, max)?);
         }
         let fuel = &mut self.fuel;
-        match self.heap.group().read_bounded_with(key, max, &mut |body| {
-            let width = bigint_width(body);
-            width == 0
-                || Self::debit(fuel, body.len() as u64).is_ok()
-                    && Self::debit(fuel, width as u64).is_ok()
-        })? {
+        match self
+            .heap
+            .group()
+            .read_bounded_with_probe(key, max, &mut |body| {
+                let width = bigint_width(body)?;
+                Ok(width == 0
+                    || Self::debit(fuel, body.len() as u64).is_ok()
+                        && Self::debit(fuel, width as u64).is_ok())
+            })? {
             PrecopyRead::Missing => Ok(None),
             PrecopyRead::Refused => Err(Stop::Fuel),
             PrecopyRead::Present(bytes) => Ok(Some(bytes)),
@@ -386,21 +390,39 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
-pub(super) fn bigint_iterator_width(record: &[u8], prefix: usize) -> usize {
-    record
-        .get(prefix..)
-        .and_then(|bytes| crate::heap::continuation::generator_delegate_payload(bytes).ok())
-        .map_or(0, |(iterator, next)| {
-            bigint_value_width(iterator) + bigint_value_width(next)
-        })
+pub(super) fn bigint_iterator_width(
+    point: &mut dyn PrecopyPoint,
+    prefix: usize,
+) -> Result<usize, StoreError> {
+    let total = point.len().saturating_sub(prefix);
+    if total < 4 {
+        return Ok(0);
+    }
+    let mut length = [0; 4];
+    for (index, digit) in length.iter_mut().enumerate() {
+        *digit = point
+            .byte(prefix + index)?
+            .ok_or_else(|| problem(StoreErrorKind::Corrupt, "point lost its delegate length"))?;
+    }
+    let first = u32::from_be_bytes(length) as usize;
+    if !crate::heap::continuation::valid_delegate_lengths(total, first) {
+        return Ok(0);
+    }
+    let iterator = bigint_value_width(point, prefix + 4, first)?;
+    let next = bigint_value_width(point, prefix + 4 + first, total - 4 - first)?;
+    Ok(iterator + next)
 }
 
-pub(super) fn bigint_value_width(record: &[u8]) -> usize {
-    if record.first() == Some(&BIGINT_TAG) {
-        record.len()
+fn bigint_value_width(
+    point: &mut dyn PrecopyPoint,
+    offset: usize,
+    width: usize,
+) -> Result<usize, StoreError> {
+    Ok(if width != 0 && point.byte(offset)? == Some(BIGINT_TAG) {
+        width
     } else {
         0
-    }
+    })
 }
 
 fn append_decimal_digits(output: &mut Vec<u16>, mut number: u32, count: usize) {

@@ -94,17 +94,19 @@ pub(crate) enum PropertyReadWork {
     BigIntBytes(usize),
 }
 
-fn bigint_data_width(record: &[u8]) -> usize {
+fn bigint_data_width(point: &mut dyn crate::store::PrecopyPoint) -> Result<usize, StoreError> {
     let tag = super::value::BIGINT_TAG;
-    match record {
-        [first, ..] if *first == tag => record.len(),
-        [DATA_DESCRIPTOR_TAG, _, value @ ..] | [FUNCTION_METADATA_TAG, value @ ..]
-            if value.first() == Some(&tag) =>
-        {
-            value.len()
-        }
-        _ => 0,
-    }
+    let offset = match point.byte(0)? {
+        Some(first) if first == tag => return Ok(point.len()),
+        Some(DATA_DESCRIPTOR_TAG) => 2,
+        Some(FUNCTION_METADATA_TAG) => 1,
+        _ => return Ok(0),
+    };
+    Ok(if point.byte(offset)? == Some(tag) {
+        point.len() - offset
+    } else {
+        0
+    })
 }
 
 pub(crate) enum OwnProperty {
@@ -591,15 +593,16 @@ impl<G: StoreGroup> Heap<'_, G> {
 
         let record = if meter_bigint {
             let mut failure = None;
-            let read = self
-                .group
-                .read_bounded_with(&key, MAX_PROPERTY_BYTES, &mut |body| {
-                    let width = bigint_data_width(body);
-                    if width != 0 {
-                        failure = meter(PropertyReadWork::BigIntBytes(body.len() + width)).err();
-                    }
-                    failure.is_none()
-                })?;
+            let read =
+                self.group
+                    .read_bounded_with_probe(&key, MAX_PROPERTY_BYTES, &mut |body| {
+                        let width = bigint_data_width(body)?;
+                        if width != 0 {
+                            failure =
+                                meter(PropertyReadWork::BigIntBytes(body.len() + width)).err();
+                        }
+                        Ok(failure.is_none())
+                    })?;
             match read {
                 PrecopyRead::Missing => None,
                 PrecopyRead::Refused => {

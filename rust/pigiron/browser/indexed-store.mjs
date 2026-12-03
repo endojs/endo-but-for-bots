@@ -18,7 +18,7 @@ import harden from '../../../packages/harden/index.js';
  * @typedef {{id: RequestId} & (
  *   {op: 'open'} |
  *   {op: 'read', revision: string | null, keys: PointKey[], maxBytes?: number,
- *     lengthOnly?: boolean} |
+ *     lengthOnly?: boolean, pointSize?: boolean, byteOffset?: number} |
  *   {op: 'batch', revision: string, batchRevision: string} |
  *   {op: 'publish', expected: string | null, next: Head, changes: Change[],
  *     outputs: Output[], retire: string[]} |
@@ -85,7 +85,8 @@ const isConsumerFormat = value =>
   value === '40+consumer-invoke-1' ||
   value === '41+consumer-invoke-1' ||
   value === '42+consumer-invoke-1' ||
-  value === '43+consumer-invoke-1';
+  value === '43+consumer-invoke-1' ||
+  value === '50+consumer-invoke-1';
 const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
 
 /** @param {string} value */
@@ -137,7 +138,16 @@ const supported = value =>
   value === '41' ||
   value === '42' ||
   value === '43' ||
+  value === '50' ||
   isConsumerFormat(value);
+
+/** @param {string} format */
+const usesBlobPoints = format =>
+  format === '50' || format === '50+consumer-invoke-1';
+
+/** @param {string} format */
+const requiresTransferValidation = format =>
+  format === '50' || isConsumerFormat(format);
 
 /** @param {unknown} value @returns {value is Head} */
 const isHead = value =>
@@ -395,7 +405,12 @@ export async function openIndexedStore({
                 key,
                 bytes: record.byteLength,
               });
-              const put = points.put(record, key);
+              const put = points.put(
+                usesBlobPoints(head.formatVersion)
+                  ? new Blob([record])
+                  : record,
+                key,
+              );
               trace({ op: 'publish', access: 'put', store: 'pointSizes', key });
               sizes.put(record.byteLength, key);
               put.onsuccess = () => {
@@ -451,7 +466,13 @@ export async function openIndexedStore({
           );
         });
       case 'read': {
-        const { revision: expected, maxBytes, lengthOnly = false } = message;
+        const {
+          revision: expected,
+          maxBytes,
+          lengthOnly = false,
+          pointSize = false,
+          byteOffset,
+        } = message;
         const keys = message.keys.map(key => {
           if (!isKey(key)) throw new TypeError('Invalid point key');
           return point(key);
@@ -467,10 +488,18 @@ export async function openIndexedStore({
         }
         if (
           typeof lengthOnly !== 'boolean' ||
+          typeof pointSize !== 'boolean' ||
           (lengthOnly &&
-            (maxBytes === undefined ||
+            (pointSize ||
               message.keys[0]?.[0] !== 2 ||
-              message.keys[0][1].byteLength !== 32))
+              message.keys[0][1].byteLength !== 32)) ||
+          ((lengthOnly || pointSize) &&
+            (maxBytes === undefined || byteOffset !== undefined)) ||
+          (byteOffset !== undefined &&
+            (maxBytes === undefined ||
+              !Number.isInteger(byteOffset) ||
+              byteOffset < 0 ||
+              byteOffset >= maxBytes))
         ) {
           return Promise.resolve({ status: 'storage-error' });
         }
@@ -478,6 +507,9 @@ export async function openIndexedStore({
           maxBytes === undefined
             ? ['heads', 'points']
             : ['heads', 'points', 'pointSizes'];
+        const sizeOnly = lengthOnly || pointSize;
+        /** @type {(() => Promise<void>)[]} */
+        const loads = [];
         return transact('read', scope, null, (tx, finish) => {
           withHead(
             tx,
@@ -489,10 +521,17 @@ export async function openIndexedStore({
               }
               if (head === null) {
                 finish(
-                  lengthOnly
+                  sizeOnly
                     ? { status: 'length', length: null }
                     : { status: 'read', records: keys.map(() => null) },
                 );
+                return;
+              }
+              if (
+                (pointSize || byteOffset !== undefined) &&
+                !usesBlobPoints(head.formatVersion)
+              ) {
+                finish({ status: 'unsupported-format' });
                 return;
               }
               /** @type {(Uint8Array | null)[]} */
@@ -505,20 +544,51 @@ export async function openIndexedStore({
                 const get = tx.objectStore('points').get(key);
                 get.onsuccess = () => {
                   const record = get.result;
-                  trace({
-                    op: 'read',
-                    access: 'result',
-                    store: 'points',
-                    key,
-                    bytes: record instanceof Uint8Array ? record.byteLength : 0,
-                  });
+                  const storeResult = (/** @type {Uint8Array} */ value) => {
+                    records[index] = value;
+                    trace({
+                      op: 'read',
+                      access: 'result',
+                      store: 'points',
+                      key,
+                      bytes: value.byteLength,
+                    });
+                  };
                   if (
+                    record instanceof Blob &&
+                    usesBlobPoints(head.formatVersion) &&
+                    (size === undefined || size === record.size)
+                  ) {
+                    if (byteOffset !== undefined && byteOffset >= record.size) {
+                      finish({ status: 'corrupt' });
+                      return;
+                    }
+                    const selected =
+                      byteOffset === undefined
+                        ? record
+                        : record.slice(byteOffset, byteOffset + 1);
+                    // Retain the immutable Blob selected by this revision's transaction.
+                    // Read its bytes after selection without keeping that transaction alive.
+                    loads.push(async () => {
+                      storeResult(new Uint8Array(await selected.arrayBuffer()));
+                    });
+                  } else if (
+                    byteOffset === undefined &&
                     record instanceof Uint8Array &&
+                    !usesBlobPoints(head.formatVersion) &&
                     (size === undefined || size === record.byteLength)
                   ) {
-                    records[index] = record;
-                  } else if (size !== undefined || record !== undefined) {
-                    corrupt = true;
+                    storeResult(record);
+                  } else {
+                    trace({
+                      op: 'read',
+                      access: 'result',
+                      store: 'points',
+                      key,
+                      bytes: 0,
+                    });
+                    if (size !== undefined || record !== undefined)
+                      corrupt = true;
                   }
                   if (corrupt) finish({ status: 'corrupt' });
                 };
@@ -532,7 +602,7 @@ export async function openIndexedStore({
               const get = tx.objectStore('pointSizes').get(key);
               get.onsuccess = () => {
                 const size = get.result;
-                if (size === undefined || lengthOnly) {
+                if (size === undefined || sizeOnly) {
                   // Check for an inconsistent size index with a key-only request.
                   trace({
                     op: 'read',
@@ -547,7 +617,7 @@ export async function openIndexedStore({
                       (size === undefined)
                     ) {
                       finish({ status: 'corrupt' });
-                    } else if (lengthOnly) {
+                    } else if (sizeOnly) {
                       if (size === undefined) {
                         finish({ status: 'length', length: null });
                       } else if (
@@ -572,6 +642,14 @@ export async function openIndexedStore({
             },
             finish,
           );
+        }).then(async outcome => {
+          if (outcome.status !== 'read') return outcome;
+          try {
+            await Promise.all(loads.map(load => load()));
+            return outcome;
+          } catch {
+            return { status: 'storage-error' };
+          }
         });
       }
       case 'batch': {
@@ -653,8 +731,8 @@ export async function openIndexedStore({
   };
 
   /** @param {Transfer} image */
-  const validateConsumer = async image => {
-    if (!isConsumerFormat(image.head.formatVersion)) return true;
+  const validateTypedTransfer = async image => {
+    if (!requiresTransferValidation(image.head.formatVersion)) return true;
     if (!consumerTransferValidator) return false;
     const { runVm } = await import('./vm-worker.mjs');
     const validatorStore = {
@@ -686,11 +764,28 @@ export async function openIndexedStore({
       const tx = db.transaction(['heads', 'points', 'history', 'batches']);
       /** @type {Transfer | undefined} */
       let image;
+      /** @type {[PointKey, Uint8Array | Blob][]} */
+      const points = [];
       tx.onabort = () =>
         reject(tx.error ?? new Error('Checkpoint export aborted'));
       tx.oncomplete = () => {
-        if (image) resolve(image);
-        else reject(new Error('Checkpoint export requires the requested head'));
+        if (!image) {
+          reject(new Error('Checkpoint export requires the requested head'));
+          return;
+        }
+        const snapshot = image;
+        Promise.all(
+          points.map(async ([key, value]) => {
+            const bytes =
+              value instanceof Blob
+                ? new Uint8Array(await value.arrayBuffer())
+                : value;
+            return /** @type {[PointKey, Uint8Array]} */ ([key, bytes]);
+          }),
+        ).then(
+          pointImages => resolve({ ...snapshot, points: pointImages }),
+          reject,
+        );
       };
       withHead(
         tx,
@@ -726,7 +821,9 @@ export async function openIndexedStore({
               typeof key[1] !== 'number' ||
               typeof key[2] !== 'string' ||
               !/^(?:[0-9a-f]{2})*$/.test(key[2]) ||
-              !(value instanceof Uint8Array)
+              !(usesBlobPoints(head.formatVersion)
+                ? value instanceof Blob
+                : value instanceof Uint8Array)
             )
               throw new Error('Invalid exported point');
             const encoded = key[2];
@@ -736,7 +833,7 @@ export async function openIndexedStore({
             const pointKey = [key[1], bytes];
             if (!isKey(pointKey))
               throw new Error('Invalid exported point namespace');
-            snapshot.points.push([pointKey, value]);
+            points.push([pointKey, value]);
           });
           collect('history', (key, entry) => {
             if (
@@ -769,8 +866,12 @@ export async function openIndexedStore({
   /** @param {string} expected */
   const exportCheckpoint = async expected => {
     const image = await captureCheckpoint(expected);
-    if (!(await validateConsumer(image))) {
-      throw Error('Consumer checkpoint failed transfer validation');
+    if (!(await validateTypedTransfer(image))) {
+      throw Error(
+        isConsumerFormat(image.head.formatVersion)
+          ? 'Consumer checkpoint failed transfer validation'
+          : 'Profile 50 checkpoint failed typed transfer validation',
+      );
     }
     return image;
   };
@@ -779,9 +880,9 @@ export async function openIndexedStore({
    * Install a complete imported lineage in one strict transaction. The trusted consumer
    * supplies an authority and compatibility check that covers its enrollment, source
    * relinquishment, and the integrity of artifact records and their admitted dependencies.
-   * Consumer-invocation images additionally require the embedding's Rust transfer validator
-   * against its protected enrollment. The authority check must also attest that this exact
-   * head is the authoritative source, including pin retirements.
+   * Profile 50 and consumer-invocation images additionally require the embedding's Rust
+   * transfer validator against its protected enrollment. The authority check must also
+   * attest that this exact head is the authoritative source, including pin retirements.
    *
    * @param {Transfer} input
    * @param {(image: Transfer) => boolean | Promise<boolean>} authorize
@@ -796,8 +897,9 @@ export async function openIndexedStore({
       }
       const isConsumer = isConsumerFormat(head.formatVersion);
       if (
-        isConsumer &&
-        (!canonicalConsumerLineage(lineage) || !consumerTransferValidator)
+        (isConsumer && !canonicalConsumerLineage(lineage)) ||
+        (requiresTransferValidation(head.formatVersion) &&
+          !consumerTransferValidator)
       ) {
         return { status: 'failed' };
       }
@@ -864,7 +966,7 @@ export async function openIndexedStore({
           return { status: 'failed' };
         batchIds.add(id);
       }
-      if (!(await validateConsumer(image))) return { status: 'failed' };
+      if (!(await validateTypedTransfer(image))) return { status: 'failed' };
       if (!(await authorize(structuredClone(image))))
         return { status: 'failed' };
       return transact('import', [...stores], head.revision, (tx, finish) => {
@@ -886,7 +988,11 @@ export async function openIndexedStore({
             };
             for (const [key, value] of points) {
               const physical = point(key);
-              write('points', physical, value);
+              write(
+                'points',
+                physical,
+                usesBlobPoints(head.formatVersion) ? new Blob([value]) : value,
+              );
               write('pointSizes', physical, value.byteLength);
             }
             for (const entry of history)

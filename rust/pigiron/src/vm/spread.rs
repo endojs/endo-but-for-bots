@@ -351,13 +351,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 // decodes each Value before retiring it.
                 let mut bigint = false;
                 let mut visited = false;
-                let outcome = self.heap.group().read_bounded_with(
+                let outcome = self.heap.group().read_bounded_with_probe(
                     &point,
                     offset + MAX_SPREAD_VALUE_BYTES,
                     &mut |bytes| {
-                        visited = bytes.get(offset).is_some();
-                        bigint = bytes.get(offset) == Some(&crate::heap::BIGINT_TAG);
-                        false
+                        let tag = bytes.byte(offset)?;
+                        visited = tag.is_some();
+                        bigint = tag == Some(crate::heap::BIGINT_TAG);
+                        Ok(false)
                     },
                 )?;
                 if !matches!(outcome, PrecopyRead::Refused) || !visited {

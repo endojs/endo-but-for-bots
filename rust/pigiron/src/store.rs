@@ -664,6 +664,31 @@ pub enum PrecopyRead {
     Present(Vec<u8>),
 }
 
+/// Selected point metadata and byte probes that do not copy its whole body.
+pub trait PrecopyPoint {
+    /// Encoded point length within the selected view.
+    fn len(&self) -> usize;
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Read one byte from that view, or return `None` for an out-of-range offset.
+    fn byte(&mut self, offset: usize) -> Result<Option<u8>, StoreError>;
+}
+
+struct BorrowedPrecopyPoint<'a>(&'a [u8]);
+
+impl PrecopyPoint for BorrowedPrecopyPoint<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn byte(&mut self, offset: usize) -> Result<Option<u8>, StoreError> {
+        Ok(self.0.get(offset).copied())
+    }
+}
+
 /// A private checkpoint group with a rollback boundary per delivery.
 ///
 /// Staging, read or rollback failures invalidate the group. Dropping a live
@@ -1104,6 +1129,33 @@ pub trait StoreGroup {
         ))
     }
 
+    /// Inspect a selected point's length and individual bytes before approving a body copy.
+    /// A refusal leaves the group usable for rollback.
+    fn read_bounded_with_probe(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&mut dyn PrecopyPoint) -> Result<bool, StoreError>,
+    ) -> Result<PrecopyRead, StoreError> {
+        let mut failure = None;
+        let result = self.read_bounded_with(key, max_bytes, &mut |body| match approve(
+            &mut BorrowedPrecopyPoint(body),
+        ) {
+            Ok(approved) => approved,
+            Err(error) => {
+                failure = Some(error);
+                false
+            }
+        })?;
+        match failure {
+            Some(error) => {
+                self.fail_group();
+                Err(error)
+            }
+            None => Ok(result),
+        }
+    }
+
     /// Return a code artifact's exact length in the same view as [Self::read].
     /// An absent artifact returns `None`. The byte limit is inclusive.
     /// Implementations must not load the payload. Invalid keys and oversized
@@ -1123,4 +1175,40 @@ pub trait StoreGroup {
     /// Consume the handle. Discard also succeeds when failure already closed the group.
     fn discard(self) -> Result<(), StoreError>;
     fn commit(self, next: NextHead, retire: &[String]) -> Publication;
+}
+
+#[cfg(test)]
+mod precopy_tests {
+    use super::*;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    fn callback_error_invalidates_group_but_refusal_allows_rollback() {
+        let store = MemoryStore::new();
+        let key = PointKey {
+            space: Space::Heap,
+            key: b"probe".to_vec(),
+        };
+        let mut group = store.begin(None).unwrap();
+        group.begin_delivery().unwrap();
+        group
+            .stage(&[Change::Put(key.clone(), vec![42])], &[])
+            .unwrap();
+        let refused = group.read_bounded_with_probe(&key, 1, &mut |point| {
+            assert_eq!(point.byte(0)?, Some(42));
+            Ok(false)
+        });
+        assert!(matches!(refused, Ok(PrecopyRead::Refused)));
+        group.discard_delivery().unwrap();
+
+        group.begin_delivery().unwrap();
+        group
+            .stage(&[Change::Put(key.clone(), vec![42])], &[])
+            .unwrap();
+        let failure = problem(StoreErrorKind::Storage, "failed probe");
+        let result = group.read_bounded_with_probe(&key, 1, &mut |_| Err(failure.clone()));
+        assert!(matches!(result, Err(error) if error == failure));
+        assert!(catch_unwind(AssertUnwindSafe(|| group.read(&[key]))).is_err());
+        assert!(store.snapshot().unwrap().is_none());
+    }
 }

@@ -150,17 +150,18 @@ pub(super) struct CollectionMeter<'a> {
 impl CollectionMeter<'_> {
     pub(super) fn read(
         &mut self,
-        body: &[u8],
+        body_len: usize,
+        value_tag: Option<u8>,
         value_offset: usize,
         bigint_key: bool,
     ) -> Result<(), MapWorkError> {
-        let bigint_width = if body.get(value_offset) == Some(&BIGINT_TAG) {
-            body.len() - value_offset
+        let bigint_width = if value_tag == Some(BIGINT_TAG) {
+            body_len - value_offset
         } else {
             0
         };
         if bigint_key || bigint_width != 0 {
-            self.charge(body.len() + bigint_width)?;
+            self.charge(body_len + bigint_width)?;
         }
         Ok(())
     }
@@ -293,9 +294,18 @@ impl<G: StoreGroup> Heap<'_, G> {
         if !self.script_profile().supports_bigint_primitive() {
             return Ok(self.group.read_bounded(key, max_bytes)?);
         }
-        let hit = self.group.read_bounded_with(key, max_bytes, &mut |body| {
-            meter.read(body, value_offset, bigint_key).is_ok()
-        })?;
+        let hit = self
+            .group
+            .read_bounded_with_probe(key, max_bytes, &mut |body| {
+                Ok(meter
+                    .read(
+                        body.len(),
+                        body.byte(value_offset)?,
+                        value_offset,
+                        bigint_key,
+                    )
+                    .is_ok())
+            })?;
         match hit {
             PrecopyRead::Missing => Ok(None),
             PrecopyRead::Refused => Err(MapWorkError::Fuel),

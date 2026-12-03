@@ -171,12 +171,26 @@ const main = async () => {
       maxBytes: 8,
       lengthOnly: true,
     };
+    equal(await send(metadata, { ...lookup, revision: null, keys: [point] }), {
+      status: 'storage-error',
+    });
+    equal(await send(metadata, { ...lookup, revision: null }), {
+      status: 'length',
+      length: null,
+    });
     equal(
       await send(metadata, {
         ...publication(null, 'artifact', 0),
         changes: [['put', artifact, new Uint8Array(8)]],
       }),
       committed('artifact'),
+    );
+    equal(await send(metadata, { ...lookup, keys: [point] }), {
+      status: 'storage-error',
+    });
+    equal(
+      await send(metadata, { ...lookup, lengthOnly: false, pointSize: true }),
+      { status: 'unsupported-format' },
     );
     const lengthStart = trace.length;
     equal(await send(metadata, lookup), { status: 'length', length: 8 });
@@ -206,6 +220,61 @@ const main = async () => {
       length: null,
     });
     metadata.close();
+
+    const probes = await openIndexedStore({ ...options, vat: 'point-probes' });
+    try {
+      const body = new Uint8Array(1024 * 1024);
+      const byteOffset = body.length - 1;
+      body[byteOffset] = 42;
+      const seed = publication(null, 'initial', 1);
+      const next = { ...seed.next, formatVersion: '50' };
+      equal(
+        await send(probes, { ...seed, next, changes: [['put', point, body]] }),
+        {
+          status: 'committed',
+          checkpoint: { revision: 'initial', formatVersion: '50' },
+        },
+      );
+      const read = {
+        ...lookup,
+        revision: 'initial',
+        keys: [point],
+        lengthOnly: false,
+        pointSize: true,
+        maxBytes: body.length,
+      };
+      const start = trace.length;
+      equal(await send(probes, read), {
+        status: 'length',
+        length: body.length,
+      });
+      equal(await send(probes, { ...read, pointSize: false, byteOffset }), {
+        status: 'read',
+        records: [bytes(42)],
+      });
+      equal(
+        trace
+          .slice(start)
+          .filter(
+            event => event.access === 'result' && event.store === 'points',
+          )
+          .map(event => event.bytes),
+        [1],
+      );
+      equal(
+        await send(probes, {
+          ...read,
+          revision: 'older',
+          pointSize: false,
+          byteOffset,
+        }),
+        { status: 'stale' },
+      );
+      const tooShort = { ...read, maxBytes: body.length - 1 };
+      equal(await send(probes, tooShort), { status: 'corrupt' });
+    } finally {
+      probes.close();
+    }
     equal(await send(observer, open), {
       status: 'open',
       head: publication('r0', 'r1', 1).next,
@@ -365,6 +434,37 @@ const main = async () => {
       status: 'failed',
     });
     equal(await send(target, open), { status: 'fresh' });
+    const enrolledVat = '50'.repeat(32);
+    const unconfigured = await openIndexedStore({
+      ...options,
+      name: `${name}-profile-50-unconfigured`,
+      vat: enrolledVat,
+    });
+    try {
+      for (const formatVersion of ['50', '50+consumer-invoke-1']) {
+        const relabeled = {
+          ...image,
+          lineage: enrolledVat,
+          head: { ...image.head, formatVersion },
+          history: image.history.map(entry => ({
+            ...entry,
+            head: { ...entry.head, formatVersion },
+          })),
+        };
+        let authorized = false;
+        equal(
+          await unconfigured.importCheckpoint(relabeled, () => {
+            authorized = true;
+            return true;
+          }),
+          { status: 'failed' },
+        );
+        equal(authorized, false);
+        equal(await send(unconfigured, open), { status: 'fresh' });
+      }
+    } finally {
+      unconfigured.close();
+    }
     // This is an isolated copy with no real dispatch.
     reopened.close();
     equal(await target.importCheckpoint(image, () => true), committed('r3'));

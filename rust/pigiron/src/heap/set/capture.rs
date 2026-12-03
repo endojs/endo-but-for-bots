@@ -401,7 +401,12 @@ impl<G: StoreGroup> Heap<'_, G> {
                     if body.len() > limit {
                         return Err(corrupt("captured Set point exceeds read bound").into());
                     }
-                    meter.read(body, value_offset, bigint_key)?;
+                    meter.read(
+                        body.len(),
+                        body.get(value_offset).copied(),
+                        value_offset,
+                        bigint_key,
+                    )?;
                 }
                 return Ok(former.as_ref().cloned());
             }

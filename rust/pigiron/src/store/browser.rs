@@ -10,24 +10,25 @@ use serde_json::{json, Value};
 use super::{
     add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
     selected_format, validate_artifact_key, Change, Checkpoint, ConsumerEnrollment, Head, NextHead,
-    OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
-    StoreErrorKind, StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT,
-    ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
-    ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
-    ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
-    BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
-    BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
-    COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    OutboundRecord, Output, PointKey, PrecopyPoint, PrecopyRead, Publication, Reconciliation,
+    Store, StoreError, StoreErrorKind, StoreGroup,
+    AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
+    ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
+    ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
+    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
     DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_FORMAT,
     DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
     EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
     GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    ITERATORS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
+    MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
+    NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
@@ -159,7 +160,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | super::BIGINT_ARITHMETIC_FORMAT
             | super::STRING_CHAR_CODE_AT_FORMAT
             | super::ARRAY_CALLBACK_METHODS_FORMAT
-            | super::LARGE_BYTE_VIEWS_FORMAT
+            | LARGE_BYTE_VIEWS_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -223,6 +224,33 @@ impl BrowserStore {
         Ok(response)
     }
 
+    fn read_point_length(
+        &self,
+        revision: Option<&str>,
+        point: &PointKey,
+        max_bytes: usize,
+        ordinary: bool,
+    ) -> Result<Option<usize>, StoreError> {
+        let response = self.request(json!({
+            "op": "read", "revision": revision, "keys": [key(point)],
+            "maxBytes": max_bytes.min(u32::MAX as usize),
+            "pointSize": ordinary, "lengthOnly": !ordinary,
+        }))?;
+        if status(&response) != "length" {
+            return Err(outcome_error(&response));
+        }
+        match response.get("length") {
+            Some(Value::Null) => Ok(None),
+            Some(value) => value
+                .as_u64()
+                .and_then(|len| usize::try_from(len).ok())
+                .filter(|&len| len <= max_bytes)
+                .map(Some)
+                .ok_or_else(|| corrupt("invalid point length")),
+            None => Err(corrupt("missing point length")),
+        }
+    }
+
     fn read_points(
         &self,
         revision: Option<&str>,
@@ -265,6 +293,43 @@ impl BrowserStore {
     }
 }
 
+struct BrowserPrecopyPoint<'a> {
+    store: &'a BrowserStore,
+    revision: Option<&'a str>,
+    point: &'a PointKey,
+    len: usize,
+}
+
+impl PrecopyPoint for BrowserPrecopyPoint<'_> {
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn byte(&mut self, offset: usize) -> Result<Option<u8>, StoreError> {
+        if offset >= self.len {
+            return Ok(None);
+        }
+        let response = self.store.request(json!({
+            "op": "read", "revision": self.revision, "keys": [key(self.point)],
+            "maxBytes": self.len, "byteOffset": offset,
+        }))?;
+        if status(&response) != "read" {
+            return Err(outcome_error(&response));
+        }
+        let records = response["records"]
+            .as_array()
+            .filter(|records| records.len() == 1)
+            .ok_or_else(|| corrupt("invalid point probe response"))?;
+        let selected = records[0]
+            .as_array()
+            .filter(|selected| selected.len() == 1)
+            .and_then(|selected| selected[0].as_u64())
+            .and_then(|byte| u8::try_from(byte).ok())
+            .ok_or_else(|| corrupt("invalid point probe byte"))?;
+        Ok(Some(selected))
+    }
+}
+
 impl Store for BrowserStore {
     type Group<'a> = BrowserGroup<'a>;
 
@@ -290,8 +355,6 @@ impl Store for BrowserStore {
                         | super::STRING_CHAR_CODE_AT_CONSUMER_MESSAGE_DELIVERY_FORMAT
                         | super::ARRAY_CALLBACK_METHODS_FORMAT
                         | super::ARRAY_CALLBACK_METHODS_CONSUMER_MESSAGE_DELIVERY_FORMAT
-                        | super::LARGE_BYTE_VIEWS_FORMAT
-                        | super::LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT
                 ) {
                     return Err(incompatible_format());
                 }
@@ -803,6 +866,19 @@ impl StoreGroup for BrowserGroup<'_> {
         self.select_format(REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_large_byte_views_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -873,6 +949,10 @@ impl StoreGroup for BrowserGroup<'_> {
 
     fn enable_regexp_format(&mut self) -> Result<(), StoreError> {
         self.select_format(REGEXP_FORMAT)
+    }
+
+    fn enable_large_byte_views_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(LARGE_BYTE_VIEWS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
@@ -994,6 +1074,63 @@ impl StoreGroup for BrowserGroup<'_> {
         result
     }
 
+    fn read_bounded_with_probe(
+        &mut self,
+        point: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&mut dyn PrecopyPoint) -> Result<bool, StoreError>,
+    ) -> Result<PrecopyRead, StoreError> {
+        self.check_open()?;
+        let result = (|| {
+            let cached = self
+                .delivery
+                .as_ref()
+                .and_then(|(delta, _)| delta.get(point))
+                .or_else(|| self.sealed.get(point));
+            match cached {
+                Some(None) => return Ok(PrecopyRead::Missing),
+                Some(Some(value)) => {
+                    if value.len() > max_bytes {
+                        return Err(corrupt("point exceeds its byte limit"));
+                    }
+                    return if approve(&mut super::BorrowedPrecopyPoint(value))? {
+                        Ok(PrecopyRead::Present(value.clone()))
+                    } else {
+                        Ok(PrecopyRead::Refused)
+                    };
+                }
+                None => {}
+            }
+            let revision = self.expected.as_ref().map(|head| head.revision.as_str());
+            let Some(len) = self
+                .store
+                .read_point_length(revision, point, max_bytes, true)?
+            else {
+                return Ok(PrecopyRead::Missing);
+            };
+            let mut probe = BrowserPrecopyPoint {
+                store: self.store,
+                revision,
+                point,
+                len,
+            };
+            if !approve(&mut probe)? {
+                return Ok(PrecopyRead::Refused);
+            }
+            let mut records =
+                self.store
+                    .read_points(revision, std::slice::from_ref(point), Some(len))?;
+            match records.pop().flatten() {
+                Some(bytes) if bytes.len() == len => Ok(PrecopyRead::Present(bytes)),
+                _ => Err(corrupt("point length changed within the selected revision")),
+            }
+        })();
+        if result.is_err() {
+            self.abort();
+        }
+        result
+    }
+
     fn read_artifact_len(
         &mut self,
         point: &PointKey,
@@ -1010,23 +1147,8 @@ impl StoreGroup for BrowserGroup<'_> {
                 Some(value) => value.as_ref().map(Vec::len),
                 None => {
                     let revision = self.expected.as_ref().map(|head| head.revision.as_str());
-                    let response = self.store.request(json!({
-                        "op": "read", "revision": revision, "keys": [key(point)],
-                        "maxBytes": max_bytes.min(u32::MAX as usize), "lengthOnly": true,
-                    }))?;
-                    if status(&response) != "length" {
-                        return Err(outcome_error(&response));
-                    }
-                    match response.get("length") {
-                        Some(Value::Null) => None,
-                        Some(value) => Some(
-                            value
-                                .as_u64()
-                                .and_then(|len| usize::try_from(len).ok())
-                                .ok_or_else(|| corrupt("invalid code artifact length"))?,
-                        ),
-                        None => return Err(corrupt("missing code artifact length")),
-                    }
+                    self.store
+                        .read_point_length(revision, point, max_bytes, false)?
                 }
             };
             bounded_artifact_len(len, max_bytes)
