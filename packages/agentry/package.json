@@ -75,7 +75,7 @@
     "@earendil-works/pi-agent-core": "^0.87.1",
     "@earendil-works/pi-ai": "^0.87.1",
     "@earendil-works/pi-coding-agent": "^0.87.1",
-    "@earendil-works/pi-tui": "^1.4.0",
+    "@earendil-works/pi-tui": "^1.6.1",
     "@endo/agent-tools": "workspace:^",
     "@endo/cancel": "workspace:^",
     "@endo/daemon": "workspace:^",
@@ -100,7 +100,7 @@
     "@endo/ses-ava": "workspace:^",
     "ava": "catalog:dev",
     "eslint": "catalog:dev",
-    "fast-check": "^4.10.2",
+    "fast-check": "^4.11.0",
     "typescript": "catalog:dev"
   },
   "files": [
