@@ -19,14 +19,17 @@ use pigiron::{
     store::{
         Change, NextHead, Output, PointKey, PrecopyRead, Publication, Space, StoreError, StoreGroup,
     },
-    vm::{create_array_callback_methods_compartment, evaluate, DeliveryProgress, Evaluation},
+    vm::{create_large_byte_views_compartment, evaluate, DeliveryProgress, Evaluation},
 };
 
-const PROFILE: ScriptProfile = ScriptProfile::ArrayCallbackMethods49;
+const PROFILE: ScriptProfile = ScriptProfile::LargeByteViews50;
+const ONE_MIB: u32 = 1 << 20;
+const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
-const SETUP_BUDGET: u64 = 100_000;
+const SETUP_BUDGET: u64 = 5_000_000;
 const HARDEN_BUDGET: u64 = 100;
 const HARDEN: &str = "harden(view);";
+const HARDEN_SMALL: &str = "harden(tiny);";
 const VERIFY: &str = r#"
     let correct = view === original && !Object.isExtensible(view)
         && Object.isFrozen(view.child) && Object.isFrozen(view.child.nested);
@@ -236,18 +239,49 @@ fn publish(group: impl StoreGroup, revision: &str, retire: &[String]) {
     assert!(matches!(outcome, Publication::Committed(_)), "{outcome:?}");
 }
 
-fn seed(store: &SqliteStore, view: u32, backing: u32, more_descriptors: bool) {
+struct Variant {
+    name: &'static str,
+    view: u32,
+    backing: u32,
+    more_descriptors: bool,
+    sparse: bool,
+}
+
+fn seed(store: &SqliteStore, variant: &Variant) {
+    let &Variant {
+        view,
+        backing,
+        more_descriptors,
+        sparse,
+        ..
+    } = variant;
+    let fill = if sparse {
+        format!(
+            "fill[0] = 23; fill[{}] = 23; fill[{}] = 23;",
+            backing / 2,
+            backing - 1
+        )
+    } else {
+        format!("for (let i = 0; i < {backing}; i += {PAGE_BYTES}) {{ fill[i] = 23; }}")
+    };
+    let last_page = backing - PAGE_BYTES;
+    let tail = if sparse { backing - 1 } else { last_page };
+    let populated_pages = if sparse { 3 } else { backing / PAGE_BYTES };
     let setup = format!(
         r#"
         let buffer = new ArrayBuffer({backing});
         let fill = new Uint8Array(buffer);
-        for (let i = 0; i < {backing}; i += {PAGE_BYTES}) {{ fill[i] = 23; }}
+        {fill}
         let view = new Uint8Array(buffer, 0, {view});
         let original = view;
         let alias = new Uint8Array(buffer, 0, 1);
         view.child = {{ nested: {{ mark: 7 }} }};
+        let tiny = new Uint8Array(buffer, 0, 8);
+        let originalTiny = tiny;
+        tiny.child = view.child;
         {}
-        view.length === {view} && buffer.byteLength === {backing} && alias[0] === 23;
+        view.length === {view} && buffer.byteLength === {backing}
+            && alias[0] === 23 && fill[{tail}] === 23 && fill[1] === 0;
         "#,
         if more_descriptors {
             "view.a = 1; view.b = 2; view.c = 3;"
@@ -256,19 +290,31 @@ fn seed(store: &SqliteStore, view: u32, backing: u32, more_descriptors: bool) {
         },
     );
     let mut group = store.begin(None).unwrap();
-    create_array_callback_methods_compartment(&mut group, 1, &[]).unwrap();
-    for source in [&setup, HARDEN, VERIFY] {
+    create_large_byte_views_compartment(&mut group, 1, &[]).unwrap();
+    let verify_small = small_verification();
+    for source in [&setup, HARDEN, VERIFY, HARDEN_SMALL, &verify_small] {
         let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
         install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
     }
     let mut group = MeasuredGroup::new(group, store);
-    assert_eq!(run(&mut group, &setup, SETUP_BUDGET).1, Value::Bool(true));
+    let (fuel, result) = run(&mut group, &setup, SETUP_BUDGET);
+    assert_eq!(result, Value::Bool(true));
+    assert_eq!(group.payload.writes, u64::from(populated_pages));
     assert_eq!(
-        group.payload.writes,
-        u64::from(backing.div_ceil(PAGE_BYTES))
+        group.payload.written_bytes,
+        u64::from(populated_pages * PAGE_BYTES)
     );
-    assert_eq!(group.payload.written_bytes, u64::from(backing));
+    let (elapsed, _, _) = group.measured.unwrap();
+    let payload = std::mem::take(&mut group.payload);
+    let start = Instant::now();
     publish(group, "seed", &[]);
+    println!(
+        "SEED {} view={view} buffer={backing} populated_pages={populated_pages} \
+         fuel={fuel} guest_elapsed_ns={} commit_elapsed_ns={} payload={payload:?}",
+        variant.name,
+        elapsed.as_nanos(),
+        start.elapsed().as_nanos(),
+    );
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -280,10 +326,29 @@ struct Work {
     written_bytes: u64,
 }
 
-fn measure(store: &SqliteStore, empty: bool) -> Work {
+#[derive(Clone, Copy)]
+enum Sample {
+    Empty,
+    Full,
+    RetainFull,
+    RetainSmall,
+}
+
+fn small_verification() -> String {
+    VERIFY
+        .replace("view", "tiny")
+        .replace("original", "originalTiny")
+}
+
+fn measure(store: &SqliteStore, sample: Sample) -> Work {
     let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), store);
+    let (harden, verify) = if matches!(sample, Sample::RetainSmall) {
+        (HARDEN_SMALL, small_verification())
+    } else {
+        (HARDEN, VERIFY.to_owned())
+    };
     // The delivery starts after artifact admission and ends before store finalization.
-    let (fuel, hardened) = run(&mut group, HARDEN, HARDEN_BUDGET);
+    let (fuel, hardened) = run(&mut group, harden, HARDEN_BUDGET);
     assert!(matches!(hardened, Value::Object(_)));
     let (elapsed, before, after) = group.measured.unwrap();
     assert_eq!(group.payload, Payload::default());
@@ -299,12 +364,16 @@ fn measure(store: &SqliteStore, empty: bool) -> Work {
         work.fuel, work.read_records, work.read_bytes, work.written_records, work.written_bytes,
         elapsed.as_nanos(), group.payload,
     );
-    publish(group, "hardened", &["seed".into()]);
-
-    let mut group = MeasuredGroup::new(store.begin(Some("hardened")).unwrap(), store);
-    let (_, original) = run(&mut group, VERIFY, SETUP_BUDGET);
+    let mut group = if matches!(sample, Sample::Empty | Sample::Full) {
+        publish(group, "hardened", &["seed".into()]);
+        MeasuredGroup::new(store.begin(Some("hardened")).unwrap(), store)
+    } else {
+        // Keep the original committed seed for a matched fresh-process replay.
+        MeasuredGroup::new(group.group, store)
+    };
+    let (_, original) = run(&mut group, &verify, SETUP_BUDGET);
     assert_eq!(hardened, original);
-    if empty {
+    if matches!(sample, Sample::Empty) {
         assert_eq!(group.payload, Payload::default());
     } else {
         // Positive control uses the same forwarding adapter and populated page.
@@ -327,11 +396,19 @@ fn measure(store: &SqliteStore, empty: bool) -> Work {
 #[ignore = "fresh native runtime process entry point"]
 fn reopen_uint8_harden_child() {
     let path = std::env::var_os("PIGIRON_UINT8_HARDEN_DB").unwrap();
-    let empty = std::env::var_os("PIGIRON_UINT8_HARDEN_EMPTY").is_some();
-    measure(&SqliteStore::open(path).unwrap(), empty);
+    let sample = match std::env::var("PIGIRON_UINT8_HARDEN_SAMPLE")
+        .unwrap()
+        .as_str()
+    {
+        "empty" => Sample::Empty,
+        "full" => Sample::Full,
+        "retain-small" => Sample::RetainSmall,
+        other => panic!("unexpected sample {other:?}"),
+    };
+    measure(&SqliteStore::open(path).unwrap(), sample);
 }
 
-fn cold_run(path: &Path, empty: bool) -> Work {
+fn cold_run(path: &Path, sample: Sample) -> Work {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -341,10 +418,15 @@ fn cold_run(path: &Path, empty: bool) -> Work {
             "--nocapture",
         ])
         .env("PIGIRON_UINT8_HARDEN_DB", path)
-        .env_remove("PIGIRON_UINT8_HARDEN_EMPTY");
-    if empty {
-        command.env("PIGIRON_UINT8_HARDEN_EMPTY", "1");
-    }
+        .env(
+            "PIGIRON_UINT8_HARDEN_SAMPLE",
+            match sample {
+                Sample::Empty => "empty",
+                Sample::Full => "full",
+                Sample::RetainSmall => "retain-small",
+                Sample::RetainFull => unreachable!("the final cold sample publishes"),
+            },
+        );
     let output = command.output().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
@@ -372,39 +454,83 @@ fn cold_run(path: &Path, empty: bool) -> Work {
 #[test]
 fn native_uint8_harden_workload() {
     let variants = [
-        ("small", 8, 32768, false),
-        ("large_view", 32768, 32768, false),
-        ("large_backing", 8, 65536, false),
-        ("max_view", 65536, 65536, false),
-        ("more_descriptors", 8, 32768, true),
-        ("empty", 0, 32768, false),
+        ("small", 8, 65_536, false, false),
+        ("previous_limit", 65_536, 65_536, false, false),
+        ("large_backing", 8, ONE_MIB, false, false),
+        ("one_mib_dense", ONE_MIB, ONE_MIB, false, false),
+        ("small_on_100_mib_sparse", 8, LARGE_BYTES, false, true),
+        ("100_mib_sparse", LARGE_BYTES, LARGE_BYTES, false, true),
+        ("more_descriptors", 8, 65_536, true, false),
+        ("empty", 0, 65_536, false, false),
     ];
     let mut observations = Vec::new();
     for cold in [false, true] {
         let mut results = Vec::new();
-        for (name, view, backing, more_descriptors) in variants {
+        for (name, view, backing, more_descriptors, sparse) in variants {
+            let variant = Variant {
+                name,
+                view,
+                backing,
+                more_descriptors,
+                sparse,
+            };
             let scratch = Scratch::new(name, cold);
             let path = scratch.db();
             let store = SqliteStore::open(&path).unwrap();
-            seed(&store, view, backing, more_descriptors);
-            println!(
-                "CASE {name} cold={cold} view={view} buffer={backing} populated_pages={} extra_descriptors={}",
-                backing / PAGE_BYTES,
-                if more_descriptors { 3 } else { 0 },
-            );
+            seed(&store, &variant);
+            println!("CASE {name} cold={cold}");
+            let sample = if view == 0 {
+                Sample::Empty
+            } else {
+                Sample::Full
+            };
             let work = if cold {
                 drop(store);
-                cold_run(&path, view == 0)
+                cold_run(&path, sample)
             } else {
-                measure(&store, view == 0)
+                measure(&store, sample)
             };
             results.push(work);
         }
-        assert_eq!(results[0], results[1]);
-        assert_eq!(results[0], results[2]);
-        assert_eq!(results[0], results[3]);
-        assert_eq!(results[4].fuel, results[0].fuel + 3);
+        for result in &results[1..6] {
+            assert_eq!(&results[0], result);
+        }
+        assert_eq!(results[6].fuel, results[0].fuel + 3);
         observations.push(results);
     }
     assert_eq!(observations[0], observations[1]);
+}
+
+#[test]
+#[ignore = "populates a 100 MiB native SQLite checkpoint"]
+fn native_uint8_harden_100_mib_dense() {
+    let variant = Variant {
+        name: "100_mib_dense",
+        view: LARGE_BYTES,
+        backing: LARGE_BYTES,
+        more_descriptors: false,
+        sparse: false,
+    };
+    let scratch = Scratch::new(variant.name, false);
+    let path = scratch.db();
+    let store = SqliteStore::open(&path).unwrap();
+    seed(&store, &variant);
+    for entry in fs::read_dir(&scratch.0).unwrap() {
+        let entry = entry.unwrap();
+        println!(
+            "DENSE_SEED_FILE {:?} bytes={}",
+            entry.file_name(),
+            entry.metadata().unwrap().len()
+        );
+    }
+    println!("CASE small_on_100_mib_dense cold=false");
+    let small = measure(&store, Sample::RetainSmall);
+    println!("CASE {} cold=false", variant.name);
+    let warm = measure(&store, Sample::RetainFull);
+    assert_eq!(small, warm);
+    drop(store);
+    println!("CASE small_on_100_mib_dense cold=true");
+    assert_eq!(cold_run(&path, Sample::RetainSmall), small);
+    println!("CASE {} cold=true", variant.name);
+    assert_eq!(cold_run(&path, Sample::Full), warm);
 }

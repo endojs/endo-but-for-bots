@@ -9,7 +9,7 @@ affects: [PERF-INPUT-1, METER-HARDEN-1, REALM-HARDEN-1]
 # Hardening an existing Uint8Array
 
 The [native SQLite workload](../../tests/workload_uint8_harden.rs) measures a delivery
-running `harden(view);` after creating the views, populating every 4 KiB backing page,
+running `harden(view);` after allocating the views, populating the selected 4 KiB pages,
 admitting the scripts and committing the initial state.
 The warm case reuses the store. The cold case reopens the database in a fresh process.
 The measurement starts at delivery entry and ends before delivery finalization and commit.
@@ -18,29 +18,39 @@ Object identity, ordinary child descriptors and alias writes are checked separat
 ```sh
 cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
   --test workload_uint8_harden -- --nocapture
+cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test workload_uint8_harden native_uint8_harden_100_mib_dense -- --ignored --nocapture
 ```
 
 These observations use the native debug build on Darwin arm64 and Rust 1.91.1,
-with Script profile 49 and schedule `pigiron-script-work-49`.
-Both warm and cold runs returned the same fuel and logical SQLite counters.
-Each time is a single observation in milliseconds.
+with Script profile 50 and schedule `pigiron-script-work-50`.
+Each elapsed time is a single observation in milliseconds.
 
-| View bytes | Backing bytes | Extra ordinary descriptors | Fuel | SQLite records read / staged | Warm ms | Cold ms |
+| View | Backing | Populated pages | Extra descriptors | Fuel | Warm ms | Cold ms |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 8 | 32,768 | 0 | 22 | 59 / 9 | 1.19 | 4.96 |
-| 32,768 | 32,768 | 0 | 22 | 59 / 9 | 1.15 | 5.30 |
-| 8 | 65,536 | 0 | 22 | 59 / 9 | 1.33 | 5.03 |
-| 65,536 | 65,536 | 0 | 22 | 59 / 9 | 1.14 | 5.03 |
-| 8 | 32,768 | 3 | 25 | 83 / 15 | 1.36 | 5.50 |
-| 0 | 32,768 | 0 | 22 | 59 / 9 | 1.08 | 5.16 |
+| 8 B | 64 KiB | 16 | 0 | 22 | 1.26 | 5.89 |
+| 64 KiB | 64 KiB | 16 | 0 | 22 | 1.19 | 5.96 |
+| 1 MiB | 1 MiB | 256 | 0 | 22 | 1.29 | 5.98 |
+| 8 B | 100 MiB | 3 | 0 | 22 | 1.42 | 5.53 |
+| 100 MiB | 100 MiB | 3 | 0 | 22 | 1.25 | 5.45 |
+| 8 B | 100 MiB | 25,600 | 0 | 22 | 1.58 | 6.18 |
+| 100 MiB | 100 MiB | 25,600 | 0 | 22 | 1.42 | 5.89 |
+| 8 B | 64 KiB | 16 | 3 | 25 | 1.48 | 5.77 |
+| 0 B | 64 KiB | 16 | 0 | 22 | 1.30 | 5.72 |
 
 Every measured delivery performed zero backing-page point reads and writes.
-The baseline read 1,332 record bytes and staged 180 bytes. The three-descriptor
-control read 1,884 bytes and staged 282 bytes.
+The baseline read 59 records (1,332 bytes) and staged nine (180 bytes).
+The three-descriptor control read 83 records (1,884 bytes) and staged 15 (282 bytes).
 A separate verification delivery on the nonempty views observed the value through
 an overlapping alias and recorded four backing-page reads and one backing-page write.
-The fixed guest allocation ceiling for this run was 65,536 bytes.
+The fixed guest allocation ceiling for this run was 104,857,600 bytes.
 The test compares work across sizes and cache states. Elapsed time has no pass threshold.
+
+Guest setup of the dense 100 MiB fixture wrote one nonzero byte per backing page,
+using 2,560,158 fuel and staging 104,857,600 payload bytes. Setup took 5.69 s, and
+publication took 0.12 s. The SQLite database, WAL and shared-memory file lengths
+after setup were 4,096, 121,919,072 and 262,144 bytes respectively. Both dense view
+lengths were measured against the same committed initial state.
 
 The ordinary descriptor graph is held fixed for the size comparisons.
 Legacy persisted property lists can also contain numeric shadow records.

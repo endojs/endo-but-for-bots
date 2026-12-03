@@ -9,6 +9,11 @@ The [million-object cold Map lookup](spec/nodes/vat-wake.md) measures that promi
 store open through durable publication and any work the lookup triggered.
 The [performance workloads](spec/nodes/workload-measurement.md) compare the cost of the same
 operation as input size, retained state, and delivery history vary.
+Native Script profile 50 supports fixed ArrayBuffer and Uint8Array allocations through
+100 MiB. Use `ScriptProfile::LargeByteViews50` when compiling and
+`create_large_byte_views_compartment` when provisioning. The
+[SQLite hardening workload](spec/registries/native-uint8array-hardening.md) covers
+sparse and fully populated 100 MiB views, including a fresh-process restart.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
