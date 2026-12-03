@@ -8,7 +8,7 @@ use super::{
 use crate::{
     compiler::ScriptProfile,
     heap::projection::{
-        classify_projection_point, projection_profile,
+        bigint_wrapper_source_cap, classify_projection_point, projection_profile,
         targets::{
             check_projection_obligation_for_profile, projection_obligations, ProjectionObligation,
             ProjectionObligationStatus, MAX_TARGET_HEADER_BYTES,
@@ -262,7 +262,12 @@ fn verify(
 ) -> Result<ProjectionVerificationProgress, StoreError> {
     use ProjectionVerificationProgress::{Deferred, Missing, Point};
 
-    let record = match read.read_point(key, None)? {
+    let cap = if projection_profile(format).is_ok_and(ScriptProfile::has_bigint_objects) {
+        bigint_wrapper_source_cap(key)
+    } else {
+        None
+    };
+    let record = match read.read_point(key, cap)? {
         InventoryPointProgress::Deferred => return Ok(Deferred),
         InventoryPointProgress::Missing => return Ok(Missing),
         InventoryPointProgress::Point(record) => record,
@@ -293,7 +298,9 @@ fn verify(
                 obligation
                     .guest_symbol_metadata_key()
                     .map(|key| (key, SYMBOL_META_BYTES))
-            });
+            })
+            .or_else(|| obligation.bigint_data_key())
+            .or_else(|| obligation.bigint_allocation_key().map(|key| (key, 8)));
         let target_record = if let Some((target, cap)) = target {
             match read.read_point(&target, Some(cap))? {
                 InventoryPointProgress::Deferred => return Ok(Deferred),
@@ -332,6 +339,8 @@ pub(super) fn projection_coverage_gaps(fact: &ProjectionFact) -> Vec<ProjectionC
         }
         ProjectionFact::AsyncFrameSlot { .. } => vec![ProjectionCoverageGap::AsyncFrameSlot],
         ProjectionFact::NamedRoot { .. }
+        | ProjectionFact::BigIntWrapper { .. }
+        | ProjectionFact::BigIntData { .. }
         | ProjectionFact::OrdinaryObject { .. }
         | ProjectionFact::Prototype { .. } => Vec::new(),
     }

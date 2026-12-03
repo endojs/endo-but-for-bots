@@ -8,12 +8,14 @@ use crate::{
     store::{
         incompatible_format, PointKey, Space, StoreError,
         ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        ARRAY_PROTOTYPE_TO_STRING_FORMAT, OBJECT_METHODS_FORMAT,
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT, BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        BIGINT_OBJECTS_FORMAT, OBJECT_METHODS_FORMAT,
         STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
     },
 };
 
 use super::{
+    bigint_wrapper::{validate_slot, WRAPPER_PREFIX, WRAPPER_TAG},
     corrupt, decode_admitted_object, decode_value_for_profile,
     inventory::{classify_scope_or_value_slot, AsyncFrameSlotCandidate},
     promise::MAX_VALUE_BYTES,
@@ -78,6 +80,13 @@ pub enum ProjectionFact {
     OrdinaryObject {
         owner: ObjectId,
     },
+    BigIntWrapper {
+        owner: ObjectId,
+    },
+    /// Immutable scalar owned by the recorded wrapper, with no outgoing guest edge.
+    BigIntData {
+        owner: ObjectId,
+    },
     Prototype {
         owner: ObjectId,
         edges: Vec<ProjectionEdge>,
@@ -120,6 +129,9 @@ pub fn classify_projection_point(
         return Ok(ProjectionClassification::Insufficient { required });
     }
 
+    if profile.has_bigint_objects() {
+        return classify_bigint_wrapper_point(key, record).map(ProjectionClassification::Fact);
+    }
     let fact = match key.space {
         Space::Root => classify_root(&key.key, record, profile)?,
         Space::Heap => classify_heap(&key.key, record, profile)?,
@@ -136,11 +148,49 @@ pub(crate) fn projection_profile(format: &str) -> Result<ScriptProfile, StoreErr
         | STRING_FROM_CODE_POINT_FORMAT
         | STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT
         | ARRAY_PROTOTYPE_TO_STRING_FORMAT
-        | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+        | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        | BIGINT_OBJECTS_FORMAT
+        | BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
             profile_for_format(format).ok_or_else(incompatible_format)
         }
         _ => Err(incompatible_format()),
     }
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(crate) fn bigint_wrapper_source_cap(point: &PointKey) -> Option<usize> {
+    if point.key.starts_with(WRAPPER_PREFIX) {
+        Some(super::bigint_wrapper::MAX_SLOT_BYTES)
+    } else if point.space == Space::Heap && point.key.first() == Some(&OBJECT_PREFIX) {
+        Some(targets::MAX_TARGET_HEADER_BYTES)
+    } else {
+        None
+    }
+}
+
+fn classify_bigint_wrapper_point(
+    point: &PointKey,
+    record: &[u8],
+) -> Result<ProjectionFact, StoreError> {
+    if let Some(identity) = point.key.strip_prefix(WRAPPER_PREFIX) {
+        if point.space != Space::Execution {
+            return Err(corrupt("misplaced projected BigIntData"));
+        }
+        let owner = ObjectId::read(identity)?;
+        validate_slot(record)?;
+        return Ok(ProjectionFact::BigIntData { owner });
+    }
+    if point.space == Space::Heap
+        && point.key.first() == Some(&OBJECT_PREFIX)
+        && record.first() == Some(&WRAPPER_TAG)
+    {
+        let owner = ObjectId::read(&point.key[1..])?;
+        if record != [WRAPPER_TAG] {
+            return Err(corrupt("invalid projected BigInt wrapper header"));
+        }
+        return Ok(ProjectionFact::BigIntWrapper { owner });
+    }
+    Ok(ProjectionFact::CoverageBlocker)
 }
 
 pub(crate) fn projection_async_frame_slot(

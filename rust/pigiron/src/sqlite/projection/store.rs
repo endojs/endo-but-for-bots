@@ -514,7 +514,9 @@ fn edge_value(edge: &ProjectionEdge) -> Value {
 
 fn fact_fields(fact: &ProjectionFact) -> (u8, Option<[u8; 8]>, &[ProjectionEdge]) {
     match fact {
-        ProjectionFact::CoverageBlocker => (0, None, &[]),
+        ProjectionFact::CoverageBlocker
+        | ProjectionFact::BigIntWrapper { .. }
+        | ProjectionFact::BigIntData { .. } => (0, None, &[]),
         ProjectionFact::NamedRoot { edges, .. } => (1, None, edges),
         ProjectionFact::OrdinaryObject { owner } => (2, Some(owner.to_bytes()), &[]),
         ProjectionFact::AsyncFrameSlot { .. } => (ASYNC_FRAME_SLOT, None, &[]),
@@ -546,7 +548,10 @@ fn write_fact(
     fact: &ProjectionFact,
 ) -> Result<(), StoreError> {
     let (kind, owner, edges) = fact_fields(fact);
-    if edges.len() > MAX_PROJECTION_EDGES
+    if matches!(
+        fact,
+        ProjectionFact::BigIntWrapper { .. } | ProjectionFact::BigIntData { .. }
+    ) || edges.len() > MAX_PROJECTION_EDGES
         || edges
             .iter()
             .any(|edge| matches!(edge, ProjectionEdge::DynamicSymbol(_)))

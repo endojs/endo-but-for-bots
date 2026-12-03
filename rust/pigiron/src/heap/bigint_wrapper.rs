@@ -6,8 +6,8 @@ use crate::{
     store::{Change, PointKey, Space, StoreError, StoreGroup},
 };
 
-pub(super) const WRAPPER_TAG: u8 = 0x22;
-const WRAPPER_PREFIX: &[u8] = b"script-bigint-wrapper/";
+pub(crate) const WRAPPER_TAG: u8 = 0x22;
+pub(crate) const WRAPPER_PREFIX: &[u8] = b"script-bigint-wrapper/";
 pub(crate) const WRAPPER_KEY_BYTES: usize = WRAPPER_PREFIX.len() + 8;
 pub(crate) const MAX_SLOT_BYTES: usize = 1 + MAX_BIGINT_PAYLOAD;
 
@@ -22,6 +22,10 @@ fn slot_payload(record: &[u8]) -> Result<&[u8], StoreError> {
     record
         .strip_prefix(&[BIGINT_TAG])
         .ok_or_else(|| corrupt("invalid BigIntData type"))
+}
+
+pub(crate) fn validate_slot(record: &[u8]) -> Result<(), StoreError> {
+    BigInt::validate(slot_payload(record)?)
 }
 
 pub(crate) fn decode_slot(record: &[u8]) -> Result<BigInt, StoreError> {
@@ -87,7 +91,7 @@ pub(crate) fn validate_transfer_point(
         {
             return Err(corrupt("orphan or misplaced BigIntData in transfer"));
         }
-        BigInt::validate(slot_payload(record)?)?;
+        validate_slot(record)?;
     }
     Ok(())
 }

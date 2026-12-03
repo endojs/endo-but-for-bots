@@ -180,7 +180,13 @@ fn valid_status(role: Role, status: Status) -> bool {
             role,
             RootValue | PrototypeValue | DescriptorValue | Getter | Setter | AsyncValue
         ),
-        GuestSymbolMetadataPresent | MissingGuestSymbolMetadata => false,
+        GuestSymbolMetadataPresent
+        | MissingGuestSymbolMetadata
+        | BigIntDataPresent
+        | MissingBigIntData
+        | BigIntWrapperOwnerPresent
+        | MissingBigIntWrapperOwner
+        | BigIntWrapperIssued => false,
     }
 }
 

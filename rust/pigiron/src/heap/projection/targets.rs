@@ -3,12 +3,13 @@
 use crate::{
     compiler::ScriptProfile,
     heap::{
+        bigint_wrapper::{validate_slot, wrapper_key, MAX_SLOT_BYTES, WRAPPER_TAG},
         inventory::{AsyncFrameSlotKind, PointEdge},
         object_key,
         symbol::{symbol_metadata_key, SymbolMeta},
-        ObjectKind,
+        u64_record, ObjectKind, OBJECT_ALLOCATION_KEY,
     },
-    store::{PointKey, StoreError},
+    store::{PointKey, Space, StoreError},
 };
 
 use super::{
@@ -34,6 +35,12 @@ pub enum ProjectionObligationRole {
     DescriptorSymbolKey,
     AsyncScope,
     AsyncValue,
+    /// Owned scalar selected by a wrapper header.
+    BigIntData,
+    /// Reverse validation of a scalar's owner. This is not a guest reference.
+    BigIntWrapperOwner,
+    /// Allocation frontier check for the wrapper identity.
+    BigIntWrapperAllocation,
 }
 
 impl ProjectionObligationRole {
@@ -52,9 +59,35 @@ impl ProjectionObligation {
     /// Exact heap header address, if this obligation references a heap object.
     pub fn header_key(&self) -> Option<PointKey> {
         match self.target {
-            ProjectionEdge::Object(id) => Some(object_key(id, OBJECT_PREFIX)),
+            ProjectionEdge::Object(id)
+                if !matches!(
+                    self.role,
+                    ProjectionObligationRole::BigIntData
+                        | ProjectionObligationRole::BigIntWrapperAllocation
+                ) =>
+            {
+                Some(object_key(id, OBJECT_PREFIX))
+            }
             _ => None,
         }
+    }
+
+    /// Exact immutable BigInt scalar address, with its maximum encoded width.
+    pub fn bigint_data_key(&self) -> Option<(PointKey, usize)> {
+        match (self.role, &self.target) {
+            (ProjectionObligationRole::BigIntData, ProjectionEdge::Object(id)) => {
+                Some((wrapper_key(*id), MAX_SLOT_BYTES))
+            }
+            _ => None,
+        }
+    }
+
+    /// Exact object allocation frontier address for a wrapper obligation.
+    pub fn bigint_allocation_key(&self) -> Option<PointKey> {
+        (self.role == ProjectionObligationRole::BigIntWrapperAllocation).then(|| PointKey {
+            space: Space::Allocation,
+            key: OBJECT_ALLOCATION_KEY.to_vec(),
+        })
     }
 
     /// Exact Symbol metadata address, if this obligation references a guest symbol.
@@ -79,6 +112,11 @@ pub enum ProjectionObligationStatus {
     GuestSymbolMetadataPresent,
     /// No Symbol metadata was found at the exact guest symbol identity.
     MissingGuestSymbolMetadata,
+    BigIntDataPresent,
+    MissingBigIntData,
+    BigIntWrapperOwnerPresent,
+    MissingBigIntWrapperOwner,
+    BigIntWrapperIssued,
 }
 
 /// Derive obligations in owner-first and then reference order from a local fact.
@@ -173,6 +211,14 @@ pub fn projection_obligations(
                 _ => return Err(corrupt("invalid projected async scope edge")),
             }
         }
+        ProjectionFact::BigIntWrapper { owner } => {
+            push(BigIntData, ProjectionEdge::Object(*owner));
+            push(BigIntWrapperAllocation, ProjectionEdge::Object(*owner));
+        }
+        ProjectionFact::BigIntData { owner } => {
+            push(BigIntWrapperOwner, ProjectionEdge::Object(*owner));
+            push(BigIntWrapperAllocation, ProjectionEdge::Object(*owner));
+        }
         ProjectionFact::OrdinaryObject { .. } | ProjectionFact::CoverageBlocker => {}
     }
     Ok(obligations)
@@ -191,9 +237,10 @@ pub fn check_projection_obligation(
 
 /// Check a single target in the same checkpoint format used to classify its source.
 ///
-/// Supply the record at the obligation's object header or guest symbol metadata
-/// key, when present. Use `None` for a missing record or an obligation without
-/// a lookup key. This check performs no I/O and does not verify companion records.
+/// Supply the record at the obligation's derived lookup key, when present.
+/// Use `None` for a missing record or an obligation without a lookup key.
+/// For a BigInt wrapper, these are individual checks of the owned scalar,
+/// reverse owner header, or allocation frontier. This operation performs no I/O.
 pub fn check_projection_obligation_for_format(
     format: &str,
     obligation: &ProjectionObligation,
@@ -211,8 +258,43 @@ pub(crate) fn check_projection_obligation_for_profile(
     use ProjectionObligationRole::*;
     use ProjectionObligationStatus::*;
 
+    if matches!(
+        obligation.role,
+        BigIntData | BigIntWrapperOwner | BigIntWrapperAllocation
+    ) {
+        let ProjectionEdge::Object(owner) = obligation.target else {
+            return Err(corrupt("invalid projected wrapper identity"));
+        };
+        if !profile.has_bigint_objects() || owner.nonzero().is_none() {
+            return Err(corrupt("inadmissible projected wrapper identity"));
+        }
+        return match (obligation.role, record) {
+            (BigIntData, Some(bytes)) => {
+                validate_slot(bytes)?;
+                Ok(BigIntDataPresent)
+            }
+            (BigIntData, None) => Ok(MissingBigIntData),
+            (BigIntWrapperOwner, Some([WRAPPER_TAG])) => Ok(BigIntWrapperOwnerPresent),
+            (BigIntWrapperOwner, Some(_)) => Err(corrupt("invalid projected BigIntData owner")),
+            (BigIntWrapperOwner, None) => Ok(MissingBigIntWrapperOwner),
+            (BigIntWrapperAllocation, Some(bytes))
+                if u64::from_be_bytes(owner.to_bytes()) <= u64_record(bytes)? =>
+            {
+                Ok(BigIntWrapperIssued)
+            }
+            _ => Err(corrupt(
+                "invalid projected BigInt wrapper allocation frontier",
+            )),
+        };
+    }
+
+    if profile.has_bigint_objects() {
+        return Err(crate::store::incompatible_format());
+    }
+
     let admissible = match obligation.role {
         RootValue | DescriptorValue | AsyncValue => true,
+        BigIntData | BigIntWrapperOwner | BigIntWrapperAllocation => false,
         PrototypeOwner | DescriptorOwner | AsyncScope => {
             matches!(obligation.target, ProjectionEdge::Object(_))
         }

@@ -99,3 +99,20 @@ Sharing the committed read transaction reduced both fixture sizes to 12 operatio
 Point and journal full-scan steps, sorts and automatic-index inserts stayed at zero.
 The guest's cold bound Map lookup consumed 68 credits and read 7,143 logical bytes
 across 134 reads at each size.
+
+
+## Selected profile 57 BigInt wrapper pairs
+
+For format 57 and its consumer tuple the selected verifier classifies wrapper headers
+and BigIntData points. Other families produce source coverage blockers in this profile.
+From a header, read the exact owned scalar and object allocation frontier.
+From a scalar, read the exact wrapper header and the same allocation frontier.
+All reads occur with the source point in the same committed-head transaction.
+The source and selected counterpart use the runtime codec and bounded payload widths.
+The ownership check records distinct missing-scalar and missing-owner outcomes.
+Both outcomes leave the ownership obligation unresolved.
+A wrong owner brand, malformed payload, missing or malformed frontier, or an owner
+beyond the frontier yields corruption.
+The reverse owner and allocation obligations validate the wrapper identity without
+creating guest graph edges.
+This point evidence does not enter historical projection scratch receipts.
