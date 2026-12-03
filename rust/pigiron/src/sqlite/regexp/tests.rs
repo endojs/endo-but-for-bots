@@ -44,16 +44,21 @@ impl Drop for Fixture {
 }
 
 fn generate(group: &mut impl StoreGroup, another: usize) -> ObjectId {
-    generate_with_pattern(group, another, &[0x61])
+    generate_with_pattern(group, another, &[0x61], b"ig")
 }
 
-fn generate_with_pattern(group: &mut impl StoreGroup, another: usize, pattern: &[u16]) -> ObjectId {
+fn generate_with_pattern(
+    group: &mut impl StoreGroup,
+    another: usize,
+    pattern: &[u16],
+    flags: &[u8],
+) -> ObjectId {
     group.begin_delivery().unwrap();
     let mut heap = Heap::new(group);
     let mut id = None;
     for _ in 0..=another {
         let reservation = heap.reserve_regexp(Value::Null).unwrap();
-        let created = heap.install_regexp(reservation, pattern, b"ig").unwrap();
+        let created = heap.install_regexp(reservation, pattern, flags).unwrap();
         heap.set_property(created, LAST_INDEX, &Value::Number(0.0))
             .unwrap();
         id.get_or_insert(created);
@@ -85,6 +90,7 @@ fn select_profile(group: &mut impl StoreGroup, profile: ScriptProfile) {
     match profile {
         ScriptProfile::RegExp43 => group.enable_regexp_format().unwrap(),
         ScriptProfile::RegExpLookahead44 => group.enable_regexp_lookahead_format().unwrap(),
+        ScriptProfile::RegExpProperties54 => group.enable_regexp_properties_format().unwrap(),
         ScriptProfile::AssignmentPatterns => group.enable_assignment_patterns_format().unwrap(),
         _ => panic!("unexpected fixture profile {profile:?}"),
     }
@@ -95,7 +101,12 @@ fn profile_fixture(another: usize, profile: ScriptProfile) -> (Fixture, ObjectId
     let store = SqliteStore::open(fixture.db()).unwrap();
     let mut group = store.begin(None).unwrap();
     select_profile(&mut group, profile);
-    let id = generate(&mut group, another);
+    let id = if profile.supports_regexp_properties() {
+        let pattern = r"\p{Ll}".encode_utf16().collect::<Vec<_>>();
+        generate_with_pattern(&mut group, another, &pattern, b"igu")
+    } else {
+        generate(&mut group, another)
+    };
     assert!(matches!(commit(group, "base"), Publication::Committed(_)));
     (fixture, id)
 }
@@ -137,7 +148,11 @@ fn assert_rejected(publication: Publication) {
 
 #[test]
 fn clean_open_and_last_index_publication_are_constant_with_unrelated_instances() {
-    for profile in [ScriptProfile::RegExp43, ScriptProfile::RegExpLookahead44] {
+    for profile in [
+        ScriptProfile::RegExp43,
+        ScriptProfile::RegExpLookahead44,
+        ScriptProfile::RegExpProperties54,
+    ] {
         compare_unrelated_instances(profile);
     }
 }
@@ -479,7 +494,7 @@ fn lookahead_publication_and_cold_proof_follow_the_exact_version() {
         let store = SqliteStore::open(fixture.db()).unwrap();
         let mut group = store.begin(None).unwrap();
         select_profile(&mut group, profile);
-        let id = generate_with_pattern(&mut group, 0, &pattern);
+        let id = generate_with_pattern(&mut group, 0, &pattern, b"ig");
         let published = commit(group, "pattern");
         if profile == ScriptProfile::RegExp43 {
             assert_rejected(published);
@@ -523,7 +538,7 @@ fn import_checks_the_pattern_against_the_checkpoint_tuple() {
         let store = SqliteStore::open(source.db()).unwrap();
         let mut group = store.begin(None).unwrap();
         initialize_consumer_for_profile(&mut group, Lineage::new([43; 32]), profile).unwrap();
-        let id = generate_with_pattern(&mut group, 0, &[0x61; 5]);
+        let id = generate_with_pattern(&mut group, 0, &[0x61; 5], b"ig");
         assert!(matches!(
             commit(group, "original"),
             Publication::Committed(_)

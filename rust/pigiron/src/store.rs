@@ -203,6 +203,7 @@ pub const LARGE_BYTE_VIEWS_FORMAT: &str = "50";
 pub const TYPED_ARRAY_SET_FORMAT: &str = "51";
 pub const NAMED_ASYNC_FUNCTIONS_FORMAT: &str = "52";
 pub const ARRAY_REDUCTION_FORMAT: &str = "53";
+pub const REGEXP_PROPERTIES_FORMAT: &str = "54";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -261,6 +262,7 @@ pub const LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "50+consumer
 pub const TYPED_ARRAY_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "51+consumer-invoke-1";
 pub const NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "52+consumer-invoke-1";
 pub const ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "53+consumer-invoke-1";
+pub const REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "54+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -326,6 +328,8 @@ pub(crate) const NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-52+consumer-invoke-1";
 pub(crate) const ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-53+consumer-invoke-1";
+pub(crate) const REGEXP_PROPERTIES_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-54+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -500,6 +504,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: ARRAY_REDUCTION_FORMAT,
             schedule: ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE,
         },
+        REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: REGEXP_PROPERTIES_FORMAT,
+            schedule: REGEXP_PROPERTIES_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -570,6 +579,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(TYPED_ARRAY_SET_FORMAT) => TYPED_ARRAY_SET_FORMAT,
         Some(NAMED_ASYNC_FUNCTIONS_FORMAT) => NAMED_ASYNC_FUNCTIONS_FORMAT,
         Some(ARRAY_REDUCTION_FORMAT) => ARRAY_REDUCTION_FORMAT,
+        Some(REGEXP_PROPERTIES_FORMAT) => REGEXP_PROPERTIES_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -938,6 +948,9 @@ pub trait StoreGroup {
     fn enable_array_reduction_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    fn enable_regexp_properties_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -1139,6 +1152,11 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
     fn enable_array_reduction_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    fn enable_regexp_properties_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())

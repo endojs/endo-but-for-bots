@@ -58,6 +58,13 @@ Stored references to the two new intrinsic methods resolve to their frozen ident
 from this manifest across reopen and typed handoff.
 Earlier tuples retain their original intrinsic sets.
 
+The [Unicode property escape registry](script-regexp-unicode-properties.md) assigns
+Script profile 54 (`RegExpProperties54`) to the cumulative profile 53 instruction set
+and keeps the same intrinsic manifest.
+The twelve bytes after the magic are `02 00 36 00 01 00 00 00 00 00 00 00`.
+Checkpoint format `54` authenticates schedule `pigiron-script-work-54`.
+The consumer invocation format and schedule each append `+consumer-invoke-1`.
+
 ## Canonical envelope and digests
 
 Wire 2 uses the existing 56-byte header and all multibyte fields remain little-endian.

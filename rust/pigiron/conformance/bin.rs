@@ -31,11 +31,12 @@ use pigiron::{
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_reflection_keys_compartment,
         create_regexp_compartment, create_regexp_lookahead_compartment,
-        create_set_composition_compartment, create_spread_compartment,
-        create_string_char_code_at_compartment, create_string_code_units_compartment,
-        create_string_iterator_compartment, create_template_literals_compartment,
-        create_typed_array_set_compartment, create_uint8array_iteration_compartment, evaluate,
-        DeliveryProgress, Evaluation, GuestError,
+        create_regexp_properties_compartment, create_set_composition_compartment,
+        create_spread_compartment, create_string_char_code_at_compartment,
+        create_string_code_units_compartment, create_string_iterator_compartment,
+        create_template_literals_compartment, create_typed_array_set_compartment,
+        create_uint8array_iteration_compartment, evaluate, DeliveryProgress, Evaluation,
+        GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -322,6 +323,9 @@ fn create_compartment(
         ScriptProfile::ArrayReduction53 => {
             create_array_reduction_compartment(group, compartment, &[])
         }
+        ScriptProfile::RegExpProperties54 => {
+            create_regexp_properties_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -390,6 +394,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(51) => ScriptProfile::TypedArraySet51,
         Some(value) if value.as_u64() == Some(52) => ScriptProfile::NamedAsyncFunctions52,
         Some(value) if value.as_u64() == Some(53) => ScriptProfile::ArrayReduction53,
+        Some(value) if value.as_u64() == Some(54) => ScriptProfile::RegExpProperties54,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

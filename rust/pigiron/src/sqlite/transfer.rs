@@ -4,7 +4,7 @@ use super::{check_schema, database_error, Connection, NextHead, SqliteStore, Sto
 use crate::store::{
     consumer_format, problem, StoreErrorKind, ARRAY_CALLBACK_METHODS_FORMAT,
     ARRAY_REDUCTION_FORMAT, LARGE_BYTE_VIEWS_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
-    TYPED_ARRAY_SET_FORMAT,
+    REGEXP_PROPERTIES_FORMAT, TYPED_ARRAY_SET_FORMAT,
 };
 use rusqlite::params;
 
@@ -25,6 +25,7 @@ pub(super) fn supports_format(format: &str) -> bool {
             | TYPED_ARRAY_SET_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
             | ARRAY_REDUCTION_FORMAT
+            | REGEXP_PROPERTIES_FORMAT
     ) || consumer_format(format).is_some()
 }
 

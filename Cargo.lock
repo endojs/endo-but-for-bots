@@ -3810,8 +3810,10 @@ dependencies = [
  "pigiron-regexp-case-data",
  "pigiron-regexp-frontend",
  "pigiron-regexp-frontend-lookahead-v2",
+ "pigiron-regexp-frontend-properties-v3",
  "pigiron-regexp-matcher",
  "pigiron-regexp-matcher-lookahead-v2",
+ "pigiron-regexp-matcher-properties-v3",
  "pigiron-switch-plan",
  "rusqlite",
  "serde_json",
@@ -4041,6 +4043,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-regexp-frontend-properties-v3"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-frontend",
+ "pigiron-regexp-matcher-properties-v3",
+ "pigiron-regexp-property-data",
+]
+
+[[package]]
 name = "pigiron-regexp-matcher"
 version = "0.0.0"
 
@@ -4050,6 +4061,18 @@ version = "0.0.0"
 dependencies = [
  "pigiron-regexp-matcher",
 ]
+
+[[package]]
+name = "pigiron-regexp-matcher-properties-v3"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-matcher-lookahead-v2",
+ "pigiron-regexp-property-data",
+]
+
+[[package]]
+name = "pigiron-regexp-property-data"
+version = "0.0.0"
 
 [[package]]
 name = "pigiron-switch-plan"

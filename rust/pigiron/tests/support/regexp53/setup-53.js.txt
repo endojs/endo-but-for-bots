@@ -1,0 +1,6 @@
+globalThis.trace = "";
+globalThis.start = { valueOf() { trace += "v"; return 0; } };
+globalThis.item = /(?=(a))\1/dgu;
+globalThis.alias = item;
+globalThis.saved = item.exec;
+item.lastIndex = start;

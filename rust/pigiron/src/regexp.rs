@@ -2,8 +2,10 @@
 
 use pigiron_regexp_frontend as frontend;
 use pigiron_regexp_frontend_lookahead_v2 as lookahead_frontend;
+use pigiron_regexp_frontend_properties_v3 as property_frontend;
 use pigiron_regexp_matcher as matcher;
 use pigiron_regexp_matcher_lookahead_v2 as lookahead_matcher;
+use pigiron_regexp_matcher_properties_v3 as property_matcher;
 
 use crate::{
     compiler::ScriptProfile,
@@ -28,14 +30,22 @@ impl lookahead_frontend::IdentifierContinue16 for IdentifierContinue {
     }
 }
 
+impl property_frontend::IdentifierContinue16 for IdentifierContinue {
+    fn id_continue(&self, cp: u32) -> bool {
+        frontend::IdentifierContinue16::id_continue(self, cp)
+    }
+}
+
 pub(crate) enum Program {
     Core(matcher::Program),
     Lookahead(lookahead_matcher::Program),
+    Properties(property_matcher::Program),
 }
 
 pub(crate) enum FrontendMeter {
     Core(frontend::Meter<'static>),
     Lookahead(lookahead_frontend::Meter<'static>),
+    Properties(property_frontend::Meter<'static>),
 }
 
 impl FrontendMeter {
@@ -54,6 +64,9 @@ impl FrontendMeter {
             | ScriptProfile::ArrayReduction53 => {
                 Self::Lookahead(lookahead_frontend::Meter::new(fuel, None))
             }
+            ScriptProfile::RegExpProperties54 => {
+                Self::Properties(property_frontend::Meter::new(fuel, None))
+            }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),
         }
     }
@@ -62,6 +75,7 @@ impl FrontendMeter {
         match self {
             Self::Core(meter) => meter.spent(),
             Self::Lookahead(meter) => meter.spent(),
+            Self::Properties(meter) => meter.spent(),
         }
     }
 
@@ -70,22 +84,15 @@ impl FrontendMeter {
         suffix: &[u16],
         goal: frontend::Goal,
     ) -> Result<frontend::Slash, CompileError> {
-        match self {
-            Self::Core(meter) => Ok(frontend::scan_slash(
-                suffix,
-                goal,
-                &IdentifierContinue,
-                meter,
-            )?),
-            Self::Lookahead(meter) => {
-                use lookahead_frontend::{Goal, Slash};
+        macro_rules! scan {
+            ($leaf:ident, $meter:expr) => {{
+                use $leaf::{Goal, Slash};
                 let goal = match goal {
                     frontend::Goal::Div => Goal::Div,
                     frontend::Goal::RegExp => Goal::RegExp,
                 };
                 Ok(
-                    match lookahead_frontend::scan_slash(suffix, goal, &IdentifierContinue, meter)?
-                    {
+                    match $leaf::scan_slash(suffix, goal, &IdentifierContinue, $meter)? {
                         Slash::Comment => frontend::Slash::Comment,
                         Slash::Division { end } => frontend::Slash::Division { end },
                         Slash::Literal(literal) => frontend::Slash::Literal(frontend::Literal {
@@ -101,7 +108,17 @@ impl FrontendMeter {
                         }),
                     },
                 )
-            }
+            }};
+        }
+        match self {
+            Self::Core(meter) => Ok(frontend::scan_slash(
+                suffix,
+                goal,
+                &IdentifierContinue,
+                meter,
+            )?),
+            Self::Lookahead(meter) => scan!(lookahead_frontend, meter),
+            Self::Properties(meter) => scan!(property_frontend, meter),
         }
     }
 }
@@ -137,6 +154,7 @@ macro_rules! frontend_error {
 
 frontend_error!(frontend);
 frontend_error!(lookahead_frontend);
+frontend_error!(property_frontend);
 
 impl From<matcher::Error> for CompileError {
     fn from(error: matcher::Error) -> Self {
@@ -192,6 +210,9 @@ pub(crate) fn compile_pattern_metered(
         FrontendMeter::Core(parser) => compile!(parser, frontend, matcher, Core),
         FrontendMeter::Lookahead(parser) => {
             compile!(parser, lookahead_frontend, lookahead_matcher, Lookahead)
+        }
+        FrontendMeter::Properties(parser) => {
+            compile!(parser, property_frontend, property_matcher, Properties)
         }
     }
 }
@@ -266,6 +287,27 @@ mod tests {
                 .kind,
             StoreErrorKind::Corrupt
         );
+    }
+
+    #[test]
+    fn property_admission_and_reconstruction_share_exact_fuel() {
+        let profile = ScriptProfile::RegExpProperties54;
+        // Flag, six Decode, six Consume, and ResolveProperty. A valid alias
+        // adds two Emit, one Project, and term/member validation and build.
+        for (source, exact, syntax) in [(r"\p{Ll}", 21, false), (r"\p{ll}", 14, true)] {
+            let source = source.encode_utf16().collect::<Vec<_>>();
+            for budget in 0..=exact + 1 {
+                let (result, spent) = compile_pattern(profile, &source, &[u16::from(b'u')], budget);
+                assert_eq!(spent, budget.min(exact), "{budget}");
+                if budget < exact {
+                    assert_eq!(result.err(), Some(CompileError::Fuel));
+                } else if syntax {
+                    assert_eq!(result.err(), Some(CompileError::Syntax));
+                } else {
+                    assert!(matches!(result, Ok(Program::Properties(_))));
+                }
+            }
+        }
     }
 
     #[test]

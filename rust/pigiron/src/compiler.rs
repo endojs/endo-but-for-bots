@@ -77,6 +77,7 @@ pub enum ScriptProfile {
     TypedArraySet51 = 51,
     NamedAsyncFunctions52 = 52,
     ArrayReduction53 = 53,
+    RegExpProperties54 = 54,
 }
 
 impl ScriptProfile {
@@ -135,6 +136,7 @@ impl ScriptProfile {
             51 => Self::TypedArraySet51,
             52 => Self::NamedAsyncFunctions52,
             53 => Self::ArrayReduction53,
+            54 => Self::RegExpProperties54,
             _ => return None,
         })
     }
@@ -310,6 +312,9 @@ impl ScriptProfile {
     pub const fn supports_array_reduction(self) -> bool {
         self.includes(Self::ArrayReduction53)
     }
+    pub const fn supports_regexp_properties(self) -> bool {
+        self.includes(Self::RegExpProperties54)
+    }
 
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
@@ -424,6 +429,7 @@ impl ScriptProfile {
             Self::TypedArraySet51 => "pigiron-script-work-51",
             Self::NamedAsyncFunctions52 => "pigiron-script-work-52",
             Self::ArrayReduction53 => "pigiron-script-work-53",
+            Self::RegExpProperties54 => "pigiron-script-work-54",
         }
     }
 }

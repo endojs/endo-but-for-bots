@@ -2,15 +2,18 @@
 id: script-regexp-unicode-properties
 kind: registry
 target: rust
-depends: [regexp-pattern-extensions, regexp-guest-lookahead-v2, regexp-frontend-lookahead-v2, regexp-matcher-lookahead-v2, regexp-unicode-properties-16, script-regexp, regexp-test262]
+depends: [regexp-pattern-extensions, regexp-guest-lookahead-v2, regexp-frontend-lookahead-v2, regexp-matcher-lookahead-v2, regexp-unicode-properties-16, regexp-frontend-properties-v3, regexp-matcher-properties-v3, script-regexp, regexp-test262]
 affects: [REEXT-PROPS-1, REEXT-SOURCE-1]
 ---
 
-# Candidate guest integration for RegExp Unicode property escapes
+# Script profile 54 RegExp Unicode property escapes
 
-This proposal covers code-point property escapes in `u` and `iu`, with any other
+Profile 54 covers code-point property escapes in `u` and `iu`, with any other
 already admitted compatible flags.
-It assigns no Script profile, work schedule, manifest, checkpoint tuple, or browser selector.
+The development tuple uses Script profile 54, wire 2, and the inherited realm manifest v23.
+Fresh base checkpoints use format `54` and schedule `pigiron-script-work-54`.
+Consumer invocation appends `+consumer-invoke-1` to both identifiers.
+The browser selector requires its own checkpoint and replay witnesses.
 The existing [Script RegExp ABI](script-regexp.md) and
 [guest lookahead integration](../nodes/regexp-guest-lookahead-v2.md) supply the observable
 construction, execution and state transitions.

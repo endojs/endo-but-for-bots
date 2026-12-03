@@ -1,0 +1,1 @@
+new RegExp({ toString() { trace += "p"; return "\\p{Ll}"; } }, "u");

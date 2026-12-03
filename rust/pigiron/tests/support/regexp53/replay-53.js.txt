@@ -1,0 +1,5 @@
+if (alias !== item || alias.lastIndex !== start || alias.exec !== saved) throw 1;
+const result = saved.call(alias, "a");
+if (result[0] !== "a" || result[1] !== "a" || result.indices[1][1] !== 1 ||
+    alias.lastIndex !== 1 || trace !== "v") throw 2;
+out(new Uint8Array([53]));

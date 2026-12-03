@@ -3,6 +3,7 @@
 use pigiron_regexp_case_data::Unicode16;
 use pigiron_regexp_matcher::{self as matcher, Mode, Span};
 use pigiron_regexp_matcher_lookahead_v2 as lookahead_matcher;
+use pigiron_regexp_matcher_properties_v3 as property_matcher;
 
 use super::{
     invalid_code, key_units,
@@ -268,6 +269,7 @@ fn execute_matcher(
     match program {
         Program::Core(program) => execute!(matcher, program),
         Program::Lookahead(program) => execute!(lookahead_matcher, program),
+        Program::Properties(program) => execute!(property_matcher, program),
     }
 }
 

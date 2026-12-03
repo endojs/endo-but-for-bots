@@ -37,6 +37,11 @@ Compile with `ScriptProfile::ArrayReduction53` and provision with
 `create_array_reduction_compartment`.
 Each method checks for the next property as it runs, so callbacks observe changes to
 later entries and inherited properties in the specified direction.
+Profile 54 adds [Unicode property escapes](spec/registries/script-regexp-unicode-properties.md)
+to RegExp literals and constructors in Unicode mode.
+Compile with `ScriptProfile::RegExpProperties54` and provision with
+`create_regexp_properties_compartment`.
+For example, `/\p{Script=Deseret}/u` matches a Deseret letter encoded as a UTF-16 surrogate pair.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

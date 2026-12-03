@@ -318,3 +318,37 @@ fn lookahead_results_project_each_capture_and_preserve_unicode_units() {
         ScriptProfile::RegExpLookahead44,
     );
 }
+
+#[test]
+fn property_execution_stops_at_each_exact_matching_fuel_boundary() {
+    for (body, flags, input, cost, end) in [
+        (r"\p{Ll}", "u", "a", 7, Some(1)),
+        (r"\p{Ll}", "iu", "a", 9, Some(1)),
+        (r"\P{Ll}", "iu", "a", 8, Some(1)),
+        (r"\P{Any}", "iu", "a", 8, None),
+        (r"\p{Any}", "u", "", 3, None),
+        (r"\p{Any}", "u", "𐐀", 7, Some(2)),
+    ] {
+        let (program, _) = compile_pattern(
+            ScriptProfile::RegExpProperties54,
+            &key_units(body),
+            &key_units(flags),
+            100,
+        );
+        let program = program.unwrap();
+        let units = key_units(input);
+        for budget in 0..=cost + 1 {
+            let (matched, spent) =
+                execute_matcher(&units, Mode::Unicode, &program, 0, true, budget);
+            assert_eq!(spent, cost.min(budget), "{body}/{flags} at {budget}");
+            if budget < cost {
+                assert!(
+                    matches!(matched, Err(Stop::Fuel)),
+                    "{body}/{flags} at {budget}"
+                );
+            } else {
+                assert_eq!(matched.unwrap().map(|found| found.full.end), end);
+            }
+        }
+    }
+}

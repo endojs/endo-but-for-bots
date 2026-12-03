@@ -292,6 +292,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::ArrayReduction53 => {
             group.enable_array_reduction_consumer_message_delivery_format()?
         }
+        ScriptProfile::RegExpProperties54 => {
+            group.enable_regexp_properties_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {
