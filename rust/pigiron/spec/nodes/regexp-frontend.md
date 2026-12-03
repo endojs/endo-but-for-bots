@@ -213,7 +213,10 @@ identifier syntax and host locale predicates do not implement this interface.
   as Deferred(RepeatBound) when either finite value exceeds 65535.
   Determine this threshold by accumulating a saturated value capped at
   65536 during the digit run. Apply an analogous saturating accumulation
-  capped at 0x110000 to detect out-of-range brace hex escapes. Saturated
+  capped at 0x110000 to detect out-of-range brace hex escapes.
+  Consume the maximal hex digit run, then check the CodePoint value before
+  consuming the closing brace. An empty run or a value above 0x10FFFF
+  yields Pattern without consuming the closing brace. Saturated
   values never stand in for the exact integer when determining ordering.
 - **REFRONT-NORMAL-1** — Resolve concrete grammar failures as encountered
   and check numeric references after successful complete parsing. Only
@@ -324,6 +327,7 @@ brackets are raw code units. `P` means Error::Pattern.
 | Constructor body `[`, flags `vv` or `vu` | Two Flag events then Flags, before Decode. |
 | Constructor body `a{65535,65536}`, `a{65536,65535}`, `a{65535,}` | First pays five CompareDigit events and is Deferred(RepeatBound). Second pays five and is Pattern. Third pays none and is admitted with minimum 65535 and no maximum. |
 | Constructor bodies `^*`, `\xG0`, `a)`, without flags | Each yields Pattern. After Decode, Consume lengths are one, two and one respectively. |
+| Constructor body `\u{110000}`, flag `u` | Flag, ten Decode and nine Consume, then Pattern before the closing brace. Nineteen fuel stops before the final digit and twenty yields Pattern. |
 
 For a fresh projection of admitted [ab]c, budget zero returns
 Resource(Fuel) with an untouched trace and without reservation.
