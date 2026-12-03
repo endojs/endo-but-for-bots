@@ -150,6 +150,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
             Value::Object(_) | Value::Native(_) => Ok(value.clone()),
             Value::String(units) => self.box_string(units),
+            Value::BigInt(integer) if self.profile.has_bigint_objects() => self.box_bigint(integer),
             Value::BigInt(_) => Err(Stop::UNSUPPORTED),
             Value::DynamicSymbol(_) => self.box_symbol(value),
             Value::Symbol(_) if self.profile.has_guest_symbols() => self.box_symbol(value),
@@ -232,6 +233,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::BooleanWrapper => self.realm_intrinsic("Boolean.prototype"),
             ObjectKind::NumberWrapper => self.realm_intrinsic("Number.prototype"),
             ObjectKind::SymbolWrapper => self.realm_intrinsic("Symbol.prototype"),
+            ObjectKind::BigIntWrapper => self.realm_intrinsic("BigInt.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
             ObjectKind::Set => self.realm_intrinsic("Set.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
@@ -300,7 +302,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    pub(super) fn box_symbol_primitive(&mut self, value: &Value) -> VmResult<Option<Value>> {
+    pub(super) fn box_reflection_primitive(&mut self, value: &Value) -> VmResult<Option<Value>> {
+        if let Value::BigInt(integer) = value {
+            if self.profile.has_bigint_objects() {
+                return self.box_bigint(integer).map(Some);
+            }
+        }
         if self.profile.has_guest_symbols()
             && matches!(value, Value::Symbol(_) | Value::DynamicSymbol(_))
         {
@@ -527,6 +534,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
             current = Cow::Owned(match current.as_ref() {
+                Value::BigInt(_) if self.profile.has_bigint_objects() => {
+                    if meter_edges {
+                        self.charge(1)?;
+                    }
+                    self.realm_intrinsic("BigInt.prototype")
+                }
                 Value::BigInt(_) => return Err(Stop::UNSUPPORTED),
                 primitive
                     if matches!(primitive, Value::String(_))
@@ -869,6 +882,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Ok(());
         }
         if matches!(receiver, Value::BigInt(_)) {
+            if self.profile.has_bigint_objects() {
+                // A temporary BigInt wrapper has no own properties to delete.
+                self.charge(1)?;
+                return Ok(());
+            }
             return Err(Stop::UNSUPPORTED);
         }
         if let Some(own) = self.binding_own_property_validated(receiver, key)? {

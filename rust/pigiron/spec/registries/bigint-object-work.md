@@ -116,3 +116,28 @@ lookahead chunk if required to establish the exact limit.
 When saved chunks already imply more than 65,536 units, refuse without rendering.
 Check exact digit and sign width before the final output debit and allocation.
 No extra output debit is taken on return.
+
+## Native restart and browser transfer evidence
+
+The native SQLite test in `tests/bigint_objects_checkpoint.rs` starts a separate
+process to create the checkpoint, reopens it, and compares a one-credit-short delivery
+and its exact-budget replay against the successful control.
+The producer and receiver also exercise typed checkpoint transfer.
+The fixture preserves distinct wrappers with equal magnitudes, boxed zero, saved and
+bound method identities, and an async activation awaiting its reply.
+
+| Fixture and phase | Consumed credits |
+| --- | ---: |
+| Base profile 57, seed | 12,026 |
+| Base profile 57, settle | 29,534 |
+| Base profile 57, verify | 27,802 |
+| Consumer invocation, release the suspended call | 1,566 |
+
+The browser driver `browser/test-vm.mjs` runs these fixtures as `bigint-objects`
+and `consumer-invoke-bigint-objects`.
+Chrome 158 and the optimized native executable agreed on the checkpoint transfers.
+At 1,565 credits the consumer checkpoint still contained the pending invocation
+and its outbox was empty.
+At 1,566 credits it retired the invocation and published the single byte 42.
+The base fixture's 100,000-credit setup allowance covers construction of its large
+test value. The measured delivery costs above use the profile 57 schedules.

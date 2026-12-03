@@ -52,6 +52,12 @@ Compile with `ScriptProfile::ArrayPrototypeToString56` and provision with
 For example, `String([1, 2])` yields `"1,2"`, as does calling the shared
 `toString` method on a Uint8Array containing those two bytes.
 
+Profile 57 adds the [BigInt function and boxed values](spec/nodes/bigint-guest-objects.md).
+Compile with `ScriptProfile::BigIntObjects57` and provision with
+`create_bigint_objects_compartment`.
+For example, `BigInt.asUintN(8, Object(-1n))` yields `255n`.
+A stored wrapper keeps its identity, properties and integer value across restart.
+
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
 The declaration blocks describe interfaces. Rust is the implementation language.

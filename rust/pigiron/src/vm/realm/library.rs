@@ -174,6 +174,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                     Ok(Value::from(text))
                 }
             }
+            "BigInt" => self.bigint_call(input),
+            "BigInt.asIntN" | "BigInt.asUintN" => {
+                self.bigint_width_call(args, id.name() == "BigInt.asIntN")
+            }
+            "BigInt.prototype.valueOf" => self.this_bigint_value(receiver).map(Value::BigInt),
+            "BigInt.prototype.toString" => self.bigint_text_call(receiver, input),
+            "BigInt.prototype.toLocaleString" => self.bigint_text_call(receiver, &Value::Undefined),
             "Number.prototype.valueOf" => self.this_number_value(receiver).map(Value::Number),
             "Number.prototype.toString" => self.number_to_string(receiver, input),
             "Number.isFinite" | "Number.isInteger" | "Number.isNaN" | "Number.isSafeInteger" => {
@@ -278,7 +285,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::String(result))
             }
             "Object.getPrototypeOf" => {
-                if matches!(input, Value::BigInt(_)) {
+                if matches!(input, Value::BigInt(_)) && self.profile.has_bigint_objects() {
+                    return Ok(self.realm_intrinsic("BigInt.prototype"));
+                }
+                if matches!(input, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
                     return Err(Stop::UNSUPPORTED);
                 }
                 if self.profile.has_guest_symbols()
@@ -349,10 +359,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(input, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                if matches!(input, Value::BigInt(_)) {
+                if matches!(input, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
                     return Err(Stop::UNSUPPORTED);
                 }
-                let boxed = self.box_symbol_primitive(input)?;
+                let boxed = self.box_reflection_primitive(input)?;
                 let input = boxed.as_ref().unwrap_or(input);
                 let key = self.binding_property_key(argument(args, 1))?;
                 match self.binding_own_property(input, &key)? {
@@ -390,10 +400,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(receiver, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
-                if matches!(receiver, Value::BigInt(_)) {
+                if matches!(receiver, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
                     return Err(Stop::UNSUPPORTED);
                 }
-                let boxed = self.box_symbol_primitive(receiver)?;
+                let boxed = self.box_reflection_primitive(receiver)?;
                 let property =
                     self.binding_own_property(boxed.as_ref().unwrap_or(receiver), &key)?;
                 Ok(Value::Bool(
@@ -414,7 +424,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let boxed = if self.profile.has_boxed_scalars() {
                     Some(self.box_iteration_receiver(receiver)?)
                 } else {
-                    self.box_symbol_primitive(receiver)?
+                    self.box_reflection_primitive(receiver)?
                 };
                 Ok(Value::Bool(self.prototype_chain_contains(
                     input,
@@ -526,6 +536,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Object(object))
             }
             "Object" => match argument(args, 0) {
+                Value::BigInt(integer) if self.profile.has_bigint_objects() => {
+                    self.box_bigint(integer)
+                }
                 Value::BigInt(_) => Err(Stop::UNSUPPORTED),
                 value @ (Value::Number(_) | Value::Bool(_)) if self.profile.has_boxed_scalars() => {
                     self.box_scalar(value)
@@ -595,7 +608,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let boxed = if self.profile.has_boxed_scalars() {
             Some(self.box_iteration_receiver(receiver)?)
         } else {
-            self.box_symbol_primitive(receiver)?
+            self.box_reflection_primitive(receiver)?
         };
         let receiver = boxed.as_ref().unwrap_or(receiver);
         let length = self.array_like_length(receiver)?;
@@ -629,7 +642,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let boxed = if self.profile.has_boxed_scalars() {
             Some(self.box_iteration_receiver(receiver)?)
         } else {
-            self.box_symbol_primitive(receiver)?
+            self.box_reflection_primitive(receiver)?
         };
         let receiver = boxed.as_ref().unwrap_or(receiver);
         let length = self.array_like_length(receiver)?;

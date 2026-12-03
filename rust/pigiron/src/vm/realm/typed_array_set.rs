@@ -32,7 +32,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
 
-        let source = if matches!(input, Value::BigInt(_)) {
+        let source = if matches!(input, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
             // BigInt's wrapper is unobservable here: the locked graph supplies
             // no length and the operation never exposes its internal data slot.
             self.charge(1)?;

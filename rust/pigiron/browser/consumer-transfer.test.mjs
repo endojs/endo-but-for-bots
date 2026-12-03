@@ -56,6 +56,7 @@ const profiles = {
     42,
   ],
   'consumer-invoke-array-string': ['56', 'array-string', 42],
+  'consumer-invoke-bigint-objects': ['57', 'bigint-objects', 42],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -69,9 +70,12 @@ const matchesReply = bytes =>
       ? bytes?.join(',') === '42,1,3,2'
       : scriptProfile === 'string-from-code-point'
         ? bytes?.join(',') === '42,4,0,2'
-        : ['large-byte-views', 'array-reduction', 'array-string'].includes(
-              scriptProfile,
-            )
+        : [
+              'large-byte-views',
+              'array-reduction',
+              'array-string',
+              'bigint-objects',
+            ].includes(scriptProfile)
           ? bytes?.length === 1 && bytes[0] === replyByte
           : bytes?.[0] === replyByte;
 const module = await WebAssembly.compileStreaming(
@@ -173,17 +177,19 @@ async function prepare(original) {
       },
       (/** @type {Transfer} */ image) => {
         const other =
-          scriptProfile === 'array-string'
-            ? '55'
-            : scriptProfile === 'regexp-properties'
-              ? '53'
-              : scriptProfile === 'string-from-code-point'
-                ? '54'
-                : scriptProfile === 'large-byte-views'
-                  ? '49'
-                  : baseFormat === '22'
-                    ? '21'
-                    : '22';
+          scriptProfile === 'bigint-objects'
+            ? '56'
+            : scriptProfile === 'array-string'
+              ? '55'
+              : scriptProfile === 'regexp-properties'
+                ? '53'
+                : scriptProfile === 'string-from-code-point'
+                  ? '54'
+                  : scriptProfile === 'large-byte-views'
+                    ? '49'
+                    : baseFormat === '22'
+                      ? '21'
+                      : '22';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -264,9 +270,12 @@ async function transfer(original) {
   let retry;
   try {
     if (
-      ['regexp-properties', 'string-from-code-point', 'array-string'].includes(
-        scriptProfile,
-      )
+      [
+        'regexp-properties',
+        'string-from-code-point',
+        'array-string',
+        'bigint-objects',
+      ].includes(scriptProfile)
     ) {
       const { exhausted, exact } = fixture.retry;
       const before = JSON.stringify(
@@ -367,6 +376,7 @@ try {
       'regexp-properties',
       'string-from-code-point',
       'array-string',
+      'bigint-objects',
     ].includes(scriptProfile) ||
     phase === 'consumer-seed'
   ) {

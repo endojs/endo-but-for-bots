@@ -66,7 +66,8 @@ impl FrontendMeter {
             }
             ScriptProfile::RegExpProperties54
             | ScriptProfile::StringFromCodePoint55
-            | ScriptProfile::ArrayPrototypeToString56 => {
+            | ScriptProfile::ArrayPrototypeToString56
+            | ScriptProfile::BigIntObjects57 => {
                 Self::Properties(property_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),

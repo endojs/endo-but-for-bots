@@ -14,7 +14,8 @@ use pigiron::{
         ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
         ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
         ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
-        BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
+        BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
+        BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT, BINDINGS_FORMAT,
         BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
         BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         BOXED_SCALARS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -48,12 +49,13 @@ use pigiron::{
         create_array_prototype_to_string_compartment, create_array_reduction_compartment,
         create_assignment_patterns_compartment, create_async_compartment,
         create_async_generators_compartment, create_async_iteration_compartment,
-        create_base_classes_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_bitwise_compartment,
-        create_bound_functions_compartment, create_boxed_scalars_compartment,
-        create_coalescing_compartment, create_derived_classes_compartment,
-        create_durable_set_compartment, create_exact_math_compartment,
-        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
+        create_base_classes_compartment, create_bigint_objects_compartment,
+        create_binding_pattern_compartment, create_bindings_compartment,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_boxed_scalars_compartment, create_coalescing_compartment,
+        create_derived_classes_compartment, create_durable_set_compartment,
+        create_exact_math_compartment, create_exception_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_large_byte_views_compartment,
         create_map_iteration_compartment, create_named_async_functions_compartment,
@@ -84,6 +86,8 @@ mod regexp_consumer;
 
 #[path = "array-string-fixture.rs"]
 mod array_string;
+#[path = "bigint-objects-fixture.rs"]
+mod bigint_objects;
 #[path = "regexp-properties-fixture.rs"]
 mod regexp_properties;
 #[path = "string-from-code-point-fixture.rs"]
@@ -522,6 +526,13 @@ const ARRAY_PROTOTYPE_TO_STRING: Fixture = Fixture {
     settle: array_string::SETTLE,
     verify: array_string::VERIFY,
 };
+const BIGINT_OBJECTS: Fixture = Fixture {
+    profile: ScriptProfile::BigIntObjects57,
+    format: BIGINT_OBJECTS_FORMAT,
+    setup: bigint_objects::SETUP,
+    settle: bigint_objects::SETTLE,
+    verify: bigint_objects::VERIFY,
+};
 
 const ARRAY_REDUCTION: Fixture = Fixture {
     profile: ScriptProfile::ArrayReduction53,
@@ -891,6 +902,14 @@ const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
 const OUT: &str = "function out(x) { emit(new Uint8Array([x])); }";
 
+fn fixture_budget(fixture: &Fixture) -> u64 {
+    if fixture.profile == ScriptProfile::BigIntObjects57 {
+        bigint_objects::BUDGET
+    } else {
+        BUDGET
+    }
+}
+
 fn fuel_json(fuel: FuelAccounting) -> Value {
     json!({
         "schedule": fuel.schedule,
@@ -961,6 +980,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::ArrayPrototypeToString56 => {
             create_array_prototype_to_string_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::BigIntObjects57 => {
+            create_bigint_objects_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::RegExpProperties54 => {
             create_regexp_properties_compartment(&mut group, COMPARTMENT, &endowments)
@@ -1154,7 +1176,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             let budget = match fixture.profile {
                 ScriptProfile::LargeByteViews50 => large_byte_views::SETUP_BUDGET,
                 ScriptProfile::StringIterators => 40_000,
-                _ => BUDGET,
+                _ => fixture_budget(fixture),
             };
             (
                 execute_with_budget(&mut group, setup_source, budget),
@@ -1195,7 +1217,7 @@ fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> V
     let earlier = execute(&mut group, EARLIER);
     let exhausted = short_budget.map(|budget| exhaust(&mut group, fixture.settle, budget));
     let settle = match short_budget {
-        None => execute(&mut group, fixture.settle),
+        None => execute_with_budget(&mut group, fixture.settle, fixture_budget(fixture)),
         Some(short) => {
             let exact = short.checked_add(1).expect("invalid short budget");
             let fuel = execute_with_budget(&mut group, fixture.settle, exact);
@@ -1212,7 +1234,7 @@ fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> V
 
 fn verify(store: &impl Store, fixture: &Fixture) -> Value {
     let mut group = store.begin(Some("settled")).unwrap();
-    let fuel = execute(&mut group, fixture.verify);
+    let fuel = execute_with_budget(&mut group, fixture.verify, fixture_budget(fixture));
     publish(group, "verified", fixture.format, &[3]);
     json!({
         "compileCount": 0, "verify": fuel_json(fuel),
@@ -1553,6 +1575,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_array_prototype_to_string_compartment,
         ),
+        ScriptProfile::BigIntObjects57 => (
+            bigint_objects::CONSUMER_SETUP,
+            BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_bigint_objects_compartment,
+        ),
         ScriptProfile::RegExpProperties54 => (
             regexp_properties::CONSUMER_SETUP,
             REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1792,6 +1819,7 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
         ScriptProfile::RegExpProperties54
             | ScriptProfile::StringFromCodePoint55
             | ScriptProfile::ArrayPrototypeToString56
+            | ScriptProfile::BigIntObjects57
     ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
@@ -1911,6 +1939,7 @@ fn main() {
         Some("regexp-properties") => &REGEXP_PROPERTIES,
         Some("string-from-code-point") => &STRING_FROM_CODE_POINT,
         Some("array-string") => &ARRAY_PROTOTYPE_TO_STRING,
+        Some("bigint-objects") => &BIGINT_OBJECTS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1930,7 +1959,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::ArrayPrototypeToString56
+            profile @ (ScriptProfile::BigIntObjects57
+            | ScriptProfile::ArrayPrototypeToString56
             | ScriptProfile::StringFromCodePoint55
             | ScriptProfile::RegExpProperties54
             | ScriptProfile::ArrayReduction53

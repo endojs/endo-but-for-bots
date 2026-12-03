@@ -30,6 +30,7 @@ use crate::store::{
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
     BIGINT_ARITHMETIC_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_ARITHMETIC_FORMAT,
+    BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT,
     BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
@@ -545,6 +546,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | REGEXP_PROPERTIES_FORMAT
         | STRING_FROM_CODE_POINT_FORMAT
         | ARRAY_PROTOTYPE_TO_STRING_FORMAT
+        | BIGINT_OBJECTS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1809,6 +1811,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_bigint_objects_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1925,6 +1934,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_array_prototype_to_string_format(&mut self) -> Result<(), StoreError> {
         self.select_format(ARRAY_PROTOTYPE_TO_STRING_FORMAT)
+    }
+    fn enable_bigint_objects_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BIGINT_OBJECTS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

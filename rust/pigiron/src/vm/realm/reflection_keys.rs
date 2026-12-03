@@ -209,7 +209,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
-        if matches!(target, Value::BigInt(_)) {
+        if matches!(target, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
             return Err(Stop::UNSUPPORTED);
         }
         let selection = if names {
@@ -217,7 +217,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         } else {
             KeySelection::Symbols
         };
-        let boxed = self.box_symbol_primitive(target)?;
+        let boxed = self.box_reflection_primitive(target)?;
         let snapshot = self.own_key_snapshot(boxed.as_ref().unwrap_or(target), selection)?;
         self.charge(1)?;
         let result = self.heap.allocate_array(snapshot.entries.len() as u32)?;

@@ -79,6 +79,14 @@ The consumer invocation tuple appends `+consumer-invoke-1` to each.
 Durable references to both callables use their canonical names, including the Array
 identity when the method was obtained through the typed-array alias.
 
+The [BigInt object contract](../nodes/bigint-guest-objects.md) assigns profile 57
+(`BigIntObjects57`) to wire 2 and manifest v26.
+The twelve bytes after the magic are `02 00 39 00 01 00 00 00 00 00 00 00`.
+The base checkpoint and schedule are `57` and `pigiron-script-work-57`.
+The consumer invocation tuple appends `+consumer-invoke-1` to each.
+Manifest v26 resolves the new BigInt intrinsics by name and format 57 admits a
+branded object with a dedicated persisted integer value.
+
 ## Canonical envelope and digests
 
 Wire 2 uses the existing 56-byte header and all multibyte fields remain little-endian.

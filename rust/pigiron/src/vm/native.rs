@@ -85,6 +85,7 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::BooleanWrapper
         | ObjectKind::NumberWrapper
         | ObjectKind::SymbolWrapper
+        | ObjectKind::BigIntWrapper
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
         | ObjectKind::Promise
@@ -254,6 +255,11 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn checked_kind(&mut self, id: ObjectId) -> VmResult<ObjectKind> {
         let kind = self.heap.kind(id)?;
+        if kind == ObjectKind::BigIntWrapper && !self.profile.has_bigint_objects() {
+            return Err(invalid_code(
+                "BigInt wrapper requires the BigInt objects profile",
+            ));
+        }
         if self.profile == crate::compiler::ScriptProfile::Core
             && matches!(kind, ObjectKind::Promise | ObjectKind::Error(_))
         {
@@ -775,6 +781,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Object(id) => match self.heap.kind(*id)? {
                 ObjectKind::Ordinary
                 | ObjectKind::SymbolWrapper
+                | ObjectKind::BigIntWrapper
                 | ObjectKind::ArrayIterator
                 | ObjectKind::MapIterator
                 | ObjectKind::Set
@@ -1213,7 +1220,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(Stop::UNSUPPORTED);
             }
         }
-        let length = self.coerce_byte_index(input)?;
+        let length = self.coerce_index(input)?;
         let prototype = target
             .map(|target| self.native_allocation_prototype(target, "Uint8Array.prototype"))
             .transpose()?;
@@ -1315,10 +1322,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         prototype: Option<&Value>,
         args: &[Value],
     ) -> VmResult<Value> {
-        let offset = self.coerce_byte_index(argument(args, 1))?;
+        let offset = self.coerce_index(argument(args, 1))?;
         let length = match argument(args, 2) {
             Value::Undefined => None,
-            length => Some(self.coerce_byte_index(length)?),
+            length => Some(self.coerce_index(length)?),
         };
         let available = f64::from(self.heap.buffer_length(buffer)?) - offset;
         let length = length.unwrap_or(available);
@@ -1338,12 +1345,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         target: Option<&Value>,
         args: &[Value],
     ) -> VmResult<Value> {
-        let length = self.coerce_byte_index(argument(args, 0))?;
+        let length = self.coerce_index(argument(args, 0))?;
         let options = argument(args, 1);
         if matches!(options, Value::Object(_) | Value::Native(_)) {
             let maximum = self.get_property(options, &key_units("maxByteLength"))?;
             if !matches!(maximum, Value::Undefined) {
-                if length > self.coerce_byte_index(&maximum)? {
+                if length > self.coerce_index(&maximum)? {
                     return Err(Stop::RANGE_ERROR);
                 }
                 return Err(Stop::UNSUPPORTED);
@@ -1358,7 +1365,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::Object(buffer))
     }
 
-    fn coerce_byte_index(&mut self, value: &Value) -> VmResult<f64> {
+    pub(super) fn coerce_index(&mut self, value: &Value) -> VmResult<f64> {
         let index = integer_or_infinity(self.number(value)?);
         // ToIndex's range is separate from the profile's allocation quota.
         if !(0.0..=9_007_199_254_740_991.0).contains(&index) {

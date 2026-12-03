@@ -5,6 +5,7 @@ mod array_iterator;
 pub(crate) mod arrow_new_target;
 pub(crate) mod async_from_sync;
 pub(crate) mod async_generators;
+pub(crate) mod bigint_wrapper;
 pub(crate) mod bound_function;
 mod boxed_scalar;
 mod bytes;
@@ -83,6 +84,7 @@ pub enum ObjectKind {
     SymbolWrapper,
     BooleanWrapper,
     NumberWrapper,
+    BigIntWrapper,
     Map,
     Set,
     Array,
@@ -116,6 +118,7 @@ enum Object {
     Arguments,
     DerivedScope,
     SymbolWrapper,
+    BigIntWrapper,
     BoxedScalar(BoxedScalarData),
     Map { size: u64, next_ordinal: u64 },
     IndexedMap(indexed_map::MapMetadata),
@@ -149,6 +152,7 @@ impl Object {
             Self::Arguments => ObjectKind::Arguments,
             Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
+            Self::BigIntWrapper => ObjectKind::BigIntWrapper,
             Self::BoxedScalar(BoxedScalarData::Boolean(_)) => ObjectKind::BooleanWrapper,
             Self::BoxedScalar(BoxedScalarData::Number(_)) => ObjectKind::NumberWrapper,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
@@ -181,6 +185,7 @@ impl Object {
             Self::Arguments => vec![ARGUMENTS_OBJECT_TAG],
             Self::Generator(status) => vec![0x1a, status as u8],
             Self::SymbolWrapper => vec![symbol::WRAPPER_TAG],
+            Self::BigIntWrapper => vec![bigint_wrapper::WRAPPER_TAG],
             Self::BoxedScalar(data) => data.encode(),
             Self::Map { size, next_ordinal } => {
                 let mut record = vec![2];
@@ -241,6 +246,9 @@ impl Object {
                 _ => return Err(corrupt("invalid generator status")),
             })),
             [symbol::WRAPPER_TAG] => Ok(Self::SymbolWrapper),
+            [bigint_wrapper::WRAPPER_TAG] if profile.has_bigint_objects() => {
+                Ok(Self::BigIntWrapper)
+            }
             [boxed_scalar::BOOLEAN_TAG | boxed_scalar::NUMBER_TAG, ..] => {
                 BoxedScalarData::decode(record).map(Self::BoxedScalar)
             }
@@ -543,6 +551,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::Generator => return Err(corrupt("missing generator status")),
             ObjectKind::RegExp => return Err(corrupt("missing RegExp slots")),
             ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
+            ObjectKind::BigIntWrapper => return Err(corrupt("missing BigIntData")),
             ObjectKind::BooleanWrapper => return Err(corrupt("missing BooleanData")),
             ObjectKind::NumberWrapper => return Err(corrupt("missing NumberData")),
             ObjectKind::Map if self.is_indexed_map_format() => {

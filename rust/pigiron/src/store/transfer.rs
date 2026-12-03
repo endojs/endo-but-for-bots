@@ -366,6 +366,7 @@ fn validate_profile_points(
 ) -> Result<(), StoreError> {
     for (key, record) in points {
         validate_transfer_point(key, record, profile)?;
+        crate::heap::bigint_wrapper::validate_transfer_point(points, key, record, profile)?;
     }
     crate::heap::regexp::validate_points(points, profile, |source, flags| {
         crate::regexp::validate_stored_pattern(profile, source, flags)
@@ -475,6 +476,14 @@ impl LogicalCheckpoint {
                 &self.lineage,
                 profile,
             );
+        }
+        for (key, record) in &self.points {
+            crate::heap::bigint_wrapper::validate_transfer_point(
+                &self.points,
+                key,
+                record,
+                profile,
+            )?;
         }
         let mut view = TransferView::new(&self.points, &self.head.format_version, &self.lineage)?;
         crate::heap::regexp::validate_points(&self.points, profile, |source, flags| {

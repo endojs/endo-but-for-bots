@@ -80,6 +80,7 @@ pub enum ScriptProfile {
     RegExpProperties54 = 54,
     StringFromCodePoint55 = 55,
     ArrayPrototypeToString56 = 56,
+    BigIntObjects57 = 57,
 }
 
 impl ScriptProfile {
@@ -141,6 +142,7 @@ impl ScriptProfile {
             54 => Self::RegExpProperties54,
             55 => Self::StringFromCodePoint55,
             56 => Self::ArrayPrototypeToString56,
+            57 => Self::BigIntObjects57,
             _ => return None,
         })
     }
@@ -325,6 +327,9 @@ impl ScriptProfile {
     pub const fn supports_array_prototype_to_string(self) -> bool {
         self.includes(Self::ArrayPrototypeToString56)
     }
+    pub const fn has_bigint_objects(self) -> bool {
+        self.includes(Self::BigIntObjects57)
+    }
 
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
@@ -335,7 +340,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_array_prototype_to_string() {
+        if self.has_bigint_objects() {
+            crate::realm_manifest::RealmManifest::V26
+        } else if self.supports_array_prototype_to_string() {
             crate::realm_manifest::RealmManifest::V25
         } else if self.supports_string_from_code_point() {
             crate::realm_manifest::RealmManifest::V24
@@ -446,6 +453,7 @@ impl ScriptProfile {
             Self::RegExpProperties54 => "pigiron-script-work-54",
             Self::StringFromCodePoint55 => "pigiron-script-work-55",
             Self::ArrayPrototypeToString56 => "pigiron-script-work-56",
+            Self::BigIntObjects57 => "pigiron-script-work-57",
         }
     }
 }

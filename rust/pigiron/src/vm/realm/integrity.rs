@@ -199,10 +199,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(Stop::TYPE_ERROR);
         }
-        if matches!(value, Value::BigInt(_)) {
+        if matches!(value, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
             return Err(Stop::UNSUPPORTED);
         }
-        let boxed = self.box_symbol_primitive(value)?;
+        let boxed = self.box_reflection_primitive(value)?;
         let keys = self.binding_key_snapshot(boxed.as_ref().unwrap_or(value), enumerable_only)?;
         let length = keys.len();
         self.charge(1)?;

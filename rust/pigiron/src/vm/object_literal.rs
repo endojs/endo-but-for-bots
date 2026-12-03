@@ -218,7 +218,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
         // A primitive String's own virtual indices implement the boxed view.
         // Other primitives have no own candidate properties.
-        let boxed = self.box_symbol_primitive(source)?;
+        let boxed = self.box_reflection_primitive(source)?;
         let source = boxed.as_ref().unwrap_or(source);
         let keys = self.copy_key_snapshot(source)?;
         'candidate: for key in keys {

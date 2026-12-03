@@ -301,6 +301,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::ArrayPrototypeToString56 => {
             group.enable_array_prototype_to_string_consumer_message_delivery_format()?
         }
+        ScriptProfile::BigIntObjects57 => {
+            group.enable_bigint_objects_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

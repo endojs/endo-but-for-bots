@@ -265,7 +265,7 @@ impl Native {
 pub struct BigInt(std::sync::Arc<[u8]>);
 
 impl BigInt {
-    fn validate(payload: &[u8]) -> Result<(), StoreError> {
+    pub(super) fn validate(payload: &[u8]) -> Result<(), StoreError> {
         if payload.len() > crate::compiler::bigint_literal::MAX_BIGINT_PAYLOAD {
             return Err(corrupt("oversized BigInt Value payload"));
         }
