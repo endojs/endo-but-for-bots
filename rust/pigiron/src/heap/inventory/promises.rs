@@ -4,14 +4,18 @@ use std::collections::{HashMap, HashSet};
 
 use pigiron_promise_codec as codec;
 use pigiron_promise_jobs::{
-    Completion, ContinuationId, PromiseId, PromiseState, Reaction, ReactionAction, ValueId,
+    Completion, ContinuationId, PromiseId, PromiseState, Reaction, ReactionAction, ScriptId,
+    ValueId,
 };
 
 use super::{
     corrupt, decode_value_for_profile, u64_record, value_edge, FrameRecord, InventoryPoint,
     ObjectId, ObjectKind, PointEdge, PointRole, ScriptProfile, StoreError, Value, MAX_VALUE_BYTES,
 };
-use crate::heap::promise::{nonzero_word, require_nonzero, MAX_PROMISE_REACTIONS, VALUE_PREFIX};
+use crate::heap::promise::{
+    nonzero_word, require_nonzero, ScriptAssociation, MAX_PROMISE_REACTIONS, SCRIPT_PREFIX,
+    VALUE_PREFIX,
+};
 
 #[derive(Clone, Copy)]
 pub(super) enum Record {
@@ -45,6 +49,18 @@ pub(super) fn classify(
     if let Some(index) = key.strip_prefix(&codec::job_key(0)[..9]) {
         u64_record(index)?;
         return Err(corrupt("runnable Promise job at committed head"));
+    }
+    if let Some(id) = key.strip_prefix(SCRIPT_PREFIX) {
+        let id = ScriptId(nonzero_word(id)?);
+        let script = ScriptAssociation::decode(record)?;
+        return Ok(Some((
+            PointRole::PromiseScriptAssociation {
+                id,
+                artifact: script.code,
+                home: script.compartment,
+            },
+            None,
+        )));
     }
     let state_key = codec::promise_state_key(PromiseId(0));
     let reaction_key = codec::reaction_key(PromiseId(0), 0);

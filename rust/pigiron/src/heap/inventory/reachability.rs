@@ -20,6 +20,7 @@ use super::{
 };
 use crate::{
     heap::promise_finally::{FinallyCapture, OBJECT_TAG as FINALLY_TAG},
+    program_wire::validate_closure_grant,
     store::{incompatible_format, Space, OBJECT_METHODS_FORMAT},
 };
 
@@ -170,6 +171,7 @@ pub fn classify_reachability<'a>(
             | PointRole::AsyncFrameHeader(_)
             | PointRole::PromiseState { .. }
             | PointRole::PromiseValue { .. }
+            | PointRole::PromiseScriptAssociation { .. }
             | PointRole::PromiseFinallyCapture { .. }
             | PointRole::PendingReaction { .. }
             | PointRole::PromiseCapability { .. }
@@ -236,6 +238,16 @@ pub fn classify_reachability<'a>(
                 }
             }
             PointRole::Unclassified => true,
+            PointRole::PromiseScriptAssociation { artifact, home, .. } => {
+                !graph.compartments.contains(&home.0)
+                    || guests.get(&home.0).is_some_and(|receiver| {
+                        registration_agrees(home.0, *receiver).is_none()
+                            || graph.objects.get(receiver) != Some(&ObjectKind::Ordinary)
+                    })
+                    || code_cache.get(artifact).is_none_or(|program| {
+                        validate_closure_grant(&mut view, home.0, program).is_err()
+                    })
+            }
             _ => details.view.is_some_and(|view| {
                 !buffers
                     .get(&view.buffer)

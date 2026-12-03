@@ -4,20 +4,13 @@ use pigiron_promise_jobs::{Completion, PromiseState};
 
 use crate::heap::{
     for_in::ForInOwner,
-    promise::{nonzero_word, SCRIPT_PREFIX},
     spread::{SpreadHeader, SpreadOwner},
 };
 
 use super::{
     async_slots::Companion, enumerations, FrameRecord, InventoryPoint, PointDetails, PointEdge,
-    PointRole, StoreError,
+    PointRole,
 };
-
-pub(super) fn script_identity(key: &[u8]) -> Result<Option<u64>, StoreError> {
-    key.strip_prefix(SCRIPT_PREFIX)
-        .map(nonzero_word)
-        .transpose()
-}
 
 pub(super) fn check(points: &[InventoryPoint<'_>], unresolved: &mut [bool]) {
     let floor = points
@@ -45,6 +38,7 @@ fn greatest_claim(role: &PointRole, details: &PointDetails<'_>) -> Option<u64> {
     let (identity, edges) = match role {
         PointRole::PromiseCapability { id, edges } => (Some(id.0), edges.as_slice()),
         PointRole::PromiseValue { id, edges } => (Some(id.0), edges.as_slice()),
+        PointRole::PromiseScriptAssociation { id, .. } => (Some(id.0), &[][..]),
         PointRole::ResolverGate(id) => (Some(id.0), &[][..]),
         PointRole::PromiseState {
             state: PromiseState::Settled(Completion::Fulfill(id) | Completion::Reject(id)),
@@ -80,7 +74,6 @@ fn greatest_claim(role: &PointRole, details: &PointDetails<'_>) -> Option<u64> {
         .into_iter()
         .chain(edges.iter().filter_map(edge_identity))
         .chain(details.async_root.map(|frame| frame.0))
-        .chain(details.script_identity)
         .chain(frame)
         .chain(companion)
         .chain(enumeration)

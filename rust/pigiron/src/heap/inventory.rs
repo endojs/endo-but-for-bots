@@ -3,6 +3,7 @@
 mod allocation;
 mod async_code;
 mod async_slots;
+mod candidate;
 mod capabilities;
 mod enumerations;
 mod finally;
@@ -11,6 +12,8 @@ mod map;
 mod promises;
 mod reachability;
 
+pub(crate) use candidate::classify as classify_scope_or_value_slot;
+pub use candidate::{AsyncFrameSlotCandidate, AsyncFrameSlotKind, AsyncFrameValueEncoding};
 pub use reachability::{classify_reachability, Reachability};
 
 use crate::{
@@ -25,7 +28,8 @@ use crate::{
 use pigiron_intrinsic_manifest::SymbolId;
 use pigiron_promise_codec::ResolverGateId;
 use pigiron_promise_jobs::{
-    CallableId, CapabilityId, CompartmentId, ContinuationId, PromiseId, PromiseState, ValueId,
+    CallableId, CapabilityId, CompartmentId, ContinuationId, PromiseId, PromiseState, ScriptId,
+    ValueId,
 };
 
 use super::{
@@ -87,6 +91,12 @@ pub enum PointRole {
     /// Independent scheduler state at a committed empty FIFO.
     PromiseQueue {
         head: u64,
+    },
+    /// Historical association for a Script that queued work during a delivery.
+    PromiseScriptAssociation {
+        id: ScriptId,
+        artifact: [u8; 32],
+        home: CompartmentId,
     },
     PromiseValue {
         id: ValueId,
@@ -188,7 +198,6 @@ pub enum PointRole {
 #[derive(Default)]
 struct PointDetails<'a> {
     async_root: Option<ContinuationId>,
-    script_identity: Option<u64>,
     artifact: Option<ScriptProgram>,
     capability: Option<capabilities::Record>,
     enumeration: Option<enumerations::Record<'a>>,
@@ -389,7 +398,6 @@ fn classify_point_impl<'a>(
                 return Ok(companion(owner, edges));
             }
             if let Some(details) = details {
-                details.script_identity = allocation::script_identity(&key.key)?;
                 if let Some(slot) = continuation::inventory_slot(&key.key, record, profile)? {
                     details.frame = Some(FrameRecord::Slot(slot));
                     return Ok(PointRole::Unclassified);

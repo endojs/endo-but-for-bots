@@ -1812,7 +1812,7 @@ pub(super) fn inventory_frame_header(
 /// owning header to distinguish operands from saved completions.
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum AsyncSlotEncoding {
+pub enum AsyncSlotEncoding {
     /// Required undefined or absent optional value.
     Empty,
     Required,
@@ -1848,6 +1848,21 @@ pub(super) fn inventory_value(
         return Err(corrupt("async frame value exceeds heap bounds"));
     }
     decode_value_for_profile(payload, profile)
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_scope_or_value_slot(
+    key: &[u8],
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<Option<InventorySlot>, StoreError> {
+    if !key
+        .strip_prefix(ASYNC_SLOT_PREFIX)
+        .is_some_and(|suffix| suffix.starts_with(SCOPE_SUFFIX) || suffix.starts_with(VALUE_SUFFIX))
+    {
+        return Ok(None);
+    }
+    inventory_slot(key, record, profile)
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]

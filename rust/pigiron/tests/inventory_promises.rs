@@ -33,10 +33,14 @@ mod allocation;
 mod capabilities;
 #[path = "inventory_promises/finally.rs"]
 mod finally;
+#[path = "inventory_promises/frame_slot_candidates.rs"]
+mod frame_slot_candidates;
 #[path = "inventory_promises/frame_values.rs"]
 mod frame_values;
 #[path = "inventory_promises/frames.rs"]
 mod frames;
+#[path = "inventory_promises/script_associations.rs"]
+mod script_associations;
 
 const PROFILE: ScriptProfile = ScriptProfile::ObjectMethods;
 const REVISION: &str = "promise-inventory";

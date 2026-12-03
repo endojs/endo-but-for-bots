@@ -12,6 +12,9 @@ use super::{
     SqliteStore, StoreError, StoreErrorKind, OBJECT_METHODS_FORMAT,
 };
 
+mod bookmark;
+pub use bookmark::{InventoryBookmarkProgress, InventoryBookmarkStep, InventorySourceId};
+
 #[cfg(feature = "conformance-cli")]
 mod rowid;
 #[cfg(feature = "conformance-cli")]
@@ -39,6 +42,7 @@ pub struct InventoryWork {
 pub struct InventoryCursor {
     path: Arc<PathBuf>,
     revision: String,
+    layout: Option<bookmark::BookmarkLayout>,
     table: PointTable,
     space: Space,
     after: Option<PointKey>,
@@ -80,6 +84,52 @@ pub enum InventoryPointProgress {
 pub struct InventoryPointStep {
     pub progress: Result<InventoryPointProgress, StoreError>,
     pub work: InventoryWork,
+}
+
+/// Progress for a supplied logical point independent of storage or frame membership.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AsyncFrameSlotProgress {
+    Deferred,
+    OtherPoint,
+    Candidate(super::AsyncFrameSlotCandidate),
+}
+
+/// The classification outcome and work, including work before any error.
+pub struct AsyncFrameSlotStep {
+    pub progress: Result<AsyncFrameSlotProgress, StoreError>,
+    pub work: InventoryWork,
+}
+
+/// Inspect the bytes of one supplied point for async scope or value slot metadata.
+///
+/// The grant must cover one operation and the namespace, key and body bytes.
+/// The caller accounts separately for acquiring those bytes. Candidate edges
+/// require ownership, layout and target checks before they can be followed.
+pub fn classify_async_frame_slot(
+    format: &str,
+    key: &PointKey,
+    record: &[u8],
+    budget: InventoryBudget,
+) -> AsyncFrameSlotStep {
+    let mut meter = Meter {
+        budget,
+        work: InventoryWork::default(),
+    };
+    let bytes = 1 + key.key.len() as u64 + record.len() as u64;
+    let progress = if meter.reserve_probe(bytes) {
+        crate::heap::inventory::classify_scope_or_value_slot(format, key, record).map(|candidate| {
+            candidate.map_or(
+                AsyncFrameSlotProgress::OtherPoint,
+                AsyncFrameSlotProgress::Candidate,
+            )
+        })
+    } else {
+        Ok(AsyncFrameSlotProgress::Deferred)
+    };
+    AsyncFrameSlotStep {
+        progress,
+        work: meter.work,
+    }
 }
 
 /// Read-only handle for the private format 16 rowid inventory fixture.
@@ -434,6 +484,7 @@ impl SqliteStore {
         let next_cursor = |table, space, after| InventoryCursor {
             path: cursor.map_or_else(|| Arc::new(self.path.clone()), |cursor| cursor.path.clone()),
             revision: observed.revision,
+            layout: self.bookmark_layout(),
             table,
             space,
             after,

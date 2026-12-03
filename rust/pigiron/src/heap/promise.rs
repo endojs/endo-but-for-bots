@@ -115,6 +115,18 @@ pub(crate) struct ScriptAssociation {
     pub compartment: CompartmentId,
 }
 
+impl ScriptAssociation {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != 40 {
+            return Err(corrupt("invalid Promise Script association length"));
+        }
+        Ok(Self {
+            code: record[..32].try_into().expect("content address range"),
+            compartment: CompartmentId(u64_record(&record[32..])?),
+        })
+    }
+}
+
 const RESOLVER_NAME_DELETED: u8 = 2;
 const RESOLVER_LENGTH_DELETED: u8 = 4;
 
@@ -617,13 +629,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_script(&mut self, id: ScriptId) -> Result<ScriptAssociation, StoreError> {
         require_nonzero(id.0)?;
         let record = self.required_promise_record(script_key(id), 40)?;
-        if record.len() != 40 {
-            return Err(corrupt("invalid Promise Script association length"));
-        }
-        Ok(ScriptAssociation {
-            code: record[..32].try_into().expect("content address range"),
-            compartment: CompartmentId(u64_record(&record[32..])?),
-        })
+        ScriptAssociation::decode(&record)
     }
 
     pub(crate) fn initialize_promise_queue(&mut self) -> Result<(), StoreError> {

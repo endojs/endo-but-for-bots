@@ -63,7 +63,8 @@ use crate::store::{
 };
 
 pub use crate::heap::inventory::{
-    classify_point, classify_reachability, PointEdge, PointOwner, PointRole, Reachability,
+    classify_point, classify_reachability, AsyncFrameSlotCandidate, AsyncFrameSlotKind,
+    AsyncFrameValueEncoding, PointEdge, PointOwner, PointRole, Reachability,
 };
 
 mod inventory;
@@ -73,8 +74,10 @@ mod regexp;
 mod transfer;
 
 pub use inventory::{
-    InventoryBudget, InventoryCursor, InventoryPointProgress, InventoryPointStep,
-    InventoryProgress, InventoryStep, InventoryWork,
+    classify_async_frame_slot, AsyncFrameSlotProgress, AsyncFrameSlotStep,
+    InventoryBookmarkProgress, InventoryBookmarkStep, InventoryBudget, InventoryCursor,
+    InventoryPointProgress, InventoryPointStep, InventoryProgress, InventorySourceId,
+    InventoryStep, InventoryWork,
 };
 #[cfg(feature = "conformance-cli")]
 pub use inventory::{

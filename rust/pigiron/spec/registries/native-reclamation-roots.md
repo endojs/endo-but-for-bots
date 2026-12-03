@@ -98,7 +98,7 @@ must agree with its owner reaction, verified code and exact slot inventory.
 | Heap object header with the ordinary-object variant | `object_change` and `Object::decode` | The ordinary object identity. Companion roles are classified at their own points. |
 | Heap string property descriptor | `property_key` and `OwnProperty::decode` | Owned by the receiver. The stored value or each present accessor is an outgoing edge when it names an identity. |
 | Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. The traversal also uses the header to select indexed scopes and values. |
-| Execution `script-async-scope/` and `script-async-value/` (traversal only) | `scope_key`, `value_key` and the scope and value decoders in the continuation codec | The frame owns its scope slots, receiver, current completion, operands and saved completions. A populated scope slot selects an ordinary object. A value slot selects its stored identity when present. |
+| Execution `script-async-scope/` and `script-async-value/` | `scope_key`, `value_key` and the scope and value decoders in the continuation codec | The [bounded slot candidate diagnostic](native-reclamation-frame-slot-candidates.md) exposes local owners, indices and references. Validated frame membership selects the scopes, receiver, current completion, operands and saved completions. A populated scope slot selects an ordinary object. A value slot selects its stored identity when present. |
 | Allocation `script-for-in` and Execution for-in cursor, snapshot, visit and seen points | `ForInCursor::decode`, the enumeration key constructors and name codec in `heap/for_in.rs` | Preserve the issued identity floor. A suspended frame selects its cursor, which follows its current object and the matching scalar names and membership points. |
 | Execution `script-method-home/` | `method_home_key` and `decode_method_home` | Owned by the homed callable and directed to its home object. |
 | Execution Promise state, reaction and gate | `decode_promise_state`, `decode_reaction` and `decode_resolver_gate` | A Promise owns its state and active ordered reactions. A selected gate retains its scalar state. |
@@ -254,6 +254,8 @@ An admitted evaluation writes this association on first queuing a Promise job fo
 active Script.
 The job codec carries the optional `ScriptId` and dispatch reads the associated artifact
 and home.
+The diagnostic's current grant check measures authority evidence.
+Plain format 16 dispatch loads the verified artifact and home from the association.
 Pending reactions carry typed handlers, capabilities or continuation IDs.
 The suspended async header carries the artifact digest and frame home directly.
 Neither points to the association.
@@ -266,6 +268,8 @@ The association remains present and unreached while the admission independently 
 its Code.
 Vary the ID encoding, body width, Code target, home and current grant, and check that
 only valid associations resolve.
+For an admitted guest compartment, moving its exact Code grant to the numeric namespace
+leaves the historical association unresolved.
 
 ### Format 16 ordinary async frame graph
 
@@ -606,16 +610,23 @@ yielded object retain those targets through their own paths.
 | Capture a converted source whose surrogate pair straddles chunks, advance to the pair, and reopen with only the iterator rooted. Repeat after yielding the pair, after the final yield, and after observing completion. Also retain a separate wrapper with identical UTF-16 units. | The pre-yield chunk range permits the original two-unit yield. The post-yield iterator reaches only its required suffix. At end and on completion it reaches no source chunks. The converted receiver has no edge from the iterator, and the separately rooted wrapper retains its own complete range. |
 | Corrupt an Array cursor kind, width, tag, index, receiver Value or target. Corrupt a String Iterator offset, omit its boundary lookbehind chunk or place its cursor inside a pair. Vary chunk owner, family, range, body width and presence independently for both String representations. Include extra retired and completed source chunks. | Invalid encodings and cross-point inconsistencies are diagnosed even with no root path. Valid empty strings and isolated surrogates are accepted. Missing ranges and a large Array cursor do not drive point enumeration. |
 
-The remaining classifier can be added in dependency order.
+The native diagnostic already follows the format 16 object and execution families above
+when it can inspect a complete inventory.
+Production reclamation still requires the following work.
 
-1. Complete the format 16 ordinary heap and realm graph.
-   Pair each header variant with its shape, property-order, prototype and exotic companions.
-   Cover compartment and global identities, endowment home, lexical and scoped cells, closure
-   records, and both admission namespaces and content addresses.
-2. Complete the format 16 execution graph.
-   [Promise finally capture roles](native-reclamation-finally.md) use the existing runtime codec
-   and check owner, home, and typed value targets before following their edges.
-   Check Promise Script associations and allocation against their codec and issuance evidence.
+1. Stage typed record facts against one exact head in bounded transactions.
+   The [inventory bookmarks](native-inventory-bookmarks.md) preserve exclusive
+   scan positions, including range boundaries.
+   Commit each position together with the facts and unresolved obligations derived so far.
+   Track coverage independently of the position.
+   A positional bookmark alone supplies no evidence about earlier records.
+2. Verify cross-record relationships in bounded steps before sealing the strong-reference
+   projection for the [mark workspace](native-strong-mark-workspace.md).
+   For example, a [single async frame slot](native-reclamation-frame-slot-candidates.md)
+   supplies its owner, index and optional reference.
+   Validating the owner, its Code, the frame layout, and attachment to a suspended reaction
+   still requires other records.
+   Apply the corresponding owner, home, grant and issuance checks to Promise records.
 3. Extend the plain tuple inventory using each successor profile's encoder and decoder guards.
    Include guest Symbols, Set order and active membership, saved generators, template sites, and
    class and async iterator records.
@@ -654,7 +665,9 @@ The strict two-column primary-key seek avoids a row-value comparison that can re
 candidate's key in the SQLite virtual machine.
 An empty seek ends its range. There is no OFFSET, sort or application-level index.
 The cursor survives reopening with the same path and revision while the host retains it.
-It has no durable encoding. After process loss the caller starts a fresh inventory.
+For process restart, the host may separately capture a
+[durable inventory bookmark](native-inventory-bookmarks.md) under the source-token
+and exact-head contract.
 
 Each step that seeks verifies the exact expected head in the same SQLite read transaction.
 An intervening publication stales the old head and its continuation.

@@ -4,7 +4,7 @@ use pigiron::{
     store::StoreErrorKind,
 };
 
-const SUSPENDED: &str = r#"
+pub(super) const SUSPENDED: &str = r#"
     (function (park) {
         const pending = new Promise(function () {});
         const held = { value: 1 };
