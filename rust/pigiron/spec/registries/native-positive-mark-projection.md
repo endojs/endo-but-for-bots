@@ -298,3 +298,37 @@ The positive adapter and its scratch crash recovery are testable without this au
   Use positive, unreachable, malformed and stale cohorts for each exact tuple.
   Independently review certificate eligibility, removal grouping, bounded visibility
   installation, and consumer commit reconciliation before enabling destructive progress.
+
+## Native evidence for the first positive paths
+
+The `positive_quantum` test starts from a genuine profile 58 consumer checkpoint.
+It funds three consecutive inventory positions exactly, repeats each with either budget
+one unit short, and checks the durable position after reopening the scratch database.
+Each scratch method uses at most 20 operations.
+Opening uses at most 19, initialization 17, and a verification transaction 13.
+A sufficient scratch byte allowance per method is 8,192 plus the scratch path length,
+twice the combined binding fields, twice each old and new bookmark length, and four
+times the larger of the selected and bound key lengths.
+The fixed allowance covers the catalog declarations and fixed fields.
+An inventory step additionally pays for the source proof, restoration and capture of
+one bookmark, one logical inventory step and one classification of the returned point.
+A verification step instead pays for the selected candidate and its target obligations.
+The byte grant therefore depends on selected field widths.
+
+The native `positive_mark` test closes and reopens both scratch databases in a separate
+process against a consumer with a retained outbox, live resolver and parked async frame.
+The first root transition used 16 projection operations and 1,032 logical bytes plus
+eight marker operations and 421 marker bytes.
+A seek within a two-edge and a 130-edge fanout used six operations, 519 logical bytes
+and 104 SQLite VM steps in both cases, with zero full scans, sorts or automatic indexes.
+The marker distinguished a reachable cycle and owned BigInt payload from an omitted
+object with an equal BigInt value.
+All 440 unresolved coverage issues survived mark completion.
+The guest head, committed points, retained outbox and subsequent delivery matched a
+separate control.
+The marker setup envelope budgets 16 operations for open and 20 more for creation,
+plus 1,024 bytes and the marker path for fixed catalog, snapshot and cursor checks.
+SQLite internal page traffic is outside those logical allowances.
+
+Reproduce both native fixtures with
+`cargo test --locked -p pigiron --features native-sqlite,conformance-cli --test positive_quantum --test positive_mark`.

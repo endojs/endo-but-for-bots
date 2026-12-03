@@ -74,6 +74,7 @@ mod inventory;
 mod logical_inventory;
 pub mod mark;
 mod mask_pack;
+pub mod positive;
 pub mod projection;
 mod regexp;
 mod transfer;
