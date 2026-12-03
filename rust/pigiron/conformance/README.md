@@ -35,6 +35,8 @@ node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
 Omit `--shard` to attempt all selected variants for the target.
 Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to reproduce
 one case.
+Use `--shard strict-function-name-development --script-profile 16` to reproduce the
+[strict function binding-name parse negatives](../spec/registries/strict-parse-slice.md#strict-function-binding-names).
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
