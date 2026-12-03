@@ -44,4 +44,5 @@ bounded work, recovery and independent predecessor controls.
 
 ## Open questions
 
-Production profile selection remains gated on independent review and native qualification.
+The native adapter and retained predecessor passed the documented profile qualification.
+See the [native results](../registries/reflect-call-test262.md).

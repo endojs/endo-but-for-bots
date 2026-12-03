@@ -278,3 +278,13 @@ The combined selector digest hashes the runner bytes followed by the policy byte
 | `native-controls.json` | `1562fd28cf7e349d70a169698ac194a448906a5316af7353dcc8fd37a0fff17e` |
 | `changed-ids.tsv` | `d4174a7d771f66837225392bfbb6cc70e1a2094305182c801e7d90f21c7a9b2f` |
 | `focused-ids.tsv` | `1eb3c27cb1be645319d13d446d611fcab87a570880d2eeb71df2ac599276fa4a` |
+
+## Full native Rust suite
+
+The complete serialized native suite passed 797 tests with 21 ignored entries at
+revision `af450f7bece3550de08727a59e08a6bc9714dc53`.
+The SHA-256 of its output is
+`fbee4b559316e660d1c2694a4dc06e8d212784f1b1d98adb4f86c54ee31c9cb7`.
+A cold SQLite lookup at 1,024 and 1,000,000 object keys used 134 logical point reads
+covering 7,143 bytes, 116 SQLite records covering 7,356 bytes, and 68 guest credits.
+Each result had the expected object identity and marker, with zero full-scan steps.
