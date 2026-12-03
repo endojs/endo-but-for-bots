@@ -615,6 +615,8 @@ when it can inspect a complete inventory.
 Production reclamation still requires the following work.
 
 1. Stage typed record facts against one exact head in bounded transactions.
+   [Native projection ingestion](native-inventory-projection.md) stages the covered
+   plain format 16 families and records uncovered families as blockers.
    The [inventory bookmarks](native-inventory-bookmarks.md) preserve exclusive
    scan positions, including range boundaries.
    Commit each position together with the facts and unresolved obligations derived so far.

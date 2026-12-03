@@ -84,52 +84,24 @@ impl MarkWorkspace {
     /// Explicitly create a workspace at a previously nonexistent path.
     pub fn initialize(path: impl AsRef<Path>, snapshot: SnapshotId) -> Result<Self, StoreError> {
         let path = path.as_ref();
-        let staged = StagedWorkspace::new(path)?;
-        let private_path = staged.file();
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&private_path)
-            .map_err(file_error)?;
-        let mut connection = writer(&private_path)?;
-        let tx = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        initialize_workspace(path, APPLICATION, VERSION, |tx| {
+            for table in [STATE, MARKED, PENDING] {
+                tx.execute_batch(table).map_err(database_error)?;
+            }
+            tx.execute(
+                "INSERT INTO mark_state (id, snapshot) VALUES (1, ?1)",
+                [&snapshot.0[..]],
+            )
             .map_err(database_error)?;
-        tx.pragma_update(None, "application_id", APPLICATION)
-            .map_err(database_error)?;
-        tx.pragma_update(None, "user_version", VERSION)
-            .map_err(database_error)?;
-        for table in [STATE, MARKED, PENDING] {
-            tx.execute_batch(table).map_err(database_error)?;
-        }
-        tx.execute(
-            "INSERT INTO mark_state (id, snapshot) VALUES (1, ?1)",
-            [&snapshot.0[..]],
-        )
-        .map_err(database_error)?;
-        tx.commit().map_err(database_error)?;
-        connection
-            .close()
-            .map_err(|(_, error)| database_error(error))?;
-        fs::hard_link(private_path, path).map_err(file_error)?;
-        #[cfg(unix)]
-        File::open(staged.0.parent().expect("staging directory has a parent"))
-            .and_then(|directory| directory.sync_all())
-            .map_err(file_error)?;
+            Ok(())
+        })?;
         Self::open(path, snapshot)
     }
 
     /// Reopen only an exact scratch schema for the given snapshot.
     pub fn open(path: impl AsRef<Path>, snapshot: SnapshotId) -> Result<Self, StoreError> {
         let path = path.as_ref();
-        let mut file = File::open(path).map_err(file_error)?;
-        let mut magic = [0; 16];
-        file.read_exact(&mut magic).map_err(file_error)?;
-        file.seek(SeekFrom::Start(68)).map_err(file_error)?;
-        let mut application = [0; 4];
-        file.read_exact(&mut application).map_err(file_error)?;
-        drop(file);
-        if magic != *b"SQLite format 3\0" || u32::from_be_bytes(application) != APPLICATION {
+        if !has_application(path, APPLICATION)? {
             return Err(wrong_schema());
         }
         let connection = writer(path)?;
@@ -261,6 +233,53 @@ impl MarkWorkspace {
     }
 }
 
+pub(super) fn initialize_workspace(
+    path: &Path,
+    application: u32,
+    version: u32,
+    create: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    let staged = StagedWorkspace::new(path)?;
+    let private_path = staged.file();
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(&private_path).map_err(file_error)?;
+    let mut connection = writer(&private_path)?;
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(database_error)?;
+    tx.pragma_update(None, "application_id", application)
+        .map_err(database_error)?;
+    tx.pragma_update(None, "user_version", version)
+        .map_err(database_error)?;
+    create(&tx)?;
+    tx.commit().map_err(database_error)?;
+    connection
+        .close()
+        .map_err(|(_, error)| database_error(error))?;
+    fs::hard_link(private_path, path).map_err(file_error)?;
+    #[cfg(unix)]
+    File::open(staged.0.parent().expect("staging directory has a parent"))
+        .and_then(|directory| directory.sync_all())
+        .map_err(file_error)?;
+    Ok(())
+}
+
+pub(super) fn has_application(path: &Path, expected: u32) -> Result<bool, StoreError> {
+    let mut file = File::open(path).map_err(file_error)?;
+    let mut magic = [0; 16];
+    file.read_exact(&mut magic).map_err(file_error)?;
+    file.seek(SeekFrom::Start(68)).map_err(file_error)?;
+    let mut application = [0; 4];
+    file.read_exact(&mut application).map_err(file_error)?;
+    Ok(magic == *b"SQLite format 3\0" && u32::from_be_bytes(application) == expected)
+}
+
 /// Build a complete database off-path before the atomic no-clobber install.
 struct StagedWorkspace(PathBuf);
 
@@ -279,7 +298,7 @@ impl StagedWorkspace {
         }
         loop {
             let directory = parent.join(format!(
-                ".pigiron-mark-{}-{}.tmp",
+                ".pigiron-workspace-{}-{}.tmp",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
@@ -341,7 +360,7 @@ fn step_error(error: StoreError) -> Step<StoreError> {
     }
 }
 
-fn writer(path: &Path) -> Result<Connection, StoreError> {
+pub(super) fn writer(path: &Path) -> Result<Connection, StoreError> {
     let connection = connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     connection
         .pragma_update(None, "synchronous", "FULL")

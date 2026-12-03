@@ -49,6 +49,32 @@ impl SqliteStore {
         })
     }
 
+    /// Check the binding of a projection even when its scan has no cursor.
+    pub(in crate::sqlite) fn validate_projection_source(
+        &self,
+        expected: &Head,
+        budget: InventoryBudget,
+    ) -> InventoryBookmarkStep<()> {
+        let mut meter = Meter {
+            budget,
+            work: InventoryWork::default(),
+        };
+        let progress = (|| {
+            if !can_begin(&meter, HEAD_LENGTH_BYTES) {
+                return Ok(InventoryBookmarkProgress::Deferred);
+            }
+            self.bookmark_layout().ok_or_else(incompatible_format)?;
+            Ok(match self.bookmark_head(expected, &mut meter)? {
+                Some(_) => InventoryBookmarkProgress::Ready(()),
+                None => InventoryBookmarkProgress::Deferred,
+            })
+        })();
+        InventoryBookmarkStep {
+            progress,
+            work: meter.work,
+        }
+    }
+
     /// Capture a key-order inventory cursor for the current format 16 head.
     ///
     /// The caller owns the path and keeps it bound to the same physical layout

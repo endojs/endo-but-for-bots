@@ -70,6 +70,7 @@ pub use crate::heap::inventory::{
 mod inventory;
 pub mod mark;
 mod mask_pack;
+pub mod projection;
 mod regexp;
 mod transfer;
 
