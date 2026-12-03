@@ -132,6 +132,15 @@ Pending unresolved Promises can survive quiescence in the inherited way.
 ## Internal Promise handler
 
 Use the existing Then action and intrinsic-result capability.
+In profile 40 the high bit of a Then action's handler word selects a private
+handler. Its low 63 bits carry the nonzero object ID directly.
+A clear high bit selects an ordinary stored guest callback through the existing
+Value ID domain. Preserve the codec's existing absent-handler representation.
+Check that a new guest Then callback Value ID or private handler object ID fits
+its selected encoding before staging its registration. Exhaustion rolls back
+under the inherited resource failure contract. Other object allocations and
+other Promise action fields keep their existing domains.
+Earlier profiles interpret Then handler words entirely under their original codec.
 Add 40-only private object tag `1e` (one-byte metadata) for a built-in
 async-from-sync reaction handler. Store one execution point per live handler
 at ASCII `script-async-from-sync-handler/` plus its 8-byte BE object ID.
