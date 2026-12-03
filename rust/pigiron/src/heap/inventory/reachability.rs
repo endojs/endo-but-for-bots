@@ -2,12 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pigiron_promise_jobs::CompartmentId;
+use pigiron_promise_jobs::{CompartmentId, Completion, PromiseId, PromiseState, ValueId};
 
 use super::{
-    bytes::PAGE_BYTES, classify_point_impl, corrupt, iterators, map, AsyncSlotEncoding,
-    FrameRecord, ObjectId, ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole,
-    StoreError,
+    bytes::PAGE_BYTES, capabilities, classify_point_impl, corrupt, iterators, map, promises,
+    AsyncSlotEncoding, FrameRecord, InventoryPoint, ObjectId, ObjectKind, PointDetails, PointEdge,
+    PointKey, PointOwner, PointRole, StoreError,
 };
 use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 
@@ -44,6 +44,7 @@ pub fn classify_reachability<'a>(
     let mut guests = HashMap::new();
     let mut brands = HashMap::new();
     let mut frame_headers = HashMap::new();
+    let mut active_frame_keys = HashSet::new();
     let mut frame_slots = HashMap::<u64, Vec<usize>>::new();
     let mut buffers = HashMap::new();
     let mut roles = Vec::new();
@@ -57,10 +58,17 @@ pub fn classify_reachability<'a>(
         let index = roles.len();
         let owner = match &role {
             PointRole::NamedRoot(_)
-            | PointRole::ActiveAsyncRoot(_)
             | PointRole::ObjectAllocationFloor(_)
             | PointRole::CompartmentAllocationFrontier(_)
             | PointRole::Admission { .. } => {
+                roots.push(index);
+                None
+            }
+            PointRole::ActiveAsyncRoot(edge) => {
+                let PointEdge::AsyncFrame(frame) = edge else {
+                    unreachable!("active async root names a frame");
+                };
+                active_frame_keys.insert(frame.key.clone());
                 roots.push(index);
                 None
             }
@@ -139,6 +147,12 @@ pub fn classify_reachability<'a>(
                 None
             }
             PointRole::AsyncFrameHeader(_)
+            | PointRole::PromiseState { .. }
+            | PointRole::PromiseValue { .. }
+            | PointRole::PendingReaction { .. }
+            | PointRole::PromiseCapability { .. }
+            | PointRole::ResolverSlots { .. }
+            | PointRole::ResolverGate(_)
             | PointRole::BinaryPage { .. }
             | PointRole::Unclassified => None,
         };
@@ -224,6 +238,86 @@ pub fn classify_reachability<'a>(
             .or_default()
             .push(index);
     }
+    let active_frames = frame_headers
+        .iter()
+        .filter_map(|(&id, &point)| {
+            active_frame_keys
+                .contains(&roles[point].0.key)
+                .then_some(id)
+        })
+        .collect();
+    let mut promise_points = promises::Index::select(
+        &roles,
+        &mut unresolved,
+        &graph.objects,
+        &frame_headers,
+        &active_frames,
+    );
+    promise_points.values.retain(|_, (_, point)| {
+        let valid = graph.promise_value_exists(*point, &roles);
+        if !valid {
+            unresolved[*point] = true;
+        }
+        valid
+    });
+    graph.promises = promise_points;
+    graph.frame_ids = frame_headers;
+    graph.capabilities = capabilities::select(
+        &roles,
+        &mut unresolved,
+        |id| graph.compartments.contains(&id),
+        |id, callable| {
+            graph
+                .promise_value(
+                    id,
+                    if callable {
+                        ValueUse::Callable
+                    } else {
+                        ValueUse::Object
+                    },
+                )
+                .is_some()
+        },
+        |id| graph.objects.get(&id).copied(),
+    );
+    for (owner, point) in graph.capabilities.owned.drain(..) {
+        graph
+            .owned
+            .entry(PointOwner::Object(owner))
+            .or_default()
+            .push(point);
+    }
+    for (&id, &(_, point)) in &graph.promises.states {
+        graph
+            .owned
+            .entry(PointOwner::Object(promises::promise_object(PromiseId(id))))
+            .or_default()
+            .push(point);
+    }
+    for (point, (_, role, _)) in roles.iter().enumerate() {
+        match role {
+            PointRole::PromiseState {
+                state: PromiseState::Settled(completion),
+                ..
+            } => {
+                unresolved[point] |= graph
+                    .promise_value(completion_value(*completion), ValueUse::Any)
+                    .is_none();
+            }
+            PointRole::PendingReaction { edges, .. } => {
+                unresolved[point] |= edges.iter().any(|edge| match edge {
+                    PointEdge::Compartment(id) => !graph.compartments.contains(&id.0),
+                    PointEdge::PromiseCallable(id) => graph
+                        .promise_value(ValueId(id.0), ValueUse::Callable)
+                        .is_none(),
+                    PointEdge::Capability(id) => !graph.capabilities.points.contains_key(&id.0),
+                    PointEdge::ResumeFrame(id) => !graph.promises.resumes_at(*id, point),
+                    _ => unreachable!("unexpected pending reaction edge"),
+                });
+            }
+            _ => {}
+        }
+    }
     while let Some(index) = roots.pop() {
         if core::mem::replace(&mut seen[index], true) {
             continue;
@@ -257,12 +351,78 @@ pub fn classify_reachability<'a>(
         };
         match role {
             PointRole::NamedRoot(edges)
-            | PointRole::AsyncFrameHeader(edges)
             | PointRole::StringProperty { edges, .. }
             | PointRole::ObjectCompanion { edges, .. }
+            | PointRole::PromiseValue { edges, .. }
             | PointRole::OwnedBinding { edges, .. } => {
                 for edge in edges {
                     follow(&mut graph, edge);
+                }
+            }
+            PointRole::PromiseCapability { .. } | PointRole::ResolverSlots { .. } => {
+                if let Some(edges) = graph.capabilities.edges.remove(&index) {
+                    for edge in &edges {
+                        follow(&mut graph, edge);
+                    }
+                }
+            }
+            PointRole::AsyncFrameHeader(edges) => {
+                let Some(FrameRecord::Header {
+                    frame,
+                    home,
+                    result,
+                    ..
+                }) = frame_record
+                else {
+                    unreachable!("async frame header metadata is present");
+                };
+                for edge in edges {
+                    match edge {
+                        PointEdge::PendingReaction { .. }
+                            if !graph.promises.resumes.contains_key(&frame.0) =>
+                        {
+                            continue
+                        }
+                        PointEdge::Capability(_)
+                            if graph.capabilities.open_at(*result, *home).is_none_or(
+                                |promise| {
+                                    !matches!(
+                                        graph.promises.states.get(&promise.0),
+                                        Some((PromiseState::Pending { .. }, _))
+                                    )
+                                },
+                            ) =>
+                        {
+                            continue
+                        }
+                        _ => follow(&mut graph, edge),
+                    }
+                }
+            }
+            PointRole::PromiseState { promise, state } => match state {
+                PromiseState::Pending { .. } => {
+                    if let Some(points) = graph.promises.pending.remove(&promise.0) {
+                        roots.extend(points);
+                    }
+                }
+                PromiseState::Settled(completion) => follow(
+                    &mut graph,
+                    &PointEdge::PromiseValue(completion_value(*completion)),
+                ),
+            },
+            PointRole::PendingReaction { edges, .. } => {
+                for edge in edges {
+                    match edge {
+                        PointEdge::ResumeFrame(id) if !graph.promises.resumes_at(*id, index) => {
+                            continue;
+                        }
+                        PointEdge::Capability(_)
+                            if !graph.promises.then_results.contains(&index) =>
+                        {
+                            continue;
+                        }
+                        _ => follow(&mut graph, edge),
+                    }
                 }
             }
             PointRole::ActiveAsyncRoot(edge) => follow(&mut graph, edge),
@@ -403,6 +563,21 @@ struct Graph<'a> {
     endowments: HashMap<(ObjectId, u32), usize>,
     artifacts: HashMap<[u8; 32], usize>,
     frames: HashMap<(u8, &'a [u8]), usize>,
+    frame_ids: HashMap<u64, usize>,
+    promises: promises::Index,
+    capabilities: capabilities::Index,
+}
+
+enum ValueUse {
+    Any,
+    Object,
+    Callable,
+}
+
+fn completion_value(completion: Completion) -> ValueId {
+    match completion {
+        Completion::Fulfill(id) | Completion::Reject(id) => id,
+    }
 }
 
 impl Graph<'_> {
@@ -424,11 +599,43 @@ impl Graph<'_> {
         }
     }
 
+    fn promise_value_exists(&self, point: usize, roles: &[InventoryPoint<'_>]) -> bool {
+        let PointRole::PromiseValue { edges, .. } = &roles[point].1 else {
+            unreachable!("Value index points to a Promise Value");
+        };
+        edges.iter().all(|edge| match edge {
+            PointEdge::Endowment { identity, tag } => {
+                self.endowment_index(*identity, *tag).is_some_and(|&home| {
+                    matches!(roles[home].1, PointRole::EndowmentHome { compartment, .. }
+                        if self.compartments.contains(&compartment))
+                })
+            }
+            _ => self.value_exists(edge),
+        })
+    }
+
+    fn promise_value(&self, id: ValueId, usage: ValueUse) -> Option<&usize> {
+        let (kind, point) = self.promises.values.get(&id.0)?;
+        let valid = match (usage, kind) {
+            (ValueUse::Any, _) => true,
+            (
+                ValueUse::Object,
+                promises::ValueKind::Object(_) | promises::ValueKind::Native { .. },
+            ) => true,
+            (ValueUse::Callable, promises::ValueKind::Object(object)) => {
+                self.objects.get(object) == Some(&ObjectKind::Function)
+            }
+            (ValueUse::Callable, promises::ValueKind::Native { callable }) => *callable,
+            _ => false,
+        };
+        valid.then_some(point)
+    }
+
     fn follow(&mut self, edge: &PointEdge, queue: &mut Vec<usize>) -> bool {
         let owner = match edge {
             PointEdge::Object(id) if self.objects.contains_key(id) => PointOwner::Object(*id),
             PointEdge::Promise(promise) => {
-                let object = ObjectId::from_bytes(promise.0.to_be_bytes());
+                let object = promises::promise_object(*promise);
                 if self.objects.get(&object) != Some(&ObjectKind::Promise) {
                     return false;
                 }
@@ -446,6 +653,22 @@ impl Graph<'_> {
             }
             PointEdge::Artifact(identity) => return enqueue(self.artifacts.get(identity), queue),
             PointEdge::AsyncFrame(key) => return enqueue(self.frames.get(&address(key)), queue),
+            PointEdge::ResumeFrame(id) => return enqueue(self.frame_ids.get(&id.0), queue),
+            PointEdge::PromiseValue(id) => {
+                return enqueue(self.promise_value(*id, ValueUse::Any), queue)
+            }
+            PointEdge::PromiseCallable(id) => {
+                return enqueue(self.promise_value(ValueId(id.0), ValueUse::Callable), queue)
+            }
+            PointEdge::Capability(id) => {
+                return enqueue(self.capabilities.points.get(&id.0), queue)
+            }
+            PointEdge::ResolverGate(id) => {
+                return enqueue(self.capabilities.gates.get(&id.0), queue)
+            }
+            PointEdge::PendingReaction { promise, index } => {
+                return enqueue(self.promises.reactions.get(&(promise.0, *index)), queue)
+            }
             PointEdge::Intrinsic(_) | PointEdge::WellKnownSymbol(_) => return true,
             _ => return false,
         };

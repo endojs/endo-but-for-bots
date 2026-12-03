@@ -1,7 +1,9 @@
 //! Local roles of selected native history points. This decoder performs no I/O.
 
+mod capabilities;
 mod iterators;
 mod map;
+mod promises;
 mod reachability;
 
 pub use reachability::{classify_reachability, Reachability};
@@ -16,7 +18,10 @@ use crate::{
     },
 };
 use pigiron_intrinsic_manifest::SymbolId;
-use pigiron_promise_jobs::{CapabilityId, CompartmentId, ContinuationId, PromiseId};
+use pigiron_promise_codec::ResolverGateId;
+use pigiron_promise_jobs::{
+    CallableId, CapabilityId, CompartmentId, ContinuationId, PromiseId, PromiseState, ValueId,
+};
 
 use super::{
     bound_function, bytes, compartment,
@@ -40,8 +45,12 @@ pub enum PointEdge {
     Artifact([u8; 32]),
     Compartment(CompartmentId),
     Capability(CapabilityId),
+    ResolverGate(ResolverGateId),
     Promise(PromiseId),
+    PromiseValue(ValueId),
+    PromiseCallable(CallableId),
     PendingReaction { promise: PromiseId, index: u64 },
+    ResumeFrame(ContinuationId),
 }
 
 /// Owner of a point whose contents are selected through an incoming identity.
@@ -54,10 +63,32 @@ pub enum PointOwner {
 /// A record's local role for the diagnostic's current coverage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PointRole {
+    PromiseCapability {
+        id: CapabilityId,
+        edges: Vec<PointEdge>,
+    },
+    ResolverSlots {
+        owner: ObjectId,
+        edges: Vec<PointEdge>,
+    },
+    ResolverGate(ResolverGateId),
     NamedRoot(Vec<PointEdge>),
     ActiveAsyncRoot(PointEdge),
     /// Fixed references from the header. Frame-owned slots are unclassified.
     AsyncFrameHeader(Vec<PointEdge>),
+    PromiseState {
+        promise: PromiseId,
+        state: PromiseState,
+    },
+    PromiseValue {
+        id: ValueId,
+        edges: Vec<PointEdge>,
+    },
+    PendingReaction {
+        promise: PromiseId,
+        index: u64,
+        edges: Vec<PointEdge>,
+    },
     ObjectAllocationFloor(u64),
     OrdinaryObject(ObjectId),
     PlainFunction(ObjectId),
@@ -134,11 +165,13 @@ pub enum PointRole {
 // Locally decoded metadata used for cross-point checks in reachability.
 #[derive(Default)]
 struct PointDetails<'a> {
+    capability: Option<capabilities::Record>,
     frame: Option<FrameRecord>,
     buffer_length: Option<u32>,
     view: Option<Uint8View>,
     map: Option<map::MapRecord<'a>>,
     iterator: Option<iterators::IteratorRecord<'a>>,
+    promise: Option<promises::Record>,
 }
 
 type InventoryPoint<'a> = (&'a PointKey, PointRole, PointDetails<'a>);
@@ -146,6 +179,10 @@ type InventoryPoint<'a> = (&'a PointKey, PointRole, PointDetails<'a>);
 enum FrameRecord {
     Header {
         frame: ContinuationId,
+        awaited: PromiseId,
+        reaction_index: u64,
+        home: CompartmentId,
+        result: CapabilityId,
         scope_count: u32,
         operand_count: u32,
         saved_completion_count: u32,
@@ -237,6 +274,18 @@ fn classify_point_impl<'a>(
             });
         }
         Space::Execution => {
+            if let Some((role, capability)) = capabilities::classify(&key.key, record, profile)? {
+                if let Some(details) = details {
+                    details.capability = Some(capability);
+                }
+                return Ok(role);
+            }
+            if let Some((role, promise)) = promises::classify(&key.key, record, profile)? {
+                if let Some(details) = details {
+                    details.promise = promise;
+                }
+                return Ok(role);
+            }
             if let Some((frame, header)) =
                 continuation::inventory_frame_header(&key.key, record, profile)?
             {
@@ -246,6 +295,10 @@ fn classify_point_impl<'a>(
                 if let Some(details) = details {
                     details.frame = Some(FrameRecord::Header {
                         frame,
+                        awaited: header.awaited,
+                        reaction_index: index,
+                        home: header.home,
+                        result: header.result,
                         scope_count: header.scope_count,
                         operand_count: header.operand_count,
                         saved_completion_count: header.saved_completion_count,
