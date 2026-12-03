@@ -180,12 +180,104 @@ page or view, and malformed page key and body widths.
 Confirm that these yield corruption or unresolved diagnostics as appropriate without
 turning a page into a root, and that a missing sparse page yields neither diagnostic.
 
+### Format 16 indexed Map and Map Iterator graph
+
+Use the plain Object Methods format 16 profile and its manifest.
+Its collection representation comes from `heap/indexed_map.rs`, `heap/map_iterator.rs`,
+`heap/value.rs` and the generated Map order index.
+All points below are in Heap, object IDs are nonzero eight-byte values, and integers in
+keys and bodies use big-endian encoding.
+Here `first` is both the current generation and its inclusive lower ordinal bound, and
+`next` is the exclusive allocation frontier.
+
+| Point family | Wire layout and role |
+| --- | --- |
+| Map header | Key tag 1 and owner ID, body tag 2 and exactly three u64 fields in order `size, next, first`. Require `first <= next` and `size <= next - first`. The Map owns its header and active generation records. |
+| Indexed entry | Key tag 3, owner ID, generation u64 and one canonical Map key encoding. Body ordinal u64 and one Value encoding. The active pair supplies strong edges to both decoded values, including the identity in the point key. |
+| Order point | Key tag 4, owner ID, generation u64 and ordinal u64. The body is exactly the canonical key bytes in the matching entry's key. It is a companion of the same active pair. |
+| Order mask | Key tag `0x12`, owner ID, generation u64, one depth byte and prefix u64. Body is one nonzero u16 mask. Depth is 0 through 15 and the prefix fits exactly the depth's leading nibbles, with zero prefix at depth zero. A set bit at depth below 15 selects the child with that nibble appended. At depth 15 a set bit selects the ordinal obtained by appending that nibble to the prefix. Masks are index companions with no guest identity fields. |
+| Map Iterator header and cursor | Header key tag 1 and iterator ID, body tag 11 and one kind byte (0 keys, 1 values, 2 entries). Cursor key tag `0x13` and iterator ID, body exactly `[0]` when completed or tag 1, `next` u64 and source Map ID when active. The iterator owns its cursor. An active cursor selects its Map, with no edge to any last-yielded key or value. |
+
+Decode the complete key and value fields using `decode_value_for_profile`.
+Each field is at most `MAX_VALUE_BYTES` (131,073 bytes).
+The key must also round-trip byte-for-byte through `encode_map_key`, which canonicalizes
+signed zero to positive zero and projects native aliases to their canonical key encoding.
+The number codec accepts the canonical NaN representation, and the string codec accepts
+every sequence of UTF-16 code units with valid byte framing.
+Only the key requires Map canonicalization.
+A present undefined value counts as an entry.
+Object references, endowments with their identity and tag, admitted native intrinsic
+identities and well-known Symbols follow the same target rules as in ordinary value slots.
+Scalar null, undefined, Booleans, Numbers and Strings supply no target.
+Guest Symbols and BigInt require later profiles.
+Legacy Map uses the shorter metadata body and unversioned entry and order keys.
+The plain format 16 inventory uses the indexed layout exclusively and does not qualify any
+legacy layout, Set or Set Iterator layout, later collection tuple or consumer-invoke tuple.
+
+Index the supplied points by typed owner, generation and their encoded key, ordinal, or
+mask coordinate as applicable.
+Every entry, order and mask point requires a matching Indexed Map header.
+Generation equal to `first` is active, and a later generation is inconsistent.
+For the active generation, require all entry and order ordinals to be in `[first, next)`.
+Join both directions of each pair by exact canonical bytes and ordinal.
+Each active pair must have a complete marked path from the root mask through its leaf bit.
+Check each present active non-root mask against its parent bit and each set child bit against
+its child mask. Require each marked leaf ordinal to have exactly one active pair and each
+active ordinal to be represented once. The number of active pairs and marked leaf ordinals
+must agree with the header size. Require the root mask exactly when size is nonzero.
+An inconsistent pair or path supplies no established membership edge.
+An independent consistent pair can still supply positive paths, while an inconsistent
+inventory remains insufficient for removal.
+
+Deletion removes the matching entry and order record and clears its leaf bit, removing empty
+masks as needed. It leaves `next` unchanged.
+Replacing a value keeps the ordinal. Reinsertion appends at `next`.
+A nonempty clear sets size to zero and `first` to `next`, retiring the old generation
+with its old points still present. An empty clear leaves the header unchanged.
+An older entry or order point has its ordinal in `[generation, first)`.
+Apply wire decoding and owner checks to older records without requiring their historical
+pairs, complete mask paths or guest targets for active graph resolution.
+They contribute no active guest edges and are not required active companions.
+Preserve the current header, active pairs and active masks of a reachable Map exactly.
+Keep these roles distinct from the historical points and apply the tuple's transfer
+requirements before any future removal of those points.
+
+An iterator requires exactly one cursor with the same owner, and a cursor requires a
+Map Iterator header. An active source must have an Indexed Map header, with cursor
+`next` no greater than the source's `next`. Equality is allowed before exhaustion,
+and an earlier cursor below `first` survives clear and can observe later insertions.
+The selected Map is live regardless of iterator kind, before and after a yield, and
+even when it currently has no members. A completed cursor keeps its one-byte marker
+and confers no Map edge.
+Following a Map that is its own key or value, or following a cycle between Maps and other
+owners, closes over already selected identities.
+An object referenced only by a validated active key has the same retention as one
+referenced only by a validated active value.
+
+Report malformed encodings as corruption and missing owners, targets, cursors, paired
+records or contradictory active markers as corruption or unresolved inventory
+diagnostics, including when the defective point has no root path.
+Valid sparse holes and structurally valid retired points with absent guest targets need
+neither diagnostic. Transfer validation alone does not establish this classifier's coverage.
+Decode present inventory points and check the constant-width mask fanout and the fixed
+16-level path. Do not expand `size`, `first`, `next`, cursor positions, or gaps into
+inventories of inferred rows. The diagnostic remains read-only.
+
+| Reopened format 16 probe | Expected observation |
+| --- | --- |
+| Commit a rooted Map with sole-path object key and value witnesses, a present undefined value, and a self-reference. Add a separate unrooted Map cycle with otherwise valid companion points. | The rooted header and exact active entries, order points, and masks are reached with both object witnesses. Self-reference terminates normally. The unrooted cycle has no root path. |
+| Persist a mixed key set containing signed zero, NaN, a String with unpaired surrogate code units, a well-known Symbol, a native intrinsic and an endowment. Include signed zero as an entry value. | The canonical key bytes identify the same entries after reopen. The Symbol, intrinsic and endowment resolve under the same identity rules as ordinary value slots. The value preserves its signed zero. |
+| Root an unfinished iterator as the only path to its Map, then advance, delete a pending entry, replace another value and reinsert a key before commit. Reopen without stepping the iterator before taking the inventory. | The cursor and source are reached. The deleted witnesses and replaced value have no edge from the old ordinal. On stepping after reopen, replacement keeps its place and reinsertion comes last. |
+| Keep an unfinished iterator across clear and insertion and a completed iterator whose source has no other root. Use distinct object keys and values in the retired and new generations. | The unfinished iterator and the fresh entry's companions are reached. The historical entry and order records and their targets have no path through the cursor. The completed cursor is reached without its former Map. A later insertion is visible only to the unfinished iterator. |
+| Vary the coherent inventories with an invalid key width, noncanonical key, truncated value, future generation, orphan owner, absent or mismatched pair, duplicate ordinal, missing child mask, zero mask, extra leaf or incorrect header count. Vary iterator state independently with a missing or malformed cursor, wrong owner kind, absent or wrong-kind source, or cursor beyond `next`. | Diagnostics expose the inconsistent points or required missing records. An unproven pair or cursor does not create a positive path. Valid retired records, deleted gaps and an absent root mask on an empty Map need no diagnostic. |
+| Supply equivalent sparse inventories with very different ordinal frontiers and cursor positions, including near the u64 limit. Increase a header count beyond the present pairs while keeping it within the representable interval. | Traversal work is governed by present point bytes and fixed-depth marker checks. Large frontiers do not cause expansion, and an overstated count reports disagreement without probing the implied ordinals. |
+
 The remaining classifier can be added in dependency order.
 
 1. Complete the format 16 ordinary heap and realm graph.
    Pair each header variant with its shape, property-order, prototype and exotic companions.
    Cover compartment and global identities, endowment home, lexical and scoped cells, closure
-   records, collection index points, and both admission namespaces and content addresses.
+   records, and both admission namespaces and content addresses.
 2. Complete the format 16 execution graph.
    Derive the Promise and reaction roles from their codecs.
    Add the remaining frame slot types using the continuation writer and the resumed verifier sites.
