@@ -1,0 +1,43 @@
+{
+  "rustToolchain": "1.91.1",
+  "sourceAndDependencyPins": "auxiliary/pins.json",
+  "graphFiles": {
+    "gen/regexp-frontend-lookahead-v2/check/checks.rs": "c9d9b691f73247ff5025132c44b404a4dfd63cef32edfcb5fdef873c37a4fcfa",
+    "gen/regexp-frontend-lookahead-v2/check/adv-frontend-check-audit.rs": "8f45f7ee92f72e00e5128d4af647794668cdd8c34f449e3056f0b4c00287daaa",
+    "gen/regexp-frontend-lookahead-v2/check/adv-provider.rs": "e821bb8f193677fcada9eed31ad9d00c780594924b2b97b35f83c9c409656f1a",
+    "extra.json": "958b78a264b406d14a7262501af8ed7cfe626900d85267b24d682b531fa212cb",
+    "spec/nodes/regexp-frontend-lookahead-v2.md": "49cedfe410543d05f1011b1fdef0e84ccdf453892fe6990ccb123c34266a3fad",
+    "graph-check.json": "b918f8e8d2778519df6df9e77cab216f7f50f513cae5e57854be5340ec99d683",
+    "ported-mutation.txt": "71f9fdfb307b676e8118ba5c5a216a1271f0e9947ec7c9687512b61b9dc46ee5",
+    "classified-native.txt": "8bbfc69ba9a6034ae69a00e95b0096f0b384b6de469ea501a775ba19b704f529",
+    "gen/regexp-frontend-lookahead-v2/mutation.json": "9aafe866cc264bbb611bb5d23904f17c0406dc6d830f9f540117e694f5e8fe75",
+    "auxiliary/pins.json": "8a8ea4a044c155d62710f8e90941182f0184ac3c9dae236fc280ea45022083ad",
+    "dependency-lock.json": "36947f56f289afdff88b2ae3f72015d92f3ed0de837900d53080dce06a0a0760",
+    "auxiliary/results.txt": "96493d3cb73903015386b0dd4e75e573d23476821c17df471a5ddee7f076314e"
+  },
+  "primary": {
+    "passedTests": 22,
+    "mutants": 61,
+    "killed": 49,
+    "invalid": 3,
+    "equivalent": 4,
+    "remainingGaps": [
+      "S10",
+      "S42",
+      "S43",
+      "S44",
+      "S58"
+    ],
+    "measuredScore": "49 / 54"
+  },
+  "auxiliary": {
+    "matchedOriginalProbes": 4,
+    "distinguishedExactMutants": [
+      "S10",
+      "S42",
+      "S43",
+      "S44",
+      "S58"
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "packages": [
+    {
+      "name": "pigiron-regexp-frontend",
+      "version": "0.0.0",
+      "source": null,
+      "dependencies": [
+        "pigiron-regexp-matcher"
+      ]
+    },
+    {
+      "name": "pigiron-regexp-frontend-lookahead-v2",
+      "version": "0.0.0",
+      "source": null,
+      "dependencies": [
+        "pigiron-regexp-frontend",
+        "pigiron-regexp-matcher-lookahead-v2"
+      ]
+    },
+    {
+      "name": "pigiron-regexp-matcher",
+      "version": "0.0.0",
+      "source": null,
+      "dependencies": []
+    },
+    {
+      "name": "pigiron-regexp-matcher-lookahead-v2",
+      "version": "0.0.0",
+      "source": null,
+      "dependencies": [
+        "pigiron-regexp-matcher"
+      ]
+    }
+  ],
+  "dependenciesAreLocal": true
+}

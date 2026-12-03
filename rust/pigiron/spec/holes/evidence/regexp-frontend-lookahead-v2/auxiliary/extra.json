@@ -1,0 +1,408 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "for index in 0..self.references.len() {",
+    "replace": "for index in (0..self.references.len()).rev() {",
+    "note": "Reverse pending-reference order"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "for index in 0..self.references.len() {",
+    "replace": "for index in 0..self.references.len().min(1) {",
+    "note": "Skip all but first pending reference"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "self.check_references()?;",
+    "replace": "",
+    "note": "Skip all pending references"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "self.check_references()?;\n        if let Some((_, feature)) = self.deferred {\n            return Err(Error::Deferred(feature));\n        }",
+    "replace": "if let Some((_, feature)) = self.deferred {\n            return Err(Error::Deferred(feature));\n        }\n        self.check_references()?;",
+    "note": "Validate pending references after deferral"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "if !self.frames.is_empty() {\n            return Err(Error::Pattern);",
+    "replace": "if !self.frames.is_empty() {\n            self.check_references()?;\n            return Err(Error::Pattern);",
+    "note": "Validate references in an unterminated group"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "&decimal_count[start..],\n            )? == Ordering::Greater",
+    "replace": "&decimal_count[start..],\n            )? == Ordering::Greater && index == 0",
+    "note": "Ignore larger last reference after a previous valid reference"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "if matches!(group, Group::Capture) {",
+    "replace": "if matches!(group, Group::Capture | Group::Plain) {",
+    "note": "Count noncapturing wrapper as a capture"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "if matches!(group, Group::Capture) {",
+    "replace": "if matches!(group, Group::Capture) && !self.frames.iter().any(|frame| matches!(frame.group, Group::LookAhead(true))) {",
+    "note": "Suppress captures in negative lookahead"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "if matches!(group, Group::Capture) {",
+    "replace": "if matches!(group, Group::Capture) && !self.frames.iter().any(|frame| matches!(frame.group, Group::LookBehind)) {",
+    "note": "Suppress captures in lookbehind"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "self.digits(SOURCE_LIMIT as u32 + 1)?",
+    "replace": "self.digits(65_536)?",
+    "note": "Use a 16-bit slot saturation threshold"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "let mut start = decimal_count.len();",
+    "replace": "let mut start = decimal_count.len();\n        if self.captures == 0 { start -= 1; decimal_count[start] = 0x30; }",
+    "note": "Treat the empty capture count as significant zero"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "Node::Backreference(digits.value - 1)",
+    "replace": "Node::Backreference(digits.value)",
+    "note": "Report one-based slots"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "if assertion {",
+    "replace": "if assertion && cp != 0x7b {",
+    "note": "Accept braces immediately after direct assertions"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "Group::LookBehind => (child, true),",
+    "replace": "Group::LookBehind => (child, false),",
+    "note": "Treat lookbehind as a quantifiable atom"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "Group::LookBehind => (child, true),",
+    "replace": "Group::LookBehind => return Err(Error::Deferred(Feature::Lookaround)),",
+    "note": "Remove lookbehind assertion at open and return deferral immediately on close"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "Group::LookAhead(marker == 0x21)",
+    "replace": "if marker == 0x3d { self.defer(offset, Feature::Lookaround); }\n                    Group::LookAhead(marker == 0x21)",
+    "note": "Record a deferral for positive lookahead"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "self.defer(offset, Feature::Lookaround);",
+    "replace": "",
+    "note": "Never record lookbehind deferral"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "offset < earlier",
+    "replace": "offset > earlier",
+    "note": "Select latest deferral"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "self.deferred.is_none_or(|(earlier, _)| offset < earlier)",
+    "replace": "self.deferred.is_none()",
+    "note": "Keep only the first recorded deferral"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "duplicate |= enabled & flag != 0;",
+    "replace": "",
+    "note": "Accept duplicate enabled flags"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "duplicate |= disabled & flag != 0;",
+    "replace": "",
+    "note": "Accept duplicate disabled flags"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "duplicate || enabled & disabled != 0 || minus",
+    "replace": "duplicate || minus",
+    "note": "Accept overlapping modifier lists"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "minus && (enabled | disabled) == 0",
+    "replace": "false",
+    "note": "Accept empty combined modifier list"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "minus && (enabled | disabled) == 0",
+    "replace": "minus && enabled == 0",
+    "note": "Require nonempty enabled list when minus exists"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "minus && (enabled | disabled) == 0",
+    "replace": "minus && disabled == 0",
+    "note": "Require nonempty disabled list when minus exists"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "self.require(0x3a)?;\n        if duplicate",
+    "replace": "if duplicate { return Err(Error::Pattern); }\n        self.require(0x3a)?;\n        if duplicate",
+    "note": "Reject duplicate modifier before required colon"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "0x6d => Some(2), // m",
+    "replace": "0x6d => None, // m",
+    "note": "Reject only enabled letters s and i"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "0x73 => Some(4), // s",
+    "replace": "0x73 => None, // s",
+    "note": "Reject only enabled letters m and i"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "self.defer(offset, Feature::Modifiers);\n                    Group::Plain",
+    "replace": "self.defer(offset, Feature::Modifiers);\n                    Group::LookBehind",
+    "note": "Treat modified groups as assertions"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "Group::Plain => (child, false),",
+    "replace": "Group::Plain if child == EMPTY => continue,\n                        Group::Plain => (child, false),",
+    "note": "Remove all noncapturing groups incl empty child"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "self.node(Node::Seq(left, node))?",
+    "replace": "self.node(Node::Seq(node, left))?",
+    "note": "Reverse operands to sequence"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "self.node(Node::Alt(left, sequence))",
+    "replace": "self.node(Node::Alt(sequence, left))",
+    "note": "Reverse operands to alternative"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "Some(left) => self.node(Node::Alt(left, sequence)),",
+    "replace": "Some(left) if sequence == EMPTY => Ok(left),\n            Some(left) => self.node(Node::Alt(left, sequence)),",
+    "note": "Discard empty alternatives"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "(self.node(Node::LookAhead(negate, child))?, true)",
+    "replace": "(self.node(Node::LookAhead(negate, if child != EMPTY && matches!(self.nodes[child], Node::Capture(..)) { EMPTY } else { child }))?, true)",
+    "note": "Fail to lift captures wrapped in lookahead"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "Group::Plain => (child, false),",
+    "replace": "Group::Plain => (child, child != EMPTY && matches!(self.nodes[child], Node::LookAhead(..))),",
+    "note": "Disable lazy for an assertion wrapped in plain group"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "let offset = self.pos;\n        self.require(0x28)?;",
+    "replace": "let offset = self.pos;\n        if self.frames.len() == DEPTH_LIMIT { return Err(Error::Resource(Resource::Depth)); }\n        self.require(0x28)?;",
+    "note": "Check depth before required opener syntax"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "if self.frames.len() == DEPTH_LIMIT {",
+    "replace": "if self.frames.len() == DEPTH_LIMIT && !self.deferred.is_some_and(|(index, feature)| index == offset && feature == Feature::Modifiers) {",
+    "note": "Do not apply depth to modifier group"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "captures > CAPTURE_LIMIT",
+    "replace": "captures >= CAPTURE_LIMIT",
+    "note": "Stop one capture early"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "output.len() == TERM_LIMIT",
+    "replace": "output.len() == TERM_LIMIT - 1",
+    "note": "Stop one term early"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "index == MEMBER_LIMIT",
+    "replace": "index == MEMBER_LIMIT - 1",
+    "note": "Stop one member early"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "OwnedTerm::Class(negate, members) => Term::Class {\n                    negate: *negate,\n                    members,\n                },",
+    "replace": "OwnedTerm::Class(negate, members) => { for _ in members { meter.debit(Event::Project)?; } Term::Class { negate: *negate, members } },",
+    "note": "Charge projection for members"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "let mut terms = Vec::new();",
+    "replace": "let mut terms = Vec::new();\n        terms.try_reserve_exact(self.terms.len()).map_err(|_| Error::Resource(Resource::Allocation))?;",
+    "note": "Reserve entire projection before first debit"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": ".map_err(|_| Error::Resource(Resource::Allocation))?;",
+    "replace": ".map_err(|_| Error::Resource(Resource::Program))?;",
+    "note": "Treat an allocation failure as a program quota failure"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "values\n            .try_reserve_exact(capacity - values.len())\n            .map_err(|_| Error::Resource(Resource::Allocation))?;",
+    "replace": "values.reserve_exact(capacity - values.len());",
+    "note": "Use infallible capacity growth"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "if self.frames.len() == DEPTH_LIMIT {",
+    "replace": "if self.frames.len() == DEPTH_LIMIT - 1 {",
+    "note": "Allow depth one smaller using normal resource error"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "push(&mut members, member, SOURCE_LIMIT)?;",
+    "replace": "if members.last() != Some(&member) { push(&mut members, member, SOURCE_LIMIT)?; }",
+    "note": "Reject a repeated ordinary character member"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "(initial || !raw_dash)",
+    "replace": "(initial || !raw_dash || self.peek().is_some())",
+    "note": "Accept range separator unconditionally for raw dash"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "initial = false;\n                match start",
+    "replace": "initial = true;\n                match start",
+    "note": "Make raw dash eligible after singleton"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "initial = true;\n                Member::Range",
+    "replace": "initial = false;\n                Member::Range",
+    "note": "Make raw dash ineligible after range"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "if high < low {",
+    "replace": "if high <= low {",
+    "note": "Reject equal range endpoints"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "if order != Ordering::Equal {\n                return Ok(order);",
+    "replace": "if order != Ordering::Equal {\n                for _ in index+1..left.len() { meter.debit(Event::CompareDigit)?; }\n                return Ok(order);",
+    "note": "Charge comparison pairs beyond first difference"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "find": "max.filter(|_| range)",
+    "replace": "max.filter(|_| range || min.value != 0)",
+    "note": "Charge comparison for singleton brace bounds"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "find": "let lazy = self.accept(0x3f)?;",
+    "replace": "let lazy = self.accept(0x3f).unwrap_or(false);",
+    "note": "Mute both effect and error of optional lazy consumption when exhausted"
+  },
+  {
+    "id": "S54",
+    "file": "src/lib.rs",
+    "find": "_ => return Err(Error::Unchecked(Unchecked::NamedCapture)),",
+    "replace": "_ => { if self.peek().is_some() { self.consume()?; } return Err(Error::Unchecked(Unchecked::NamedCapture)); },",
+    "note": "Consume one code point's worth of Consume fuel at first unchecked result"
+  },
+  {
+    "id": "S55",
+    "file": "src/lib.rs",
+    "find": "self.remaining -= 1;",
+    "replace": "self.remaining = self.remaining.saturating_sub(1);",
+    "note": "Use saturating decrement after the existing zero-fuel guard"
+  },
+  {
+    "id": "S56",
+    "file": "src/lib.rs",
+    "find": "Node::Capture(child) => {\n                    captures += 1;",
+    "replace": "Node::Capture(child) => {\n                    meter.debit(Event::Emit)?;\n                    captures += 1;",
+    "note": "Debit capture's Emit twice"
+  },
+  {
+    "id": "S57",
+    "file": "src/lib.rs",
+    "find": "captures > CAPTURE_LIMIT",
+    "replace": "captures > CAPTURE_LIMIT + 1",
+    "note": "Read inclusive capture cap as 65"
+  },
+  {
+    "id": "S58",
+    "file": "src/lib.rs",
+    "find": "values\n            .try_reserve_exact(capacity - values.len())\n            .map_err(|_| Error::Resource(Resource::Allocation))?;",
+    "replace": "let _ = values.try_reserve_exact(capacity - values.len());",
+    "note": "Mute the conditional reservation error and let Vec push retry"
+  }
+]

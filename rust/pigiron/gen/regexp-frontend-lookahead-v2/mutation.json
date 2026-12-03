@@ -1,0 +1,904 @@
+{
+  "implHash": "1cfe0568dfcc3da428406a5fb934469e6730dba975aac9206c9487e5753ac2c7",
+  "checkHash": "3c2d0d26f85d5867d1ac415bb8440fb5fdf57d2b7d00700df65ce8af3344b9a9",
+  "baselineMs": 2458,
+  "operators": {
+    "comparison": 1,
+    "assignment": 2,
+    "boolean": 0
+  },
+  "generated": 3,
+  "mutants": [
+    {
+      "id": "S55",
+      "file": "src/lib.rs",
+      "line": 112,
+      "op": "extra",
+      "original": "self.remaining -= 1;",
+      "replacement": "self.remaining = self.remaining.saturating_sub(1);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "REFLOOK-WORK-1 requires the zero-fuel early exit, which remains in place. Saturating subtraction at remaining > 0 is identical to ordinary subtraction."
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "values\n            .try_reserve_exact(capacity - values.len())\n            .map_err(|_| Error::Resource(Resource::Allocation))?;",
+      "replacement": "values.reserve_exact(capacity - values.len());",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "REFLOOK-LIMIT-1 requires fallible allocations. Infallible Vec reserve aborts on allocator failure rather than returning Resource(Allocation). Only an actual or injected failure distinguishes this mutant."
+    },
+    {
+      "id": "S58",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "values\n            .try_reserve_exact(capacity - values.len())\n            .map_err(|_| Error::Resource(Resource::Allocation))?;",
+      "replacement": "let _ = values.try_reserve_exact(capacity - values.len());",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "REFLOOK-LIMIT-1 forbids retrying a failed allocation. Ignoring try_reserve_exact failure allows Vec push to retry or abort. No public input forces allocation failure within the quotas, and an allocator fault hook is absent."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": ".map_err(|_| Error::Resource(Resource::Allocation))?;",
+      "replacement": ".map_err(|_| Error::Resource(Resource::Program))?;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "REFLOOK-LIMIT-1 and REFLOOK-PROJECT-1 require fallible allocations and Resource(Allocation) on projection allocation failure. Only an actual or injected failure distinguishes this mutant."
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 419,
+      "op": "extra",
+      "original": "self.node(Node::Seq(left, node))?",
+      "replacement": "self.node(Node::Seq(node, left))?",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications",
+        "projection_and_left_association_through_matcher"
+      ],
+      "class": null,
+      "note": "Reverse operands to sequence"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 431,
+      "op": "extra",
+      "original": "self.node(Node::Alt(left, sequence))",
+      "replacement": "self.node(Node::Alt(sequence, left))",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "predecessor_equivalence_and_changed_classifications",
+        "projection_and_left_association_through_matcher",
+        "generated_grammar_trees_and_reference_order"
+      ],
+      "class": null,
+      "note": "Reverse operands to alternative"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 431,
+      "op": "extra",
+      "original": "Some(left) => self.node(Node::Alt(left, sequence)),",
+      "replacement": "Some(left) if sequence == EMPTY => Ok(left),\n            Some(left) => self.node(Node::Alt(left, sequence)),",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "generated_grammar_trees_and_reference_order"
+      ],
+      "class": null,
+      "note": "Discard empty alternatives"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 437,
+      "op": "extra",
+      "original": "offset < earlier",
+      "replacement": "offset > earlier",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Select latest deferral"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 437,
+      "op": "extra",
+      "original": "self.deferred.is_none_or(|(earlier, _)| offset < earlier)",
+      "replacement": "self.deferred.is_none()",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "REFLOOK-NORMAL-1 selects the first introducer. All three deferral recording sites encounter increasing introducer offsets, so retaining only the first is sufficient."
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 444,
+      "op": "extra",
+      "original": "let offset = self.pos;\n        self.require(0x28)?;",
+      "replacement": "let offset = self.pos;\n        if self.frames.len() == DEPTH_LIMIT { return Err(Error::Resource(Resource::Depth)); }\n        self.require(0x28)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::first_modifier_opener_at_depth_257_hits_depth_cap",
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Check depth before required opener syntax"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 456,
+      "op": "extra",
+      "original": "Group::LookAhead(marker == 0x21)",
+      "replacement": "if marker == 0x3d { self.defer(offset, Feature::Lookaround); }\n                    Group::LookAhead(marker == 0x21)",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications",
+        "cumulative_source_projection_compile_and_execution"
+      ],
+      "class": null,
+      "note": "Record a deferral for positive lookahead"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 463,
+      "op": "extra",
+      "original": "self.defer(offset, Feature::Lookaround);",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Never record lookbehind deferral"
+    },
+    {
+      "id": "S54",
+      "file": "src/lib.rs",
+      "line": 466,
+      "op": "extra",
+      "original": "_ => return Err(Error::Unchecked(Unchecked::NamedCapture)),",
+      "replacement": "_ => { if self.peek().is_some() { self.consume()?; } return Err(Error::Unchecked(Unchecked::NamedCapture)); },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::named_capture_stops_before_name_text"
+      ],
+      "class": null,
+      "note": "Consume one code point's worth of Consume fuel at first unchecked result"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 471,
+      "op": "extra",
+      "original": "self.defer(offset, Feature::Modifiers);\n                    Group::Plain",
+      "replacement": "self.defer(offset, Feature::Modifiers);\n                    Group::LookBehind",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::scoped_modifier_production_remains_quantifiable"
+      ],
+      "class": null,
+      "note": "Treat modified groups as assertions"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 477,
+      "op": "extra",
+      "original": "if self.frames.len() == DEPTH_LIMIT {",
+      "replacement": "if self.frames.len() == DEPTH_LIMIT && !self.deferred.is_some_and(|(index, feature)| index == offset && feature == Feature::Modifiers) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::first_modifier_opener_at_depth_257_hits_depth_cap"
+      ],
+      "class": null,
+      "note": "Do not apply depth to modifier group"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 477,
+      "op": "extra",
+      "original": "if self.frames.len() == DEPTH_LIMIT {",
+      "replacement": "if self.frames.len() == DEPTH_LIMIT - 1 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::first_modifier_opener_at_depth_257_hits_depth_cap",
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Allow depth one smaller using normal resource error"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 480,
+      "op": "extra",
+      "original": "if matches!(group, Group::Capture) {",
+      "replacement": "if matches!(group, Group::Capture | Group::Plain) {",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "generated_grammar_trees_and_reference_order"
+      ],
+      "class": null,
+      "note": "Count noncapturing wrapper as a capture"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 480,
+      "op": "extra",
+      "original": "if matches!(group, Group::Capture) {",
+      "replacement": "if matches!(group, Group::Capture) && !self.frames.iter().any(|frame| matches!(frame.group, Group::LookAhead(true))) {",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors"
+      ],
+      "class": null,
+      "note": "Suppress captures in negative lookahead"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 480,
+      "op": "extra",
+      "original": "if matches!(group, Group::Capture) {",
+      "replacement": "if matches!(group, Group::Capture) && !self.frames.iter().any(|frame| matches!(frame.group, Group::LookBehind)) {",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Suppress captures in lookbehind"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 498,
+      "op": "extra",
+      "original": "0x6d => Some(2), // m",
+      "replacement": "0x6d => None, // m",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::repeated_disabled_letters_fail_after_colon",
+        "inherited_grammar_vectors_and_options"
+      ],
+      "class": null,
+      "note": "Reject only enabled letters s and i"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 499,
+      "op": "extra",
+      "original": "0x73 => Some(4), // s",
+      "replacement": "0x73 => None, // s",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_grammar_vectors_and_options"
+      ],
+      "class": null,
+      "note": "Reject only enabled letters m and i"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 509,
+      "op": "extra",
+      "original": "duplicate |= enabled & flag != 0;",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options"
+      ],
+      "class": null,
+      "note": "Accept duplicate enabled flags"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 516,
+      "op": "extra",
+      "original": "duplicate |= disabled & flag != 0;",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::repeated_disabled_letters_fail_after_colon"
+      ],
+      "class": null,
+      "note": "Accept duplicate disabled flags"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 520,
+      "op": "extra",
+      "original": "self.require(0x3a)?;\n        if duplicate",
+      "replacement": "if duplicate { return Err(Error::Pattern); }\n        self.require(0x3a)?;\n        if duplicate",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::repeated_disabled_letters_fail_after_colon",
+        "successor_trace_vectors"
+      ],
+      "class": null,
+      "note": "Reject duplicate modifier before required colon"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 521,
+      "op": "extra",
+      "original": "duplicate || enabled & disabled != 0 || minus",
+      "replacement": "duplicate || minus",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_grammar_vectors_and_options"
+      ],
+      "class": null,
+      "note": "Accept overlapping modifier lists"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 521,
+      "op": "extra",
+      "original": "minus && (enabled | disabled) == 0",
+      "replacement": "false",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_grammar_vectors_and_options"
+      ],
+      "class": null,
+      "note": "Accept empty combined modifier list"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 521,
+      "op": "extra",
+      "original": "minus && (enabled | disabled) == 0",
+      "replacement": "minus && enabled == 0",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_grammar_vectors_and_options"
+      ],
+      "class": null,
+      "note": "Require nonempty enabled list when minus exists"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 521,
+      "op": "extra",
+      "original": "minus && (enabled | disabled) == 0",
+      "replacement": "minus && disabled == 0",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::enabled_only_modifiers_allow_trailing_minus"
+      ],
+      "class": null,
+      "note": "Require nonempty disabled list when minus exists"
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 562,
+      "op": "extra",
+      "original": "if order != Ordering::Equal {\n                return Ok(order);",
+      "replacement": "if order != Ordering::Equal {\n                for _ in index+1..left.len() { meter.debit(Event::CompareDigit)?; }\n                return Ok(order);",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits",
+        "comparison_actions_and_maximal_radix_runs"
+      ],
+      "class": null,
+      "note": "Charge comparison pairs beyond first difference"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 573,
+      "op": "extra",
+      "original": "let mut start = decimal_count.len();",
+      "replacement": "let mut start = decimal_count.len();\n        if self.captures == 0 { start -= 1; decimal_count[start] = 0x30; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::zero_capture_count_has_no_significant_digits"
+      ],
+      "class": null,
+      "note": "Treat the empty capture count as significant zero"
+    },
+    {
+      "id": "046d26eacbf2d622",
+      "file": "src/lib.rs",
+      "line": 576,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 580,
+      "op": "extra",
+      "original": "for index in 0..self.references.len() {",
+      "replacement": "for index in (0..self.references.len()).rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "comparison_actions_and_maximal_radix_runs"
+      ],
+      "class": null,
+      "note": "Reverse pending-reference order"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 580,
+      "op": "extra",
+      "original": "for index in 0..self.references.len() {",
+      "replacement": "for index in 0..self.references.len().min(1) {",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "comparison_actions_and_maximal_radix_runs"
+      ],
+      "class": null,
+      "note": "Skip all but first pending reference"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 586,
+      "op": "extra",
+      "original": "&decimal_count[start..],\n            )? == Ordering::Greater",
+      "replacement": "&decimal_count[start..],\n            )? == Ordering::Greater && index == 0",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "comparison_actions_and_maximal_radix_runs"
+      ],
+      "class": null,
+      "note": "Ignore larger last reference after a previous valid reference"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 600,
+      "op": "extra",
+      "original": "if assertion {",
+      "replacement": "if assertion && cp != 0x7b {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::lookbehind_rejects_well_formed_quantifier_at_lookahead",
+        "successor_trace_vectors"
+      ],
+      "class": null,
+      "note": "Accept braces immediately after direct assertions"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 622,
+      "op": "extra",
+      "original": "max.filter(|_| range)",
+      "replacement": "max.filter(|_| range || min.value != 0)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::scoped_modifier_production_remains_quantifiable",
+        "successor_trace_vectors",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Charge comparison for singleton brace bounds"
+    },
+    {
+      "id": "S53",
+      "file": "src/lib.rs",
+      "line": 639,
+      "op": "extra",
+      "original": "let lazy = self.accept(0x3f)?;",
+      "replacement": "let lazy = self.accept(0x3f).unwrap_or(false);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::scoped_modifier_production_remains_quantifiable",
+        "successor_trace_vectors"
+      ],
+      "class": null,
+      "note": "Mute both effect and error of optional lazy consumption when exhausted"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 733,
+      "op": "extra",
+      "original": "self.digits(SOURCE_LIMIT as u32 + 1)?",
+      "replacement": "self.digits(65_536)?",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "REFLOOK-DECIMAL-1 explicitly prescribes saturation at 1,048,577. Saturating at 65,536 changes intermediate values but no native public result: the exact comparison remains independent and admission cannot emit a slot above 63. Structural only."
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 799,
+      "op": "extra",
+      "original": "(initial || !raw_dash)",
+      "replacement": "(initial || !raw_dash || self.peek().is_some())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "REFLOOK-CLASS-1 no-dash continuation cannot present a raw dash followed by another raw dash and a valid endpoint: the preceding eligible atom would take the first dash as its separator. The guard changes no reachable range selection."
+    },
+    {
+      "id": "6a6208315143179d",
+      "file": "src/lib.rs",
+      "line": 807,
+      "op": "comparison",
+      "original": "<",
+      "replacement": "<=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::equal_range_endpoints_remain_valid"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 807,
+      "op": "extra",
+      "original": "if high < low {",
+      "replacement": "if high <= low {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::equal_range_endpoints_remain_valid"
+      ],
+      "class": null,
+      "note": "Reject equal range endpoints"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 810,
+      "op": "extra",
+      "original": "initial = true;\n                Member::Range",
+      "replacement": "initial = false;\n                Member::Range",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::raw_dash_can_start_range_after_previous_range"
+      ],
+      "class": null,
+      "note": "Make raw dash ineligible after range"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 813,
+      "op": "extra",
+      "original": "initial = false;\n                match start",
+      "replacement": "initial = true;\n                match start",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "REFLOOK-CLASS-1 no-dash continuation cannot present a raw dash followed by another raw dash and a valid endpoint: the preceding eligible atom would take the first dash as its separator. Resetting the continuation after a singleton changes no native result."
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 819,
+      "op": "extra",
+      "original": "push(&mut members, member, SOURCE_LIMIT)?;",
+      "replacement": "if members.last() != Some(&member) { push(&mut members, member, SOURCE_LIMIT)?; }",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Reject a repeated ordinary character member"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 837,
+      "op": "extra",
+      "original": "Group::Plain => (child, false),",
+      "replacement": "Group::Plain if child == EMPTY => continue,\n                        Group::Plain => (child, false),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::empty_plain_group_is_still_a_quantifiable_atom"
+      ],
+      "class": null,
+      "note": "Remove all noncapturing groups incl empty child"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 837,
+      "op": "extra",
+      "original": "Group::Plain => (child, false),",
+      "replacement": "Group::Plain => (child, child != EMPTY && matches!(self.nodes[child], Node::LookAhead(..))),",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors"
+      ],
+      "class": null,
+      "note": "Disable lazy for an assertion wrapped in plain group"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 840,
+      "op": "extra",
+      "original": "(self.node(Node::LookAhead(negate, child))?, true)",
+      "replacement": "(self.node(Node::LookAhead(negate, if child != EMPTY && matches!(self.nodes[child], Node::Capture(..)) { EMPTY } else { child }))?, true)",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "cumulative_source_projection_compile_and_execution"
+      ],
+      "class": null,
+      "note": "Fail to lift captures wrapped in lookahead"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 842,
+      "op": "extra",
+      "original": "Group::LookBehind => (child, true),",
+      "replacement": "Group::LookBehind => (child, false),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::lookbehind_rejects_well_formed_quantifier_at_lookahead"
+      ],
+      "class": null,
+      "note": "Treat lookbehind as a quantifiable atom"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 842,
+      "op": "extra",
+      "original": "Group::LookBehind => (child, true),",
+      "replacement": "Group::LookBehind => return Err(Error::Deferred(Feature::Lookaround)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::lookbehind_rejects_well_formed_quantifier_at_lookahead",
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Remove lookbehind assertion at open and return deferral immediately on close"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 859,
+      "op": "extra",
+      "original": "Node::Backreference(digits.value - 1)",
+      "replacement": "Node::Backreference(digits.value)",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "cumulative_source_projection_compile_and_execution",
+        "generated_grammar_trees_and_reference_order"
+      ],
+      "class": null,
+      "note": "Report one-based slots"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 886,
+      "op": "extra",
+      "original": "if !self.frames.is_empty() {\n            return Err(Error::Pattern);",
+      "replacement": "if !self.frames.is_empty() {\n            self.check_references()?;\n            return Err(Error::Pattern);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::unclosed_group_never_checks_pending_reference"
+      ],
+      "class": null,
+      "note": "Validate references in an unterminated group"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 890,
+      "op": "extra",
+      "original": "self.check_references()?;",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-frontend-check-audit::zero_capture_count_has_no_significant_digits",
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Skip all pending references"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 890,
+      "op": "extra",
+      "original": "self.check_references()?;\n        if let Some((_, feature)) = self.deferred {\n            return Err(Error::Deferred(feature));\n        }",
+      "replacement": "if let Some((_, feature)) = self.deferred {\n            return Err(Error::Deferred(feature));\n        }\n        self.check_references()?;",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "reference_and_program_limits",
+        "predecessor_equivalence_and_changed_classifications"
+      ],
+      "class": null,
+      "note": "Validate pending references after deferral"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 928,
+      "op": "extra",
+      "original": "let mut terms = Vec::new();",
+      "replacement": "let mut terms = Vec::new();\n        terms.try_reserve_exact(self.terms.len()).map_err(|_| Error::Resource(Resource::Allocation))?;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "REFLOOK-PROJECT-1 forbids any allocation before the first Project. Eager reserve at zero fuel is invisible if allocation succeeds. Structural or allocator-observed only."
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 933,
+      "op": "extra",
+      "original": "OwnedTerm::Class(negate, members) => Term::Class {\n                    negate: *negate,\n                    members,\n                },",
+      "replacement": "OwnedTerm::Class(negate, members) => { for _ in members { meter.debit(Event::Project)?; } Term::Class { negate: *negate, members } },",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Charge projection for members"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 952,
+      "op": "extra",
+      "original": "output.len() == TERM_LIMIT",
+      "replacement": "output.len() == TERM_LIMIT - 1",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Stop one term early"
+    },
+    {
+      "id": "S56",
+      "file": "src/lib.rs",
+      "line": 968,
+      "op": "extra",
+      "original": "Node::Capture(child) => {\n                    captures += 1;",
+      "replacement": "Node::Capture(child) => {\n                    meter.debit(Event::Emit)?;\n                    captures += 1;",
+      "outcome": "killed",
+      "killedBy": [
+        "successor_trace_vectors",
+        "inherited_grammar_vectors_and_options",
+        "reference_and_program_limits",
+        "cumulative_source_projection_compile_and_execution"
+      ],
+      "class": null,
+      "note": "Debit capture's Emit twice"
+    },
+    {
+      "id": "d9532563210bdcb0",
+      "file": "src/lib.rs",
+      "line": 969,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 970,
+      "op": "extra",
+      "original": "captures > CAPTURE_LIMIT",
+      "replacement": "captures >= CAPTURE_LIMIT",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Stop one capture early"
+    },
+    {
+      "id": "S57",
+      "file": "src/lib.rs",
+      "line": 970,
+      "op": "extra",
+      "original": "captures > CAPTURE_LIMIT",
+      "replacement": "captures > CAPTURE_LIMIT + 1",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Read inclusive capture cap as 65"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 996,
+      "op": "extra",
+      "original": "index == MEMBER_LIMIT",
+      "replacement": "index == MEMBER_LIMIT - 1",
+      "outcome": "killed",
+      "killedBy": [
+        "reference_and_program_limits"
+      ],
+      "class": null,
+      "note": "Stop one member early"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

@@ -1,0 +1,81 @@
+mutate regexp-frontend-lookahead-v2: baseline run of the unmodified suite
+mutate regexp-frontend-lookahead-v2: baseline with 4 copies at once
+  [1/61] S01  src/lib.rs:580  extra: killed
+  [2/61] 046d26eacbf2d622  src/lib.rs:576  assignment: invalid
+  [3/61] 6a6208315143179d  src/lib.rs:807  comparison: killed
+  [4/61] d9532563210bdcb0  src/lib.rs:969  assignment: invalid
+  [5/61] S02  src/lib.rs:580  extra: killed
+  [6/61] S03  src/lib.rs:890  extra: killed
+  [7/61] S04  src/lib.rs:890  extra: killed
+  [8/61] S05  src/lib.rs:886  extra: killed
+  [9/61] S06  src/lib.rs:586  extra: killed
+  [10/61] S07  src/lib.rs:480  extra: killed
+  [11/61] S08  src/lib.rs:480  extra: killed
+  [12/61] S09  src/lib.rs:480  extra: killed
+  [13/61] S10  src/lib.rs:733  extra: survived
+  [14/61] S11  src/lib.rs:573  extra: killed
+  [15/61] S12  src/lib.rs:859  extra: killed
+  [16/61] S13  src/lib.rs:600  extra: killed
+  [17/61] S14  src/lib.rs:842  extra: killed
+  [18/61] S15  src/lib.rs:842  extra: killed
+  [19/61] S16  src/lib.rs:456  extra: killed
+  [20/61] S17  src/lib.rs:463  extra: killed
+  [21/61] S18  src/lib.rs:437  extra: killed
+  [22/61] S19  src/lib.rs:437  extra: survived
+  [23/61] S20  src/lib.rs:509  extra: killed
+  [24/61] S21  src/lib.rs:516  extra: killed
+  [25/61] S22  src/lib.rs:521  extra: killed
+  [26/61] S23  src/lib.rs:521  extra: killed
+  [27/61] S24  src/lib.rs:521  extra: killed
+  [28/61] S25  src/lib.rs:521  extra: killed
+  [29/61] S26  src/lib.rs:520  extra: killed
+  [30/61] S27  src/lib.rs:498  extra: killed
+  [31/61] S28  src/lib.rs:499  extra: killed
+  [32/61] S29  src/lib.rs:471  extra: killed
+  [33/61] S30  src/lib.rs:837  extra: killed
+  [34/61] S31  src/lib.rs:419  extra: killed
+  [35/61] S32  src/lib.rs:431  extra: killed
+  [36/61] S33  src/lib.rs:431  extra: killed
+  [37/61] S34  src/lib.rs:840  extra: killed
+  [38/61] S35  src/lib.rs:837  extra: killed
+  [39/61] S36  src/lib.rs:444  extra: killed
+  [40/61] S37  src/lib.rs:477  extra: killed
+  [41/61] S38  src/lib.rs:970  extra: killed
+  [42/61] S39  src/lib.rs:952  extra: killed
+  [43/61] S40  src/lib.rs:996  extra: killed
+  [44/61] S41  src/lib.rs:933  extra: invalid
+  [45/61] S42  src/lib.rs:928  extra: survived
+  [46/61] S43  src/lib.rs:124  extra: survived
+  [47/61] S44  src/lib.rs:122  extra: survived
+  [48/61] S45  src/lib.rs:477  extra: killed
+  [49/61] S46  src/lib.rs:819  extra: killed
+  [50/61] S47  src/lib.rs:799  extra: survived
+  [51/61] S48  src/lib.rs:813  extra: survived
+  [52/61] S49  src/lib.rs:810  extra: killed
+  [53/61] S50  src/lib.rs:807  extra: killed
+  [54/61] S51  src/lib.rs:562  extra: killed
+  [55/61] S52  src/lib.rs:622  extra: killed
+  [56/61] S53  src/lib.rs:639  extra: killed
+  [57/61] S54  src/lib.rs:466  extra: killed
+  [58/61] S55  src/lib.rs:112  extra: survived
+  [59/61] S56  src/lib.rs:968  extra: killed
+  [60/61] S57  src/lib.rs:970  extra: killed
+  [61/61] S58  src/lib.rs:122  extra: survived
+mutate regexp-frontend-lookahead-v2: ran 61 mutants with 4 jobs (baseline 2.5 s; timeout 30 s)
+  discarded 3 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 3 (comparison 1, assignment 2, boolean 0), 58 extras
+  run: 61 (invalid 3, killed 49, timeout 0, survived 9); not run: 0
+  mutation score: 49 of 58 = 84.5% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (9):
+  unclassified (9):
+    S10  src/lib.rs:733  extra  self.digits(SOURCE_LIMIT as u32 + 1)? → self.digits(65_536)?  — Use a 16-bit slot saturation threshold
+    S19  src/lib.rs:437  extra  self.deferred.is_none_or(|(earlier, _)| offset < earlier) → self.deferred.is_none()  — Keep only the first recorded deferral
+    S42  src/lib.rs:928  extra  let mut terms = Vec::new(); → let mut terms = Vec::new(); terms.try_reserve_exact(self.te…  — Reserve entire projection before first debit
+    S43  src/lib.rs:124  extra  .map_err(|_| Error::Resource(Resource::Allocation))?; → .map_err(|_| Error::Resource(Resource::Program))?;  — Treat an allocation failure as a program quota failure
+    S44  src/lib.rs:122  extra  values .try_reserve_exact(capacity - values.len()) .map_err… → values.reserve_exact(capacity - values.len());  — Use infallible capacity growth
+    S47  src/lib.rs:799  extra  (initial || !raw_dash) → (initial || !raw_dash || self.peek().is_some())  — Accept range separator unconditionally for raw dash
+    S48  src/lib.rs:813  extra  initial = false; match start → initial = true; match start  — Make raw dash eligible after singleton
+    S55  src/lib.rs:112  extra  self.remaining -= 1; → self.remaining = self.remaining.saturating_sub(1);  — Use saturating decrement after the existing zero-fuel guard
+    S58  src/lib.rs:122  extra  values .try_reserve_exact(capacity - values.len()) .map_err… → let _ = values.try_reserve_exact(capacity - values.len());  — Mute the conditional reservation error and let Vec push retry
+wrote gen/regexp-frontend-lookahead-v2/mutation.json
+verdict: 9 unclassified — classify every survivor (mutate regexp-frontend-lookahead-v2 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-frontend-lookahead-v2 --materialize <mutant> <dir>) and record a check-gap hole

@@ -1,0 +1,55 @@
+{
+  "id": "regexp-frontend-lookahead-v2",
+  "nodeHash": "f5a25129e2dd26c51bca5ae79acb12a13ade6b489821d004f274c3461dbd9837",
+  "requirements": {
+    "REFLOOK-CLASS-1": "91bf1c42af2757158f48101f36de48c30ba4cc00dd705c61c323f64814d78b1b",
+    "REFLOOK-CONTROL-1": "4ca0db61b98095cf090c275964ca53d1cefe61da8768a5b6da336301dff0aa54",
+    "REFLOOK-DECIMAL-1": "0089181fc4af819634553f91f036a2735aeead237de9d85ee82c8a3c333308c4",
+    "REFLOOK-ESCAPE-1": "8525dd167cf2650e87140c4a5e547da7fb7c20df118f92399858b42bfc97c6eb",
+    "REFLOOK-FLAGS-1": "262e7924b7513c44c1c03f4a5575356d6e138253ca9f7d39e7be702f988d838f",
+    "REFLOOK-GOAL-1": "ab6f674d8cf2bcfb1a7e14f0a3edb8e9eb4009974ae4271873d96f8325135ff5",
+    "REFLOOK-LEX-1": "74d3168caa64c97bf8f864af54c2ffff964498c131ddecbcdae6f531439eb013",
+    "REFLOOK-LIMIT-1": "c2dc85469010073f45586e56653f432b6fa2f09e4c45b74619c4946868dd5555",
+    "REFLOOK-NORMAL-1": "2e4e4aff23cacae07818bec40d2114cc6ad7c700e0f5d519f6b420c7a5fe58d1",
+    "REFLOOK-PATTERN-1": "487273dfb572e0fc1009c83622f9e4d9b85f2d933e1216af8f5113d506f4645d",
+    "REFLOOK-PROJECT-1": "b14fba042d9e4ac7b651f79b012f772be81bb00ae6e3f9ea8cf61526c100761d",
+    "REFLOOK-REFERENCE-1": "efe390d7c4b076f8c9bc404588ddd795cd52ea36d39d159747b6ee62cfbf8110",
+    "REFLOOK-UNCHECKED-1": "bd3d9c338ce3925d45be8310458decc388f1fab64489619f9f15bb9a4bb819f6",
+    "REFLOOK-WORK-1": "3a08bcc15cd923feec5fc6f97b6a84854ea4760a05f70041584bea7afda2b022"
+  },
+  "sections": {
+    "contract": "9a623a55b5783f501538a015d0e915b19118a0a44d1ef5a5f682af02adf12ba1",
+    "vectors": "43d232e992c2fafe01d9d37aa95d13593cb4e7a40dedad59ad284fbb6768e138",
+    "other": "834967b161d2f16a19d5e003829534f07a65b40017a69b97946f21b3fa1c0f69"
+  },
+  "deps": {
+    "regexp-frontend": {
+      "contract": "51cbcaaf4f559de1be2b2b006265e2f6a554139b85eaa75af78b2711f484ada2",
+      "node": "3a3a4a1c44ecab53da0ce027ed1d588b666ac99102a3a4473b223f5e826ae53c"
+    },
+    "regexp-matcher-lookahead-v2": {
+      "contract": "16048ff2f2181943e469a0e529601c0eb812b2e88f79bbdae8599344573b56e8",
+      "node": "14afbe82c2f821e9a10a045f5ebb34cae8be5cf2b61bd066d01196fe59d0ec2d"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "b447ad5e4fb900c54ef95e30e7045eafd188bd5b27d68c82d0d287656e4db084",
+    "Cargo.toml": "3bc8b546b4d5a9b070d6746e1b1dfb628d722b6514f27c9245f42a0fb4c322b3",
+    "check/adv-frontend-check-audit.rs": "8f45f7ee92f72e00e5128d4af647794668cdd8c34f449e3056f0b4c00287daaa",
+    "check/adv-provider.rs": "e821bb8f193677fcada9eed31ad9d00c780594924b2b97b35f83c9c409656f1a",
+    "check/checks.rs": "c9d9b691f73247ff5025132c44b404a4dfd63cef32edfcb5fdef873c37a4fcfa",
+    "check/inputs.sha256": "589fb67629dc8d4c59e634b124657d9063173801fa9f3ae2c54589f2c49dbf61",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "e899a7d5ec8b320926537370eb98c19c8b877c1202a8525405744757cbbd0023"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "graphErrors": [],
+  "unknown": [],
+  "units": [
+    {
+      "id": "regexp-frontend-lookahead-v2",
+      "ok": true,
+      "results": [
+        {
+          "id": "RUST-UNIT-1",
+          "constraint": "rust-unit",
+          "status": "pass",
+          "how": "isolated Cargo profile, unsafe-code lint and pinned compiler",
+          "findings": []
+        },
+        {
+          "id": "RUST-UNIT-2",
+          "constraint": "rust-unit",
+          "status": "pass",
+          "how": "scoped graph-input digest",
+          "findings": []
+        },
+        {
+          "id": "RUST-SAFE-1",
+          "constraint": "safe-rust",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "RUST-BOUNDARY-1",
+          "constraint": "safe-rust",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "SPEC-AUTHOR-1",
+          "constraint": "spec-first",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "SPEC-TRACE-1",
+          "constraint": "spec-first",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "TRACE-1",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "literal Rust check citations, reconciled with the Cargo test harness",
+          "findings": []
+        },
+        {
+          "id": "TRACE-2",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "literal Rust implementation citations",
+          "findings": []
+        },
+        {
+          "id": "TRACE-3",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "citation IDs exist in the graph",
+          "findings": []
+        }
+      ],
+      "tests": {
+        "ok": true,
+        "files": [
+          "gen/regexp-frontend-lookahead-v2/check/adv-frontend-check-audit.rs",
+          "gen/regexp-frontend-lookahead-v2/check/adv-provider.rs",
+          "gen/regexp-frontend-lookahead-v2/check/checks.rs"
+        ],
+        "tests": 22,
+        "pass": 22,
+        "fail": 0,
+        "output": "{\"results\":[{\"name\":\"adv-frontend-check-audit::unclosed_group_never_checks_pending_reference\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::zero_capture_count_has_no_significant_digits\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::lookbehind_rejects_well_formed_quantifier_at_lookahead\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::repeated_disabled_letters_fail_after_colon\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::enabled_only_modifiers_allow_trailing_minus\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::scoped_modifier_production_remains_quantifiable\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::empty_plain_group_is_still_a_quantifiable_atom\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::first_modifier_opener_at_depth_257_hits_depth_cap\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::raw_dash_can_start_range_after_previous_range\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::equal_range_endpoints_remain_valid\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-frontend-check-audit::named_capture_stops_before_name_text\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-provider::provider_drives_flag_lookahead_and_unit_identity_escape\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"successor_trace_vectors\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"scanner_goals_and_lexical_vectors\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"inherited_grammar_vectors_and_options\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"reference_and_program_limits\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"source_limits\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"predecessor_equivalence_and_changed_classifications\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"projection_and_left_association_through_matcher\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"cumulative_source_projection_compile_and_execution\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"generated_grammar_trees_and_reference_order\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"comparison_actions_and_maximal_radix_runs\",\"outcome\":\"pass\",\"error\":\"\"}]}\n",
+        "message": "22/22 passed",
+        "runner": "cargo"
+      },
+      "warnings": []
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+locked gen/regexp-frontend-lookahead-v2/ (8 files, 22 tests passed; full lock)
+warning: gen/regexp-frontend-lookahead-v2/mutation.json has 5 survivors classed gap: each needs a killing test and a check-gap hole

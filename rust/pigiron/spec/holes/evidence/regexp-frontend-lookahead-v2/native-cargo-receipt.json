@@ -1,0 +1,118 @@
+{
+  "toolchain": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+  "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)",
+  "inputSha256": {
+    "gen/regexp-frontend-lookahead-v2/Cargo.lock": "b447ad5e4fb900c54ef95e30e7045eafd188bd5b27d68c82d0d287656e4db084",
+    "gen/regexp-frontend-lookahead-v2/Cargo.toml": "3bc8b546b4d5a9b070d6746e1b1dfb628d722b6514f27c9245f42a0fb4c322b3",
+    "gen/regexp-frontend-lookahead-v2/check/inputs.sha256": "589fb67629dc8d4c59e634b124657d9063173801fa9f3ae2c54589f2c49dbf61",
+    "gen/regexp-frontend-lookahead-v2/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/regexp-frontend-lookahead-v2/src/lib.rs": "e899a7d5ec8b320926537370eb98c19c8b877c1202a8525405744757cbbd0023",
+    "gen/regexp-frontend/Cargo.lock": "61bfaa4315466e57c37a1169734d67332d9aaf9bf2e96aeb5d71786862d7b340",
+    "gen/regexp-frontend/Cargo.toml": "c16b2b58e48a406afddc0a9250424d5069fcaeb039b8cb5dccc616774dfdc47e",
+    "gen/regexp-frontend/check/inputs.sha256": "0b67a12d6960ee92a3121053a63d26fe0f0c1f13e0d17435f7df09374d1941b1",
+    "gen/regexp-frontend/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/regexp-frontend/lock.json": "dd544524046705624442ed79cfad728f4d2887adf8626faacc6e55d53fbf847f",
+    "gen/regexp-frontend/src/decimal.rs": "9ea7f47a647d55e48cc2f3a6c79e12c0d725269abbcde874c50f8d3aab2d9896",
+    "gen/regexp-frontend/src/escape.rs": "3d4ce5fa3ebfdf8d2ad1cd68836a985840b892e963c05ebab1bd79da675e176d",
+    "gen/regexp-frontend/src/lib.rs": "56a7b6e362078d3452ecc5da45552366c526b4580b46ddf0fde2bd15967fe7f6",
+    "gen/regexp-frontend/src/parser.rs": "719ab91531284842ba95fcb895cfe287f20faba7e75d3b1cb85874821df4ecff",
+    "gen/regexp-frontend/src/scan.rs": "a3dda88c48c1fef80b50a65da309af0b860d3b2f692415b0881190a88c46b260",
+    "gen/regexp-frontend/src/tree.rs": "83d212a6c8bd11db67f50a84c67e7d4fd4c9a292dcc2f876e1b759597a3a99da",
+    "gen/regexp-matcher-lookahead-v2/Cargo.lock": "db6b4078eeb24b22ff7a240b8b13ce8e07ccfaae2702146ab62fea6effde7618",
+    "gen/regexp-matcher-lookahead-v2/Cargo.toml": "50dcac21d4f7f59cb61658c13fa9fc9b340ce1ad8e8d3436eb50d2de16011001",
+    "gen/regexp-matcher-lookahead-v2/check/inputs.sha256": "03af1b4b472453825f7a7041b5a3a455434e84ba47836c5cc3744d0e2e86be73",
+    "gen/regexp-matcher-lookahead-v2/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/regexp-matcher-lookahead-v2/lock.json": "787312d8039ca18b2eed6812826d6c85a87aafb2584db7b3298e0445cb202f20",
+    "gen/regexp-matcher-lookahead-v2/src/lib.rs": "001312a5cca28205d6f5978045b457a91355e868ce6c6d376491d8d34db5aebb",
+    "gen/regexp-matcher/Cargo.lock": "8bc01515250cba50c87abf0690f197dd939f3b3f9805356890d7353621941800",
+    "gen/regexp-matcher/Cargo.toml": "2a71dbee684ee8e84d491932e50625715db5329ec14499c164f419e39d345177",
+    "gen/regexp-matcher/check/inputs.sha256": "69b51109b6591d94f876caa31cbc5f47b6e995a086956f51c28bcfa865106b18",
+    "gen/regexp-matcher/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/regexp-matcher/lock.json": "0b37c28dde06a93106560cf297058ce26953094e35b0f804ae72a8890c2a724a",
+    "gen/regexp-matcher/src/lib.rs": "cf7b1e3884b44fea737695c74516f29e1305ab3a824709cc8e135b5eb4b33237",
+    "gen/regexp-frontend-lookahead-v2/check/checks.rs": "c9d9b691f73247ff5025132c44b404a4dfd63cef32edfcb5fdef873c37a4fcfa",
+    "gen/regexp-frontend-lookahead-v2/check/adv-frontend-check-audit.rs": "8f45f7ee92f72e00e5128d4af647794668cdd8c34f449e3056f0b4c00287daaa",
+    "gen/regexp-frontend-lookahead-v2/check/adv-provider.rs": "e821bb8f193677fcada9eed31ad9d00c780594924b2b97b35f83c9c409656f1a"
+  },
+  "artifacts": [
+    {
+      "target": "adv-provider",
+      "features": [],
+      "sha256": "6617a830e98e49a36b72b49daddb6183c4c5ba142dc0f51e4f680bc38601d81b",
+      "results": {
+        "provider_drives_flag_lookahead_and_unit_identity_escape": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      }
+    },
+    {
+      "target": "adv-frontend-check-audit",
+      "features": [],
+      "sha256": "6133a20cec91e495acad4ae9a64df8a7cf1d76ea92743e8bd29ca76a1ff139f6",
+      "results": {
+        "unclosed_group_never_checks_pending_reference": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "zero_capture_count_has_no_significant_digits": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "lookbehind_rejects_well_formed_quantifier_at_lookahead": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "repeated_disabled_letters_fail_after_colon": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "enabled_only_modifiers_allow_trailing_minus": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "scoped_modifier_production_remains_quantifiable": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "empty_plain_group_is_still_a_quantifiable_atom": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "first_modifier_opener_at_depth_257_hits_depth_cap": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "raw_dash_can_start_range_after_previous_range": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "equal_range_endpoints_remain_valid": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s",
+        "named_capture_stops_before_name_text": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s"
+      }
+    },
+    {
+      "target": "checks",
+      "features": [],
+      "sha256": "95029c71e39baaa1b8c3e672db9ebe960759f09f7dbb71fa4f63eb1af7972e01",
+      "results": {
+        "successor_trace_vectors": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.01s",
+        "scanner_goals_and_lexical_vectors": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
+        "inherited_grammar_vectors_and_options": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
+        "reference_and_program_limits": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.11s",
+        "source_limits": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.10s",
+        "predecessor_equivalence_and_changed_classifications": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.03s",
+        "projection_and_left_association_through_matcher": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
+        "cumulative_source_projection_compile_and_execution": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s",
+        "generated_grammar_trees_and_reference_order": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.01s",
+        "comparison_actions_and_maximal_radix_runs": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s"
+      }
+    }
+  ],
+  "isolatedManifestSha256": "154e3dc1581a500e2f27df447595d471297614abd913ca19ab2f1402334c982c",
+  "command": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "test",
+    "--frozen",
+    "--no-default-features",
+    "--test",
+    "checks",
+    "--test",
+    "adv-frontend-check-audit",
+    "--test",
+    "adv-provider",
+    "--no-run",
+    "--message-format=json"
+  ],
+  "dependencyMetadataCommand": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "metadata",
+    "--frozen",
+    "--format-version",
+    "1",
+    "--no-default-features"
+  ],
+  "dependencyFileSha256": "36947f56f289afdff88b2ae3f72015d92f3ed0de837900d53080dce06a0a0760",
+  "executionArguments": [
+    "--exact",
+    "<test-name>",
+    "--test-threads",
+    "1"
+  ]
+}

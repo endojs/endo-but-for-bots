@@ -1,0 +1,9 @@
+mutate regexp-frontend-lookahead-v2: baseline run of the unmodified suite
+  [1/1] S41  src/lib.rs:933  extra: killed
+mutate regexp-frontend-lookahead-v2: ran 1 mutant with 1 job (baseline 1.4 s; timeout 30 s)
+  discarded 12 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 3 (comparison 1, assignment 2, boolean 0), 58 extras
+  run: 1 (invalid 0, killed 1, timeout 0, survived 0); not run: 60
+  mutation score: 1 of 1 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/regexp-frontend-lookahead-v2/mutation.json
+verdict: no unclassified survivor and no gap (60 generated mutants not run)

@@ -1,0 +1,146 @@
+=== original ===
+   Compiling pigiron-regexp-matcher v0.0.0 (<isolated-crates>/regexp-matcher)
+   Compiling pigiron-regexp-matcher-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-matcher-lookahead-v2)
+   Compiling pigiron-regexp-frontend v0.0.0 (<isolated-crates>/regexp-frontend)
+   Compiling pigiron-regexp-frontend-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-frontend-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.06s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_frontend_lookahead_v2-f3f918878d75e13d)
+
+running 4 tests
+test auxiliary_probe::charged_projection_reports_allocation_before_push ... ok
+test auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one ... ok
+test auxiliary_probe::unarmed_projection_succeeds ... ok
+test auxiliary_probe::zero_fuel_does_not_reach_reservation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+=== S10 ===
+   Compiling pigiron-regexp-frontend-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-frontend-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_frontend_lookahead_v2-f3f918878d75e13d)
+
+running 4 tests
+test auxiliary_probe::charged_projection_reports_allocation_before_push ... ok
+test auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one ... FAILED
+test auxiliary_probe::unarmed_projection_succeeds ... ok
+test auxiliary_probe::zero_fuel_does_not_reach_reservation ... ok
+
+failures:
+
+---- auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one stdout ----
+Error: "admission error Some(Pattern), saturated value Some(65536)"
+
+
+failures:
+    auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== S42 ===
+   Compiling pigiron-regexp-frontend-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-frontend-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_frontend_lookahead_v2-f3f918878d75e13d)
+
+running 4 tests
+test auxiliary_probe::charged_projection_reports_allocation_before_push ... FAILED
+test auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one ... ok
+test auxiliary_probe::unarmed_projection_succeeds ... ok
+test auxiliary_probe::zero_fuel_does_not_reach_reservation ... FAILED
+
+failures:
+
+---- auxiliary_probe::charged_projection_reports_allocation_before_push stdout ----
+Error: "projection error Some(Resource(Allocation)), injection Some(Injected), spent 0, remaining 1, trace [Lex, Lex]"
+
+---- auxiliary_probe::zero_fuel_does_not_reach_reservation stdout ----
+Error: "projection error Some(Resource(Allocation)), injection Some(Injected), spent 0, remaining 0, trace [Lex, Lex]"
+
+
+failures:
+    auxiliary_probe::charged_projection_reports_allocation_before_push
+    auxiliary_probe::zero_fuel_does_not_reach_reservation
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== S43 ===
+   Compiling pigiron-regexp-frontend-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-frontend-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_frontend_lookahead_v2-f3f918878d75e13d)
+
+running 4 tests
+test auxiliary_probe::charged_projection_reports_allocation_before_push ... FAILED
+test auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one ... ok
+test auxiliary_probe::unarmed_projection_succeeds ... ok
+test auxiliary_probe::zero_fuel_does_not_reach_reservation ... ok
+
+failures:
+
+---- auxiliary_probe::charged_projection_reports_allocation_before_push stdout ----
+Error: "projection error Some(Resource(Program)), injection Some(Injected), spent 1, remaining 0, trace [Project, Lex]"
+
+
+failures:
+    auxiliary_probe::charged_projection_reports_allocation_before_push
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== S44 ===
+   Compiling pigiron-regexp-frontend-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-frontend-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_frontend_lookahead_v2-f3f918878d75e13d)
+
+running 4 tests
+test auxiliary_probe::charged_projection_reports_allocation_before_push ... FAILED
+test auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one ... ok
+test auxiliary_probe::unarmed_projection_succeeds ... ok
+test auxiliary_probe::zero_fuel_does_not_reach_reservation ... ok
+
+failures:
+
+---- auxiliary_probe::charged_projection_reports_allocation_before_push stdout ----
+
+thread 'auxiliary_probe::charged_projection_reports_allocation_before_push' panicked at src/lib.rs:122:16:
+capacity overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+Error: "capacity overflow panicked; injection=Some(Injected), spent=1, trace=[Project, Lex]"
+
+
+failures:
+    auxiliary_probe::charged_projection_reports_allocation_before_push
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== S58 ===
+   Compiling pigiron-regexp-frontend-lookahead-v2 v0.0.0 (<isolated-crates>/regexp-frontend-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_frontend_lookahead_v2-f3f918878d75e13d)
+
+running 4 tests
+test auxiliary_probe::charged_projection_reports_allocation_before_push ... FAILED
+test auxiliary_probe::decimal_reference_saturates_at_source_limit_plus_one ... ok
+test auxiliary_probe::unarmed_projection_succeeds ... ok
+test auxiliary_probe::zero_fuel_does_not_reach_reservation ... ok
+
+failures:
+
+---- auxiliary_probe::charged_projection_reports_allocation_before_push stdout ----
+Error: "projection error None, injection Some(Retried), spent 1, remaining 0, trace [Project, Lex]"
+
+
+failures:
+    auxiliary_probe::charged_projection_reports_allocation_before_push
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+Auxiliary only: original passed four probes; all five exact mutants distinguished.

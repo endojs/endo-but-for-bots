@@ -1,0 +1,21 @@
+mutate regexp-frontend-lookahead-v2: baseline run of the unmodified suite
+mutate regexp-frontend-lookahead-v2: baseline with 4 copies at once
+  [1/12] 6a6208315143179d  src/lib.rs:807  comparison: killed
+  [2/12] S11  src/lib.rs:573  extra: killed
+  [3/12] S14  src/lib.rs:842  extra: killed
+  [4/12] S05  src/lib.rs:886  extra: killed
+  [5/12] S21  src/lib.rs:516  extra: killed
+  [6/12] S25  src/lib.rs:521  extra: killed
+  [7/12] S29  src/lib.rs:471  extra: killed
+  [8/12] S30  src/lib.rs:837  extra: killed
+  [9/12] S37  src/lib.rs:477  extra: killed
+  [10/12] S49  src/lib.rs:810  extra: killed
+  [11/12] S50  src/lib.rs:807  extra: killed
+  [12/12] S54  src/lib.rs:466  extra: killed
+mutate regexp-frontend-lookahead-v2: ran 12 mutants with 4 jobs (baseline 2.2 s; timeout 30 s)
+  discarded 60 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 3 (comparison 1, assignment 2, boolean 0), 57 extras
+  run: 12 (invalid 0, killed 12, timeout 0, survived 0); not run: 48
+  mutation score: 12 of 12 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/regexp-frontend-lookahead-v2/mutation.json
+verdict: no unclassified survivor and no gap (48 generated mutants not run)
