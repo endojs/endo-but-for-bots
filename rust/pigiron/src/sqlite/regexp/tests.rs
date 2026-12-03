@@ -8,6 +8,7 @@ use rusqlite::params;
 
 use crate::{
     heap::{regexp::LAST_INDEX, Heap, ObjectKind, Value},
+    sqlite::{InventoryBudget, InventoryPointProgress, InventoryWork},
     store::{Change, NextHead, PointKey, Publication, Space, StoreGroup},
 };
 
@@ -91,6 +92,9 @@ fn select_profile(group: &mut impl StoreGroup, profile: ScriptProfile) {
         ScriptProfile::RegExp43 => group.enable_regexp_format().unwrap(),
         ScriptProfile::RegExpLookahead44 => group.enable_regexp_lookahead_format().unwrap(),
         ScriptProfile::RegExpProperties54 => group.enable_regexp_properties_format().unwrap(),
+        ScriptProfile::StringFromCodePoint55 => {
+            group.enable_string_from_code_point_format().unwrap()
+        }
         ScriptProfile::AssignmentPatterns => group.enable_assignment_patterns_format().unwrap(),
         _ => panic!("unexpected fixture profile {profile:?}"),
     }
@@ -98,6 +102,11 @@ fn select_profile(group: &mut impl StoreGroup, profile: ScriptProfile) {
 
 fn profile_fixture(another: usize, profile: ScriptProfile) -> (Fixture, ObjectId) {
     let fixture = Fixture::new();
+    let id = populate_fixture(&fixture, another, profile);
+    (fixture, id)
+}
+
+fn populate_fixture(fixture: &Fixture, another: usize, profile: ScriptProfile) -> ObjectId {
     let store = SqliteStore::open(fixture.db()).unwrap();
     let mut group = store.begin(None).unwrap();
     select_profile(&mut group, profile);
@@ -108,7 +117,7 @@ fn profile_fixture(another: usize, profile: ScriptProfile) -> (Fixture, ObjectId
         generate(&mut group, another)
     };
     assert!(matches!(commit(group, "base"), Publication::Committed(_)));
-    (fixture, id)
+    id
 }
 
 fn companion(prefix: &[u8], id: ObjectId) -> PointKey {
@@ -144,6 +153,89 @@ fn assert_rejected(publication: Publication) {
         matches!(publication, Publication::Failed(ref error) if error.kind == StoreErrorKind::Corrupt),
         "{publication:?}"
     );
+}
+
+#[test]
+fn exact_committed_point_respects_regexp_admission_and_budget() {
+    for encoding in [None, Some("UTF-16le")] {
+        check_committed_point_proof(encoding);
+    }
+}
+
+fn check_committed_point_proof(encoding: Option<&str>) {
+    use InventoryPointProgress::{Deferred, Point};
+
+    let fixture = Fixture::new();
+    if let Some(encoding) = encoding {
+        let connection = Connection::open(fixture.db()).unwrap();
+        connection
+            .pragma_update(None, "encoding", encoding)
+            .unwrap();
+        connection
+            .execute_batch("CREATE TABLE scratch (id INTEGER); DROP TABLE scratch")
+            .unwrap();
+        let on_disk = Connection::open(fixture.db()).unwrap();
+        let observed = on_disk
+            .pragma_query_value(None, "encoding", |row| row.get::<_, String>(0))
+            .unwrap();
+        assert_eq!(observed, encoding);
+    }
+    let id = populate_fixture(&fixture, 0, ScriptProfile::StringFromCodePoint55);
+    let store = SqliteStore::open(fixture.db()).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    let key = object_key(id, 1);
+    let full = InventoryBudget {
+        record_operations: 16,
+        logical_bytes: 65536,
+    };
+    let read = |budget| store.read_committed_point(&head, &key, budget);
+    let step = read(full);
+    assert_eq!(step.progress, Ok(Point(vec![regexp::OBJECT_TAG])));
+    assert_eq!(step.work.record_operations, 9);
+    assert_eq!(step.work.fullscan_steps, 0);
+    assert!(step.work.schema_fullscan_steps > 0);
+    assert_eq!(step.work.sorts, 0);
+    assert_eq!(step.work.autoindex_rows, 0);
+
+    let exact = InventoryBudget {
+        record_operations: step.work.record_operations,
+        logical_bytes: step.work.logical_bytes,
+    };
+    assert_eq!(read(exact).progress, step.progress);
+    let capped = store.read_committed_point_bounded(&head, &key, exact, Some(0));
+    assert_eq!(capped.progress.unwrap_err().kind, StoreErrorKind::Corrupt);
+    assert_eq!(capped.work.logical_bytes, exact.logical_bytes - 1);
+    for budget in [
+        InventoryBudget {
+            record_operations: exact.record_operations - 1,
+            ..exact
+        },
+        InventoryBudget {
+            logical_bytes: exact.logical_bytes - 1,
+            ..exact
+        },
+    ] {
+        let short = read(budget);
+        assert_eq!(short.progress, Ok(Deferred));
+        assert!(short.work.record_operations <= budget.record_operations);
+        assert!(short.work.logical_bytes <= budget.logical_bytes);
+    }
+    let empty = read(InventoryBudget::default());
+    assert_eq!(empty.progress, Ok(Deferred));
+    assert_eq!(empty.work, InventoryWork::default());
+
+    let connection = Connection::open(fixture.db()).unwrap();
+    for mutation in [
+        "UPDATE pigiron_regexp_dirty SET prior = zeroblob(1048576) WHERE kind = 4",
+        "DELETE FROM pigiron_regexp_dirty WHERE kind = 4",
+    ] {
+        connection.execute(mutation, []).unwrap();
+        let broken = read(exact);
+        assert_eq!(broken.progress.unwrap_err().kind, StoreErrorKind::Corrupt);
+        assert_eq!(broken.work.record_operations, 8);
+        assert_eq!(broken.work.fullscan_steps, 0);
+        assert!(broken.work.logical_bytes < exact.logical_bytes);
+    }
 }
 
 #[test]

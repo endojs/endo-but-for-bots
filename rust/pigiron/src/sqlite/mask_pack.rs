@@ -68,6 +68,7 @@ pub(super) fn read_committed_point(
     connection: &Connection,
     point: &PointKey,
     meter: &mut Meter,
+    format_cap: Option<usize>,
 ) -> Result<InventoryPointProgress, StoreError> {
     use InventoryPointProgress::{Deferred, Missing, Point};
 
@@ -101,7 +102,7 @@ pub(super) fn read_committed_point(
             PointTable::Collection,
             point,
             meter,
-            None,
+            format_cap,
             Some(2),
         )? {
             Missing => Err(corrupt("invalid packed Set mask escape")),
@@ -110,6 +111,12 @@ pub(super) fn read_committed_point(
     }
     if pack.inline & bit == 0 {
         return Ok(Missing);
+    }
+    if let Some(cap) = format_cap.filter(|cap| *cap < 2) {
+        if meter.remaining_bytes() >= cap as u64 {
+            return Err(corrupt("point record exceeds encoded length bound"));
+        }
+        return Ok(Deferred);
     }
     if meter.remaining_bytes() < 2 {
         return Ok(Deferred);

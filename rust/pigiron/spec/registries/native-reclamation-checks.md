@@ -126,9 +126,17 @@ including format 16, 55 and 55+consumer-invoke-1. It compares every head field i
 transaction as validation and the requested point, then applies the native RegExp schema and
 checkpoint proof guards. A stale head stops before issuing a point probe.
 Head framing charges 32 bytes, then one operation for the encoded head fields with conservative
-UTF-16 allowance. Proof checks charge their bounded catalog or journal probes, including misses, and
-are reported in the same SQLite counters. The catalog checks may visit schema entries. The point
-probe and journal checks use indexed access and do not scan checkpoint points.
+UTF-16 allowance. A profile preceding native RegExp support reserves one catalog probe to reject an
+unexpected journal. A RegExp profile reserves four catalog probes for the journal table and its
+triggers, then two journal probes for the expected seal and for pending entries.
+Catalog probes charge one result byte and twice the byte width of their bound names, types and
+expected DDL, where applicable. The seal and pending-entry probes jointly charge four fixed bytes
+plus twice the byte width of the expected format and revision with their separator. Equality checks
+for schema SQL and the seal guard the value length before comparing bytes.
+A plain read can therefore finish in four operations for an earlier profile or nine for a RegExp
+profile, with an allowance for the checks and the full admitted value.
+Report catalog full-scan steps separately from point and journal full-scan steps.
+The point probe and journal checks use indexed access and do not scan checkpoint points.
 Ordinary points route by the native physical layout and use the same namespace, key and length
 charges as an exact historical inventory probe.
 Packed mask addresses use the selected representative and, for an escape slot, its exact spill key.
@@ -142,3 +150,16 @@ the remaining budget.
 Verify these paths against foreground reads, including zero-width spills, a one-byte-short
 grant at each boundary, invalid framing, and unrelated large spill rows.
 The legacy inventory interfaces retain their format 16 and empty-pack restrictions.
+
+
+The [current guest fixture](../../tests/committed_point_guest.rs) reopens both format 55
+tuples in a fresh process and compares individual results with foreground reads.
+It covers two logical slots in the same physical Set pack, a deleted Set member, a
+missing byte page, saved async frame data and a RegExp header.
+Adding a 1,024-member Set and a 128 KiB encoded string root preserves the measured
+work for these reads.
+The [WAL fixture](../../tests/committed_point_publication.rs) exits after finishing
+a delivery with tentative plain, packed, and spill writes and an outbound call.
+A separate connection sees the old committed values during staging.
+Reopening after exit yields the original head and no outbound batch.
+Replay and publication expose the new values and exactly one outbound call.

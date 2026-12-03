@@ -357,6 +357,16 @@ impl SqliteStore {
         point: &PointKey,
         budget: InventoryBudget,
     ) -> InventoryPointStep {
+        self.read_committed_point_bounded(expected, point, budget, None)
+    }
+
+    pub(super) fn read_committed_point_bounded(
+        &self,
+        expected: &Head,
+        point: &PointKey,
+        budget: InventoryBudget,
+        format_cap: Option<usize>,
+    ) -> InventoryPointStep {
         let mut meter = Meter {
             budget,
             work: InventoryWork::default(),
@@ -375,14 +385,19 @@ impl SqliteStore {
                 if matches!(self.layout, Layout::PackedSet)
                     && super::mask_pack::is_packed_address(point)
                 {
-                    return super::mask_pack::read_committed_point(transaction, point, &mut meter);
+                    return super::mask_pack::read_committed_point(
+                        transaction,
+                        point,
+                        &mut meter,
+                        format_cap,
+                    );
                 }
                 read_plain_point(
                     transaction,
                     self.layout.table(point),
                     point,
                     &mut meter,
-                    None,
+                    format_cap,
                     None,
                 )
             })
