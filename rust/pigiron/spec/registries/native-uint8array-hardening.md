@@ -137,6 +137,46 @@ cargo test --release --locked -p pigiron --features native-sqlite,conformance-cl
   --test-threads=1 --nocapture
 ```
 
+## Native release profile 55
+
+The profile 55 workload admits the Code under `pigiron-script-work-55`.
+These are median hardening delivery times from three optimized runs on Darwin arm64
+with Rust 1.91.1 and SQLite.
+The fresh-process measurements start after the database opens and end before commit.
+
+| View | Backing | Populated 4 KiB pages | Warm ms | Fresh-process ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 B | 1 MiB | 256 | 0.491 | 2.000 |
+| 1 MiB | 1 MiB | 256 | 0.509 | 2.034 |
+| 8 B | 100 MiB | 3 | 0.424 | 1.866 |
+| 100 MiB | 100 MiB | 3 | 0.424 | 1.851 |
+| 8 B | 100 MiB | 25,600 | 0.695 | 2.268 |
+| 100 MiB | 100 MiB | 25,600 | 0.596 | 2.200 |
+
+Every row used 22 credits, read 59 logical records (1,332 bytes), and staged
+nine records (180 bytes), with zero backing-page reads or writes.
+The follow-up checked identity, frozen ordinary descendants, and indexed writes through
+the overlapping alias, reading four backing pages and writing one.
+Dense setup used 2,560,158 credits and staged 104,857,600 payload bytes across all
+25,600 backing pages.
+The median setup time was 2.325 s and the median publication time was 84.304 ms.
+
+In each run the sparse 100 MiB rollback control exhausted all 21 credits with zero
+backing-page I/O.
+Guest checks before group discard and after reopening confirmed the original view
+identity, extensibility, and writable and configurable child descriptors.
+Replay from the same committed seed completed with exactly 22 credits and zero
+backing-page I/O.
+The alias verification after replay read four backing pages and wrote one.
+
+Run the profile 55 cases three times to reproduce the measurements.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test workload_uint8_harden native_uint8_harden_profile_55 \
+  -- --include-ignored --test-threads=1 --nocapture
+```
+
 ## Cold browser fixture
 
 The profile 50 fixture seeds IndexedDB from guest Code, delivers `harden(view);` in

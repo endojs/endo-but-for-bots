@@ -21,8 +21,8 @@ use pigiron::{
     },
     vm::{
         create_large_byte_views_compartment, create_named_async_functions_compartment,
-        create_regexp_properties_compartment, create_typed_array_set_compartment, evaluate,
-        DeliveryProgress, Evaluation,
+        create_regexp_properties_compartment, create_string_from_code_point_compartment,
+        create_typed_array_set_compartment, evaluate, DeliveryProgress, Evaluation,
     },
 };
 
@@ -30,6 +30,7 @@ const PROFILE_50: ScriptProfile = ScriptProfile::LargeByteViews50;
 const PROFILE_51: ScriptProfile = ScriptProfile::TypedArraySet51;
 const PROFILE_52: ScriptProfile = ScriptProfile::NamedAsyncFunctions52;
 const PROFILE_54: ScriptProfile = ScriptProfile::RegExpProperties54;
+const PROFILE_55: ScriptProfile = ScriptProfile::StringFromCodePoint55;
 const ONE_MIB: u32 = 1 << 20;
 const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
@@ -326,6 +327,7 @@ fn seed(
         PROFILE_51 => create_typed_array_set_compartment(&mut group, 1, &[]),
         PROFILE_52 => create_named_async_functions_compartment(&mut group, 1, &[]),
         PROFILE_54 => create_regexp_properties_compartment(&mut group, 1, &[]),
+        PROFILE_55 => create_string_from_code_point_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
@@ -454,7 +456,7 @@ fn reopen_uint8_harden_child() {
         other => panic!("unexpected sample {other:?}"),
     };
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
-    let profile = [PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54]
+    let profile = [PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55]
         .into_iter()
         .find(|profile| profile.schedule() == schedule)
         .unwrap();
@@ -528,6 +530,12 @@ fn native_uint8_harden_profile_52_workload() {
 #[test]
 fn native_uint8_harden_profile_54_workload() {
     run_workload(PROFILE_54);
+}
+
+#[test]
+fn native_uint8_harden_profile_55_workload() {
+    run_workload(PROFILE_55);
+    run_rollback_workload(PROFILE_55);
 }
 
 const BASELINE_WORK: Work = Work {
@@ -612,6 +620,12 @@ fn native_uint8_harden_profile_54_100_mib_dense() {
     run_dense_workload(PROFILE_54);
 }
 
+#[test]
+#[ignore = "populates a 100 MiB native SQLite checkpoint"]
+fn native_uint8_harden_profile_55_100_mib_dense() {
+    run_dense_workload(PROFILE_55);
+}
+
 fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
@@ -658,6 +672,7 @@ fn verify_failed_harden(path: &Path, profile: ScriptProfile) {
         assert_eq!(fuel.schedule, profile.schedule());
         assert_eq!(fuel.initial, budget);
         assert_eq!(fuel.consumed, budget);
+        assert_eq!(fuel.remaining, 0);
         assert_eq!(group.payload, Payload::default());
         println!("ROLLBACK {fuel:?} payload={:?}", group.payload);
         verify_unhardened(&mut group, profile);
@@ -679,6 +694,10 @@ fn verify_unhardened(group: &mut MeasuredGroup<'_>, profile: ScriptProfile) {
 
 #[test]
 fn native_uint8_harden_profile_52_100_mib_rollback() {
+    run_rollback_workload(PROFILE_52);
+}
+
+fn run_rollback_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_sparse_rollback",
         view: LARGE_BYTES,
@@ -686,11 +705,16 @@ fn native_uint8_harden_profile_52_100_mib_rollback() {
         more_descriptors: false,
         sparse: true,
     };
-    let scratch = Scratch::new(PROFILE_52, variant.name, true);
+    let scratch = Scratch::new(profile, variant.name, true);
     let path = scratch.db();
     {
         let store = SqliteStore::open(&path).unwrap();
-        seed(&store, PROFILE_52, &variant, Some(VERIFY_ROLLBACK));
+        seed(&store, profile, &variant, Some(VERIFY_ROLLBACK));
     }
-    assert_eq!(cold_run(&path, PROFILE_52, Sample::Rollback), BASELINE_WORK);
+    println!(
+        "CASE {} cold=true schedule={}",
+        variant.name,
+        profile.schedule()
+    );
+    assert_eq!(cold_run(&path, profile, Sample::Rollback), BASELINE_WORK);
 }
