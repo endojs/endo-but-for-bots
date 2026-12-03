@@ -18,6 +18,21 @@ It does not prevent initialization at the intended path.
 An existing destination is rejected without modifying it.
 The scratch database has its own application identifier, schema version, and exact catalog.
 Opening an existing workspace checks its identity, schema and expected snapshot token.
+The file discriminator reads the fixed 16-byte SQLite signature and four-byte application ID.
+After connection setup, reopen uses six SELECT or pragma statements for the application ID,
+version, journal mode, catalog, snapshot and cursor.
+The catalog query selects at most four rows and returns only fixed-size declaration numbers
+and root page numbers.
+It checks the exact three declarations inside SQLite and rejects inconsistent table names,
+duplicate entries, extra objects and aliased root pages.
+Variable catalog cells are compared only after SQLite checks their types and bounded
+widths. Their bodies do not cross into the adapter.
+The snapshot and first pending selectors only return 32-byte BLOBs for present valid
+rows. A present malformed pending row fails instead of appearing to exhaust the queue.
+The cursor selector distinguishes a SQL NULL initial cursor from a malformed body and
+returns a BLOB only at an admitted wire width of 1, 33, 34 or 66 bytes.
+The cursor decoder still rejects an invalid tag, width and variant combination.
+
 The embedding supplies the token as a unique name for the source lineage and exact committed
 head, and supplies an immutable ordered root and adjacency projection for that token.
 The embedding owns the workspace pathname and provides exclusive ownership while a call runs.
@@ -53,8 +68,15 @@ This API supplies no sweep eligibility, authority to publish, or native physical
 
 The [native workspace tests](../../src/sqlite/mark/tests.rs) compare one row with 4,097
 rows in each set.
-Both sizes recorded 16 SQLite VM steps for a present mark lookup and 9 for the least
-pending point, with zero full-scan steps, sorts, and automatic-index rows.
-These are statement counters. B-tree depth and pager work remain separate.
+Both sizes recorded 16 SQLite VM steps for a present mark lookup and 18 for the least
+pending point with its guarded body selector, with zero full-scan steps, sorts, and
+automatic-index rows.
+These statement counters exclude connection setup and SQLite's internal schema loading,
+parsing and catalog validation, including work before the catalog SELECT can run.
+The guard limits selected data crossing into the Rust adapter.
+SQLite B-tree depth, page reads, overflow pages, recovery and engine-side allocation
+remain separate native costs.
+Focused tests exercise overflow-width snapshot, cursor and pending data and an extra catalog
+declaration with a large SQL body and a conflicting catalog with matching SQL declarations.
 A fresh process also recovers an interrupted transaction with a verified hot rollback
 journal and finds the previous cursor and marks together.

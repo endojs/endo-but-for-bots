@@ -426,3 +426,157 @@ fn interrupted_process_recovers_a_hot_scratch_journal() {
     assert!(workspace.is_marked(SNAPSHOT, NODE).unwrap());
     assert!(!workspace.is_marked(SNAPSHOT, NodeId([b'0'; 32])).unwrap());
 }
+
+#[test]
+fn reopen_suppresses_oversized_snapshots_and_cursors() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("mark.sqlite");
+    drop(MarkWorkspace::initialize(&path, SNAPSHOT).unwrap());
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "PRAGMA ignore_check_constraints = ON;
+             UPDATE mark_state SET cursor = zeroblob(1048576) WHERE id = 1;",
+        )
+        .unwrap();
+    assert_eq!(
+        connection
+            .query_row(READ_CURSOR, [], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, Option<Vec<u8>>>(1)?))
+            })
+            .unwrap(),
+        (false, None),
+    );
+    assert!(matches!(
+        MarkWorkspace::open(&path, SNAPSHOT),
+        Err(error) if error.kind == StoreErrorKind::Corrupt
+    ));
+
+    connection
+        .execute_batch(
+            "UPDATE mark_state SET cursor = NULL, snapshot = zeroblob(1048576) WHERE id = 1;",
+        )
+        .unwrap();
+    assert_eq!(
+        connection
+            .query_row(READ_SNAPSHOT, [], |row| row.get::<_, Option<Vec<u8>>>(0))
+            .unwrap(),
+        None,
+    );
+    assert!(matches!(
+        MarkWorkspace::open(&path, SNAPSHOT),
+        Err(error) if error.kind == StoreErrorKind::Corrupt
+    ));
+}
+
+#[test]
+fn malformed_pending_body_fails_instead_of_appearing_exhausted() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("mark.sqlite");
+    drop(MarkWorkspace::initialize(&path, SNAPSHOT).unwrap());
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "PRAGMA ignore_check_constraints = ON;
+             UPDATE mark_state SET cursor = X'01' WHERE id = 1;
+             INSERT INTO pending VALUES (zeroblob(1048576));",
+        )
+        .unwrap();
+    assert_eq!(
+        connection
+            .query_row(FIRST_PENDING, [], |row| row.get::<_, Option<Vec<u8>>>(0))
+            .optional()
+            .unwrap(),
+        Some(None),
+    );
+    let mut workspace = MarkWorkspace::open(&path, SNAPSHOT).unwrap();
+    let mut source = Source {
+        snapshot: SNAPSHOT,
+        stale_on_seek: false,
+    };
+    let step = workspace
+        .step(SNAPSHOT, &mut source, ADVANCING_BUDGET)
+        .unwrap();
+    assert!(matches!(
+        step.progress,
+        Err(MarkError::Source(error)) if error.kind == StoreErrorKind::Corrupt
+    ));
+    assert_eq!(
+        read_cursor(&workspace.connection).unwrap(),
+        Some(Cursor::Select)
+    );
+}
+
+#[test]
+fn catalog_suppresses_oversized_declarations_and_rejects_conflicting_entries() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("mark.sqlite");
+    drop(MarkWorkspace::initialize(&path, SNAPSHOT).unwrap());
+    let connection = Connection::open(&path).unwrap();
+    let padding = "x".repeat(1024 * 1024);
+    connection
+        .execute_batch(&format!("CREATE TABLE extra (/*{padding}*/ id INTEGER);"))
+        .unwrap();
+    let rejected: (Option<usize>, Option<i64>) = connection
+        .query_row(
+            &format!("SELECT * FROM ({SCHEMA_CATALOG}) WHERE declaration IS NULL"),
+            [STATE, MARKED, PENDING],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(rejected.0.is_none());
+    assert!(rejected.1.is_some());
+    assert!(matches!(
+        MarkWorkspace::open(&path, SNAPSHOT),
+        Err(error) if error.kind == StoreErrorKind::UnsupportedFormat
+    ));
+    connection
+        .execute_batch(
+            "DROP TABLE extra;
+             PRAGMA writable_schema = ON;
+             UPDATE sqlite_schema
+                SET rootpage = (SELECT rootpage FROM sqlite_schema WHERE name = 'marked')
+                WHERE name = 'pending';",
+        )
+        .unwrap();
+    assert_eq!(
+        connection
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name = 'pending'",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+        PENDING,
+    );
+    assert!(matches!(
+        MarkWorkspace::open(&path, SNAPSHOT),
+        Err(error) if matches!(error.kind, StoreErrorKind::UnsupportedFormat | StoreErrorKind::Corrupt)
+    ));
+}
+
+#[test]
+fn fixed_width_text_is_rejected_by_blob_selectors() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE mark_state (id INTEGER PRIMARY KEY, snapshot, cursor);
+             CREATE TABLE pending (node PRIMARY KEY) WITHOUT ROWID;
+             INSERT INTO mark_state VALUES (1, printf('%032d', 0), '0');
+             INSERT INTO pending VALUES (printf('%032d', 0));",
+        )
+        .unwrap();
+    assert_eq!(
+        read_snapshot(&connection).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+    assert_eq!(
+        read_cursor(&connection).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+    let selected = connection
+        .query_row(FIRST_PENDING, [], |row| row.get::<_, Option<[u8; 32]>>(0))
+        .optional()
+        .unwrap();
+    assert_eq!(selected, Some(None));
+}

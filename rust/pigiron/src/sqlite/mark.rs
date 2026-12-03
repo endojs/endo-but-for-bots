@@ -32,7 +32,32 @@ const PENDING: &str = "CREATE TABLE pending (
 ) WITHOUT ROWID, STRICT";
 
 const MARK_LOOKUP: &str = "SELECT EXISTS (SELECT 1 FROM marked WHERE node = ?1)";
-const FIRST_PENDING: &str = "SELECT node FROM pending ORDER BY node LIMIT 1";
+const FIRST_PENDING: &str = "SELECT CASE WHEN typeof(node) = 'blob'
+    AND octet_length(node) = 32 THEN node END FROM pending ORDER BY node LIMIT 1";
+
+const READ_SNAPSHOT: &str = "SELECT CASE WHEN typeof(snapshot) = 'blob'
+    AND octet_length(snapshot) = 32 THEN snapshot END FROM mark_state WHERE id = 1";
+const READ_CURSOR: &str = "SELECT typeof(cursor) = 'null',
+    CASE WHEN typeof(cursor) = 'blob' AND octet_length(cursor) IN (1, 33, 34, 66)
+        THEN cursor END FROM mark_state WHERE id = 1";
+
+const SCHEMA_CATALOG: &str = "SELECT
+    CASE WHEN typeof(type) = 'text' AND octet_length(type) = octet_length('table')
+        AND typeof(name) = 'text' AND octet_length(name) <= octet_length('mark_state')
+        AND typeof(tbl_name) = 'text' AND octet_length(tbl_name) = octet_length(name)
+        AND typeof(sql) = 'text'
+        AND typeof(rootpage) = 'integer' AND rootpage > 1
+        THEN CASE WHEN type = 'table' AND tbl_name = name THEN CASE name
+            WHEN 'mark_state' THEN CASE WHEN octet_length(sql) = octet_length(?1)
+                THEN CASE WHEN sql = ?1 THEN 1 END END
+            WHEN 'marked' THEN CASE WHEN octet_length(sql) = octet_length(?2)
+                THEN CASE WHEN sql = ?2 THEN 2 END END
+            WHEN 'pending' THEN CASE WHEN octet_length(sql) = octet_length(?3)
+                THEN CASE WHEN sql = ?3 THEN 3 END END
+        END END
+    END AS declaration,
+    CASE WHEN typeof(rootpage) = 'integer' THEN rootpage END
+    FROM sqlite_schema LIMIT 4";
 
 /// Trusted ordered projection of one immutable source snapshot.
 ///
@@ -381,27 +406,23 @@ fn check_schema(connection: &Connection) -> Result<(), StoreError> {
     if application != APPLICATION || version != VERSION || journal != "delete" {
         return Err(wrong_schema());
     }
-    let mut catalog = connection
-        .prepare("SELECT type, name, sql FROM sqlite_schema LIMIT 4")
+    let mut catalog = connection.prepare(SCHEMA_CATALOG).map_err(database_error)?;
+    let mut rows = catalog
+        .query([STATE, MARKED, PENDING])
         .map_err(database_error)?;
-    let mut rows = catalog.query([]).map_err(database_error)?;
-    let mut count = 0;
+    let mut root_pages = [0; 3];
     while let Some(row) = rows.next().map_err(database_error)? {
-        let kind: String = row.get(0).map_err(database_error)?;
-        let name: String = row.get(1).map_err(database_error)?;
-        let sql: Option<String> = row.get(2).map_err(database_error)?;
-        let expected = match (kind.as_str(), name.as_str()) {
-            ("table", "mark_state") => STATE,
-            ("table", "marked") => MARKED,
-            ("table", "pending") => PENDING,
-            _ => return Err(wrong_schema()),
+        let number: Option<usize> = row.get(0).map_err(database_error)?;
+        let root_page: Option<i64> = row.get(1).map_err(database_error)?;
+        let (Some(number), Some(root_page)) = (number, root_page) else {
+            return Err(wrong_schema());
         };
-        if sql.as_deref() != Some(expected) {
+        if root_pages[number - 1] != 0 || root_pages.contains(&root_page) {
             return Err(wrong_schema());
         }
-        count += 1;
+        root_pages[number - 1] = root_page;
     }
-    if count != 3 {
+    if root_pages.contains(&0) {
         return Err(wrong_schema());
     }
     Ok(())
@@ -409,9 +430,7 @@ fn check_schema(connection: &Connection) -> Result<(), StoreError> {
 
 fn read_snapshot(connection: &Connection) -> Result<SnapshotId, StoreError> {
     connection
-        .query_row("SELECT snapshot FROM mark_state WHERE id = 1", [], |row| {
-            row.get(0).map(SnapshotId)
-        })
+        .query_row(READ_SNAPSHOT, [], |row| row.get(0).map(SnapshotId))
         .map_err(database_error)
 }
 fn check_snapshot(connection: &Connection, expected: SnapshotId) -> Result<(), StoreError> {
@@ -429,12 +448,18 @@ fn read_mark(connection: &Connection, node: NodeId) -> Result<bool, StoreError> 
 }
 
 fn read_cursor(connection: &Connection) -> Result<Option<Cursor>, StoreError> {
-    let bytes: Option<Vec<u8>> = connection
-        .query_row("SELECT cursor FROM mark_state WHERE id = 1", [], |row| {
-            row.get(0)
+    connection
+        .query_row(READ_CURSOR, [], |row| {
+            let absent: bool = row.get(0)?;
+            if absent {
+                return Ok(Ok(None));
+            }
+            let rusqlite::types::ValueRef::Blob(bytes) = row.get_ref(1)? else {
+                return Ok(Err(corrupt()));
+            };
+            Ok(decode_cursor(bytes).map(Some))
         })
-        .map_err(database_error)?;
-    bytes.as_deref().map(decode_cursor).transpose()
+        .map_err(database_error)?
 }
 
 fn decode_cursor(bytes: &[u8]) -> Result<Cursor, StoreError> {
