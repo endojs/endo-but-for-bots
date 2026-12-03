@@ -91,6 +91,13 @@ The original harness stops all 2,401.
 The separate own-method diagnostic records 1,312 passes, 382 body failures,
 and 707 harness errors.
 The full profile 60 original-harness run matches all 103,719 profile 59 case records.
+Use `--shard json-development --script-profile 61` for the
+[143 selected original strict JSON cases](../spec/registries/json-guest-qualification.md).
+Use the same shard with `--script-profile 60` for the predecessor comparison.
+Run each profile with its original harness first, then use
+`--diagnose-own-method` for the separate harness diagnostic.
+For the full comparison, run the optimized native adapter without `--shard` or
+`--diagnose-own-method`.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.

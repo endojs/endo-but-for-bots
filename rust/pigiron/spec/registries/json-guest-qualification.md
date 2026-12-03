@@ -56,7 +56,114 @@ Preserve the existing treatment of Proxy, cross-realm and other
 dependencies whose capabilities are independently governed.
 A harness failure is an official result with no body coverage.
 Record any empty-harness probes or adapted diagnostics independently
-of originals. Run results for a successor are pending.
+of originals.
+
+## Native Test262 successor selection
+
+`--shard json-development` selects the existing strict applicability rows
+under `test/built-ins/JSON/`.
+Its 143 case IDs, joined by LF with a final LF, have SHA-256
+`798f20330d040592ed07cb602f5053c58453561bb454bb08863d87a5184a6e6f`.
+This shard keeps all existing exclusion rules.
+The full run also preserves the original applicability of staging rows.
+No staging tests were added to the focused shard or relabeled for this successor.
+
+Run both profiles against the pinned corpus with their optimized native adapters.
+Use the frozen profile 60 adapter identified above and the candidate profile 61 adapter.
+Run the shard with the original harness and separately with the own-method diagnostic.
+Omit the shard and diagnostic options for the full original comparison.
+
+~~~sh
+runner=rust/pigiron/conformance/test262.mjs
+node "$runner" --corpus "$corpus" --engine "$native60" --script-profile 60 \
+  --shard json-development --report 60-original.json
+node "$runner" --corpus "$corpus" --engine "$native61" --script-profile 61 \
+  --shard json-development --report 61-original.json
+node "$runner" --corpus "$corpus" --engine "$native60" --script-profile 60 \
+  --shard json-development --diagnose-own-method --report 60-own-method.json
+node "$runner" --corpus "$corpus" --engine "$native61" --script-profile 61 \
+  --shard json-development --diagnose-own-method --report 61-own-method.json
+node "$runner" --corpus "$corpus" --engine "$native61" --script-profile 61 \
+  --report 61-full.json
+~~~
+
+### Focused original and diagnostic results
+
+All 143 original runs on both profiles stop in harness script 1,
+and their exact case records match.
+The diagnostic changes only `sta.js` to install its own
+`Test262Error.prototype.toString` using `Object.defineProperty`.
+It keeps the original test bodies and other includes.
+
+| Case family | Profile 60 diagnostic passes | Profile 61 diagnostic passes | Profile 61 body failures | Harness errors on each profile |
+| --- | ---: | ---: | ---: | ---: |
+| Namespace root | 0 | 4 | 0 | 2 |
+| `parse` | 0 | 56 | 12 | 4 |
+| `stringify` | 0 | 41 | 20 | 4 |
+| Total | 0 | 101 | 32 | 10 |
+
+The ten diagnostic harness errors stop in `propertyHelper.js` with ReferenceError.
+Its initialization references `Function`, which has no global binding in the locked profile.
+The 32 body failures break down as follows.
+
+| Cases | Cause and independent control |
+| ---: | --- |
+| 18 | Proxy-dependent tests reach the unavailable Proxy global. |
+| 2 | The `parse/builtin.js` and `stringify/builtin.js` assertions expect extensible functions. The locked manifest declares both methods nonextensible. Separate native probes confirm they are callable functions and construction throws TypeError. |
+| 2 | Reviver prototype cases first try to mutate frozen `Array.prototype` or `Object.prototype`. With fresh mutable prototypes, both original inherited-value traversals and their write-back assertions pass. |
+| 6 | Replacer-list, gap and value cases assign over frozen inherited `toString` or `valueOf` methods on genuine wrapper objects. The same functions installed as own properties exercise the original assertions successfully. |
+| 3 | BigInt cases change frozen `BigInt.prototype` by assignment or definition. The diagnostic confirms those setup operations throw TypeError. |
+| 1 | The ASCII escape case stops at `Array.prototype.reverse` and also uses unavailable `Object.values` and `String.prototype.split`. A separate probe checks the exact escaping of all ASCII controls, quote and backslash. |
+
+The adapted controls establish causes of the original diagnostic failures.
+Their results are outside the official counts.
+The [diagnostic case delta](json-test262-diagnostic-delta.tsv) gives the 108 changed
+case records, with the official source hash and exact adapter replies.
+Of these, 101 become passes and seven remain body failures with changed replies.
+The remaining 35 replies match exactly.
+
+| Native artifact | SHA-256 |
+| --- | --- |
+| Profile 61 optimized adapter | `791c3cb4664d08632a528a36f516db21e5fe04bff8d7f4d7683cb60f1ba5034c` |
+| Selector | `3e2e9f6e1fb669a2335a0fd2361c92ce7f9e148475bca9e5673537cf126fd4f6` |
+| Profile 60 focused original | `83efd93920e89aa9ccf4f8d88622dd13583329d8199701a34d045a3ef8f04c5d` |
+| Profile 61 focused original | `f3521dbc11d620964aaaff6532731428cdf3e16c7188da85f4243a54e9b360a8` |
+| Profile 60 own-method diagnostic | `4bdcb761da237dcdb7cb0f5c5be007a1bb81f1d8f176d0b8546edd75b75e9671` |
+| Profile 61 own-method diagnostic | `2c931c17f89a69aa204f87ffa1875533de6c712773f12298d0910ef52a2643ff` |
+| Diagnostic case delta | `5bbed59437e91844db10b5784bacf869c7a2f17317db1d934fa3cff69e5c363b` |
+| Independent diagnostic probes | `7f29a3c5cb861ada9b1617c62b3b25620ddf01763cecf6b65346dc8301e6bf5e` |
+
+### Full original comparison
+
+An earlier optimized successor run matched all 103,719 ordered profile 60 case records,
+including exact adapter replies, applicability and reasons.
+Its full report SHA-256 is `a77408bae9ed1652482facaa26113dea7c740e33884e1071a771af47b42a97c3`,
+from optimized adapter SHA-256
+`3046a273fb60cd27c0b242769f3bbb5d709d480ae0462a097b6172d243645cdc`.
+
+On the frozen adapter in the artifact table above, the first full run matches 103,718 of
+103,719 records.
+Its 38,163 attempts record 3,130 passes, 23 failures, 33,902 harness errors,
+1,107 unimplemented results and one timeout.
+The full report SHA-256 is `c03143af0ed615b99907725b35376db6e8840f6a0ab23c400b0539e396a99052`.
+The sole difference is the timeout in
+`test/language/identifiers/start-unicode-9.0.0-class.js#strict`.
+Three isolated replays at the same 5,000 ms limit return the exact profile 60 reply,
+`{"detail":"source limit","status":"harness-error"}`.
+All three replay reports have SHA-256
+`7bd75f5a74dcf87fa65cac9ca52993354148202a142d7dcd45cbf9b46171e582`.
+
+The full retry on the same frozen binary and with the same limits matches all 103,719
+ordered profile 60 case records.
+Its 38,163 attempts produce 3,130 passes, 23 failures, 33,903 harness errors,
+1,107 unimplemented results and zero timeouts.
+It records the same 64,942 exclusions and 614 unclassified variants.
+The zero-delta full report SHA-256 is
+`006dd57a611774cce4d1f302940ae71bac5b0209fc06de5de3fde9149479cf3b`.
+
+All 143 selected JSON cases have the same official records in the focused and full runs.
+The 37 already-selected strict cases in `test/staging/sm/JSON/` still stop in the original
+harness during the full run, and the remaining staging records keep their prior disposition.
 
 ## Directed qualification
 

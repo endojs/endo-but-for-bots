@@ -55,6 +55,15 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'json-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          entry.path.startsWith('test/built-ins/JSON/'),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'object-descriptor-family-development') {
     const prefixes = [
       'test/built-ins/Object/create/',
@@ -928,6 +937,7 @@ const main = async () => {
     '58',
     '59',
     '60',
+    '61',
   ];
   const { values } = parseArgs({
     options: {
@@ -963,7 +973,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59', '60'].includes(
+    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61'].includes(
       scriptProfile ?? '',
     ) &&
     values.target !== 'native'
