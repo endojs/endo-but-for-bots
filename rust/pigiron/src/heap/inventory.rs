@@ -1,6 +1,9 @@
 //! Local roles of selected native history points. This decoder performs no I/O.
 
+mod async_code;
+mod async_slots;
 mod capabilities;
+mod enumerations;
 mod iterators;
 mod map;
 mod promises;
@@ -9,7 +12,7 @@ mod reachability;
 pub use reachability::{classify_reachability, Reachability};
 
 use crate::{
-    compiler::ScriptProfile,
+    compiler::{ScriptProfile, ScriptProgram},
     program_wire::load_for_profile,
     store::{incompatible_format, PointKey, Space, StoreError, OBJECT_METHODS_FORMAT},
     vm::{
@@ -24,9 +27,8 @@ use pigiron_promise_jobs::{
 };
 
 use super::{
-    bound_function, bytes, compartment,
-    continuation::{self, AsyncSlotEncoding},
-    corrupt, decode_value_for_profile, method_home,
+    bound_function, bytes, compartment, continuation, corrupt, decode_value_for_profile,
+    method_home,
     promise::MAX_VALUE_BYTES,
     property::{self, OwnProperty, STRING_PROPERTY_PREFIX},
     property_index, u32_record, u64_record, Native, Object, ObjectId, ObjectKind, Uint8View, Value,
@@ -74,7 +76,7 @@ pub enum PointRole {
     ResolverGate(ResolverGateId),
     NamedRoot(Vec<PointEdge>),
     ActiveAsyncRoot(PointEdge),
-    /// Fixed references from the header. Frame-owned slots are unclassified.
+    /// Fixed references from the header. Slot membership is checked in reachability.
     AsyncFrameHeader(Vec<PointEdge>),
     PromiseState {
         promise: PromiseId,
@@ -90,6 +92,15 @@ pub enum PointRole {
         edges: Vec<PointEdge>,
     },
     ObjectAllocationFloor(u64),
+    ForInAllocationFloor(u64),
+    SpreadAllocationFloor(u64),
+    ForInCursor {
+        id: u64,
+        edges: Vec<PointEdge>,
+    },
+    ForInName {
+        id: u64,
+    },
     OrdinaryObject(ObjectId),
     PlainFunction(ObjectId),
     StringProperty {
@@ -165,8 +176,12 @@ pub enum PointRole {
 // Locally decoded metadata used for cross-point checks in reachability.
 #[derive(Default)]
 struct PointDetails<'a> {
+    artifact: Option<ScriptProgram>,
     capability: Option<capabilities::Record>,
+    enumeration: Option<enumerations::Record<'a>>,
     frame: Option<FrameRecord>,
+    frame_companion: Option<async_slots::Companion>,
+    arrow_receiver: Option<(ObjectId, Value)>,
     buffer_length: Option<u32>,
     view: Option<Uint8View>,
     map: Option<map::MapRecord<'a>>,
@@ -183,16 +198,9 @@ enum FrameRecord {
         reaction_index: u64,
         home: CompartmentId,
         result: CapabilityId,
-        scope_count: u32,
-        operand_count: u32,
-        saved_completion_count: u32,
+        layout: continuation::FrameLayout,
     },
-    Slot {
-        frame: ContinuationId,
-        index: u32,
-        encoding: AsyncSlotEncoding,
-        edge: Option<PointEdge>,
-    },
+    Slot(continuation::InventorySlot),
 }
 
 /// Inspect one logical point under plain checkpoint format 16. The caller
@@ -249,6 +257,18 @@ fn classify_point_impl<'a>(
                 return Ok(PointRole::ActiveAsyncRoot(PointEdge::AsyncFrame(frame)));
             }
         }
+        Space::Allocation if key.key == super::for_in::ALLOCATION => {
+            return Ok(PointRole::ForInAllocationFloor(enumerations::nonzero(
+                record,
+            )?));
+        }
+        Space::Allocation if key.key == super::spread::SPREAD_COUNTER_KEY => {
+            let counter = u64_record(record)?;
+            if counter == 0 {
+                return Err(corrupt("zero spread allocation floor"));
+            }
+            return Ok(PointRole::SpreadAllocationFloor(counter));
+        }
         Space::Allocation if key.key == OBJECT_ALLOCATION_KEY => {
             return Ok(PointRole::ObjectAllocationFloor(u64_record(record)?));
         }
@@ -265,15 +285,25 @@ fn classify_point_impl<'a>(
             if program.identity() != Some(identity) {
                 return Err(corrupt("inventory artifact digest disagrees with its key"));
             }
-            return Ok(PointRole::Artifact {
+            let role = PointRole::Artifact {
                 identity,
                 source: program
                     .source_digest()
                     .ok_or_else(|| corrupt("missing artifact source"))?,
                 functions: program.functions().len(),
-            });
+            };
+            if let Some(details) = details {
+                details.artifact = Some(program);
+            }
+            return Ok(role);
         }
         Space::Execution => {
+            if let Some((role, enumeration)) = enumerations::classify(&key.key, record, profile)? {
+                if let Some(details) = details {
+                    details.enumeration = Some(enumeration);
+                }
+                return Ok(role);
+            }
             if let Some((role, capability)) = capabilities::classify(&key.key, record, profile)? {
                 if let Some(details) = details {
                     details.capability = Some(capability);
@@ -299,9 +329,7 @@ fn classify_point_impl<'a>(
                         reaction_index: index,
                         home: header.home,
                         result: header.result,
-                        scope_count: header.scope_count,
-                        operand_count: header.operand_count,
-                        saved_completion_count: header.saved_completion_count,
+                        layout: header.into(),
                     });
                 }
                 return Ok(PointRole::AsyncFrameHeader(vec![
@@ -317,17 +345,6 @@ fn classify_point_impl<'a>(
                     },
                 ]));
             }
-            if let Some(details) = details {
-                if let Some(slot) = continuation::inventory_basic_slot(&key.key, record, profile)? {
-                    details.frame = Some(FrameRecord::Slot {
-                        frame: slot.frame,
-                        index: slot.index,
-                        encoding: slot.encoding,
-                        edge: slot.value.and_then(value_edge),
-                    });
-                    return Ok(PointRole::Unclassified);
-                }
-            }
             if let Some(id) = key.key.strip_prefix(method_home::METHOD_HOME_PREFIX) {
                 let callable = ObjectId::read(id)?;
                 let home = method_home::decode_method_home(record)?;
@@ -335,6 +352,26 @@ fn classify_point_impl<'a>(
                     return Err(corrupt("invalid method home identity"));
                 }
                 return Ok(PointRole::MethodHome { callable, home });
+            }
+            if let Some(id) = key.key.strip_prefix(b"script-arrow-this/") {
+                let owner = ObjectId::read(id)?;
+                let value = continuation::inventory_value(record, profile)?;
+                let edges = async_slots::reference_edge(&value).into_iter().collect();
+                if let Some(details) = details {
+                    details.arrow_receiver = Some((owner, value));
+                }
+                return Ok(companion(owner, edges));
+            }
+            if let Some(details) = details {
+                if let Some(slot) = continuation::inventory_slot(&key.key, record, profile)? {
+                    details.frame = Some(FrameRecord::Slot(slot));
+                    return Ok(PointRole::Unclassified);
+                }
+                if let Some(companion) = async_slots::classify_companion(&key.key, record, profile)?
+                {
+                    details.frame_companion = Some(companion);
+                    return Ok(PointRole::Unclassified);
+                }
             }
             return execution_role(&key.key, record, profile);
         }
@@ -601,12 +638,6 @@ fn execution_role(
             global: closure.global,
             scopes: closure.scopes,
         });
-    }
-    if let Some(id) = key.strip_prefix(b"script-arrow-this/") {
-        return Ok(companion(
-            ObjectId::read(id)?,
-            value_edges(record, profile)?,
-        ));
     }
     let binding = if let Some(id) = key.strip_prefix(b"script-lexical/") {
         Some(PointOwner::Compartment(u64_record(named_owner(id)?)?))

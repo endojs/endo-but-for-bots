@@ -1,11 +1,13 @@
-//! Reuse bounded VM authority checks without invoking guest code during transfer.
+//! Reuse bounded VM authority checks without invoking guest code.
 
 use super::{
     corrupt, promises, Frame, FuelAccounting, Heap, ObjectId, ScriptProfile, ScriptProgram, Stop,
     StoreGroup, Value, Vm, VmResult,
 };
+#[cfg(feature = "checkpoint-transfer")]
+use crate::compiler::ClassRole;
 use crate::{
-    compiler::ClassRole,
+    compiler::AwaitSite,
     heap::continuation::{ResumeOwner, SuspendedHeader},
     store::StoreError,
 };
@@ -52,6 +54,7 @@ fn with_transfer_vm<G: StoreGroup, T>(
     }
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_class_closure(
     group: &mut impl StoreGroup,
     profile: ScriptProfile,
@@ -93,6 +96,7 @@ pub(crate) fn validate_class_async_frame(
     profile: ScriptProfile,
     id: ContinuationId,
     header: SuspendedHeader,
+    verified_site: Option<&AwaitSite>,
     code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
 ) -> Result<(), StoreError> {
     with_transfer_vm(group, profile, header.callee, code_cache, |vm| {
@@ -149,7 +153,14 @@ pub(crate) fn validate_class_async_frame(
                 }
             }
         }
-        let (site, _, close) = vm.read_async_frame_site(id, header, &program)?;
+        let selected_site;
+        let (site, close) = if let Some(site) = verified_site {
+            (site, None)
+        } else {
+            let (site, _, close) = vm.read_async_frame_site(id, header, &program)?;
+            selected_site = site;
+            (&selected_site, close)
+        };
         vm.restore_activation(id.into(), header.into(), &program, site, |vm| {
             vm.heap
                 .open_promise_capability(header.result, header.home)?;
@@ -167,6 +178,7 @@ fn invalid_async_owner() -> Stop {
     Stop::Store(corrupt("invalid transferred async continuation owner"))
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_new_target_transfer(
     group: &mut impl StoreGroup,
     id: ObjectId,
@@ -191,6 +203,7 @@ pub(crate) fn validate_new_target_transfer(
     })
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_derived_binding_transfer(
     group: &mut impl StoreGroup,
     id: ObjectId,
@@ -204,6 +217,7 @@ pub(crate) fn validate_derived_binding_transfer(
     })
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_derived_arrow_transfer(
     group: &mut impl StoreGroup,
     id: ObjectId,
@@ -234,6 +248,7 @@ pub(crate) fn validate_derived_arrow_transfer(
     })
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_class_element_arrow_transfer(
     group: &mut impl StoreGroup,
     id: ObjectId,
@@ -266,6 +281,7 @@ pub(crate) fn validate_class_element_arrow_transfer(
     })
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn class_element_program_for_transfer(
     group: &mut impl StoreGroup,
     id: ObjectId,
@@ -286,6 +302,7 @@ pub(crate) fn class_element_program_for_transfer(
     })
 }
 
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_private_closure_transfer(
     group: &mut impl StoreGroup,
     profile: ScriptProfile,

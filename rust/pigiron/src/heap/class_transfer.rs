@@ -482,7 +482,14 @@ pub(crate) fn validate_transfer(
                         ));
                     }
                 }
-                validate_class_async_frame(view, profile, ContinuationId(id), header, &mut cache)?;
+                validate_class_async_frame(
+                    view,
+                    profile,
+                    ContinuationId(id),
+                    header,
+                    None,
+                    &mut cache,
+                )?;
             }
         }
     }

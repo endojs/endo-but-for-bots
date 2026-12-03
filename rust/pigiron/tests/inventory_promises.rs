@@ -29,6 +29,10 @@ use pigiron_promise_jobs::{PromiseId, ReactionAction};
 
 #[path = "inventory_promises/capabilities.rs"]
 mod capabilities;
+#[path = "inventory_promises/frame_values.rs"]
+mod frame_values;
+#[path = "inventory_promises/frames.rs"]
+mod frames;
 
 const PROFILE: ScriptProfile = ScriptProfile::ObjectMethods;
 const REVISION: &str = "promise-inventory";
@@ -651,8 +655,36 @@ fn reopened_await_frames_pair_both_resume_branches_and_keep_the_result_capabilit
         reached(&result, slots);
     }
     for header in [&frame, &other_frame] {
-        assert!(result.reached.contains(&header));
-        assert!(result.unresolved.contains(&header));
+        reached(&result, header.clone());
+    }
+
+    let mut shared_capability = points.clone();
+    shared_capability.get_mut(&other_frame).unwrap()[64..72]
+        .copy_from_slice(&points[&frame][64..72]);
+
+    let mut aliased_capability = points.clone();
+    aliased_capability.insert(other_cap.clone(), cap_body.clone());
+
+    let mut shared_gate = points.clone();
+    let first_resolve = named_execution(b"script-resolver/", &cap_body[8..16]);
+    let gate_bytes = &points[&first_resolve][8..16];
+    for offset in [8..16, 16..24] {
+        let resolver = named_execution(b"script-resolver/", &points[&other_cap][offset]);
+        shared_gate.get_mut(&resolver).unwrap()[8..16].copy_from_slice(gate_bytes);
+    }
+
+    for conflicting in [shared_capability, aliased_capability, shared_gate] {
+        let result = reach(&conflicting);
+        for header in [&frame, &other_frame] {
+            assert!(result.reached.contains(&header));
+            assert!(result.unresolved.contains(&header));
+        }
+        unreached(&conflicting, &result, cap.clone());
+        unreached(&conflicting, &result, other_cap.clone());
+        reached(&result, awaited_reaction.clone());
+        reached(&result, other_reaction.clone());
+        reached(&result, key(1, held));
+        reached(&result, key(1, other_held));
     }
 
     let mut wrong_id = points.clone();

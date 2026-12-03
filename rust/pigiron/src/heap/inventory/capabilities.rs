@@ -76,17 +76,23 @@ pub(super) struct Index {
     pub(super) gates: HashMap<u64, usize>,
     pub(super) owned: Vec<(ObjectId, usize)>,
     pub(super) edges: HashMap<usize, Vec<PointEdge>>,
-    open: HashMap<u64, (CompartmentId, PromiseId)>,
+    open: HashMap<u64, (CompartmentId, OpenResult)>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OpenResult {
+    pub(super) promise: PromiseId,
+    pub(super) gate: ResolverGateId,
 }
 
 impl Index {
     /// Async result capabilities must also target a pending Promise. The caller
     /// has the state index and performs that check.
-    pub(super) fn open_at(&self, id: CapabilityId, home: CompartmentId) -> Option<PromiseId> {
+    pub(super) fn open_at(&self, id: CapabilityId, home: CompartmentId) -> Option<OpenResult> {
         self.open
             .get(&id.0)
             .filter(|(actual, _)| *actual == home)
-            .map(|(_, promise)| *promise)
+            .map(|(_, result)| *result)
     }
 }
 
@@ -171,7 +177,16 @@ pub(super) fn select(
                             PointEdge::Object(pair.reject),
                         ]);
                         if open_gates.contains(&resolve.gate.0) {
-                            index.open.insert(id.0, (resolve.home, pair.promise));
+                            index.open.insert(
+                                id.0,
+                                (
+                                    resolve.home,
+                                    OpenResult {
+                                        promise: pair.promise,
+                                        gate: resolve.gate,
+                                    },
+                                ),
+                            );
                         }
                     }
                 }

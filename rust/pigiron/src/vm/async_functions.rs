@@ -821,7 +821,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let program = self.load_closure_program(header.artifact)?;
         let (site, mode, close) = self.read_async_frame_site(id, header, &program)?;
         let ((mut frame, ownership), pair) =
-            self.restore_activation(id.into(), header.into(), &program, site.clone(), |vm| {
+            self.restore_activation(id.into(), header.into(), &program, &site, |vm| {
                 let pair = vm
                     .heap
                     .open_promise_capability(header.result, header.home)?;
@@ -920,7 +920,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         id: SuspensionId,
         header: FrameLayout,
         program: &ScriptProgram,
-        site: AwaitSite,
+        site: &AwaitSite,
         before_slots: impl FnOnce(&mut Self) -> VmResult<T>,
     ) -> VmResult<((Frame, Vec<Change>), T)> {
         let function = program
@@ -1251,7 +1251,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("invalid async iterator current completion"));
         }
         for layout in &site.active_loops {
-            if !loop_accumulator_present(layout, step, &site, &saved_completions) {
+            if !loop_accumulator_present(layout, step, site, &saved_completions) {
                 return Err(invalid_code("missing continuation loop accumulator"));
             }
         }
@@ -1298,7 +1298,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 LoopRecord::ForOf(iterator)
             });
         }
-        patterns::check_operands(&site, &operands)?;
+        patterns::check_operands(site, &operands)?;
         for &(position, kind) in &site.expression_operands {
             if kind == ExpressionOperandKind::PrivateLogicalReceiver {
                 continue;
@@ -1336,12 +1336,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             None
         } else {
             Some((
-                self.restore_patterns(id, scope_prefix, &site)?,
+                self.restore_patterns(id, scope_prefix, site)?,
                 self.restore_references(
                     id,
                     scope_prefix,
                     header.home.0,
-                    &site,
+                    site,
                     &scopes,
                     &function.ops,
                 )?,
@@ -1395,12 +1395,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         let (patterns, references) = match pattern_state {
             Some(state) => state,
             None => (
-                self.restore_patterns(id, scope_prefix, &site)?,
+                self.restore_patterns(id, scope_prefix, site)?,
                 self.restore_references(
                     id,
                     scope_prefix,
                     header.home.0,
-                    &site,
+                    site,
                     &scopes,
                     &function.ops,
                 )?,
@@ -1416,7 +1416,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let classes =
             self.restore_classes(id, &site.active_classes, &class_frame, &mut ownership)?;
-        let protected = ProtectedFrame::restore(scope_prefix, site.active_regions, pending);
+        let protected = ProtectedFrame::restore(scope_prefix, site.active_regions.clone(), pending);
         let element_origin = self.restore_class_element_origin(
             header.callee,
             &closure,
@@ -1441,7 +1441,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             protected,
             loops,
             spreads,
-            object_literals: site.active_object_literals,
+            object_literals: site.active_object_literals.clone(),
             classes,
             patterns,
             references,

@@ -8,7 +8,10 @@ mod async_generators;
 pub(crate) use async_generators::validate_async_generator_frame;
 mod bindings;
 mod bound_functions;
-#[cfg(feature = "checkpoint-transfer")]
+#[cfg(any(
+    feature = "checkpoint-transfer",
+    all(feature = "native-sqlite", not(target_arch = "wasm32"))
+))]
 pub(crate) mod class_transfer;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use class_transfer::validate_new_target_transfer;

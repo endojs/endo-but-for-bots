@@ -1245,20 +1245,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         acquire_offset: u32,
         allow_adaptor: bool,
     ) -> Result<EncodedLoop, StoreError> {
-        if record.len() < FOR_OF_PREFIX_BYTES
-            || u32_record(&record[..4])? != acquire_offset
-            || !(record[4] == 0 || (allow_adaptor && record[4] == 1))
-        {
-            return Err(corrupt("invalid async for-of acquire offset or done bit"));
-        }
-        let iterator_len = u32_record(&record[5..FOR_OF_PREFIX_BYTES])? as usize;
-        if !(1..=MAX_VALUE_BYTES).contains(&iterator_len) {
-            return Err(corrupt("invalid async for-of iterator value length"));
-        }
-        let next_start = FOR_OF_PREFIX_BYTES + iterator_len;
-        if record.len() <= next_start || record.len() - next_start > MAX_VALUE_BYTES {
-            return Err(corrupt("invalid async for-of next value length"));
-        }
+        let next_start = open_iterator_next_start(&record, acquire_offset, allow_adaptor)?;
         Ok(EncodedLoop {
             adapted: record[4] == 1,
             canonical: allow_adaptor,
@@ -1307,18 +1294,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         let id = id.into();
         let record = self.required_frame_record(reference_key(id, index), 13)?;
-        if record.get(..4) != Some(offset.to_be_bytes().as_slice()) {
-            return Err(corrupt("invalid binding reference offset"));
-        }
-        match &record[4..] {
-            [0, bytes @ ..] => ObjectId::read(bytes).map(ReferenceBase::Scope),
-            [1] => Ok(ReferenceBase::Global),
-            [2] => Ok(ReferenceBase::Unresolvable),
-            [3] if id.supports_script_lexical_reference(self.script_profile()) => {
-                Ok(ReferenceBase::ScriptLexical)
-            }
-            _ => Err(corrupt("invalid binding reference record")),
-        }
+        decode_binding_reference(&record, offset, id, self.script_profile())
     }
 
     pub(crate) fn continuation_iterator_value(
@@ -1478,6 +1454,46 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
+fn open_iterator_next_start(
+    record: &[u8],
+    acquire_offset: u32,
+    allow_adaptor: bool,
+) -> Result<usize, StoreError> {
+    if record.len() < FOR_OF_PREFIX_BYTES
+        || u32_record(&record[..4])? != acquire_offset
+        || !(record[4] == 0 || (allow_adaptor && record[4] == 1))
+    {
+        return Err(corrupt("invalid async for-of acquire offset or done bit"));
+    }
+    let iterator_len = u32_record(&record[5..FOR_OF_PREFIX_BYTES])? as usize;
+    if !(1..=MAX_VALUE_BYTES).contains(&iterator_len) {
+        return Err(corrupt("invalid async for-of iterator value length"));
+    }
+    let next_start = FOR_OF_PREFIX_BYTES + iterator_len;
+    if record.len() <= next_start || record.len() - next_start > MAX_VALUE_BYTES {
+        return Err(corrupt("invalid async for-of next value length"));
+    }
+    Ok(next_start)
+}
+
+fn decode_binding_reference(
+    record: &[u8],
+    offset: u32,
+    id: SuspensionId,
+    profile: crate::compiler::ScriptProfile,
+) -> Result<ReferenceBase, StoreError> {
+    if record.get(..4) != Some(offset.to_be_bytes().as_slice()) {
+        return Err(corrupt("invalid binding reference offset"));
+    }
+    match &record[4..] {
+        [0, bytes @ ..] => ObjectId::read(bytes).map(ReferenceBase::Scope),
+        [1] => Ok(ReferenceBase::Global),
+        [2] => Ok(ReferenceBase::Unresolvable),
+        [3] if id.supports_script_lexical_reference(profile) => Ok(ReferenceBase::ScriptLexical),
+        _ => Err(corrupt("invalid binding reference record")),
+    }
+}
+
 fn decode_scope(record: &[u8]) -> Result<Option<ObjectId>, StoreError> {
     match record {
         [0] => Ok(None),
@@ -1586,6 +1602,22 @@ impl PendingCompletion {
         let record = self.encode()?;
         close_selector(&record)?;
         Ok(Change::Put(async_close_key(id), record))
+    }
+
+    pub(crate) fn signature(&self) -> crate::compiler::PendingSignature {
+        use crate::compiler::{CompletionKind, PendingSignature};
+        let (kind, target) = match self.kind {
+            PendingKind::Normal => (CompletionKind::Normal, None),
+            PendingKind::Return => (CompletionKind::Return, None),
+            PendingKind::Throw => (CompletionKind::Throw, None),
+            PendingKind::Break(target) => (CompletionKind::Break, Some(target as usize)),
+            PendingKind::Continue(target) => (CompletionKind::Continue, Some(target as usize)),
+        };
+        PendingSignature {
+            region: self.region as usize,
+            kind,
+            target,
+        }
     }
 
     fn validate(&self) -> Result<(), StoreError> {
@@ -1748,6 +1780,14 @@ fn check_root_marker(record: &[u8]) -> Result<(), StoreError> {
 
 const ASYNC_SLOT_PREFIX: &[u8] = b"script-async-";
 const VALUE_SUFFIX: &[u8] = b"value/";
+const PENDING_SUFFIX: &[u8] = b"pending/";
+const FOR_OF_SUFFIX: &[u8] = b"for-of/";
+const FOR_IN_SUFFIX: &[u8] = b"for-in/";
+const PATTERN_SUFFIX: &[u8] = b"binding-iterator/";
+const REFERENCE_SUFFIX: &[u8] = b"binding-reference/";
+const SPREAD_SUFFIX: &[u8] = b"spread/";
+const LITERAL_SUFFIX: &[u8] = b"object-literal/";
+const OBJECT_LITERAL_OWNER_PREFIX: &[u8] = b"script-object-literal-owner/";
 const SCOPE_SUFFIX: &[u8] = b"scope/";
 const ASYNC_FRAME_PREFIX: &[u8] = b"script-async-frame/";
 
@@ -1773,35 +1813,71 @@ pub(super) fn inventory_frame_header(
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum AsyncSlotEncoding {
-    Scope,
     /// Required undefined or absent optional value.
-    EmptyValue,
-    RequiredValue,
-    PresentOptionalValue,
+    Empty,
+    Required,
+    PresentOptional,
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 pub(super) struct InventorySlot {
     pub frame: ContinuationId,
     pub index: u32,
-    pub encoding: AsyncSlotEncoding,
-    pub value: Option<Value>,
+    pub payload: InventorySlotPayload,
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
-pub(super) fn inventory_basic_slot(
+pub(super) enum InventorySlotPayload {
+    Scope(Option<ObjectId>),
+    Value(AsyncSlotEncoding, Value),
+    Pending(PendingCompletion),
+    ForOf(SuspendedLoop),
+    ForIn(SuspendedForIn),
+    Pattern(SuspendedPattern),
+    Reference(SuspendedReference),
+    Spread(SuspendedSpread),
+    Literal(SuspendedObjectLiteral),
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_value(
+    payload: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<Value, StoreError> {
+    if payload.len() > MAX_VALUE_BYTES {
+        return Err(corrupt("async frame value exceeds heap bounds"));
+    }
+    decode_value_for_profile(payload, profile)
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_slot(
     key: &[u8],
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
 ) -> Result<Option<InventorySlot>, StoreError> {
+    use InventorySlotPayload::*;
+
     let Some(suffix) = key.strip_prefix(ASYNC_SLOT_PREFIX) else {
         return Ok(None);
     };
-    let (scope, address) = if let Some(address) = suffix.strip_prefix(SCOPE_SUFFIX) {
-        (true, address)
-    } else if let Some(address) = suffix.strip_prefix(VALUE_SUFFIX) {
-        (false, address)
-    } else {
+    let Some((family, limit, address)) = [
+        (SCOPE_SUFFIX, MAX_SCOPES),
+        (VALUE_SUFFIX, 2 + MAX_OPERANDS + MAX_COMPLETIONS),
+        (PENDING_SUFFIX, MAX_PENDING),
+        (FOR_OF_SUFFIX, MAX_FOR_OF_LOOPS),
+        (FOR_IN_SUFFIX, MAX_FOR_OF_LOOPS),
+        (PATTERN_SUFFIX, MAX_PENDING),
+        (REFERENCE_SUFFIX, MAX_PENDING),
+        (SPREAD_SUFFIX, MAX_PENDING),
+        (LITERAL_SUFFIX, MAX_PENDING),
+    ]
+    .into_iter()
+    .find_map(|(family, limit)| {
+        suffix
+            .strip_prefix(family)
+            .map(|address| (family, limit, address))
+    }) else {
         return Ok(None);
     };
     let (id, index) = address
@@ -1809,45 +1885,111 @@ pub(super) fn inventory_basic_slot(
         .ok_or_else(|| corrupt("short async frame slot key"))?;
     let frame = ContinuationId(nonzero_word(id)?);
     let index = u32_record(index)?;
-    let (encoding, value) = if scope {
-        if index >= MAX_SCOPES {
-            return Err(corrupt("invalid async frame scope index"));
-        }
-        (
-            AsyncSlotEncoding::Scope,
-            decode_scope(record)?.map(Value::Object),
+    if index >= limit {
+        return Err(corrupt("invalid async frame slot index"));
+    }
+    let offset = || {
+        u32_record(
+            record
+                .get(..4)
+                .ok_or_else(|| corrupt("missing async slot offset"))?,
         )
-    } else {
-        if index >= 2 + MAX_OPERANDS + MAX_COMPLETIONS {
-            return Err(corrupt("invalid async frame value index"));
+    };
+    let open_iterator = || {
+        let acquire_offset = offset()?;
+        let next_start = open_iterator_next_start(record, acquire_offset, false)?;
+        let iterator = inventory_value(&record[FOR_OF_PREFIX_BYTES..next_start], profile)?;
+        if !matches!(iterator, super::Value::Object(_) | super::Value::Native(_)) {
+            return Err(corrupt("async for-of iterator is not an object"));
         }
-        // [0] is valid both as required undefined and as an absent optional
-        // value. [1] alone is required null, while [1, ...] wraps a value.
-        let (encoding, payload) = match record {
-            [0] => (AsyncSlotEncoding::EmptyValue, record),
-            [1, _, ..] => (
-                AsyncSlotEncoding::PresentOptionalValue,
-                optional_frame_payload(record)?.expect("present optional value"),
-            ),
-            _ => (AsyncSlotEncoding::RequiredValue, record),
-        };
-        if payload.len() > MAX_VALUE_BYTES {
-            return Err(corrupt("async frame value exceeds heap bounds"));
+        Ok(SuspendedLoop {
+            acquire_offset,
+            adapted: false,
+            iterator,
+            next: inventory_value(&record[next_start..], profile)?,
+        })
+    };
+    let payload = match family {
+        SCOPE_SUFFIX => Scope(decode_scope(record)?),
+        VALUE_SUFFIX => {
+            // [0] is either required undefined or absent optional. [1] is
+            // required null. The header selects the encoding for each index.
+            let (encoding, payload) = match record {
+                [0] => (AsyncSlotEncoding::Empty, record),
+                [1, value @ ..] if !value.is_empty() => (AsyncSlotEncoding::PresentOptional, value),
+                _ => (AsyncSlotEncoding::Required, record),
+            };
+            if matches!(
+                (index, encoding),
+                (0, AsyncSlotEncoding::PresentOptional) | (1, AsyncSlotEncoding::Required)
+            ) {
+                return Err(corrupt("invalid fixed async frame value encoding"));
+            }
+            Value(encoding, inventory_value(payload, profile)?)
         }
-        if matches!(
-            (index, encoding),
-            (0, AsyncSlotEncoding::PresentOptionalValue) | (1, AsyncSlotEncoding::RequiredValue)
-        ) {
-            return Err(corrupt("invalid fixed async frame value encoding"));
+        PENDING_SUFFIX => {
+            let (region, kind) = pending_selector(record)?;
+            let value = optional_frame_payload(&record[PENDING_PREFIX_BYTES..])?
+                .map(|payload| inventory_value(payload, profile))
+                .transpose()?;
+            let pending = PendingCompletion {
+                region,
+                kind,
+                value,
+            };
+            pending.validate()?;
+            Pending(pending)
         }
-        (encoding, Some(decode_value_for_profile(payload, profile)?))
+        FOR_OF_SUFFIX => ForOf(open_iterator()?),
+        FOR_IN_SUFFIX => ForIn(SuspendedForIn::decode(record)?),
+        PATTERN_SUFFIX => {
+            let pattern = if record.len() == 5 && record[4] == 1 {
+                SuspendedPattern::Done {
+                    acquire_offset: offset()?,
+                }
+            } else {
+                SuspendedPattern::Open(open_iterator()?)
+            };
+            Pattern(pattern)
+        }
+        REFERENCE_SUFFIX => {
+            let resolve_offset = offset()?;
+            Reference(SuspendedReference {
+                resolve_offset,
+                base: decode_binding_reference(record, resolve_offset, frame.into(), profile)?,
+            })
+        }
+        SPREAD_SUFFIX => Spread(SuspendedSpread::decode(record)?),
+        LITERAL_SUFFIX => Literal(SuspendedObjectLiteral::decode(record)?),
+        _ => unreachable!("recognized async slot family"),
     };
     Ok(Some(InventorySlot {
         frame,
         index,
-        encoding,
-        value,
+        payload,
     }))
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_literal_owner(
+    key: &[u8],
+    record: &[u8],
+) -> Result<Option<(ObjectId, ObjectLiteralOwner)>, StoreError> {
+    let Some(key) = key.strip_prefix(OBJECT_LITERAL_OWNER_PREFIX) else {
+        return Ok(None);
+    };
+    let (frame, slot) = record
+        .split_at_checked(8)
+        .ok_or_else(|| corrupt("short async literal owner record"))?;
+    let frame = ContinuationId(nonzero_word(frame)?);
+    let slot = u32_record(slot)?;
+    if slot >= MAX_PENDING {
+        return Err(corrupt("invalid async literal owner slot"));
+    }
+    Ok(Some((
+        ObjectId::read(key)?,
+        ObjectLiteralOwner { frame, slot },
+    )))
 }
 
 fn generator_point(suffix: &[u8], id: SuspensionId, slot: Option<u32>) -> PointKey {
@@ -1886,23 +2028,23 @@ fn scope_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
 }
 
 pub(crate) fn pending_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"pending/", id.into(), index)
+    suspension_slot(PENDING_SUFFIX, id.into(), index)
 }
 
 pub(crate) fn pattern_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"binding-iterator/", id.into(), index)
+    suspension_slot(PATTERN_SUFFIX, id.into(), index)
 }
 
 fn reference_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"binding-reference/", id.into(), index)
+    suspension_slot(REFERENCE_SUFFIX, id.into(), index)
 }
 
 pub(crate) fn object_literal_key(id: impl Into<SuspensionId>, slot: u32) -> PointKey {
-    suspension_slot(b"object-literal/", id.into(), slot)
+    suspension_slot(LITERAL_SUFFIX, id.into(), slot)
 }
 
 pub(crate) fn object_literal_owner_key(target: ObjectId) -> PointKey {
-    let mut key = b"script-object-literal-owner/".to_vec();
+    let mut key = OBJECT_LITERAL_OWNER_PREFIX.to_vec();
     key.extend(target.to_bytes());
     PointKey {
         space: Space::Execution,
@@ -1911,15 +2053,15 @@ pub(crate) fn object_literal_owner_key(target: ObjectId) -> PointKey {
 }
 
 pub(crate) fn spread_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"spread/", id.into(), index)
+    suspension_slot(SPREAD_SUFFIX, id.into(), index)
 }
 
 pub(crate) fn for_in_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"for-in/", id.into(), index)
+    suspension_slot(FOR_IN_SUFFIX, id.into(), index)
 }
 
 pub(crate) fn for_of_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"for-of/", id.into(), index)
+    suspension_slot(FOR_OF_SUFFIX, id.into(), index)
 }
 
 #[cfg(test)]

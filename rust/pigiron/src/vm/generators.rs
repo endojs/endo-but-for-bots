@@ -371,7 +371,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let id = SuspensionId::Generator(object);
         let index = site.op_index;
         let ((mut frame, ownership), ()) =
-            self.restore_activation(id, layout, &program, site, |_| Ok(()))?;
+            self.restore_activation(id, layout, &program, &site, |_| Ok(()))?;
         let delegate = if delegated {
             self.charge(1)?;
             let (iterator, next) = if self.profile.supports_bigint_primitive() {

@@ -201,9 +201,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             restore_layout.offset |= ASYNC_CLOSE_BIT;
         }
         let ((mut frame, ownership), ()) =
-            self.restore_activation(suspension, restore_layout, &program, site.clone(), |_| {
-                Ok(())
-            })?;
+            self.restore_activation(suspension, restore_layout, &program, &site, |_| Ok(()))?;
         let mut active = Activation::new(stored.layout.callee, stored.layout.function);
         active.object = Some(generator);
         frame.generator_activation = Some(active);

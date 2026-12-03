@@ -1,15 +1,23 @@
 //! Positive traversal of an already collected, coherent native point inventory.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
-use pigiron_promise_jobs::{CompartmentId, Completion, PromiseId, PromiseState, ValueId};
+use pigiron_promise_jobs::{
+    CapabilityId, CompartmentId, Completion, ContinuationId, PromiseId, PromiseState, ValueId,
+};
 
 use super::{
-    bytes::PAGE_BYTES, capabilities, classify_point_impl, corrupt, iterators, map, promises,
-    AsyncSlotEncoding, FrameRecord, InventoryPoint, ObjectId, ObjectKind, PointDetails, PointEdge,
-    PointKey, PointOwner, PointRole, StoreError,
+    async_code::{self, CodeCache, FrameView, SiteCache},
+    async_slots,
+    bytes::PAGE_BYTES,
+    capabilities, classify_point_impl, corrupt, iterators, map, promises, FrameRecord,
+    InventoryPoint, ObjectId, ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole,
+    StoreError,
 };
-use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
+use crate::store::{incompatible_format, Space, OBJECT_METHODS_FORMAT};
 
 /// Diagnostic results in input order. A point outside either list had a
 /// classified role but no positive path in the interpreted graph.
@@ -37,9 +45,10 @@ pub fn classify_reachability<'a>(
     if format != OBJECT_METHODS_FORMAT {
         return Err(incompatible_format());
     }
-    let mut keys = HashSet::new();
+    let mut view = FrameView::default();
+    let mut code_cache = CodeCache::new();
+    let mut closures = HashMap::new();
     let mut graph = Graph::default();
-    let mut programs = HashMap::new();
     let mut globals = HashMap::new();
     let mut guests = HashMap::new();
     let mut brands = HashMap::new();
@@ -50,7 +59,7 @@ pub fn classify_reachability<'a>(
     let mut roles = Vec::new();
     let mut roots = Vec::new();
     for (key, bytes) in points {
-        if !keys.insert(address(key)) {
+        if !view.insert(key, bytes) {
             return Err(corrupt("duplicate inventory point"));
         }
         let mut details = PointDetails::default();
@@ -60,6 +69,8 @@ pub fn classify_reachability<'a>(
             PointRole::NamedRoot(_)
             | PointRole::ObjectAllocationFloor(_)
             | PointRole::CompartmentAllocationFrontier(_)
+            | PointRole::ForInAllocationFloor(_)
+            | PointRole::SpreadAllocationFloor(_)
             | PointRole::Admission { .. } => {
                 roots.push(index);
                 None
@@ -120,10 +131,11 @@ pub fn classify_reachability<'a>(
             | PointRole::ObjectCompanion { owner, .. }
             | PointRole::MethodHome {
                 callable: owner, ..
-            }
-            | PointRole::Closure {
-                callable: owner, ..
             } => Some(PointOwner::Object(*owner)),
+            PointRole::Closure { callable, .. } => {
+                closures.insert(*callable, index);
+                Some(PointOwner::Object(*callable))
+            }
             PointRole::GuestBrand {
                 receiver,
                 compartment,
@@ -137,16 +149,15 @@ pub fn classify_reachability<'a>(
                 graph.endowments.insert((*identity, *tag), index);
                 None
             }
-            PointRole::Artifact {
-                identity,
-                source,
-                functions,
-            } => {
-                programs.insert(*identity, (*source, *functions));
+            PointRole::Artifact { identity, .. } => {
+                let program = details.artifact.take().expect("verified artifact program");
+                code_cache.insert(*identity, Rc::new(program));
                 graph.artifacts.insert(*identity, index);
                 None
             }
-            PointRole::AsyncFrameHeader(_)
+            PointRole::ForInCursor { .. }
+            | PointRole::ForInName { .. }
+            | PointRole::AsyncFrameHeader(_)
             | PointRole::PromiseState { .. }
             | PointRole::PromiseValue { .. }
             | PointRole::PendingReaction { .. }
@@ -161,8 +172,8 @@ pub fn classify_reachability<'a>(
                 graph.frames.insert(address(key), index);
                 frame_headers.insert(frame.0, index);
             }
-            Some(FrameRecord::Slot { frame, .. }) => {
-                frame_slots.entry(frame.0).or_default().push(index);
+            Some(FrameRecord::Slot(slot)) => {
+                frame_slots.entry(slot.frame.0).or_default().push(index);
             }
             None => {}
         }
@@ -174,8 +185,11 @@ pub fn classify_reachability<'a>(
     graph.compartments = globals
         .iter()
         .filter_map(|(id, global)| {
-            let marker = [b"script-global-identity/".as_slice(), &global.to_bytes()].concat();
-            (keys.contains(&(crate::store::Space::Root as u8, marker.as_slice()))
+            let marker = PointKey {
+                space: Space::Root,
+                key: [b"script-global-identity/".as_slice(), &global.to_bytes()].concat(),
+            };
+            (view.get(&marker).is_some()
                 && graph.objects.get(global) == Some(&ObjectKind::Ordinary))
             .then_some(*id)
         })
@@ -191,41 +205,31 @@ pub fn classify_reachability<'a>(
             .copied()
     };
     for (index, (_, role, details)) in roles.iter().enumerate() {
-        unresolved[index] = match &details.frame {
-            Some(FrameRecord::Slot {
-                frame,
-                index,
-                encoding,
-                ..
-            }) => !frame_headers
-                .get(&frame.0)
-                .is_some_and(|&header| slot_fits_header(*index, *encoding, &roles[header].2.frame)),
-            _ => match role {
-                PointRole::BinaryPage { owner, number } => {
-                    // Check every present page after collecting the buffer headers,
-                    // including pages whose owner will never be reached.
-                    let start = u64::from(*number) * u64::from(PAGE_BYTES);
-                    if buffers
-                        .get(owner)
-                        .is_some_and(|&length| start < u64::from(length))
-                    {
-                        graph
-                            .owned
-                            .entry(PointOwner::Object(*owner))
-                            .or_default()
-                            .push(index);
-                        false
-                    } else {
-                        true
-                    }
+        unresolved[index] = match role {
+            PointRole::BinaryPage { owner, number } => {
+                // Check every present page after collecting the buffer headers,
+                // including pages whose owner will never be reached.
+                let start = u64::from(*number) * u64::from(PAGE_BYTES);
+                if buffers
+                    .get(owner)
+                    .is_some_and(|&length| start < u64::from(length))
+                {
+                    graph
+                        .owned
+                        .entry(PointOwner::Object(*owner))
+                        .or_default()
+                        .push(index);
+                    false
+                } else {
+                    true
                 }
-                PointRole::Unclassified | PointRole::AsyncFrameHeader(_) => true,
-                _ => details.view.is_some_and(|view| {
-                    !buffers
-                        .get(&view.buffer)
-                        .is_some_and(|&length| view.fits_buffer(length))
-                }),
-            },
+            }
+            PointRole::Unclassified => true,
+            _ => details.view.is_some_and(|view| {
+                !buffers
+                    .get(&view.buffer)
+                    .is_some_and(|&length| view.fits_buffer(length))
+            }),
         };
     }
     let map_points = map::select(&roles, &mut unresolved, |edge| graph.value_exists(edge));
@@ -318,25 +322,100 @@ pub fn classify_reachability<'a>(
             _ => {}
         }
     }
+    // A fresh async invocation allocates a unique capability, reply Promise,
+    // and resolver gate. Even an unreached frame can conflict with an owner.
+    let mut replies = HashSet::new();
+    let mut result_claims = HashMap::new();
+    let mut promise_claims = HashMap::new();
+    let mut gate_claims = HashMap::new();
+    let mut shared_replies = HashSet::new();
+    let mut sites = HashMap::new();
+    let mut site_cache = SiteCache::new();
+    for (&id, &point) in &graph.frame_ids {
+        let Some(FrameRecord::Header {
+            layout,
+            home,
+            result,
+            ..
+        }) = &roles[point].2.frame
+        else {
+            unreachable!("frame index points to a header");
+        };
+        let verified = closures.get(&layout.callee).and_then(|&closure| {
+            async_code::verify_site(layout, &roles[closure].1, &code_cache, &mut site_cache)
+        });
+        record_claim(&mut result_claims, result.0, point, &mut shared_replies);
+        if let Some(reply) = graph.open_async_result(*result, *home) {
+            record_claim(
+                &mut promise_claims,
+                reply.promise.0,
+                point,
+                &mut shared_replies,
+            );
+            record_claim(&mut gate_claims, reply.gate.0, point, &mut shared_replies);
+            replies.insert(point);
+        }
+        unresolved[point] = verified.is_none()
+            || graph.objects.get(&layout.callee) != Some(&ObjectKind::Function)
+            || !graph.compartments.contains(&home.0)
+            || globals.get(&home.0) != Some(&layout.global)
+            || !graph.promises.resumes.contains_key(&id)
+            || !replies.contains(&point);
+        if let Some(verified) = verified {
+            sites.insert(id, verified);
+        }
+    }
+    for point in shared_replies {
+        replies.remove(&point);
+        unresolved[point] = true;
+    }
+    let verified_frames = sites
+        .iter()
+        .map(|(&id, (site, scopes, function))| (id, (site.as_ref(), *scopes, *function)))
+        .collect();
+    let mut frame_selected = super::async_slots::select(
+        &roles,
+        &graph.frame_ids,
+        &frame_slots,
+        &verified_frames,
+        &mut unresolved,
+        &graph.objects,
+        |edge| graph.value_authority_exists(edge, &roles),
+    );
+    let restore_sites: Vec<_> = sites
+        .into_iter()
+        .filter_map(|(id, (site, _, _))| {
+            let point = graph.frame_ids[&id];
+            (!unresolved[point]).then_some((id, point, site))
+        })
+        .collect();
+    for (id, point, site) in restore_sites {
+        unresolved[point] =
+            async_code::validate_restore(&mut view, ContinuationId(id), &site, &mut code_cache)
+                .is_err();
+    }
     while let Some(index) = roots.pop() {
         if core::mem::replace(&mut seen[index], true) {
             continue;
         }
         let (_, role, details) = &roles[index];
         let frame_record = &details.frame;
-        if let Some(FrameRecord::Slot { encoding, edge, .. }) = frame_record {
-            if let Some(edge) = edge {
-                let invalid_scope = *encoding == AsyncSlotEncoding::Scope
-                    && !matches!(edge, PointEdge::Object(scope)
-                        if graph.objects.get(scope) == Some(&ObjectKind::Ordinary));
-                unresolved[index] = invalid_scope || !graph.follow(edge, &mut roots);
+        if let Some(selected) = frame_selected.remove(&index) {
+            roots.extend(selected);
+        }
+        if let Some(FrameRecord::Slot(slot)) = frame_record {
+            for edge in async_slots::traversal_edges(slot, unresolved[index]) {
+                unresolved[index] |= !graph.value_authority_exists(&edge, &roles)
+                    || !graph.follow(&edge, &mut roots);
             }
             continue;
         }
-        if let Some(FrameRecord::Header { frame, .. }) = frame_record {
-            if let Some(slots) = frame_slots.remove(&frame.0) {
-                roots.extend(slots.into_iter().filter(|&slot| !unresolved[slot]));
+        if let Some(companion) = &details.frame_companion {
+            if let Some(edge) = companion.edge() {
+                unresolved[index] |=
+                    !graph.value_authority_exists(edge, &roles) || !graph.follow(edge, &mut roots);
             }
+            continue;
         }
         if let Some(view) = details.view {
             if !unresolved[index] {
@@ -359,6 +438,13 @@ pub fn classify_reachability<'a>(
                     follow(&mut graph, edge);
                 }
             }
+            PointRole::ForInCursor { edges, .. } => {
+                for edge in edges {
+                    if graph.value_authority_exists(edge, &roles) {
+                        follow(&mut graph, edge);
+                    }
+                }
+            }
             PointRole::PromiseCapability { .. } | PointRole::ResolverSlots { .. } => {
                 if let Some(edges) = graph.capabilities.edges.remove(&index) {
                     for edge in &edges {
@@ -367,13 +453,7 @@ pub fn classify_reachability<'a>(
                 }
             }
             PointRole::AsyncFrameHeader(edges) => {
-                let Some(FrameRecord::Header {
-                    frame,
-                    home,
-                    result,
-                    ..
-                }) = frame_record
-                else {
+                let Some(FrameRecord::Header { frame, .. }) = frame_record else {
                     unreachable!("async frame header metadata is present");
                 };
                 for edge in edges {
@@ -383,18 +463,7 @@ pub fn classify_reachability<'a>(
                         {
                             continue
                         }
-                        PointEdge::Capability(_)
-                            if graph.capabilities.open_at(*result, *home).is_none_or(
-                                |promise| {
-                                    !matches!(
-                                        graph.promises.states.get(&promise.0),
-                                        Some((PromiseState::Pending { .. }, _))
-                                    )
-                                },
-                            ) =>
-                        {
-                            continue
-                        }
+                        PointEdge::Capability(_) if !replies.contains(&index) => continue,
                         _ => follow(&mut graph, edge),
                     }
                 }
@@ -472,9 +541,9 @@ pub fn classify_reachability<'a>(
                 source,
                 artifact,
             } => {
-                if programs
+                if code_cache
                     .get(artifact)
-                    .is_none_or(|(encoded, _)| encoded != source)
+                    .is_none_or(|program| program.source_digest().as_ref() != Some(source))
                     || (*guest
                         && guests.get(compartment).is_none_or(|receiver| {
                             !graph.compartments.contains(compartment)
@@ -504,9 +573,9 @@ pub fn classify_reachability<'a>(
                 if graph.objects.get(callable) != Some(&ObjectKind::Function)
                     || globals.get(compartment) != Some(global)
                     || function.checked_sub(1).is_none_or(|slot| {
-                        programs
+                        code_cache
                             .get(artifact)
-                            .is_none_or(|(_, count)| slot as usize >= *count)
+                            .is_none_or(|program| slot as usize >= program.functions().len())
                     })
                 {
                     unresolved[index] = true;
@@ -581,6 +650,19 @@ fn completion_value(completion: Completion) -> ValueId {
 }
 
 impl Graph<'_> {
+    fn open_async_result(
+        &self,
+        result: CapabilityId,
+        home: CompartmentId,
+    ) -> Option<capabilities::OpenResult> {
+        self.capabilities.open_at(result, home).filter(|reply| {
+            matches!(
+                self.promises.states.get(&reply.promise.0),
+                Some((PromiseState::Pending { .. }, _))
+            )
+        })
+    }
+
     fn endowment_index(&self, identity: ObjectId, tag: u32) -> Option<&usize> {
         self.plain_functions
             .contains(&identity)
@@ -603,7 +685,13 @@ impl Graph<'_> {
         let PointRole::PromiseValue { edges, .. } = &roles[point].1 else {
             unreachable!("Value index points to a Promise Value");
         };
-        edges.iter().all(|edge| match edge {
+        edges
+            .iter()
+            .all(|edge| self.value_authority_exists(edge, roles))
+    }
+
+    fn value_authority_exists(&self, edge: &PointEdge, roles: &[InventoryPoint<'_>]) -> bool {
+        match edge {
             PointEdge::Endowment { identity, tag } => {
                 self.endowment_index(*identity, *tag).is_some_and(|&home| {
                     matches!(roles[home].1, PointRole::EndowmentHome { compartment, .. }
@@ -611,7 +699,7 @@ impl Graph<'_> {
                 })
             }
             _ => self.value_exists(edge),
-        })
+        }
     }
 
     fn promise_value(&self, id: ValueId, usage: ValueUse) -> Option<&usize> {
@@ -679,29 +767,14 @@ impl Graph<'_> {
     }
 }
 
-fn slot_fits_header(index: u32, encoding: AsyncSlotEncoding, header: &Option<FrameRecord>) -> bool {
-    let Some(FrameRecord::Header {
-        scope_count,
-        operand_count,
-        saved_completion_count,
-        ..
-    }) = header
-    else {
-        unreachable!("frame headers are indexed by continuation identity");
-    };
-    if encoding == AsyncSlotEncoding::Scope {
-        return index < *scope_count;
-    }
-    let first_saved = 2 + operand_count;
-    if index >= first_saved + saved_completion_count {
-        return false;
-    }
-    let optional = index == 1 || index >= first_saved;
-    match encoding {
-        AsyncSlotEncoding::Scope => unreachable!(),
-        AsyncSlotEncoding::EmptyValue => true,
-        AsyncSlotEncoding::RequiredValue => !optional,
-        AsyncSlotEncoding::PresentOptionalValue => optional,
+fn record_claim(
+    claims: &mut HashMap<u64, usize>,
+    identity: u64,
+    point: usize,
+    shared: &mut HashSet<usize>,
+) {
+    if let Some(previous) = claims.insert(identity, point) {
+        shared.extend([previous, point]);
     }
 }
 

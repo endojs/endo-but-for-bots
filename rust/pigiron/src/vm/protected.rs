@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    compiler::{ActiveRegion, CompletionKind, PendingSignature, Phase, Region, ScriptProgram},
+    compiler::{ActiveRegion, PendingSignature, Phase, Region, ScriptProgram},
     heap::{
         continuation::{PendingCompletion, PendingKind},
         ObjectId, Value,
@@ -61,18 +61,7 @@ pub(super) fn with_scope_prefix(layout: ActiveRegion, scope_prefix: usize) -> Ac
 }
 
 pub(super) fn pending_signature(slot: &PendingCompletion) -> PendingSignature {
-    let (kind, target) = match slot.kind {
-        PendingKind::Normal => (CompletionKind::Normal, None),
-        PendingKind::Return => (CompletionKind::Return, None),
-        PendingKind::Throw => (CompletionKind::Throw, None),
-        PendingKind::Break(target) => (CompletionKind::Break, Some(target as usize)),
-        PendingKind::Continue(target) => (CompletionKind::Continue, Some(target as usize)),
-    };
-    PendingSignature {
-        region: slot.region as usize,
-        kind,
-        target,
-    }
+    slot.signature()
 }
 
 fn transfer_target(kind: PendingKind) -> Option<usize> {

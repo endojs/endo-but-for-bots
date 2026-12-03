@@ -905,13 +905,16 @@ fn native_reachability_walk_follows_ordinary_owners_and_registration() {
             .any(|key| key.space == space && key.key.starts_with(prefix)));
     }
     // The parked frame retains its callee, whose closure reaches parkedWitness.
-    // The frame stays unresolved until code and the complete slot inventory are verified.
-    let frame = result
-        .unresolved
+    let frames: Vec<_> = points
         .iter()
-        .find(|key| key.key.starts_with(b"script-async-frame/"))
-        .unwrap();
-    assert!(result.reached.contains(frame));
+        .map(|(key, _)| key)
+        .filter(|key| key.space == Space::Execution && key.key.starts_with(b"script-async-frame/"))
+        .collect();
+    assert!(!frames.is_empty());
+    for frame in frames {
+        assert!(result.reached.contains(&frame));
+        assert!(!result.unresolved.contains(&frame));
+    }
     let (buffer, _) = points
         .iter()
         .find(|(key, bytes)| {

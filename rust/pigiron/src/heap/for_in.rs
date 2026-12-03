@@ -14,13 +14,13 @@ use super::{
     OwnKey, Value, MAX_STRING_UNITS,
 };
 
-const ALLOCATION: &[u8] = b"script-for-in";
-const CURSOR: &[u8] = b"script-for-in-cursor/";
-const SNAPSHOT: &[u8] = b"script-for-in-snapshot/";
-const SEEN: &[u8] = b"script-for-in-seen/";
-const VISIT: &[u8] = b"script-for-in-visit/";
-const MAX_KEYS: u32 = 65_536;
-const MAX_LEVELS: u32 = 256;
+pub(super) const ALLOCATION: &[u8] = b"script-for-in";
+pub(super) const CURSOR: &[u8] = b"script-for-in-cursor/";
+pub(super) const SNAPSHOT: &[u8] = b"script-for-in-snapshot/";
+pub(super) const SEEN: &[u8] = b"script-for-in-seen/";
+pub(super) const VISIT: &[u8] = b"script-for-in-visit/";
+pub(super) const MAX_KEYS: u32 = 65_536;
+pub(super) const MAX_LEVELS: u32 = 256;
 pub(crate) const MAX_NAME_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
 pub(crate) const MAX_ACTIVATION_NAME_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CURSOR_BYTES: usize = 41 + MAX_VALUE_BYTES;
@@ -53,12 +53,12 @@ pub(crate) struct ForInCursor {
     pub(crate) id: u64,
     pub(crate) acquire_offset: u32,
     pub(crate) object: Value,
-    levels: u32,
-    snapshot_count: u32,
+    pub(super) levels: u32,
+    pub(super) snapshot_count: u32,
     next: u32,
-    snapshot_bytes: u32,
-    visited_count: u32,
-    visited_bytes: u32,
+    pub(super) snapshot_bytes: u32,
+    pub(super) visited_count: u32,
+    pub(super) visited_bytes: u32,
 }
 
 pub(crate) enum ForInCandidate {
@@ -110,7 +110,7 @@ impl ForInCursor {
         Change::Put(execution_key(CURSOR, self.id, &[]), record)
     }
 
-    fn decode(
+    pub(super) fn decode(
         id: u64,
         record: &[u8],
         profile: ScriptProfile,
@@ -232,7 +232,7 @@ fn legal_name_total(count: u32, bytes: usize) -> bool {
         && (bytes - count).is_multiple_of(2)
 }
 
-fn legal_name(record: &[u8]) -> Result<usize, StoreError> {
+pub(super) fn legal_name(record: &[u8]) -> Result<usize, StoreError> {
     match record {
         [5, units @ ..] if record.len() <= MAX_NAME_BYTES && units.len() % 2 == 0 => {
             Ok(units.len() / 2)
