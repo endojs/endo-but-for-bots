@@ -1,17 +1,19 @@
 //! Internal UTF-16 slots for persistent String Iterator objects.
 
-use super::{corrupt, object_key, u32_record, Heap, Object, ObjectId, MAX_STRING_UNITS};
+use super::{
+    corrupt, object_key, string_object::CHUNK_UNITS, u32_record, Heap, Object, ObjectId,
+    MAX_STRING_UNITS,
+};
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
 
-const CURSOR_PREFIX: u8 = 0x14;
-const SOURCE_PREFIX: u8 = 0x15;
-const CHUNK_UNITS: u32 = 256;
+pub(super) const CURSOR_PREFIX: u8 = 0x14;
+pub(super) const SOURCE_PREFIX: u8 = 0x15;
 const MAX_CURSOR_BYTES: usize = 9;
 pub(super) const OBJECT_TAG: u8 = 0x0c;
 
-struct Cursor {
-    length: u32,
-    offset: u32,
+pub(super) struct Cursor {
+    pub(super) length: u32,
+    pub(super) offset: u32,
 }
 
 impl Cursor {
@@ -23,7 +25,7 @@ impl Cursor {
         record
     }
 
-    fn decode(record: &[u8]) -> Result<Option<Self>, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Option<Self>, StoreError> {
         match record {
             [0] => Ok(None),
             [1, rest @ ..] if rest.len() == 8 => {
@@ -38,7 +40,7 @@ impl Cursor {
         }
     }
 
-    fn first_chunk(&self) -> u32 {
+    pub(super) fn first_chunk(&self) -> u32 {
         if self.offset == self.length {
             self.length.div_ceil(CHUNK_UNITS)
         } else {
@@ -154,16 +156,16 @@ fn chunk_key(id: ObjectId, chunk: u32) -> PointKey {
     key
 }
 
-fn unit(chunk: &[u8], offset: u32) -> u16 {
+pub(super) fn unit(chunk: &[u8], offset: u32) -> u16 {
     let index = (offset % CHUNK_UNITS) as usize * 2;
     u16::from_be_bytes([chunk[index], chunk[index + 1]])
 }
 
-fn is_leading(unit: u16) -> bool {
+pub(super) fn is_leading(unit: u16) -> bool {
     (0xd800..=0xdbff).contains(&unit)
 }
 
-fn is_trailing(unit: u16) -> bool {
+pub(super) fn is_trailing(unit: u16) -> bool {
     (0xdc00..=0xdfff).contains(&unit)
 }
 

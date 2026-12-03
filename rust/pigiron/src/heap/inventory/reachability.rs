@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 use pigiron_promise_jobs::CompartmentId;
 
 use super::{
-    bytes::PAGE_BYTES, classify_point_impl, corrupt, map, AsyncSlotEncoding, FrameRecord, ObjectId,
-    ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole, StoreError,
+    bytes::PAGE_BYTES, classify_point_impl, corrupt, iterators, map, AsyncSlotEncoding,
+    FrameRecord, ObjectId, ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole,
+    StoreError,
 };
 use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 
@@ -15,8 +16,8 @@ use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 #[derive(Debug, Eq, PartialEq)]
 pub struct Reachability<'a> {
     pub reached: Vec<&'a PointKey>,
-    /// Unknown roles, unfinished execution diagnostics, invalid collection or
-    /// binary backing relations, and reached records with an unresolved reference.
+    /// Unknown roles, unfinished execution diagnostics, invalid companion
+    /// relations, and reached records with an unresolved reference.
     /// This list may overlap reached.
     pub unresolved: Vec<&'a PointKey>,
 }
@@ -99,7 +100,11 @@ pub fn classify_reachability<'a>(
                 if details
                     .map
                     .as_ref()
-                    .is_some_and(map::MapRecord::is_companion) =>
+                    .is_some_and(map::MapRecord::is_companion)
+                    || details
+                        .iterator
+                        .as_ref()
+                        .is_some_and(iterators::IteratorRecord::is_companion) =>
             {
                 None
             }
@@ -209,8 +214,10 @@ pub fn classify_reachability<'a>(
             },
         };
     }
-    for (owner, index) in map::select(&roles, &mut unresolved, |edge| graph.map_value_exists(edge))
-    {
+    let map_points = map::select(&roles, &mut unresolved, |edge| graph.value_exists(edge));
+    let iterator_points =
+        iterators::select(&roles, &mut unresolved, |edge| graph.value_exists(edge));
+    for (owner, index) in map_points.into_iter().chain(iterator_points) {
         graph
             .owned
             .entry(PointOwner::Object(owner))
@@ -406,14 +413,14 @@ impl Graph<'_> {
             .flatten()
     }
 
-    fn map_value_exists(&self, edge: &PointEdge) -> bool {
+    fn value_exists(&self, edge: &PointEdge) -> bool {
         match edge {
             PointEdge::Object(id) => self.objects.contains_key(id),
             PointEdge::Endowment { identity, tag } => {
                 self.endowment_index(*identity, *tag).is_some()
             }
             PointEdge::Intrinsic(_) | PointEdge::WellKnownSymbol(_) => true,
-            _ => unreachable!("Map Value carries only object and manifest references"),
+            _ => unreachable!("Value carries only object and manifest references"),
         }
     }
 

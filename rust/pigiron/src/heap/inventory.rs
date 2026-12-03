@@ -1,5 +1,6 @@
 //! Local roles of selected native history points. This decoder performs no I/O.
 
+mod iterators;
 mod map;
 mod reachability;
 
@@ -137,6 +138,7 @@ struct PointDetails<'a> {
     buffer_length: Option<u32>,
     view: Option<Uint8View>,
     map: Option<map::MapRecord<'a>>,
+    iterator: Option<iterators::IteratorRecord<'a>>,
 }
 
 type InventoryPoint<'a> = (&'a PointKey, PointRole, PointDetails<'a>);
@@ -351,6 +353,12 @@ fn heap_role<'a>(
     let Some((&prefix, rest)) = key.split_first() else {
         return Ok(PointRole::Unclassified);
     };
+    if let Some((role, iterator_record)) = iterators::classify(prefix, rest, record, profile)? {
+        if let Some(details) = details {
+            details.iterator = Some(iterator_record);
+        }
+        return Ok(role);
+    }
     if let Some((role, map_record)) = map::classify(prefix, rest, record, profile)? {
         if let Some(details) = details {
             details.map = Some(map_record);
@@ -409,16 +417,26 @@ fn heap_role<'a>(
                     }
                     vec![]
                 }
+                Object::ArrayIterator(_) | Object::StringIterator | Object::String(_) => {
+                    if let Some(details) = details {
+                        details.iterator = Some(match object {
+                            Object::ArrayIterator(_) => iterators::IteratorRecord::ArrayHeader,
+                            Object::StringIterator => iterators::IteratorRecord::StringHeader,
+                            Object::String(length) => {
+                                iterators::IteratorRecord::StringDataHeader(length)
+                            }
+                            _ => unreachable!("iterator or StringData header was matched"),
+                        });
+                    }
+                    vec![]
+                }
                 Object::Array(_)
                 | Object::ConstructibleClosure
                 | Object::MethodFunction
                 | Object::BoundFunction { .. }
                 | Object::Promise
                 | Object::PromiseFinallyFunction
-                | Object::Error(_)
-                | Object::String(_)
-                | Object::ArrayIterator(_)
-                | Object::StringIterator => vec![],
+                | Object::Error(_) => vec![],
                 _ => return Err(corrupt("object header outside format 16")),
             };
             Ok(PointRole::ObjectHeader {

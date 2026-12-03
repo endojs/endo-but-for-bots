@@ -6,8 +6,8 @@ use super::{
 use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreGroup};
 
 pub(crate) const MAX_STRING_UNITS: usize = 65_536;
-const CHUNK_UNITS: u32 = 256;
-const STRING_DATA_PREFIX: u8 = 16;
+pub(super) const CHUNK_UNITS: u32 = 256;
+pub(super) const STRING_DATA_PREFIX: u8 = 16;
 
 impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn allocate_string_object(&mut self, units: &[u16]) -> Result<ObjectId, StoreError> {
