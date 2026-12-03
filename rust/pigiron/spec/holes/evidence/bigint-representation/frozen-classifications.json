@@ -1,0 +1,19 @@
+{
+  "S13": ["gap", "BIGINT-REPR-BOUNDS-1 forbids a format cap; rejects canonical 131,073-byte magnitude."],
+  "S15": ["equivalent", "BIGINT-REPR-BYTES-1 permits only sign 0 or 1 in a checked view, so sign != 0 and sign == 1 are identical on every admitted payload."],
+  "S17": ["gap", "BIGINT-REPR-BOUNDS-1 forbids a format cap; rejects a canonical 32,769-limb input."],
+  "S24": ["gap", "BIGINT-REPR-BOUNDS-1 promises an exact logical u64 width; at count 2^31 and top word 1 the width is 2^33 - 2."],
+  "S26": ["gap", "BIGINT-REPR-BOUNDS-1 makes synthetic counts independent of native address width. At count 2^32 with top word 1, a wasm32 host truncates the count and returns SizeOverflow instead of 2^34 - 2."],
+  "S27": ["equivalent", "Exact no-op control. Neither BIGINT-REPR-BYTES-1 nor BIGINT-REPR-BOUNDS-1 has a changed observation."],
+  "S35": ["gap", "BIGINT-REPR-BOUNDS-1 requires an empty window beyond the logical endpoint to return InvalidRange; offset 2^32 returns success for a two-byte payload."],
+  "S36": ["equivalent", "BIGINT-REPR-BOUNDS-1 checks a sum with an unsigned length. Any successful endpoint is at least start, so max(start, end) equals end."],
+  "S41": ["gap", "BIGINT-REPR-BYTES-1 requires host-independent word significance; importing 00 12 34 56 78 on a big-endian native target would deliver 0x78563412 instead of 0x12345678."],
+  "S42": ["gap", "BIGINT-REPR-BYTES-1 requires exact import at every word offset; a nonzero word at offset 8193 is silently zeroed."],
+  "S45": ["gap", "BIGINT-REPR-BYTES-1 requires export without host byte order; exporting [0x12345678] on a big-endian native target would produce 00 78 56 34 12."],
+  "S46": ["gap", "BIGINT-REPR-BYTES-1 requires exact export at every byte offset; a nonzero interior word at offset 8193 is silently zeroed."],
+  "S47": ["gap", "BIGINT-REPR-BOUNDS-1 requires constant setup in the checked payload view; the scan walks every magnitude byte."],
+  "S48": ["gap", "BIGINT-REPR-BOUNDS-1 requires constant setup in the checked limb view; the scan walks every input word."],
+  "S49": ["gap", "BIGINT-REPR-BOUNDS-1 requires import work proportional to the requested output; this scan traverses every byte even for an empty endpoint window."],
+  "S50": ["gap", "BIGINT-REPR-BOUNDS-1 requires export work proportional to the requested output; this scan traverses every word even for an empty endpoint window."],
+  "S51": ["equivalent", "BIGINT-REPR-BOUNDS-1 admits only limb indices whose first byte exists; the resulting unsigned remaining length has the same minimum and 0..=4 clamp."]
+}

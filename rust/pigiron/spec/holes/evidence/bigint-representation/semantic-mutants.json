@@ -1,0 +1,359 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0 | 1, None) | (0 | 1, Some(1..=255)) => {}",
+    "note": "Accept negative zero"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (0 | 1, Some(_)) => {}",
+    "note": "Accept redundant magnitude prefix"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (0 | 1, Some(1..=127)) => {}",
+    "note": "Interpret high magnitude bit as reserved"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (_, Some(1..=255)) => {}",
+    "note": "Skip sign validation for nonzero magnitude"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (0 | 1, Some(1..=255)) | (2..=255, Some(1..=127)) => {}",
+    "note": "Accept reserved sign only for magnitudes with a clear high bit"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (0 | 1, Some(1..=255)) => { if magnitude.len() == 1 && sign == 1 && magnitude[0] <= 7 && magnitude[0] != 1 && magnitude[0] != 2 { return Err(CodecError::Malformed); } }",
+    "note": "Reject small negative magnitudes through an accidental restricted fast path"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (0 | 1, Some(1..=255)) => { if magnitude.last() == Some(&0) { return Err(CodecError::Malformed); } }",
+    "note": "Reject significant low zero byte"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+    "replace": "(0, None) | (0 | 1, Some(1..=255)) => { if magnitude.len() >= 2 && magnitude[1] == 0 { return Err(CodecError::Malformed); } }",
+    "note": "Treat interior zero as redundant padding"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "let (&sign, magnitude) = bytes.split_first().ok_or(CodecError::Malformed)?;",
+    "replace": "let (&sign, magnitude) = bytes.split_first().ok_or(CodecError::InvalidRange)?;",
+    "note": "Misclassify empty input"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "limb_count: magnitude_len.div_ceil(4),",
+    "replace": "limb_count: magnitude_len / 4,",
+    "note": "Round import width down"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "limb_count: magnitude_len.div_ceil(4),",
+    "replace": "limb_count: magnitude_len / 4 + 1,",
+    "note": "Add leading zero limb at a word boundary"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "let magnitude_len = logical_len(bytes.len())? - 1;",
+    "replace": "let magnitude_len = logical_len(bytes.len())?;",
+    "note": "Include sign in import magnitude width"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "let magnitude_len = logical_len(bytes.len())? - 1;",
+    "replace": "let magnitude_len = logical_len(bytes.len())? - 1; if magnitude_len > 131_072 { return Err(CodecError::SizeOverflow); }",
+    "note": "Enforce hidden input cap above directed threshold"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "        self.bytes\n",
+    "replace": "        &self.bytes[1..]\n",
+    "note": "Omit sign byte from accessor"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "        self.bytes[0] == 1",
+    "replace": "        self.bytes[0] != 0",
+    "note": "Interpret every admitted nonzero sign as negative"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+    "replace": "let integer = view(negative && !words.is_empty(), words).ok_or(CodecError::Malformed)?;",
+    "note": "Normalize negative zero input"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+    "replace": "let integer = view(negative, words).ok_or(CodecError::Malformed)?; if words.len() > 32_768 { return Err(CodecError::SizeOverflow); }",
+    "note": "Apply a private maximum limb count"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+    "replace": "let integer = view(negative, if words.is_empty() { &[] } else { words }).ok_or(CodecError::Malformed)?;",
+    "note": "Replace borrowed empty slice with static empty slice"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+    "replace": "let integer = view(negative, words).ok_or(CodecError::InvalidRange)?;",
+    "note": "Misclassify malformed limb input"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "(0, 0) => return Ok(1),",
+    "replace": "(0, 0) => return Ok(0),",
+    "note": "Forget zero sign width"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "(0, _) | (_, 0) => return Err(CodecError::Malformed),",
+    "replace": "(0, _) => return Err(CodecError::Malformed),\n        (_, 0) => return Err(CodecError::SizeOverflow),",
+    "note": "Use size error for inconsistent top word"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "let top_bytes = u64::from((u32::BITS - top_word.leading_zeros()).div_ceil(8));",
+    "replace": "let top_bytes = u64::from((u32::BITS - top_word.leading_zeros()) / 8);",
+    "note": "Round partial significant byte down"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "let top_bytes = u64::from((u32::BITS - top_word.leading_zeros()).div_ceil(8));",
+    "replace": "let top_bytes = 4;",
+    "note": "Serialize entire top limb width"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "    (word_count - 1)\n",
+    "replace": "    if word_count == 1u64 << 31 { return Err(CodecError::SizeOverflow); }\n    (word_count - 1)\n",
+    "note": "Reject a word count equal to a signed 32-bit sentinel"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "    (word_count - 1)\n",
+    "replace": "    (u64::from(word_count as u32).wrapping_sub(1))\n",
+    "note": "Narrow scalar word count to u32"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "    (word_count - 1)\n",
+    "replace": "    (word_count as usize as u64).wrapping_sub(1)\n",
+    "note": "Round-trip synthetic counts through the native index type"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "    (word_count - 1)\n",
+    "replace": "    (word_count - 1)\n",
+    "note": "No-op control"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "    (word_count - 1)\n        .checked_mul(4)\n        .and_then(|lower_bytes| lower_bytes.checked_add(1 + top_bytes))",
+    "replace": "    word_count.checked_mul(4)\n        .and_then(|padded| padded.checked_sub(3 - top_bytes.min(3)))\n        .and_then(|width| width.checked_add(u64::from(top_bytes == 4)))",
+    "note": "Reject widths when an oversized padded intermediate overflows"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": ".checked_mul(4)\n        .and_then(|lower_bytes| lower_bytes.checked_add(1 + top_bytes))",
+    "replace": ".checked_mul(4)\n        .map(|lower_bytes| lower_bytes.saturating_add(1 + top_bytes))",
+    "note": "Saturate a payload width with representable limb body"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "    if end > width {\n        return Err(CodecError::InvalidRange);\n    }\n    Ok(end)",
+    "replace": "    if start > width { return Err(CodecError::InvalidRange); }\n    Ok(end.min(width))",
+    "note": "Validate start and clip an oversized endpoint"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "if end > width {",
+    "replace": "if end > width && len != 0 {",
+    "note": "Allow empty windows outside the logical extent"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "    let end = start\n",
+    "replace": "    if start > width { return Err(CodecError::InvalidRange); }\n    let end = start\n",
+    "note": "Give invalid start precedence over checked sum overflow"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "    let end = start\n        .checked_add",
+    "replace": "    let end = u64::from(start as u32)\n        .checked_add",
+    "note": "Narrow window offset before checking the sum"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "    let end = start\n        .checked_add(logical_len(len)?)\n        .ok_or(CodecError::SizeOverflow)?;",
+    "replace": "    let end = start.saturating_add(logical_len(len)?);",
+    "note": "Saturate overflowing window end"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "    let end = start\n",
+    "replace": "    if start == (1u64 << 32) && len == 0 { return Ok(start); }\n    let end = start\n",
+    "note": "Empty-window fast path wraps a 32-bit sentinel"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "Ok(end)\n}",
+    "replace": "Ok(start.max(end))\n}",
+    "note": "Compute maximum of start and checked endpoint"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "            let significance = offset * 4;",
+    "replace": "            let significance = offset * 4 + 1;",
+    "note": "Shift import source by one byte"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "            let significance = offset * 4;",
+    "replace": "            let significance = (offset - start) * 4;",
+    "note": "Restart byte significance for each import window"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "let mut octets = [0; 4];",
+    "replace": "let mut octets = [0xff; 4];",
+    "note": "Use nonzero padding for partial top limb"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "*word = u32::from_le_bytes(octets);",
+    "replace": "*word = u32::from_be_bytes(octets);",
+    "note": "Reverse magnitude significance within imported word"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "*word = u32::from_le_bytes(octets);",
+    "replace": "*word = u32::from_ne_bytes(octets);",
+    "note": "Use native byte order for imported word"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "            *word = u32::from_le_bytes(octets);",
+    "replace": "            *word = if offset > 4 && offset < 32_767 { 0 } else { u32::from_le_bytes(octets) };",
+    "note": "Lose intermediate words in a wide decode"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "u8::from(self.integer.is_negative())",
+    "replace": "u8::from(self.integer.is_negative() && end > 1)",
+    "note": "Derive negative sign only when magnitude shares the window"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "let significance = self.payload_len - 1 - offset;",
+    "replace": "let significance = self.payload_len - 1 - (offset - start).max(1);",
+    "note": "Restart byte significance for each export window"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "word.to_le_bytes()[(significance % 4) as usize]",
+    "replace": "word.to_ne_bytes()[(significance % 4) as usize]",
+    "note": "Use native byte order for exported word"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "let word = self.integer.limbs()[(significance / 4) as usize];",
+    "replace": "let word = if significance >= 16 && (significance / 4) < 32_767 { 0 } else { self.integer.limbs()[(significance / 4) as usize] };",
+    "note": "Lose significant interior words when exporting a wide magnitude"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "    let magnitude_len = logical_len(bytes.len())? - 1;",
+    "replace": "    for &byte in magnitude { core::hint::black_box(byte); }\n    let magnitude_len = logical_len(bytes.len())? - 1;",
+    "note": "Walk whole payload during view construction"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "    let top_word = words.last().copied().unwrap_or(0);",
+    "replace": "    for &word in words { core::hint::black_box(word); }\n    let top_word = words.last().copied().unwrap_or(0);",
+    "note": "Walk all limbs during view construction"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "        let end = window_end(start, out.len(), self.limb_count)?;",
+    "replace": "        let end = window_end(start, out.len(), self.limb_count)?;\n        for &byte in self.bytes { core::hint::black_box(byte); }",
+    "note": "Scan the entire input before importing any window"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "        let end = window_end(start, out.len(), self.payload_len)?;",
+    "replace": "        let end = window_end(start, out.len(), self.payload_len)?;\n        for &word in self.integer.limbs() { core::hint::black_box(word); }",
+    "note": "Scan all source limbs before exporting any window"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "let present = (self.magnitude_len - significance).min(4) as usize;",
+    "replace": "let present = (self.magnitude_len - significance).clamp(0, 4) as usize;",
+    "note": "Clamp a nonnegative logical byte count"
+  }
+]

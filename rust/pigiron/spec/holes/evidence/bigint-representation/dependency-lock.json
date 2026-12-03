@@ -1,0 +1,37 @@
+{
+  "id": "bigint-arithmetic",
+  "nodeHash": "a9ae738fbc2c829202e2017e1ed284702c12be65d83eb795be04f3afb7111d96",
+  "requirements": {
+    "BIGINT-ARITH-BOUNDS-1": "cf83855c200ca7dfdbb954f0a9b64ddf99167aacd4be184cb83c0c5f78784b0d",
+    "BIGINT-ARITH-CHECK-1": "fe37b1312ad3c81f63631045b2b93e27d419df4cff2567db70148ccd4c566c51",
+    "BIGINT-ARITH-DIV-1": "64743b9d81c1efb102c7466ecbb71990bf6420fbc24e587f4f1a6e2ece779b7c",
+    "BIGINT-ARITH-EXACT-1": "2837b19284b718f004ad1f38d06a8bf4d0836458e13a3f0ebbcd004f8db554a5",
+    "BIGINT-ARITH-WORK-1": "7a294e488fdc272b88dc39ad584bd740abcad844f88db17997ae43b54138c314"
+  },
+  "sections": {
+    "contract": "03e885eaf0bcbccd522df7f2e75bc816bf2de6b7438bd90b345635659e134ca7",
+    "vectors": "8ad3d7354eabbeec17d6f84ee8fb8243863a24477295897bd568e81a6e3cfc7f",
+    "other": "146a61500567e8e37c2902194641ac9ff4292d3dc063bbc50e0572b9af88e7bf"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "3f9617bdea2f88d3a62525400d6cfba752f00c012bb56bfa24824b70d586a2da",
+    "Cargo.toml": "478ed7d72f378709467330bf58ad9c25a308e225fd93820a0edde0c5ee2c466b",
+    "check/adv-arithmetic.rs": "44e10d57b01dfb1e1f8eadb2a2e3dbfe88b1ba7c87036787494da4962ff71f55",
+    "check/adv-planning.rs": "453c0458a1370e4447f5fd00365434df0cd4258d4892772d44edf0373620fffb",
+    "check/checks.rs": "4d9afc6272425b42c0f79df6374886f3dcfe5a5efcd1df25c4d9949a1f1ded9c",
+    "check/inputs.sha256": "086f975846b71b921acadbc89cb39f8588d5f95a320076cd6cbe714838bc59c4",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "f43bb581b588fa0d5ecd3fb99419e2c8036004815ad96d6c8624969f148fd5c1"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

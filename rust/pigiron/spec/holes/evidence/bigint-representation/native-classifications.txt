@@ -1,0 +1,15 @@
+mutate bigint-representation: classified S26 as gap, S27 as equivalent, S36 as equivalent, S15 as equivalent, S51 as equivalent, S41 as gap, S45 as gap; wrote gen/bigint-representation/mutation.json
+  generated: 1 (comparison 1, assignment 0, boolean 0), 51 extras
+  run: 52 (invalid 0, killed 45, timeout 0, survived 7); not run: 0
+  mutation score: 45 of 48 = 93.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (7):
+  gap (3):
+    S26  src/lib.rs:64  extra  (word_count - 1) → (word_count as usize as u64).wrapping_sub(1)  — BIGINT-REPR-BOUNDS-1 makes synthetic counts independent of native address width. At count 2^32 with top word 1, a wasm32 host truncates the count and returns SizeOverflow instead of 2^34 - 2.
+    S41  src/lib.rs:114  extra  *word = u32::from_le_bytes(octets); → *word = u32::from_ne_bytes(octets);  — BIGINT-REPR-BYTES-1 requires host-independent word significance; importing 00 12 34 56 78 on a big-endian native target would deliver 0x78563412 instead of 0x12345678.
+    S45  src/lib.rs:146  extra  word.to_le_bytes()[(significance % 4) as usize] → word.to_ne_bytes()[(significance % 4) as usize]  — BIGINT-REPR-BYTES-1 requires export without host byte order; exporting [0x12345678] on a big-endian native target would produce 00 78 56 34 12.
+  equivalent (4):
+    S27  src/lib.rs:64  extra  (word_count - 1) → (word_count - 1)  — Exact no-op control. Neither BIGINT-REPR-BYTES-1 nor BIGINT-REPR-BOUNDS-1 has a changed observation.
+    S36  src/lib.rs:78  extra  Ok(end) } → Ok(start.max(end)) }  — BIGINT-REPR-BOUNDS-1 checks a sum with an unsigned length. Any successful endpoint is at least start, so max(start, end) equals end.
+    S15  src/lib.rs:89  extra  self.bytes[0] == 1 → self.bytes[0] != 0  — BIGINT-REPR-BYTES-1 permits only sign 0 or 1 in a checked view, so sign != 0 and sign == 1 are identical on every admitted payload.
+    S51  src/lib.rs:104  extra  let present = (self.magnitude_len - significance).min(4) as… → let present = (self.magnitude_len - significance).clamp(0,…  — BIGINT-REPR-BOUNDS-1 admits only limb indices whose first byte exists; the resulting unsigned remaining length has the same minimum and 0..=4 clamp.
+verdict: 3 gap — classify every survivor (mutate bigint-representation --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate bigint-representation --materialize <mutant> <dir>) and record a check-gap hole

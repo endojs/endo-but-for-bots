@@ -1,0 +1,114 @@
+{
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+  "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)",
+  "inputSha256": {
+    "gen/bigint-representation/Cargo.toml": "8595e3d185ef5ed7a7ed93edb28ea1affec530faa10c9632bcd2acb29037011a",
+    "gen/bigint-representation/Cargo.lock": "840e05254aec4f0f1deeed7c88cf94c801c11b3a3e7596915f1eb4a11a386508",
+    "gen/bigint-representation/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/bigint-representation/src/lib.rs": "a53948771f6bf1f319c56011571cf12eee79f6f561d5047e1e606604eb5e1446",
+    "gen/bigint-representation/check/inputs.sha256": "d0baddc0a6f0810b8d69a3f877a0cba19e77f132e661d1a1814de25e46e741f6",
+    "gen/bigint-arithmetic/Cargo.toml": "478ed7d72f378709467330bf58ad9c25a308e225fd93820a0edde0c5ee2c466b",
+    "gen/bigint-arithmetic/Cargo.lock": "3f9617bdea2f88d3a62525400d6cfba752f00c012bb56bfa24824b70d586a2da",
+    "gen/bigint-arithmetic/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/bigint-arithmetic/src/lib.rs": "f43bb581b588fa0d5ecd3fb99419e2c8036004815ad96d6c8624969f148fd5c1",
+    "gen/bigint-arithmetic/check/inputs.sha256": "086f975846b71b921acadbc89cb39f8588d5f95a320076cd6cbe714838bc59c4",
+    "gen/bigint-representation/check/checks.rs": "ef542395086d7467af6682974e481b4fdf2a26c8d6478d85e7ed8a1b76f3c41c",
+    "gen/bigint-representation/check/adv-wide-and-logical.rs": "77e1b43a2aa50dd606f4c9fb1d841434ff5c252b9a199a9c5f7fe8533c991c07",
+    "gen/bigint-representation/check/adv-wide-bounded-work.rs": "cae7330e7d4e83dff84c8ce53d89fae17fe61fe4eea7dd29ece8e9d454fdf528",
+    "gen/bigint-arithmetic/lock.json": "a8fd6490b9ca769afc675ad81788cece96660202c999977f1cdc0539ddf1460b",
+    "spec/nodes/bigint-representation.md": "7ca3fe45be5cc27dd0815f9c6f37e05399282ab3baa49662756c573bbcab0bbd",
+    "spec/nodes/bigint-arithmetic.md": "52cd97b08afeb62ff6cf95d0c53ae74e8766a3415b8625046d4c588c8aa12f3e",
+    "targets/rust/runner.ts": "f019136414388af06a06c7f8114d23720c0fbf01dda4b04d7eff93adb1d63b82"
+  },
+  "graphDependency": {
+    "consumer": "bigint-representation",
+    "predecessor": "bigint-arithmetic",
+    "predecessorNodeHash": "a9ae738fbc2c829202e2017e1ed284702c12be65d83eb795be04f3afb7111d96",
+    "inputStamps": {
+      "bigint-arithmetic": "497bf5cfe322f9a98c9eee40c045c696d826d5dbdf1fa9965a9c4b3d36482ba0",
+      "bigint-representation": "9c29706fe99bdc061bc244347e8957d8b247c4f01c6ed8287c70883d85581fd4"
+    },
+    "canonicalCargoFilesMatched": [
+      "Cargo.toml",
+      "Cargo.lock"
+    ]
+  },
+  "artifacts": [
+    {
+      "target": "adv-wide-and-logical",
+      "features": [],
+      "command": [
+        "rustup",
+        "run",
+        "1.91.1",
+        "cargo",
+        "test",
+        "--test",
+        "checks",
+        "--test",
+        "adv-wide-and-logical",
+        "--no-run",
+        "--message-format=json",
+        "--frozen"
+      ],
+      "sha256": "90b70b7d03f465ffd92769568fdc4bd3841589fd4e9fe02f359261d3b3d06217",
+      "tests": {
+        "logical_widths_and_empty_offsets_cross_32_bit_boundaries": "pass",
+        "wide_windows_keep_interior_words": "pass"
+      }
+    },
+    {
+      "target": "checks",
+      "features": [],
+      "command": [
+        "rustup",
+        "run",
+        "1.91.1",
+        "cargo",
+        "test",
+        "--test",
+        "checks",
+        "--test",
+        "adv-wide-and-logical",
+        "--no-run",
+        "--message-format=json",
+        "--frozen"
+      ],
+      "sha256": "c36f24a112bd210be34382bbd0dd41d4d8734b87668c78432b1468c77bdc15e3",
+      "tests": {
+        "canonicality_at_input_edges": "pass",
+        "directed_mathematical_values": "pass",
+        "export_width_uses_logical_u64_and_checks_shape_first": "pass",
+        "independent_directed_windows": "pass",
+        "single_value_oracle_and_all_small_contiguous_windows": "pass",
+        "widths_cross_the_large_directed_boundary": "pass",
+        "window_failures_are_ordered_and_atomic": "pass",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints": "pass"
+      }
+    },
+    {
+      "target": "adv-wide-bounded-work",
+      "features": [],
+      "command": [
+        "rustup",
+        "run",
+        "1.91.1",
+        "cargo",
+        "test",
+        "--profile",
+        "specgraph-wide",
+        "--test",
+        "adv-wide-bounded-work",
+        "--no-run",
+        "--message-format=json",
+        "--frozen"
+      ],
+      "sha256": "9e38075da16bd1376075220554efa2e8b025599cf0fc04066df8edacc42ad04d",
+      "tests": {
+        "small_windows_and_checked_views_have_constant_setup": "pass"
+      }
+    }
+  ],
+  "isolatedManifestSha256": "76f24dcceab3bdf6d0d14e332b17094c284d713aa351b279a37238c2c2638d44",
+  "wideManifestSha256": "26be8f55fb4c7081c6b22fd1fd178298d3d721286940a61c814e52b68cd864ff"
+}

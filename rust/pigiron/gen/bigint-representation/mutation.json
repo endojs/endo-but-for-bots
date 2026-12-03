@@ -1,0 +1,793 @@
+{
+  "implHash": "8a3030cdb13cccc21f70a4c7706e0fe4f094f92c01bb92b2ca785312dfcb7678",
+  "checkHash": "0715e5782c9e72aa43fac71daabb11f8135cf5348a3c8770bb7ffb9e6a506d70",
+  "baselineMs": 1899,
+  "operators": {
+    "comparison": 1,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 32,
+      "op": "extra",
+      "original": "let (&sign, magnitude) = bytes.split_first().ok_or(CodecError::Malformed)?;",
+      "replacement": "let (&sign, magnitude) = bytes.split_first().ok_or(CodecError::InvalidRange)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges"
+      ],
+      "class": null,
+      "note": "Misclassify empty input"
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0 | 1, None) | (0 | 1, Some(1..=255)) => {}",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges"
+      ],
+      "class": null,
+      "note": "Accept negative zero"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (0 | 1, Some(_)) => {}",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Accept redundant magnitude prefix"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (0 | 1, Some(1..=127)) => {}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries",
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup",
+        "directed_mathematical_values",
+        "independent_directed_windows"
+      ],
+      "class": null,
+      "note": "Interpret high magnitude bit as reserved"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (_, Some(1..=255)) => {}",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges"
+      ],
+      "class": null,
+      "note": "Skip sign validation for nonzero magnitude"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (0 | 1, Some(1..=255)) | (2..=255, Some(1..=127)) => {}",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges"
+      ],
+      "class": null,
+      "note": "Accept reserved sign only for magnitudes with a clear high bit"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (0 | 1, Some(1..=255)) => { if magnitude.len() == 1 && sign == 1 && magnitude[0] <= 7 && magnitude[0] != 1 && magnitude[0] != 2 { return Err(CodecError::Malformed); } }",
+      "outcome": "killed",
+      "killedBy": [
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Reject small negative magnitudes through an accidental restricted fast path"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (0 | 1, Some(1..=255)) => { if magnitude.last() == Some(&0) { return Err(CodecError::Malformed); } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup",
+        "directed_mathematical_values",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Reject significant low zero byte"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "(0, None) | (0 | 1, Some(1..=255)) => {}",
+      "replacement": "(0, None) | (0 | 1, Some(1..=255)) => { if magnitude.len() >= 2 && magnitude[1] == 0 { return Err(CodecError::Malformed); } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup",
+        "directed_mathematical_values",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Treat interior zero as redundant padding"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "let magnitude_len = logical_len(bytes.len())? - 1;",
+      "replacement": "let magnitude_len = logical_len(bytes.len())?;",
+      "outcome": "killed",
+      "killedBy": [
+        "directed_mathematical_values",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Include sign in import magnitude width"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "let magnitude_len = logical_len(bytes.len())? - 1;",
+      "replacement": "let magnitude_len = logical_len(bytes.len())? - 1; if magnitude_len > 131_072 { return Err(CodecError::SizeOverflow); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup"
+      ],
+      "class": null,
+      "note": "Enforce hidden input cap above directed threshold"
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "    let magnitude_len = logical_len(bytes.len())? - 1;",
+      "replacement": "    for &byte in magnitude { core::hint::black_box(byte); }\n    let magnitude_len = logical_len(bytes.len())? - 1;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup"
+      ],
+      "class": null,
+      "note": "Walk whole payload during view construction"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "limb_count: magnitude_len.div_ceil(4),",
+      "replacement": "limb_count: magnitude_len / 4,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "directed_mathematical_values",
+        "independent_directed_windows",
+        "window_failures_are_ordered_and_atomic",
+        "widths_cross_the_large_directed_boundary"
+      ],
+      "class": null,
+      "note": "Round import width down"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "limb_count: magnitude_len.div_ceil(4),",
+      "replacement": "limb_count: magnitude_len / 4 + 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "directed_mathematical_values",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Add leading zero limb at a word boundary"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+      "replacement": "let integer = view(negative && !words.is_empty(), words).ok_or(CodecError::Malformed)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges"
+      ],
+      "class": null,
+      "note": "Normalize negative zero input"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+      "replacement": "let integer = view(negative, words).ok_or(CodecError::Malformed)?; if words.len() > 32_768 { return Err(CodecError::SizeOverflow); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup"
+      ],
+      "class": null,
+      "note": "Apply a private maximum limb count"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+      "replacement": "let integer = view(negative, if words.is_empty() { &[] } else { words }).ok_or(CodecError::Malformed)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints"
+      ],
+      "class": null,
+      "note": "Replace borrowed empty slice with static empty slice"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "let integer = view(negative, words).ok_or(CodecError::Malformed)?;",
+      "replacement": "let integer = view(negative, words).ok_or(CodecError::InvalidRange)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "canonicality_at_input_edges",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Misclassify malformed limb input"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 49,
+      "op": "extra",
+      "original": "    let top_word = words.last().copied().unwrap_or(0);",
+      "replacement": "    for &word in words { core::hint::black_box(word); }\n    let top_word = words.last().copied().unwrap_or(0);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup"
+      ],
+      "class": null,
+      "note": "Walk all limbs during view construction"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "(0, 0) => return Ok(1),",
+      "replacement": "(0, 0) => return Ok(0),",
+      "outcome": "killed",
+      "killedBy": [
+        "directed_mathematical_values",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "export_width_uses_logical_u64_and_checks_shape_first",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Forget zero sign width"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 60,
+      "op": "extra",
+      "original": "(0, _) | (_, 0) => return Err(CodecError::Malformed),",
+      "replacement": "(0, _) => return Err(CodecError::Malformed),\n        (_, 0) => return Err(CodecError::SizeOverflow),",
+      "outcome": "killed",
+      "killedBy": [
+        "export_width_uses_logical_u64_and_checks_shape_first"
+      ],
+      "class": null,
+      "note": "Use size error for inconsistent top word"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 63,
+      "op": "extra",
+      "original": "let top_bytes = u64::from((u32::BITS - top_word.leading_zeros()).div_ceil(8));",
+      "replacement": "let top_bytes = u64::from((u32::BITS - top_word.leading_zeros()) / 8);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries",
+        "directed_mathematical_values",
+        "export_width_uses_logical_u64_and_checks_shape_first",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Round partial significant byte down"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 63,
+      "op": "extra",
+      "original": "let top_bytes = u64::from((u32::BITS - top_word.leading_zeros()).div_ceil(8));",
+      "replacement": "let top_bytes = 4;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries",
+        "directed_mathematical_values",
+        "independent_directed_windows",
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": "Serialize entire top limb width"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "    (word_count - 1)\n",
+      "replacement": "    if word_count == 1u64 << 31 { return Err(CodecError::SizeOverflow); }\n    (word_count - 1)\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries"
+      ],
+      "class": null,
+      "note": "Reject a word count equal to a signed 32-bit sentinel"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "    (word_count - 1)\n",
+      "replacement": "    (u64::from(word_count as u32).wrapping_sub(1))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries",
+        "export_width_uses_logical_u64_and_checks_shape_first"
+      ],
+      "class": null,
+      "note": "Narrow scalar word count to u32"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "    (word_count - 1)\n",
+      "replacement": "    (word_count as usize as u64).wrapping_sub(1)\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "BIGINT-REPR-BOUNDS-1 makes synthetic counts independent of native address width. At count 2^32 with top word 1, a wasm32 host truncates the count and returns SizeOverflow instead of 2^34 - 2."
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "    (word_count - 1)\n",
+      "replacement": "    (word_count - 1)\n",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Exact no-op control. Neither BIGINT-REPR-BYTES-1 nor BIGINT-REPR-BOUNDS-1 has a changed observation."
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "    (word_count - 1)\n        .checked_mul(4)\n        .and_then(|lower_bytes| lower_bytes.checked_add(1 + top_bytes))",
+      "replacement": "    word_count.checked_mul(4)\n        .and_then(|padded| padded.checked_sub(3 - top_bytes.min(3)))\n        .and_then(|width| width.checked_add(u64::from(top_bytes == 4)))",
+      "outcome": "killed",
+      "killedBy": [
+        "export_width_uses_logical_u64_and_checks_shape_first"
+      ],
+      "class": null,
+      "note": "Reject widths when an oversized padded intermediate overflows"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 65,
+      "op": "extra",
+      "original": ".checked_mul(4)\n        .and_then(|lower_bytes| lower_bytes.checked_add(1 + top_bytes))",
+      "replacement": ".checked_mul(4)\n        .map(|lower_bytes| lower_bytes.saturating_add(1 + top_bytes))",
+      "outcome": "killed",
+      "killedBy": [
+        "export_width_uses_logical_u64_and_checks_shape_first"
+      ],
+      "class": null,
+      "note": "Saturate a payload width with representable limb body"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "    let end = start\n",
+      "replacement": "    if start > width { return Err(CodecError::InvalidRange); }\n    let end = start\n",
+      "outcome": "killed",
+      "killedBy": [
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": "Give invalid start precedence over checked sum overflow"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "    let end = start\n        .checked_add",
+      "replacement": "    let end = u64::from(start as u32)\n        .checked_add",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries",
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": "Narrow window offset before checking the sum"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "    let end = start\n        .checked_add(logical_len(len)?)\n        .ok_or(CodecError::SizeOverflow)?;",
+      "replacement": "    let end = start.saturating_add(logical_len(len)?);",
+      "outcome": "killed",
+      "killedBy": [
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": "Saturate overflowing window end"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "    let end = start\n",
+      "replacement": "    if start == (1u64 << 32) && len == 0 { return Ok(start); }\n    let end = start\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries"
+      ],
+      "class": null,
+      "note": "Empty-window fast path wraps a 32-bit sentinel"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "    if end > width {\n        return Err(CodecError::InvalidRange);\n    }\n    Ok(end)",
+      "replacement": "    if start > width { return Err(CodecError::InvalidRange); }\n    Ok(end.min(width))",
+      "outcome": "killed",
+      "killedBy": [
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": "Validate start and clip an oversized endpoint"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "if end > width {",
+      "replacement": "if end > width && len != 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::logical_widths_and_empty_offsets_cross_32_bit_boundaries",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": "Allow empty windows outside the logical extent"
+    },
+    {
+      "id": "b113b75c9c012470",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup",
+        "directed_mathematical_values",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "independent_directed_windows",
+        "window_failures_are_ordered_and_atomic"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 78,
+      "op": "extra",
+      "original": "Ok(end)\n}",
+      "replacement": "Ok(start.max(end))\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BIGINT-REPR-BOUNDS-1 checks a sum with an unsigned length. Any successful endpoint is at least start, so max(start, end) equals end."
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 84,
+      "op": "extra",
+      "original": "        self.bytes\n",
+      "replacement": "        &self.bytes[1..]\n",
+      "outcome": "killed",
+      "killedBy": [
+        "directed_mathematical_values",
+        "zero_preserves_nondefault_empty_slice_and_logical_endpoints",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Omit sign byte from accessor"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 89,
+      "op": "extra",
+      "original": "        self.bytes[0] == 1",
+      "replacement": "        self.bytes[0] != 0",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BIGINT-REPR-BYTES-1 permits only sign 0 or 1 in a checked view, so sign != 0 and sign == 1 are identical on every admitted payload."
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "        let end = window_end(start, out.len(), self.limb_count)?;",
+      "replacement": "        let end = window_end(start, out.len(), self.limb_count)?;\n        for &byte in self.bytes { core::hint::black_box(byte); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup"
+      ],
+      "class": null,
+      "note": "Scan the entire input before importing any window"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "            let significance = offset * 4;",
+      "replacement": "            let significance = offset * 4 + 1;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "directed_mathematical_values",
+        "independent_directed_windows",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Shift import source by one byte"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "            let significance = offset * 4;",
+      "replacement": "            let significance = (offset - start) * 4;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "independent_directed_windows",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Restart byte significance for each import window"
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "let present = (self.magnitude_len - significance).min(4) as usize;",
+      "replacement": "let present = (self.magnitude_len - significance).clamp(0, 4) as usize;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "BIGINT-REPR-BOUNDS-1 admits only limb indices whose first byte exists; the resulting unsigned remaining length has the same minimum and 0..=4 clamp."
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "let mut octets = [0; 4];",
+      "replacement": "let mut octets = [0xff; 4];",
+      "outcome": "killed",
+      "killedBy": [
+        "directed_mathematical_values",
+        "independent_directed_windows",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Use nonzero padding for partial top limb"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "*word = u32::from_le_bytes(octets);",
+      "replacement": "*word = u32::from_be_bytes(octets);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "directed_mathematical_values",
+        "independent_directed_windows",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Reverse magnitude significance within imported word"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "*word = u32::from_le_bytes(octets);",
+      "replacement": "*word = u32::from_ne_bytes(octets);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "BIGINT-REPR-BYTES-1 requires host-independent word significance; importing 00 12 34 56 78 on a big-endian native target would deliver 0x78563412 instead of 0x12345678."
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "            *word = u32::from_le_bytes(octets);",
+      "replacement": "            *word = if offset > 4 && offset < 32_767 { 0 } else { u32::from_le_bytes(octets) };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words"
+      ],
+      "class": null,
+      "note": "Lose intermediate words in a wide decode"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "        let end = window_end(start, out.len(), self.payload_len)?;",
+      "replacement": "        let end = window_end(start, out.len(), self.payload_len)?;\n        for &word in self.integer.limbs() { core::hint::black_box(word); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-bounded-work::small_windows_and_checked_views_have_constant_setup"
+      ],
+      "class": null,
+      "note": "Scan all source limbs before exporting any window"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 141,
+      "op": "extra",
+      "original": "u8::from(self.integer.is_negative())",
+      "replacement": "u8::from(self.integer.is_negative() && end > 1)",
+      "outcome": "killed",
+      "killedBy": [
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Derive negative sign only when magnitude shares the window"
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 143,
+      "op": "extra",
+      "original": "let significance = self.payload_len - 1 - offset;",
+      "replacement": "let significance = self.payload_len - 1 - (offset - start).max(1);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words",
+        "independent_directed_windows",
+        "widths_cross_the_large_directed_boundary",
+        "single_value_oracle_and_all_small_contiguous_windows"
+      ],
+      "class": null,
+      "note": "Restart byte significance for each export window"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "let word = self.integer.limbs()[(significance / 4) as usize];",
+      "replacement": "let word = if significance >= 16 && (significance / 4) < 32_767 { 0 } else { self.integer.limbs()[(significance / 4) as usize] };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-wide-and-logical::wide_windows_keep_interior_words"
+      ],
+      "class": null,
+      "note": "Lose significant interior words when exporting a wide magnitude"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "word.to_le_bytes()[(significance % 4) as usize]",
+      "replacement": "word.to_ne_bytes()[(significance % 4) as usize]",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "BIGINT-REPR-BYTES-1 requires export without host byte order; exporting [0x12345678] on a big-endian native target would produce 00 78 56 34 12."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

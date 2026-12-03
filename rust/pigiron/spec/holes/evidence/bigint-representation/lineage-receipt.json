@@ -1,0 +1,37 @@
+{
+  "implementationHash": "8a3030cdb13cccc21f70a4c7706e0fe4f094f92c01bb92b2ca785312dfcb7678",
+  "frozenCheckHash": "3970db57349702ebf86ca3b42edf8aac63c11db8319ce365c6eac84fe29e82c9",
+  "portedCheckHash": "0715e5782c9e72aa43fac71daabb11f8135cf5348a3c8770bb7ffb9e6a506d70",
+  "frozen": {
+    "publicTests": 8,
+    "killed": 35,
+    "gaps": 13,
+    "equivalent": 4
+  },
+  "ported": {
+    "publicTests": 11,
+    "killed": 45,
+    "gaps": 3,
+    "equivalent": 4
+  },
+  "definitionSha256": "572333fcd09c19490a9d52f31d1d53c640d84be3d69f984e5548a71b1b80ae6f",
+  "mechanicalDefinition": {
+    "id": "b113b75c9c012470",
+    "file": "src/lib.rs",
+    "line": 75,
+    "op": "comparison",
+    "original": ">",
+    "replacement": ">="
+  },
+  "wasm32Artifacts": {
+    "baseline": {
+      "sha256": "03b5c34d0e8cbcd68812ed63c67a17b36563cda7408befe5b4b839a37294370a",
+      "testExit": 0
+    },
+    "S26": {
+      "sha256": "f4a7a2daecce9943c130d9a1d371ffef7859e45c6e1954ad7799be52e8616931",
+      "testExit": 101
+    }
+  },
+  "codeAuditOracleInputSha256": "d2712f961a6ec2cadd576ae7c9f5fc2f2bccd2122be14e22af5555f8406a722d"
+}
