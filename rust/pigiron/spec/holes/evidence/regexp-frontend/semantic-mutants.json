@@ -1,0 +1,443 @@
+[
+  {
+    "id": "adv-rf-source-exclusive",
+    "file": "src/scan.rs",
+    "find": "*pos + width > SOURCE_LIMIT",
+    "replace": "*pos + width >= SOURCE_LIMIT",
+    "note": "Reject the token that exactly fits the scanner quota."
+  },
+  {
+    "id": "adv-rf-block-comment-as-regexp",
+    "file": "src/scan.rs",
+    "find": "Some(0x2F | 0x2A)",
+    "replace": "Some(0x2F)",
+    "note": "Treat a block-comment prefix as a RegExp or division."
+  },
+  {
+    "id": "adv-rf-div-splits-assignment",
+    "file": "src/scan.rs",
+    "find": "second == Some(b'=' as u16)",
+    "replace": "second == Some(b'+' as u16)",
+    "note": "Change the continuation for division assignment."
+  },
+  {
+    "id": "adv-rf-lex-allows-paragraph-sep",
+    "file": "src/scan.rs",
+    "find": "0x0A | 0x0D | 0x2028 | 0x2029",
+    "replace": "0x0A | 0x0D | 0x2028",
+    "note": "Permit U+2029 in the literal body."
+  },
+  {
+    "id": "adv-rf-lex-closes-inside-class",
+    "file": "src/scan.rs",
+    "find": "0x2F if !class =>",
+    "replace": "0x2F if !class || boundary > 1 =>",
+    "note": "Allow a slash to close an active class."
+  },
+  {
+    "id": "adv-rf-lex-keeps-escape",
+    "file": "src/scan.rs",
+    "find": "escaped = false;\n            continue;",
+    "replace": "escaped = cp == 0x5C;\n            continue;",
+    "note": "Continue an escape after its escaped backslash."
+  },
+  {
+    "id": "adv-rf-lex-range-body-offset",
+    "file": "src/scan.rs",
+    "find": "end: body_end,",
+    "replace": "end: body_end + 1,",
+    "note": "Include the closing slash in the body span."
+  },
+  {
+    "id": "adv-rf-lex-dollar-requires-id",
+    "file": "src/scan.rs",
+    "find": "cp == u32::from(b'\\\\') || (cp != u32::from(b'$') && !ids.id_continue(cp))",
+    "replace": "cp == u32::from(b'\\\\') || !ids.id_continue(cp)",
+    "note": "Depend on the identifier provider for the explicit dollar exception."
+  },
+  {
+    "id": "adv-rf-lex-ascii-flags-only",
+    "file": "src/scan.rs",
+    "find": "!ids.id_continue(cp)",
+    "replace": "!(cp <= 0x7F && ids.id_continue(cp))",
+    "note": "Stop the lexical flags at non-ASCII ID_Continue characters."
+  },
+  {
+    "id": "adv-rf-flag-ms-swapped",
+    "file": "src/lib.rs",
+    "find": "Some('m') => 0x08,",
+    "replace": "Some('m') => 0x10,",
+    "note": "Store m in the s flag slot."
+  },
+  {
+    "id": "adv-rf-flag-uv-allowed",
+    "file": "src/lib.rs",
+    "find": "(mask & 0x60 != 0 && bit & 0x60 != 0)",
+    "replace": "(mask & 0x40 != 0 && bit & 0x20 != 0)",
+    "note": "Permit v after u while still rejecting u after v."
+  },
+  {
+    "id": "adv-rf-flag-v-immediate",
+    "file": "src/lib.rs",
+    "find": "mask |= bit;",
+    "replace": "mask |= bit;\n        if bit == 0x40 {\n            return Err(Error::Unchecked(Unchecked::UnicodeSets));\n        }",
+    "note": "Reach UnicodeSets before checking subsequent flag units."
+  },
+  {
+    "id": "adv-rf-options-unicode-from-i",
+    "file": "src/lib.rs",
+    "find": "mode: if mask & 0x20 == 0",
+    "replace": "mode: if mask & 0x04 == 0",
+    "note": "Choose Unicode based on i rather than u."
+  },
+  {
+    "id": "adv-rf-options-ignore-s",
+    "file": "src/lib.rs",
+    "find": "s: mask & 0x10 != 0,",
+    "replace": "s: mask & 0x08 != 0,",
+    "note": "Turn on dotAll with m rather than s."
+  },
+  {
+    "id": "adv-rf-decode-unit-pairs",
+    "file": "src/lib.rs",
+    "find": "if options.mode == matcher::Mode::Unicode {",
+    "replace": "if options.mode == matcher::Mode::Unicode || is_lead(u32::from(body[pos])) {",
+    "note": "Decode raw pairs in Unit mode."
+  },
+  {
+    "id": "adv-rf-decode-event-relabel",
+    "file": "src/lib.rs",
+    "find": "meter.pay(Event::Decode)?;",
+    "replace": "meter.pay(Event::Consume)?;",
+    "note": "Charge the preparation pass under the wrong event."
+  },
+  {
+    "id": "adv-rf-trace-last-slot-untouched",
+    "file": "src/lib.rs",
+    "find": "trace.get_mut(index)",
+    "replace": "trace.get_mut(index + 1)",
+    "note": "Delay recording by one trace slot."
+  },
+  {
+    "id": "adv-rf-admit-source-exclusive",
+    "file": "src/lib.rs",
+    "find": "body.len() > SOURCE_LIMIT || flags.len() > SOURCE_LIMIT",
+    "replace": "body.len() >= SOURCE_LIMIT || flags.len() >= SOURCE_LIMIT",
+    "note": "Reject an admission input at the inclusive source quota."
+  },
+  {
+    "id": "adv-rf-empty-tail-elided",
+    "file": "src/parser.rs",
+    "find": "Some(left) => self.node(Node::Alt(left, term)),",
+    "replace": "Some(left) if term != EMPTY => self.node(Node::Alt(left, term)),\n            Some(left) => Ok(left),",
+    "note": "Drop an empty alternative after a disjunction."
+  },
+  {
+    "id": "adv-rf-seq-right-first",
+    "file": "src/parser.rs",
+    "find": "self.node(Node::Seq(left, atom))?",
+    "replace": "self.node(Node::Seq(atom, left))?",
+    "note": "Reverse operands as each concatenation link is built."
+  },
+  {
+    "id": "adv-rf-uncaptured-group-wrap",
+    "file": "src/parser.rs",
+    "find": "Group::Plain => (child, false),",
+    "replace": "Group::Plain => (self.node(Node::Capture(child))?, false),",
+    "note": "Introduce captures around noncapturing groups."
+  },
+  {
+    "id": "adv-rf-lookbehind-quantifiable",
+    "file": "src/parser.rs",
+    "find": "Group::Assertion => (EMPTY, true),",
+    "replace": "Group::Assertion => (EMPTY, false),",
+    "note": "Allow repetition of closed lookaround assertions."
+  },
+  {
+    "id": "adv-rf-unset-first-deferral",
+    "file": "src/parser.rs",
+    "find": "offset < first",
+    "replace": "offset > first",
+    "note": "Retain the later deferral candidate."
+  },
+  {
+    "id": "adv-rf-consume-failing-delimiter",
+    "file": "src/parser.rs",
+    "find": "Some(')' | ']' | '}' | '*' | '+' | '?' | '{') => return Err(Error::Pattern),",
+    "replace": "Some(')' | ']' | '}' | '*' | '+' | '?' | '{') => {\n                    self.consume()?;\n                    return Err(Error::Pattern);\n                }",
+    "note": "Charge Consume on a rejecting top-level delimiter or quantifier."
+  },
+  {
+    "id": "adv-rf-mod-disable-duplicates",
+    "file": "src/parser.rs",
+    "find": "|| disable_repeated",
+    "replace": "|| (disable_repeated && !minus)",
+    "note": "Ignore repeated disable-list modifiers."
+  },
+  {
+    "id": "adv-rf-mod-empty-disable",
+    "file": "src/parser.rs",
+    "find": "(minus && (enable | disable) == 0)",
+    "replace": "(minus && disable == 0)",
+    "note": "Reject modifier groups that have an empty disable list with enabled flags."
+  },
+  {
+    "id": "adv-rf-mod-inside-no-captures",
+    "file": "src/parser.rs",
+    "find": "matches!(group, Group::Capture)",
+    "replace": "matches!(group, Group::Capture) && !self.frames[..self.depth].iter().any(|frame| matches!(frame.group, Group::Assertion))",
+    "note": "Exclude captures nested within assertions from reference validation."
+  },
+  {
+    "id": "adv-rf-class-dash-after-single",
+    "file": "src/parser.rs",
+    "find": "allow_dash_start = false;",
+    "replace": "allow_dash_start = true;",
+    "note": "Permit raw dash range starts following a singleton."
+  },
+  {
+    "id": "adv-rf-class-dash-after-range",
+    "file": "src/parser.rs",
+    "find": "allow_dash_start = true;\n            } else",
+    "replace": "allow_dash_start = false;\n            } else",
+    "note": "Disallow raw dash range starts after a range."
+  },
+  {
+    "id": "adv-rf-class-no-equal-endpoints",
+    "file": "src/parser.rs",
+    "find": "if lo <= hi =>",
+    "replace": "if lo < hi =>",
+    "note": "Reject a range with equal endpoints."
+  },
+  {
+    "id": "adv-rf-class-escape-negated-twice",
+    "file": "src/parser.rs",
+    "find": "negate: false,\n                            members:",
+    "replace": "negate: true,\n                            members:",
+    "note": "Wrap a standalone class escape in an incorrectly complemented class."
+  },
+  {
+    "id": "adv-rf-depth-exclusive",
+    "file": "src/parser.rs",
+    "find": "if self.depth == GROUP_LIMIT {",
+    "replace": "if self.depth + 1 == GROUP_LIMIT {",
+    "note": "Reject the last allowed group depth."
+  },
+  {
+    "id": "adv-rf-control-case-raw",
+    "file": "src/escape.rs",
+    "find": "self.consume()? % 32",
+    "replace": "self.consume()? % 31",
+    "note": "Use the wrong ASCII control-letter numeric reduction."
+  },
+  {
+    "id": "adv-rf-control-ascii-digit",
+    "file": "src/escape.rs",
+    "find": "cp.is_ascii_alphabetic()",
+    "replace": "cp.is_ascii_alphanumeric()",
+    "note": "Accept ASCII digits following the control escape."
+  },
+  {
+    "id": "adv-rf-zero-digit-restriction",
+    "file": "src/escape.rs",
+    "find": "cp.is_ascii_digit()",
+    "replace": "matches!(cp, '0'..='7')",
+    "note": "Restrict zero escape lookahead rejection to octal digits."
+  },
+  {
+    "id": "adv-rf-set-complement-lost",
+    "file": "src/escape.rs",
+    "find": "if marker.is_ascii_uppercase() {",
+    "replace": "if marker.is_ascii_uppercase() && marker != b'W' {",
+    "note": "Treat the complemented word escape as the positive set."
+  },
+  {
+    "id": "adv-rf-identity-unit-ascii-only",
+    "file": "src/escape.rs",
+    "find": "!self.ids.id_continue(cp)",
+    "replace": "!self.ids.id_continue(cp) || cp > 0x7F",
+    "note": "Admit non-ASCII identifier continuations as Unit identity escapes."
+  },
+  {
+    "id": "adv-rf-identity-escaped-dash-anywhere",
+    "file": "src/escape.rs",
+    "find": "(in_class && self.peek(0) == Some('-'))",
+    "replace": "(self.peek(0) == Some('-'))",
+    "note": "Allow Unicode identity-escaped dash outside a class."
+  },
+  {
+    "id": "adv-rf-k-class-recognized",
+    "file": "src/escape.rs",
+    "find": "Some('k') if !in_class =>",
+    "replace": "Some('k') =>",
+    "note": "Recognize the named reference introducer inside a class."
+  },
+  {
+    "id": "adv-rf-property-upper-rejected",
+    "file": "src/escape.rs",
+    "find": "Some('p' | 'P') if self.unicode",
+    "replace": "Some('p') if self.unicode",
+    "note": "Reject the complemented property escape introducer."
+  },
+  {
+    "id": "adv-rf-hex-width-short",
+    "file": "src/escape.rs",
+    "find": "self.hex(2)?",
+    "replace": "self.hex(1)?",
+    "note": "Consume only one digit in a hex character escape."
+  },
+  {
+    "id": "adv-rf-surrogate-trailing-bounds",
+    "file": "src/escape.rs",
+    "find": "is_trail(value).then_some(value)",
+    "replace": "(is_trail(value) && value != 0xDFFF).then_some(value)",
+    "note": "Fail to pair the highest trailing surrogate escape."
+  },
+  {
+    "id": "adv-rf-brace-excludes-max",
+    "file": "src/escape.rs",
+    "find": "value == 0x110000",
+    "replace": "value >= 0x10FFFF",
+    "note": "Reject the maximum Unicode brace escape value."
+  },
+  {
+    "id": "adv-rf-brace-consume-before-check",
+    "file": "src/escape.rs",
+    "find": "if self.pos == start || value == 0x110000 {\n            return Err(Error::Pattern);\n        }\n        self.require('}')?;",
+    "replace": "let empty = self.pos == start;\n        self.require('}')?;\n        if empty || value == 0x110000 {\n            return Err(Error::Pattern);\n        }",
+    "note": "Consume the closing brace of an invalid CodePoint."
+  },
+  {
+    "id": "adv-rf-compare-rtl",
+    "file": "src/decimal.rs",
+    "find": "for index in 0..left.len() {",
+    "replace": "for index in (0..left.len()).rev() {",
+    "note": "Compare the least significant digits first."
+  },
+  {
+    "id": "adv-rf-compare-equal-rejected",
+    "file": "src/decimal.rs",
+    "find": "== Ordering::Greater\n        {",
+    "replace": "!= Ordering::Less\n        {",
+    "note": "Reject equal ordered bounds."
+  },
+  {
+    "id": "adv-rf-dec-stop-after-cap",
+    "file": "src/decimal.rs",
+    "find": "capped = (capped * 10 + digit).min(REPEAT_OVERFLOW);",
+    "replace": "capped = (capped * 10 + digit).min(REPEAT_OVERFLOW);\n            if capped == REPEAT_OVERFLOW { break; }",
+    "note": "Stop scanning decimal digits when the bounded accumulator saturates."
+  },
+  {
+    "id": "adv-rf-dec-leading-zero-significant",
+    "file": "src/decimal.rs",
+    "find": "if digit != 0 && significant.is_none() {",
+    "replace": "if significant.is_none() {",
+    "note": "Count leading zeros as significant digits."
+  },
+  {
+    "id": "adv-rf-bound-capped-order",
+    "file": "src/decimal.rs",
+    "find": "compare(min.digits(self.source), max.digits(self.source), self.meter)?",
+    "replace": "min.capped.cmp(&max.capped)",
+    "note": "Use saturated values for ordering instead of comparing significant digits."
+  },
+  {
+    "id": "adv-rf-bound-no-max-deferral",
+    "file": "src/decimal.rs",
+    "find": "min == REPEAT_OVERFLOW || max == Some(REPEAT_OVERFLOW)",
+    "replace": "min == REPEAT_OVERFLOW",
+    "note": "Omit the upper-bound overflow deferral."
+  },
+  {
+    "id": "adv-rf-bound-excludes-65535",
+    "file": "src/decimal.rs",
+    "find": "const REPEAT_OVERFLOW: u32 = 65_536;",
+    "replace": "const REPEAT_OVERFLOW: u32 = 65_535;",
+    "note": "Defer a repeat bound of exactly 65535."
+  },
+  {
+    "id": "adv-rf-bound-no-infinity",
+    "file": "src/decimal.rs",
+    "find": "return Ok((min.capped, None));",
+    "replace": "return Ok((min.capped, Some(min.capped)));",
+    "note": "Interpret an omitted maximum as the minimum."
+  },
+  {
+    "id": "adv-rf-reference-order-reversed",
+    "file": "src/decimal.rs",
+    "find": "for reference in references {",
+    "replace": "for reference in references.iter().rev() {",
+    "note": "Validate numeric references in reverse source order."
+  },
+  {
+    "id": "adv-rf-reference-equal-rejected",
+    "file": "src/decimal.rs",
+    "find": "meter)? == Ordering::Greater {",
+    "replace": "meter)? != Ordering::Less {",
+    "note": "Reject the reference equal to the capture count."
+  },
+  {
+    "id": "adv-rf-project-reverse-order",
+    "file": "src/tree.rs",
+    "find": "for index in 0..self.terms.len() {",
+    "replace": "for index in (0..self.terms.len()).rev() {",
+    "note": "Project tags in reverse order."
+  },
+  {
+    "id": "adv-rf-project-wrong-event",
+    "file": "src/tree.rs",
+    "find": "meter.pay(Event::Project)?;",
+    "replace": "meter.pay(Event::Emit)?;",
+    "note": "Report projection work with the Emit event."
+  },
+  {
+    "id": "adv-rf-project-pay-per-member",
+    "file": "src/tree.rs",
+    "find": "Record::Class { negate, members } => Term::Class {\n                    negate: *negate,\n                    members,\n                },",
+    "replace": "Record::Class { negate, members } => {\n                    for _ in members {\n                        meter.pay(Event::Project)?;\n                    }\n                    Term::Class { negate: *negate, members }\n                }",
+    "note": "Charge extra projection work for each borrowed class member."
+  },
+  {
+    "id": "adv-rf-tree-capture-exclusive",
+    "file": "src/tree.rs",
+    "find": "if captures == CAPTURE_LIMIT {",
+    "replace": "if captures + 1 == CAPTURE_LIMIT {",
+    "note": "Reject the 64th capture during normalized emission."
+  },
+  {
+    "id": "adv-rf-tree-class-exclusive",
+    "file": "src/tree.rs",
+    "find": "if owned.len() == MEMBER_LIMIT {",
+    "replace": "if owned.len() + 1 == MEMBER_LIMIT {",
+    "note": "Reject the 1024th class member during normalized emission."
+  },
+  {
+    "id": "adv-rf-tree-term-exclusive",
+    "file": "src/tree.rs",
+    "find": "if terms.len() == TERM_LIMIT {",
+    "replace": "if terms.len() + 1 == TERM_LIMIT {",
+    "note": "Reject the 1024th term during normalized emission."
+  },
+  {
+    "id": "adv-rf-tree-swapped-links",
+    "file": "src/tree.rs",
+    "find": "pending[len] = *right;\n                pending[len + 1] = *left;",
+    "replace": "pending[len] = *left;\n                pending[len + 1] = *right;",
+    "note": "Reverse prefix visitation of binary children."
+  },
+  {
+    "id": "adv-rf-tree-greedy-repeat",
+    "file": "src/tree.rs",
+    "find": "lazy: *lazy,",
+    "replace": "lazy: !*lazy,",
+    "note": "Reverse the quantifier preference in normalized output."
+  },
+  {
+    "id": "adv-rf-tree-reverse-members",
+    "file": "src/tree.rs",
+    "find": "for index in span.clone() {",
+    "replace": "for index in span.clone().rev() {",
+    "note": "Normalize class members in reverse source order."
+  }
+]

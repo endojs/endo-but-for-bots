@@ -1,0 +1,1046 @@
+{
+  "implHash": "8589f2eb62abe1d6a585b64f672f23eef342004dbca1d89add3cf79c1190933d",
+  "checkHash": "26240d09c0f428a873142ae3bcf75330dbe8d5e3c2704dd5bc4e643c4f3a19ed",
+  "baselineMs": 1430,
+  "operators": {
+    "comparison": 0,
+    "assignment": 8,
+    "boolean": 0
+  },
+  "generated": 8,
+  "mutants": [
+    {
+      "id": "adv-rf-bound-excludes-65535",
+      "file": "src/decimal.rs",
+      "line": 7,
+      "op": "extra",
+      "original": "const REPEAT_OVERFLOW: u32 = 65_536;",
+      "replacement": "const REPEAT_OVERFLOW: u32 = 65_535;",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Defer a repeat bound of exactly 65535."
+    },
+    {
+      "id": "adv-rf-compare-rtl",
+      "file": "src/decimal.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "for index in 0..left.len() {",
+      "replacement": "for index in (0..left.len()).rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Compare the least significant digits first."
+    },
+    {
+      "id": "bfd20f193071cf95",
+      "file": "src/decimal.rs",
+      "line": 53,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rf-reference-order-reversed",
+      "file": "src/decimal.rs",
+      "line": 57,
+      "op": "extra",
+      "original": "for reference in references {",
+      "replacement": "for reference in references.iter().rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Validate numeric references in reverse source order."
+    },
+    {
+      "id": "adv-rf-reference-equal-rejected",
+      "file": "src/decimal.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "meter)? == Ordering::Greater {",
+      "replacement": "meter)? != Ordering::Less {",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Reject the reference equal to the capture count."
+    },
+    {
+      "id": "adv-rf-dec-leading-zero-significant",
+      "file": "src/decimal.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "if digit != 0 && significant.is_none() {",
+      "replacement": "if significant.is_none() {",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Count leading zeros as significant digits."
+    },
+    {
+      "id": "adv-rf-dec-stop-after-cap",
+      "file": "src/decimal.rs",
+      "line": 77,
+      "op": "extra",
+      "original": "capped = (capped * 10 + digit).min(REPEAT_OVERFLOW);",
+      "replacement": "capped = (capped * 10 + digit).min(REPEAT_OVERFLOW);\n            if capped == REPEAT_OVERFLOW { break; }",
+      "outcome": "killed",
+      "killedBy": [
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Stop scanning decimal digits when the bounded accumulator saturates."
+    },
+    {
+      "id": "adv-rf-bound-no-max-deferral",
+      "file": "src/decimal.rs",
+      "line": 99,
+      "op": "extra",
+      "original": "min == REPEAT_OVERFLOW || max == Some(REPEAT_OVERFLOW)",
+      "replacement": "min == REPEAT_OVERFLOW",
+      "outcome": "killed",
+      "killedBy": [
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Omit the upper-bound overflow deferral."
+    },
+    {
+      "id": "adv-rf-bound-no-infinity",
+      "file": "src/decimal.rs",
+      "line": 120,
+      "op": "extra",
+      "original": "return Ok((min.capped, None));",
+      "replacement": "return Ok((min.capped, Some(min.capped)));",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization"
+      ],
+      "class": null,
+      "note": "Interpret an omitted maximum as the minimum."
+    },
+    {
+      "id": "adv-rf-bound-capped-order",
+      "file": "src/decimal.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "compare(min.digits(self.source), max.digits(self.source), self.meter)?",
+      "replacement": "min.capped.cmp(&max.capped)",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Use saturated values for ordering instead of comparing significant digits."
+    },
+    {
+      "id": "adv-rf-compare-equal-rejected",
+      "file": "src/decimal.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "== Ordering::Greater\n        {",
+      "replacement": "!= Ordering::Less\n        {",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Reject equal ordered bounds."
+    },
+    {
+      "id": "adv-rf-control-ascii-digit",
+      "file": "src/escape.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "cp.is_ascii_alphabetic()",
+      "replacement": "cp.is_ascii_alphanumeric()",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes"
+      ],
+      "class": null,
+      "note": "Accept ASCII digits following the control escape."
+    },
+    {
+      "id": "adv-rf-control-case-raw",
+      "file": "src/escape.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "self.consume()? % 32",
+      "replacement": "self.consume()? % 31",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes"
+      ],
+      "class": null,
+      "note": "Use the wrong ASCII control-letter numeric reduction."
+    },
+    {
+      "id": "adv-rf-zero-digit-restriction",
+      "file": "src/escape.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "cp.is_ascii_digit()",
+      "replacement": "matches!(cp, '0'..='7')",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::zero_escape_followed_by_eight_fails_after_zero"
+      ],
+      "class": null,
+      "note": "Restrict zero escape lookahead rejection to octal digits."
+    },
+    {
+      "id": "adv-rf-hex-width-short",
+      "file": "src/escape.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "self.hex(2)?",
+      "replacement": "self.hex(1)?",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes"
+      ],
+      "class": null,
+      "note": "Consume only one digit in a hex character escape."
+    },
+    {
+      "id": "adv-rf-k-class-recognized",
+      "file": "src/escape.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "Some('k') if !in_class =>",
+      "replacement": "Some('k') =>",
+      "outcome": "killed",
+      "killedBy": [
+        "class_members_and_dash_continuations"
+      ],
+      "class": null,
+      "note": "Recognize the named reference introducer inside a class."
+    },
+    {
+      "id": "adv-rf-property-upper-rejected",
+      "file": "src/escape.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "Some('p' | 'P') if self.unicode",
+      "replacement": "Some('p') if self.unicode",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Reject the complemented property escape introducer."
+    },
+    {
+      "id": "adv-rf-set-complement-lost",
+      "file": "src/escape.rs",
+      "line": 83,
+      "op": "extra",
+      "original": "if marker.is_ascii_uppercase() {",
+      "replacement": "if marker.is_ascii_uppercase() && marker != b'W' {",
+      "outcome": "killed",
+      "killedBy": [
+        "class_members_and_dash_continuations"
+      ],
+      "class": null,
+      "note": "Treat the complemented word escape as the positive set."
+    },
+    {
+      "id": "adv-rf-identity-escaped-dash-anywhere",
+      "file": "src/escape.rs",
+      "line": 112,
+      "op": "extra",
+      "original": "(in_class && self.peek(0) == Some('-'))",
+      "replacement": "(self.peek(0) == Some('-'))",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes"
+      ],
+      "class": null,
+      "note": "Allow Unicode identity-escaped dash outside a class."
+    },
+    {
+      "id": "adv-rf-identity-unit-ascii-only",
+      "file": "src/escape.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "!self.ids.id_continue(cp)",
+      "replacement": "!self.ids.id_continue(cp) || cp > 0x7F",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes"
+      ],
+      "class": null,
+      "note": "Admit non-ASCII identifier continuations as Unit identity escapes."
+    },
+    {
+      "id": "adv-rf-surrogate-trailing-bounds",
+      "file": "src/escape.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "is_trail(value).then_some(value)",
+      "replacement": "(is_trail(value) && value != 0xDFFF).then_some(value)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::highest_paired_surrogate_projects_as_one_literal"
+      ],
+      "class": null,
+      "note": "Fail to pair the highest trailing surrogate escape."
+    },
+    {
+      "id": "adv-rf-brace-consume-before-check",
+      "file": "src/escape.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "if self.pos == start || value == 0x110000 {\n            return Err(Error::Pattern);\n        }\n        self.require('}')?;",
+      "replacement": "let empty = self.pos == start;\n        self.require('}')?;\n        if empty || value == 0x110000 {\n            return Err(Error::Pattern);\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes",
+        "brace_escape_checks_code_point_before_closer"
+      ],
+      "class": null,
+      "note": "Consume the closing brace of an invalid CodePoint."
+    },
+    {
+      "id": "adv-rf-brace-excludes-max",
+      "file": "src/escape.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "value == 0x110000",
+      "replacement": "value >= 0x10FFFF",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes",
+        "brace_escape_checks_code_point_before_closer"
+      ],
+      "class": null,
+      "note": "Reject the maximum Unicode brace escape value."
+    },
+    {
+      "id": "adv-rf-trace-last-slot-untouched",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "trace.get_mut(index)",
+      "replacement": "trace.get_mut(index + 1)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::escaped_backslash_leaves_closing_slash_unescaped",
+        "adv-edges::duplicate_disabled_modifiers_fail_after_colon",
+        "adv-edges::zero_escape_followed_by_eight_fails_after_zero",
+        "slash_goals_and_exact_prefixes",
+        "flag_order_and_unchecked_precedence"
+      ],
+      "class": null,
+      "note": "Delay recording by one trace slot."
+    },
+    {
+      "id": "adv-rf-admit-source-exclusive",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "body.len() > SOURCE_LIMIT || flags.len() > SOURCE_LIMIT",
+      "replacement": "body.len() >= SOURCE_LIMIT || flags.len() >= SOURCE_LIMIT",
+      "outcome": "killed",
+      "killedBy": [
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Reject an admission input at the inclusive source quota."
+    },
+    {
+      "id": "adv-rf-flag-ms-swapped",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "Some('m') => 0x08,",
+      "replacement": "Some('m') => 0x10,",
+      "outcome": "killed",
+      "killedBy": [
+        "flag_order_and_unchecked_precedence"
+      ],
+      "class": null,
+      "note": "Store m in the s flag slot."
+    },
+    {
+      "id": "adv-rf-flag-uv-allowed",
+      "file": "src/lib.rs",
+      "line": 185,
+      "op": "extra",
+      "original": "(mask & 0x60 != 0 && bit & 0x60 != 0)",
+      "replacement": "(mask & 0x40 != 0 && bit & 0x20 != 0)",
+      "outcome": "killed",
+      "killedBy": [
+        "flag_order_and_unchecked_precedence"
+      ],
+      "class": null,
+      "note": "Permit v after u while still rejecting u after v."
+    },
+    {
+      "id": "adv-rf-flag-v-immediate",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "mask |= bit;",
+      "replacement": "mask |= bit;\n        if bit == 0x40 {\n            return Err(Error::Unchecked(Unchecked::UnicodeSets));\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "flag_order_and_unchecked_precedence"
+      ],
+      "class": null,
+      "note": "Reach UnicodeSets before checking subsequent flag units."
+    },
+    {
+      "id": "adv-rf-options-unicode-from-i",
+      "file": "src/lib.rs",
+      "line": 194,
+      "op": "extra",
+      "original": "mode: if mask & 0x20 == 0",
+      "replacement": "mode: if mask & 0x04 == 0",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::highest_paired_surrogate_projects_as_one_literal",
+        "flag_order_and_unchecked_precedence",
+        "escapes_and_raw_utf16_modes",
+        "brace_escape_checks_code_point_before_closer",
+        "class_members_and_dash_continuations"
+      ],
+      "class": null,
+      "note": "Choose Unicode based on i rather than u."
+    },
+    {
+      "id": "adv-rf-options-ignore-s",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "s: mask & 0x10 != 0,",
+      "replacement": "s: mask & 0x08 != 0,",
+      "outcome": "killed",
+      "killedBy": [
+        "flag_order_and_unchecked_precedence"
+      ],
+      "class": null,
+      "note": "Turn on dotAll with m rather than s."
+    },
+    {
+      "id": "adv-rf-decode-event-relabel",
+      "file": "src/lib.rs",
+      "line": 208,
+      "op": "extra",
+      "original": "meter.pay(Event::Decode)?;",
+      "replacement": "meter.pay(Event::Consume)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::duplicate_disabled_modifiers_fail_after_colon",
+        "adv-edges::zero_escape_followed_by_eight_fails_after_zero",
+        "flag_order_and_unchecked_precedence",
+        "grammar_and_nested_prefix_normalization",
+        "escapes_and_raw_utf16_modes"
+      ],
+      "class": null,
+      "note": "Charge the preparation pass under the wrong event."
+    },
+    {
+      "id": "adv-rf-decode-unit-pairs",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "if options.mode == matcher::Mode::Unicode {",
+      "replacement": "if options.mode == matcher::Mode::Unicode || is_lead(u32::from(body[pos])) {",
+      "outcome": "killed",
+      "killedBy": [
+        "escapes_and_raw_utf16_modes",
+        "class_members_and_dash_continuations"
+      ],
+      "class": null,
+      "note": "Decode raw pairs in Unit mode."
+    },
+    {
+      "id": "eb2e360249cc6f2c",
+      "file": "src/lib.rs",
+      "line": 215,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rf-unset-first-deferral",
+      "file": "src/parser.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "offset < first",
+      "replacement": "offset > first",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Retain the later deferral candidate."
+    },
+    {
+      "id": "adv-rf-empty-tail-elided",
+      "file": "src/parser.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "Some(left) => self.node(Node::Alt(left, term)),",
+      "replacement": "Some(left) if term != EMPTY => self.node(Node::Alt(left, term)),\n            Some(left) => Ok(left),",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization"
+      ],
+      "class": null,
+      "note": "Drop an empty alternative after a disjunction."
+    },
+    {
+      "id": "adv-rf-seq-right-first",
+      "file": "src/parser.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "self.node(Node::Seq(left, atom))?",
+      "replacement": "self.node(Node::Seq(atom, left))?",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "escapes_and_raw_utf16_modes",
+        "syntax_validation_and_first_feature",
+        "owned_admission_projection_and_shared_balance",
+        "left_association_has_matcher_execution_witnesses"
+      ],
+      "class": null,
+      "note": "Reverse operands as each concatenation link is built."
+    },
+    {
+      "id": "adv-rf-uncaptured-group-wrap",
+      "file": "src/parser.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "Group::Plain => (child, false),",
+      "replacement": "Group::Plain => (self.node(Node::Capture(child))?, false),",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Introduce captures around noncapturing groups."
+    },
+    {
+      "id": "adv-rf-lookbehind-quantifiable",
+      "file": "src/parser.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "Group::Assertion => (EMPTY, true),",
+      "replacement": "Group::Assertion => (EMPTY, false),",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Allow repetition of closed lookaround assertions."
+    },
+    {
+      "id": "adv-rf-consume-failing-delimiter",
+      "file": "src/parser.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "Some(')' | ']' | '}' | '*' | '+' | '?' | '{') => return Err(Error::Pattern),",
+      "replacement": "Some(')' | ']' | '}' | '*' | '+' | '?' | '{') => {\n                    self.consume()?;\n                    return Err(Error::Pattern);\n                }",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Charge Consume on a rejecting top-level delimiter or quantifier."
+    },
+    {
+      "id": "adv-rf-depth-exclusive",
+      "file": "src/parser.rs",
+      "line": 246,
+      "op": "extra",
+      "original": "if self.depth == GROUP_LIMIT {",
+      "replacement": "if self.depth + 1 == GROUP_LIMIT {",
+      "outcome": "killed",
+      "killedBy": [
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Reject the last allowed group depth."
+    },
+    {
+      "id": "adv-rf-mod-inside-no-captures",
+      "file": "src/parser.rs",
+      "line": 251,
+      "op": "extra",
+      "original": "matches!(group, Group::Capture)",
+      "replacement": "matches!(group, Group::Capture) && !self.frames[..self.depth].iter().any(|frame| matches!(frame.group, Group::Assertion))",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Exclude captures nested within assertions from reference validation."
+    },
+    {
+      "id": "adv-rf-mod-disable-duplicates",
+      "file": "src/parser.rs",
+      "line": 268,
+      "op": "extra",
+      "original": "|| disable_repeated",
+      "replacement": "|| (disable_repeated && !minus)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::duplicate_disabled_modifiers_fail_after_colon"
+      ],
+      "class": null,
+      "note": "Ignore repeated disable-list modifiers."
+    },
+    {
+      "id": "adv-rf-mod-empty-disable",
+      "file": "src/parser.rs",
+      "line": 270,
+      "op": "extra",
+      "original": "(minus && (enable | disable) == 0)",
+      "replacement": "(minus && disable == 0)",
+      "outcome": "killed",
+      "killedBy": [
+        "syntax_validation_and_first_feature"
+      ],
+      "class": null,
+      "note": "Reject modifier groups that have an empty disable list with enabled flags."
+    },
+    {
+      "id": "adv-rf-class-escape-negated-twice",
+      "file": "src/parser.rs",
+      "line": 307,
+      "op": "extra",
+      "original": "negate: false,\n                            members:",
+      "replacement": "negate: true,\n                            members:",
+      "outcome": "killed",
+      "killedBy": [
+        "class_members_and_dash_continuations"
+      ],
+      "class": null,
+      "note": "Wrap a standalone class escape in an incorrectly complemented class."
+    },
+    {
+      "id": "adv-rf-class-no-equal-endpoints",
+      "file": "src/parser.rs",
+      "line": 338,
+      "op": "extra",
+      "original": "if lo <= hi =>",
+      "replacement": "if lo < hi =>",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::equal_class_range_is_admitted"
+      ],
+      "class": null,
+      "note": "Reject a range with equal endpoints."
+    },
+    {
+      "id": "adv-rf-class-dash-after-range",
+      "file": "src/parser.rs",
+      "line": 343,
+      "op": "extra",
+      "original": "allow_dash_start = true;\n            } else",
+      "replacement": "allow_dash_start = false;\n            } else",
+      "outcome": "killed",
+      "killedBy": [
+        "class_members_and_dash_continuations"
+      ],
+      "class": null,
+      "note": "Disallow raw dash range starts after a range."
+    },
+    {
+      "id": "adv-rf-class-dash-after-single",
+      "file": "src/parser.rs",
+      "line": 345,
+      "op": "extra",
+      "original": "allow_dash_start = false;",
+      "replacement": "allow_dash_start = true;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "A consumed singleton can expose raw dash only before closing bracket or EOF. Otherwise the preceding atom already consumed it as a range separator. Both continuations give the same events and result. See regexp-frontend-class-dash-reachability."
+    },
+    {
+      "id": "adv-rf-source-exclusive",
+      "file": "src/scan.rs",
+      "line": 8,
+      "op": "extra",
+      "original": "*pos + width > SOURCE_LIMIT",
+      "replacement": "*pos + width >= SOURCE_LIMIT",
+      "outcome": "killed",
+      "killedBy": [
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Reject the token that exactly fits the scanner quota."
+    },
+    {
+      "id": "d35b644d106c4aab",
+      "file": "src/scan.rs",
+      "line": 12,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rf-block-comment-as-regexp",
+      "file": "src/scan.rs",
+      "line": 27,
+      "op": "extra",
+      "original": "Some(0x2F | 0x2A)",
+      "replacement": "Some(0x2F)",
+      "outcome": "killed",
+      "killedBy": [
+        "slash_goals_and_exact_prefixes"
+      ],
+      "class": null,
+      "note": "Treat a block-comment prefix as a RegExp or division."
+    },
+    {
+      "id": "adv-rf-div-splits-assignment",
+      "file": "src/scan.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "second == Some(b'=' as u16)",
+      "replacement": "second == Some(b'+' as u16)",
+      "outcome": "killed",
+      "killedBy": [
+        "slash_goals_and_exact_prefixes"
+      ],
+      "class": null,
+      "note": "Change the continuation for division assignment."
+    },
+    {
+      "id": "adv-rf-lex-allows-paragraph-sep",
+      "file": "src/scan.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "0x0A | 0x0D | 0x2028 | 0x2029",
+      "replacement": "0x0A | 0x0D | 0x2028",
+      "outcome": "killed",
+      "killedBy": [
+        "slash_goals_and_exact_prefixes"
+      ],
+      "class": null,
+      "note": "Permit U+2029 in the literal body."
+    },
+    {
+      "id": "adv-rf-lex-keeps-escape",
+      "file": "src/scan.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "escaped = false;\n            continue;",
+      "replacement": "escaped = cp == 0x5C;\n            continue;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::escaped_backslash_leaves_closing_slash_unescaped"
+      ],
+      "class": null,
+      "note": "Continue an escape after its escaped backslash."
+    },
+    {
+      "id": "adv-rf-lex-closes-inside-class",
+      "file": "src/scan.rs",
+      "line": 57,
+      "op": "extra",
+      "original": "0x2F if !class =>",
+      "replacement": "0x2F if !class || boundary > 1 =>",
+      "outcome": "killed",
+      "killedBy": [
+        "slash_goals_and_exact_prefixes"
+      ],
+      "class": null,
+      "note": "Allow a slash to close an active class."
+    },
+    {
+      "id": "adv-rf-lex-ascii-flags-only",
+      "file": "src/scan.rs",
+      "line": 68,
+      "op": "extra",
+      "original": "!ids.id_continue(cp)",
+      "replacement": "!(cp <= 0x7F && ids.id_continue(cp))",
+      "outcome": "killed",
+      "killedBy": [
+        "slash_goals_and_exact_prefixes"
+      ],
+      "class": null,
+      "note": "Stop the lexical flags at non-ASCII ID_Continue characters."
+    },
+    {
+      "id": "adv-rf-lex-dollar-requires-id",
+      "file": "src/scan.rs",
+      "line": 68,
+      "op": "extra",
+      "original": "cp == u32::from(b'\\\\') || (cp != u32::from(b'$') && !ids.id_continue(cp))",
+      "replacement": "cp == u32::from(b'\\\\') || !ids.id_continue(cp)",
+      "outcome": "killed",
+      "killedBy": [
+        "slash_goals_and_exact_prefixes"
+      ],
+      "class": null,
+      "note": "Depend on the identifier provider for the explicit dollar exception."
+    },
+    {
+      "id": "adv-rf-lex-range-body-offset",
+      "file": "src/scan.rs",
+      "line": 77,
+      "op": "extra",
+      "original": "end: body_end,",
+      "replacement": "end: body_end + 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::escaped_backslash_leaves_closing_slash_unescaped",
+        "slash_goals_and_exact_prefixes",
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Include the closing slash in the body span."
+    },
+    {
+      "id": "adv-rf-project-reverse-order",
+      "file": "src/tree.rs",
+      "line": 58,
+      "op": "extra",
+      "original": "for index in 0..self.terms.len() {",
+      "replacement": "for index in (0..self.terms.len()).rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "escapes_and_raw_utf16_modes",
+        "syntax_validation_and_first_feature",
+        "decimal_order_and_thresholds",
+        "owned_admission_projection_and_shared_balance"
+      ],
+      "class": null,
+      "note": "Project tags in reverse order."
+    },
+    {
+      "id": "adv-rf-project-wrong-event",
+      "file": "src/tree.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "meter.pay(Event::Project)?;",
+      "replacement": "meter.pay(Event::Emit)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "owned_admission_projection_and_shared_balance"
+      ],
+      "class": null,
+      "note": "Report projection work with the Emit event."
+    },
+    {
+      "id": "adv-rf-project-pay-per-member",
+      "file": "src/tree.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "Record::Class { negate, members } => Term::Class {\n                    negate: *negate,\n                    members,\n                },",
+      "replacement": "Record::Class { negate, members } => {\n                    for _ in members {\n                        meter.pay(Event::Project)?;\n                    }\n                    Term::Class { negate: *negate, members }\n                }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-edges::equal_class_range_is_admitted",
+        "owned_admission_projection_and_shared_balance"
+      ],
+      "class": null,
+      "note": "Charge extra projection work for each borrowed class member."
+    },
+    {
+      "id": "adv-rf-tree-term-exclusive",
+      "file": "src/tree.rs",
+      "line": 89,
+      "op": "extra",
+      "original": "if terms.len() == TERM_LIMIT {",
+      "replacement": "if terms.len() + 1 == TERM_LIMIT {",
+      "outcome": "killed",
+      "killedBy": [
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Reject the 1024th term during normalized emission."
+    },
+    {
+      "id": "e08e975e1ac09fc4",
+      "file": "src/tree.rs",
+      "line": 93,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rf-tree-swapped-links",
+      "file": "src/tree.rs",
+      "line": 103,
+      "op": "extra",
+      "original": "pending[len] = *right;\n                pending[len + 1] = *left;",
+      "replacement": "pending[len] = *left;\n                pending[len + 1] = *right;",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "escapes_and_raw_utf16_modes",
+        "syntax_validation_and_first_feature",
+        "owned_admission_projection_and_shared_balance",
+        "left_association_has_matcher_execution_witnesses"
+      ],
+      "class": null,
+      "note": "Reverse prefix visitation of binary children."
+    },
+    {
+      "id": "4e14a59dd6a3496a",
+      "file": "src/tree.rs",
+      "line": 105,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rf-tree-capture-exclusive",
+      "file": "src/tree.rs",
+      "line": 113,
+      "op": "extra",
+      "original": "if captures == CAPTURE_LIMIT {",
+      "replacement": "if captures + 1 == CAPTURE_LIMIT {",
+      "outcome": "killed",
+      "killedBy": [
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Reject the 64th capture during normalized emission."
+    },
+    {
+      "id": "2f678e365c9e8451",
+      "file": "src/tree.rs",
+      "line": 116,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "86794de587f7d351",
+      "file": "src/tree.rs",
+      "line": 118,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "bcd60a8734f20e45",
+      "file": "src/tree.rs",
+      "line": 128,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "adv-rf-tree-greedy-repeat",
+      "file": "src/tree.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "lazy: *lazy,",
+      "replacement": "lazy: !*lazy,",
+      "outcome": "killed",
+      "killedBy": [
+        "grammar_and_nested_prefix_normalization",
+        "decimal_order_and_thresholds"
+      ],
+      "class": null,
+      "note": "Reverse the quantifier preference in normalized output."
+    },
+    {
+      "id": "adv-rf-tree-reverse-members",
+      "file": "src/tree.rs",
+      "line": 150,
+      "op": "extra",
+      "original": "for index in span.clone() {",
+      "replacement": "for index in span.clone().rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "class_members_and_dash_continuations",
+        "syntax_validation_and_first_feature",
+        "owned_admission_projection_and_shared_balance"
+      ],
+      "class": null,
+      "note": "Normalize class members in reverse source order."
+    },
+    {
+      "id": "adv-rf-tree-class-exclusive",
+      "file": "src/tree.rs",
+      "line": 152,
+      "op": "extra",
+      "original": "if owned.len() == MEMBER_LIMIT {",
+      "replacement": "if owned.len() + 1 == MEMBER_LIMIT {",
+      "outcome": "killed",
+      "killedBy": [
+        "source_depth_and_output_quotas"
+      ],
+      "class": null,
+      "note": "Reject the 1024th class member during normalized emission."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

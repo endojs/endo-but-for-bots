@@ -1,0 +1,54 @@
+{
+  "id": "regexp-frontend",
+  "nodeHash": "3a3a4a1c44ecab53da0ce027ed1d588b666ac99102a3a4473b223f5e826ae53c",
+  "requirements": {
+    "REFRONT-CLASS-1": "f43b2569f15d030355444ca5745b830139ad6c49745d67b8bea8632d43d2fbff",
+    "REFRONT-CONTROL-1": "8726ee233e410c29a7d3d8ba41ae383c25eb2a11e7fc9d85cd5a48f77eeda643",
+    "REFRONT-DECIMAL-1": "e522643ab13f3d44a1a13929dd4dc195abab5b2f05e2584528b4c42ed23a7e49",
+    "REFRONT-ESCAPE-1": "25470d1dc6ed211c170a38bd3a2d84fa1017d5d565cb895ed432dfe7332519ef",
+    "REFRONT-FLAGS-1": "419f85a7007d0dbc7f0af63a7d81c8e273981b11a0e2cd4903f220ba4f34718f",
+    "REFRONT-GOAL-1": "21cf3096a4a02a2a579c50995b647d2c43cc6b59efb62aa5c9bc3a0be44e2fa2",
+    "REFRONT-LEX-1": "1c324344d2896006ea45c7c1408a08c975a3c394c77668eb4c56ede5cb4ecfda",
+    "REFRONT-LIMIT-1": "0699f37c4dc6c27bdb93d2436b2dbbd8003f929b53f3586da9e920cfbf1c59d4",
+    "REFRONT-NORMAL-1": "c53bbf980af9ab8f7cc4ffd4536465568a59b6ca3f8064662d27046530574b59",
+    "REFRONT-PATTERN-1": "93ee78a2b3e28376aa8a4697842c6bcf70c74bf220e09b83f031ca8103f502bd",
+    "REFRONT-PROJECT-1": "65c83533eaa9930189c1f07c42c225b35ec623424e7287f0c5654db2a18d8309",
+    "REFRONT-UNCHECKED-1": "93bbddf37e7a371c397a64e4a0bde2e9b2f975683bd72458691d9b47d230b66a",
+    "REFRONT-WORK-1": "6693919f076b33ee53c49ee7f247f7fdd3571469a91f21c65571570a4760014a"
+  },
+  "sections": {
+    "contract": "51cbcaaf4f559de1be2b2b006265e2f6a554139b85eaa75af78b2711f484ada2",
+    "vectors": "4a65814294daa0d2e82b07e1597a9678244d443ec53aac94528098842b4b2b22",
+    "other": "a9e5052cf96eb95bfc6a2c9895d0d53d71d019610e412ea8fc00e1b2f180fd53"
+  },
+  "deps": {
+    "regexp-matcher": {
+      "contract": "d8e45a3f81e56e7bb2519988b3509a4947253aafdd530719233caca8861393c9",
+      "node": "3d0a41ba8735b6b06a90641550f139eba6db6db2ccfb2565839e2090ecec2a26"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "61bfaa4315466e57c37a1169734d67332d9aaf9bf2e96aeb5d71786862d7b340",
+    "Cargo.toml": "c16b2b58e48a406afddc0a9250424d5069fcaeb039b8cb5dccc616774dfdc47e",
+    "check/adv-edges.rs": "b3e3cb13ec0657758843d469f5bee57587ce8ee867310343c3f5e9277f7155b7",
+    "check/checks.rs": "d963f80348803de7d3474bd9ed24c98a8a639017c4b3438ddbb1c902d5eee003",
+    "check/inputs.sha256": "0b67a12d6960ee92a3121053a63d26fe0f0c1f13e0d17435f7df09374d1941b1",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/decimal.rs": "9ea7f47a647d55e48cc2f3a6c79e12c0d725269abbcde874c50f8d3aab2d9896",
+    "src/escape.rs": "3d4ce5fa3ebfdf8d2ad1cd68836a985840b892e963c05ebab1bd79da675e176d",
+    "src/lib.rs": "56a7b6e362078d3452ecc5da45552366c526b4580b46ddf0fde2bd15967fe7f6",
+    "src/parser.rs": "719ab91531284842ba95fcb895cfe287f20faba7e75d3b1cb85874821df4ecff",
+    "src/scan.rs": "a3dda88c48c1fef80b50a65da309af0b860d3b2f692415b0881190a88c46b260",
+    "src/tree.rs": "83d212a6c8bd11db67f50a84c67e7d4fd4c9a292dcc2f876e1b759597a3a99da"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

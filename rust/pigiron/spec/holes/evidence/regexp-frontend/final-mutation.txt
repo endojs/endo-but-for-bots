@@ -1,0 +1,83 @@
+mutate regexp-frontend: baseline run of the unmodified suite
+mutate regexp-frontend: baseline with 3 copies at once
+  [1/71] eb2e360249cc6f2c  src/lib.rs:215  assignment: invalid
+  [2/71] d35b644d106c4aab  src/scan.rs:12  assignment: invalid
+  [3/71] bfd20f193071cf95  src/decimal.rs:53  assignment: invalid
+  [4/71] e08e975e1ac09fc4  src/tree.rs:93  assignment: invalid
+  [5/71] 4e14a59dd6a3496a  src/tree.rs:105  assignment: invalid
+  [6/71] 2f678e365c9e8451  src/tree.rs:116  assignment: invalid
+  [7/71] 86794de587f7d351  src/tree.rs:118  assignment: invalid
+  [8/71] bcd60a8734f20e45  src/tree.rs:128  assignment: invalid
+  [9/71] adv-rf-source-exclusive  src/scan.rs:8  extra: killed
+  [10/71] adv-rf-block-comment-as-regexp  src/scan.rs:27  extra: killed
+  [11/71] adv-rf-div-splits-assignment  src/scan.rs:34  extra: killed
+  [12/71] adv-rf-lex-allows-paragraph-sep  src/scan.rs:47  extra: killed
+  [13/71] adv-rf-lex-closes-inside-class  src/scan.rs:57  extra: killed
+  [14/71] adv-rf-lex-keeps-escape  src/scan.rs:53  extra: killed
+  [15/71] adv-rf-lex-range-body-offset  src/scan.rs:77  extra: killed
+  [16/71] adv-rf-lex-dollar-requires-id  src/scan.rs:68  extra: killed
+  [17/71] adv-rf-lex-ascii-flags-only  src/scan.rs:68  extra: killed
+  [18/71] adv-rf-flag-ms-swapped  src/lib.rs:178  extra: killed
+  [19/71] adv-rf-flag-uv-allowed  src/lib.rs:185  extra: killed
+  [20/71] adv-rf-flag-v-immediate  src/lib.rs:188  extra: killed
+  [21/71] adv-rf-options-unicode-from-i  src/lib.rs:194  extra: killed
+  [22/71] adv-rf-options-ignore-s  src/lib.rs:201  extra: killed
+  [23/71] adv-rf-decode-unit-pairs  src/lib.rs:209  extra: killed
+  [24/71] adv-rf-decode-event-relabel  src/lib.rs:208  extra: killed
+  [25/71] adv-rf-trace-last-slot-untouched  src/lib.rs:117  extra: killed
+  [26/71] adv-rf-admit-source-exclusive  src/lib.rs:168  extra: killed
+  [27/71] adv-rf-empty-tail-elided  src/parser.rs:145  extra: killed
+  [28/71] adv-rf-seq-right-first  src/parser.rs:169  extra: killed
+  [29/71] adv-rf-uncaptured-group-wrap  src/parser.rs:188  extra: killed
+  [30/71] adv-rf-lookbehind-quantifiable  src/parser.rs:190  extra: killed
+  [31/71] adv-rf-unset-first-deferral  src/parser.rs:122  extra: killed
+  [32/71] adv-rf-consume-failing-delimiter  src/parser.rs:199  extra: killed
+  [33/71] adv-rf-mod-disable-duplicates  src/parser.rs:268  extra: killed
+  [34/71] adv-rf-mod-empty-disable  src/parser.rs:270  extra: killed
+  [35/71] adv-rf-mod-inside-no-captures  src/parser.rs:251  extra: killed
+  [36/71] adv-rf-class-dash-after-single  src/parser.rs:345  extra: survived
+  [37/71] adv-rf-class-dash-after-range  src/parser.rs:343  extra: killed
+  [38/71] adv-rf-class-no-equal-endpoints  src/parser.rs:338  extra: killed
+  [39/71] adv-rf-class-escape-negated-twice  src/parser.rs:307  extra: killed
+  [40/71] adv-rf-depth-exclusive  src/parser.rs:246  extra: killed
+  [41/71] adv-rf-control-case-raw  src/escape.rs:36  extra: killed
+  [42/71] adv-rf-control-ascii-digit  src/escape.rs:33  extra: killed
+  [43/71] adv-rf-zero-digit-restriction  src/escape.rs:40  extra: killed
+  [44/71] adv-rf-set-complement-lost  src/escape.rs:83  extra: killed
+  [45/71] adv-rf-identity-unit-ascii-only  src/escape.rs:114  extra: killed
+  [46/71] adv-rf-identity-escaped-dash-anywhere  src/escape.rs:112  extra: killed
+  [47/71] adv-rf-k-class-recognized  src/escape.rs:59  extra: killed
+  [48/71] adv-rf-property-upper-rejected  src/escape.rs:64  extra: killed
+  [49/71] adv-rf-hex-width-short  src/escape.rs:53  extra: killed
+  [50/71] adv-rf-surrogate-trailing-bounds  src/escape.rs:158  extra: killed
+  [51/71] adv-rf-brace-excludes-max  src/escape.rs:170  extra: killed
+  [52/71] adv-rf-brace-consume-before-check  src/escape.rs:170  extra: killed
+  [53/71] adv-rf-compare-rtl  src/decimal.rs:33  extra: killed
+  [54/71] adv-rf-compare-equal-rejected  src/decimal.rs:123  extra: killed
+  [55/71] adv-rf-dec-stop-after-cap  src/decimal.rs:77  extra: killed
+  [56/71] adv-rf-dec-leading-zero-significant  src/decimal.rs:74  extra: killed
+  [57/71] adv-rf-bound-capped-order  src/decimal.rs:122  extra: killed
+  [58/71] adv-rf-bound-no-max-deferral  src/decimal.rs:99  extra: killed
+  [59/71] adv-rf-bound-excludes-65535  src/decimal.rs:7  extra: killed
+  [60/71] adv-rf-bound-no-infinity  src/decimal.rs:120  extra: killed
+  [61/71] adv-rf-reference-order-reversed  src/decimal.rs:57  extra: killed
+  [62/71] adv-rf-reference-equal-rejected  src/decimal.rs:59  extra: killed
+  [63/71] adv-rf-project-reverse-order  src/tree.rs:58  extra: killed
+  [64/71] adv-rf-project-wrong-event  src/tree.rs:59  extra: killed
+  [65/71] adv-rf-project-pay-per-member  src/tree.rs:62  extra: killed
+  [66/71] adv-rf-tree-capture-exclusive  src/tree.rs:113  extra: killed
+  [67/71] adv-rf-tree-class-exclusive  src/tree.rs:152  extra: killed
+  [68/71] adv-rf-tree-term-exclusive  src/tree.rs:89  extra: killed
+  [69/71] adv-rf-tree-swapped-links  src/tree.rs:103  extra: killed
+  [70/71] adv-rf-tree-greedy-repeat  src/tree.rs:132  extra: killed
+  [71/71] adv-rf-tree-reverse-members  src/tree.rs:150  extra: killed
+mutate regexp-frontend: ran 71 mutants with 3 jobs (baseline 1.4 s; timeout 30 s)
+  discarded 71 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 8 (comparison 0, assignment 8, boolean 0), 63 extras
+  run: 71 (invalid 8, killed 62, timeout 0, survived 1); not run: 0
+  mutation score: 62 of 63 = 98.4% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (1):
+  unclassified (1):
+    adv-rf-class-dash-after-single  src/parser.rs:345  extra  allow_dash_start = false; → allow_dash_start = true;  — Permit raw dash range starts following a singleton.
+wrote gen/regexp-frontend/mutation.json
+verdict: 1 unclassified — classify every survivor (mutate regexp-frontend --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-frontend --materialize <mutant> <dir>) and record a check-gap hole

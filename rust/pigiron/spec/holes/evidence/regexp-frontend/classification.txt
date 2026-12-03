@@ -1,0 +1,8 @@
+mutate regexp-frontend: classified adv-rf-class-dash-after-single as equivalent; wrote gen/regexp-frontend/mutation.json
+  generated: 8 (comparison 0, assignment 8, boolean 0), 63 extras
+  run: 71 (invalid 8, killed 62, timeout 0, survived 1); not run: 0
+  mutation score: 62 of 62 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (1):
+  equivalent (1):
+    adv-rf-class-dash-after-single  src/parser.rs:345  extra  allow_dash_start = false; → allow_dash_start = true;  — A consumed singleton can expose raw dash only before closing bracket or EOF. Otherwise the preceding atom already consumed it as a range separator. Both continuations give the same events and result. See regexp-frontend-class-dash-reachability.
+verdict: no unclassified survivor and no gap

@@ -1,0 +1,79 @@
+mutate regexp-frontend: baseline run of the unmodified suite
+mutate regexp-frontend: baseline with 3 copies at once
+  [1/63] adv-rf-block-comment-as-regexp  src/scan.rs:27  extra: killed
+  [2/63] adv-rf-source-exclusive  src/scan.rs:8  extra: killed
+  [3/63] adv-rf-div-splits-assignment  src/scan.rs:34  extra: killed
+  [4/63] adv-rf-lex-allows-paragraph-sep  src/scan.rs:47  extra: killed
+  [5/63] adv-rf-lex-closes-inside-class  src/scan.rs:57  extra: killed
+  [6/63] adv-rf-lex-keeps-escape  src/scan.rs:53  extra: survived
+  [7/63] adv-rf-lex-range-body-offset  src/scan.rs:77  extra: killed
+  [8/63] adv-rf-lex-dollar-requires-id  src/scan.rs:68  extra: killed
+  [9/63] adv-rf-lex-ascii-flags-only  src/scan.rs:68  extra: killed
+  [10/63] adv-rf-flag-ms-swapped  src/lib.rs:178  extra: killed
+  [11/63] adv-rf-flag-uv-allowed  src/lib.rs:185  extra: killed
+  [12/63] adv-rf-flag-v-immediate  src/lib.rs:188  extra: killed
+  [13/63] adv-rf-options-unicode-from-i  src/lib.rs:194  extra: killed
+  [14/63] adv-rf-options-ignore-s  src/lib.rs:201  extra: killed
+  [15/63] adv-rf-decode-unit-pairs  src/lib.rs:209  extra: killed
+  [16/63] adv-rf-decode-event-relabel  src/lib.rs:208  extra: killed
+  [17/63] adv-rf-trace-last-slot-untouched  src/lib.rs:117  extra: killed
+  [18/63] adv-rf-admit-source-exclusive  src/lib.rs:168  extra: killed
+  [19/63] adv-rf-empty-tail-elided  src/parser.rs:145  extra: killed
+  [20/63] adv-rf-seq-right-first  src/parser.rs:169  extra: killed
+  [21/63] adv-rf-uncaptured-group-wrap  src/parser.rs:188  extra: killed
+  [22/63] adv-rf-lookbehind-quantifiable  src/parser.rs:190  extra: killed
+  [23/63] adv-rf-unset-first-deferral  src/parser.rs:122  extra: killed
+  [24/63] adv-rf-consume-failing-delimiter  src/parser.rs:199  extra: killed
+  [25/63] adv-rf-mod-disable-duplicates  src/parser.rs:268  extra: survived
+  [26/63] adv-rf-mod-empty-disable  src/parser.rs:270  extra: killed
+  [27/63] adv-rf-mod-inside-no-captures  src/parser.rs:251  extra: killed
+  [28/63] adv-rf-class-dash-after-single  src/parser.rs:345  extra: survived
+  [29/63] adv-rf-class-dash-after-range  src/parser.rs:343  extra: killed
+  [30/63] adv-rf-class-no-equal-endpoints  src/parser.rs:338  extra: survived
+  [31/63] adv-rf-class-escape-negated-twice  src/parser.rs:307  extra: killed
+  [32/63] adv-rf-depth-exclusive  src/parser.rs:246  extra: killed
+  [33/63] adv-rf-control-case-raw  src/escape.rs:36  extra: killed
+  [34/63] adv-rf-control-ascii-digit  src/escape.rs:33  extra: killed
+  [35/63] adv-rf-zero-digit-restriction  src/escape.rs:40  extra: survived
+  [36/63] adv-rf-set-complement-lost  src/escape.rs:83  extra: killed
+  [37/63] adv-rf-identity-unit-ascii-only  src/escape.rs:114  extra: killed
+  [38/63] adv-rf-identity-escaped-dash-anywhere  src/escape.rs:112  extra: killed
+  [39/63] adv-rf-k-class-recognized  src/escape.rs:59  extra: killed
+  [40/63] adv-rf-property-upper-rejected  src/escape.rs:64  extra: killed
+  [41/63] adv-rf-hex-width-short  src/escape.rs:53  extra: killed
+  [42/63] adv-rf-surrogate-trailing-bounds  src/escape.rs:158  extra: survived
+  [43/63] adv-rf-brace-excludes-max  src/escape.rs:170  extra: killed
+  [44/63] adv-rf-brace-consume-before-check  src/escape.rs:170  extra: killed
+  [45/63] adv-rf-compare-rtl  src/decimal.rs:33  extra: killed
+  [46/63] adv-rf-compare-equal-rejected  src/decimal.rs:123  extra: killed
+  [47/63] adv-rf-dec-stop-after-cap  src/decimal.rs:77  extra: killed
+  [48/63] adv-rf-dec-leading-zero-significant  src/decimal.rs:74  extra: killed
+  [49/63] adv-rf-bound-capped-order  src/decimal.rs:122  extra: killed
+  [50/63] adv-rf-bound-no-max-deferral  src/decimal.rs:99  extra: killed
+  [51/63] adv-rf-bound-excludes-65535  src/decimal.rs:7  extra: killed
+  [52/63] adv-rf-bound-no-infinity  src/decimal.rs:120  extra: killed
+  [53/63] adv-rf-reference-order-reversed  src/decimal.rs:57  extra: killed
+  [54/63] adv-rf-reference-equal-rejected  src/decimal.rs:59  extra: killed
+  [55/63] adv-rf-project-reverse-order  src/tree.rs:58  extra: killed
+  [56/63] adv-rf-project-wrong-event  src/tree.rs:59  extra: killed
+  [57/63] adv-rf-project-pay-per-member  src/tree.rs:62  extra: killed
+  [58/63] adv-rf-tree-capture-exclusive  src/tree.rs:113  extra: killed
+  [59/63] adv-rf-tree-class-exclusive  src/tree.rs:152  extra: killed
+  [60/63] adv-rf-tree-term-exclusive  src/tree.rs:89  extra: killed
+  [61/63] adv-rf-tree-swapped-links  src/tree.rs:103  extra: killed
+  [62/63] adv-rf-tree-greedy-repeat  src/tree.rs:132  extra: killed
+  [63/63] adv-rf-tree-reverse-members  src/tree.rs:150  extra: killed
+mutate regexp-frontend: ran 63 mutants with 3 jobs (baseline 1.1 s; timeout 30 s)
+  generated: 8 (comparison 0, assignment 8, boolean 0), 63 extras
+  run: 71 (invalid 8, killed 57, timeout 0, survived 6); not run: 0
+  mutation score: 57 of 63 = 90.5% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (6):
+  unclassified (6):
+    adv-rf-lex-keeps-escape  src/scan.rs:53  extra  escaped = false; continue; → escaped = cp == 0x5C; continue;  — Continue an escape after its escaped backslash.
+    adv-rf-mod-disable-duplicates  src/parser.rs:268  extra  || disable_repeated → || (disable_repeated && !minus)  — Ignore repeated disable-list modifiers.
+    adv-rf-class-dash-after-single  src/parser.rs:345  extra  allow_dash_start = false; → allow_dash_start = true;  — Permit raw dash range starts following a singleton.
+    adv-rf-class-no-equal-endpoints  src/parser.rs:338  extra  if lo <= hi => → if lo < hi =>  — Reject a range with equal endpoints.
+    adv-rf-zero-digit-restriction  src/escape.rs:40  extra  cp.is_ascii_digit() → matches!(cp, '0'..='7')  — Restrict zero escape lookahead rejection to octal digits.
+    adv-rf-surrogate-trailing-bounds  src/escape.rs:158  extra  is_trail(value).then_some(value) → (is_trail(value) && value != 0xDFFF).then_some(value)  — Fail to pair the highest trailing surrogate escape.
+wrote gen/regexp-frontend/mutation.json
+verdict: 6 unclassified — classify every survivor (mutate regexp-frontend --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-frontend --materialize <mutant> <dir>) and record a check-gap hole
