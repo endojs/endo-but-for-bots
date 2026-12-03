@@ -23,18 +23,17 @@ an assembled logical checkpoint.
 Those validations establish distinct invariants and have different allowances.
 They leave complete collector role coverage open.
 
-The shared layout-3 logical inventory gate in `sqlite/logical_inventory.rs` currently
-admits the 56 and 57 pairs and only the consumer variant of 58.
+The shared layout-3 logical inventory gate in `sqlite/logical_inventory.rs` admits the 56
+and 57 pairs and the consumer variants of 58 and 61.
 The version 2 logical bookmark APIs use the same gate.
 The positive graph, its persistent binding and its selected pin and pending reaction
 inspectors separately admit the 58 consumer tuple.
 The format 16 whole-input reachability diagnostic and historical scratch receipts retain
 their existing admission and meaning.
 
-The first implementation slice qualifies layout-3 logical inventory and bookmark handling
-for the single 61 consumer tuple, using the existing reversible Set mask pack and reader.
-Explicitly select that tuple in the shared walk and bookmark admission gate.
-Keep the v2 framing: the layout, exact format and full Head are already bound.
+The first implementation slice admits the single 61 consumer tuple in the shared
+layout-3 walk and bookmark gate, using the existing reversible Set mask pack and reader.
+The v2 framing already binds the layout, exact format and full Head.
 The slice establishes physical enumeration and a fresh-process successor chain.
 A v2 bookmark remains a position, so possession of a bookmark or exhaustion from an arbitrary
 position supplies no evidence of the preceding points.
@@ -57,8 +56,11 @@ A well-routed unknown logical point still appears in the walk.
 
 Reuse [the inventory meter](native-logical-inventory.md#allowance), including both allowances,
 separate catalog counters, guarded materialization and bounded index probes.
-Before adopting its twelve-operation ceiling, measure admission and every physical transition
-under the selected 61 tuple.
+The [profile 61 physical fixture](../../tests/current_logical_inventory.rs) charges twelve
+operations for each selected point and spill audit and eleven for each range transition and
+exhaustion.
+The [bookmark fixture](../../tests/current_logical_bookmarks.rs) checks exact and one-short
+capture and restore allowances at seven positions and restores each twice in a fresh process.
 Retain the sufficient-grant rule in terms of encoded head, binding, continuation, source key
 and selected value widths.
 Deferral supplies no successor. A new head, source identity, path or physical layout makes a
@@ -148,6 +150,6 @@ and [native reclamation qualification](native-reclamation-checks.md).
   the physical failure in a separate walker fixture.
 - Verify stale revisions, changed head fields, lineage replacement, physical layout change
   and truncated bookmarks. Recheck rejection of base 61 and the skipped 59 and 60 tuples at the
-  proposed walk and bookmark gate, and historical behavior for admitted inventory tuples.
+  shared walk and bookmark gate, and historical behavior for admitted inventory tuples.
   Reopening the old positive workspace, finishing a positive mark, transferring, or exhausting
   a v2 walk can never yield permission to delete from this tuple.

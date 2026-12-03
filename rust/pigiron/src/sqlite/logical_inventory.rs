@@ -1,4 +1,4 @@
-//! Bounded logical inventory of native layout-3 profile 56 and 57 checkpoints and the 58 consumer checkpoint.
+//! Bounded logical inventory of admitted native layout-3 checkpoints.
 
 use std::{
     io::ErrorKind,
@@ -15,7 +15,8 @@ use super::{
     InventoryWork, Layout, PointKey, PointTable, Space, SqliteStore, StoreError, StoreErrorKind,
     ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARRAY_PROTOTYPE_TO_STRING_FORMAT,
     BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT, PACKED_SET_LAYOUT,
+    BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT,
+    JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT, PACKED_SET_LAYOUT,
 };
 
 mod bookmark;
@@ -100,7 +101,7 @@ fn stale() -> StoreError {
 
 impl SqliteStore {
     /// Walk the committed logical point inventory of native layout 3 profiles 56 and
-    /// 57 and their consumer tuples, plus the profile 58 consumer tuple.
+    /// 57 and their consumer tuples, plus the profile 58 and 61 consumer tuples.
     /// The caller assigns a new source token on path replacement.
     ///
     /// Keep the previous cursor to retry a deferred step. No cursor holds a SQLite
@@ -236,6 +237,7 @@ fn matches_current_format(format: &str) -> bool {
             | BIGINT_OBJECTS_FORMAT
             | BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT
             | BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+            | JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT
     )
 }
 

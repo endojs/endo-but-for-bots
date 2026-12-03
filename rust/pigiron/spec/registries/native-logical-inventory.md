@@ -2,14 +2,15 @@
 id: native-logical-inventory
 kind: registry
 target: rust
-depends: [sqlite, native-inventory-bookmarks, native-reclamation-checks, array-prototype-to-string, bigint-guest-objects]
+depends: [sqlite, native-inventory-bookmarks, native-reclamation-checks, array-prototype-to-string, bigint-guest-objects, json-guest-family]
 affects: [RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-COMPAT-1]
 ---
 
 # Bounded logical inventory of current native checkpoints
 
 This opt-in read-only inventory admits native SQLite physical layout 3 with checkpoint formats
-`56`, `56+consumer-invoke-1`, `57`, and `57+consumer-invoke-1`.
+`56`, `56+consumer-invoke-1`, `57`, `57+consumer-invoke-1`, `58+consumer-invoke-1`,
+and `61+consumer-invoke-1`.
 It exposes authoritative logical point keys and opaque values, including Set mask slots.
 The existing format 16 inventory, bookmark and projection workspace retain their contracts.
 Ordinary opening, delivery, exact reads, transfer and publication need no enumeration or scan state.
@@ -213,6 +214,14 @@ independently supplied point values.
 The profile 57 fixtures include a guest-created BigInt wrapper.
 It exercises empty keys and values, budget boundaries, changes to the head and source,
 and malformed packed records and spills.
+The profile 61 consumer fixture compares a guest transfer image and independently supplied
+physical fixture values with the reopened walk.
+It checks exact and one-short grants at selected plain rows, pack slots, spill audits and
+range transitions, including an indivisible 128 KiB spill that defers at 32 KiB.
+Plain rows, pack slots and spill audits take 12 record operations in this fixture.
+Both range transitions and exhaustion take 11 operations.
+The physical fixtures report no point full scans, sorts or automatic index insertions.
+The tests reject each 59 and 60 tuple and base 61 at the walk and bookmark admission boundary.
 The [growth fixture](../../tests/logical_inventory_growth.rs) adds 4,096 unrelated small
 records, a one-MiB ordinary value and a one-MiB Set spill.
 Every step through the first Heap key has identical record, byte and SQLite statement

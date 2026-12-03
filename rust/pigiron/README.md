@@ -636,7 +636,7 @@ evidence for every supported adapter.
 `SqliteStore::read_committed_point` reads one logical key from an exact committed head
 under a caller-supplied logical operation and byte budget.
 It follows the same packed Set routing and checkpoint proof checks as a foreground read.
-For the current base and consumer formats, `sqlite::projection::verify_point` can also
+For selected checkpoint formats, `sqlite::projection::verify_point` can also
 check individual references from roots, own properties and suspended async frame slots.
 It reports outstanding checks, including slot membership and guest Symbol provenance.
 The [native contract](spec/registries/native-reclamation-checks.md) specifies charges
@@ -648,6 +648,12 @@ It distinguishes an absent key from an empty value and defers a payload that exc
 remaining byte allowance.
 The [inventory contract](spec/registries/native-reclamation-checks.md) describes the
 supported SQLite layouts and separate query-work counters.
+
+On a profile 61 consumer checkpoint, `SqliteStore::logical_inventory_next` walks
+all logical records under per-call operation and byte limits.
+The [native reclamation registry](spec/registries/native-reclamation-profile-61.md)
+describes how to resume that walk from a bookmark and which reachability and
+publication checks still precede collection.
 
 The [SQLite mark workspace](spec/registries/native-strong-mark-workspace.md) resumes strong
 marking from a private scratch file.

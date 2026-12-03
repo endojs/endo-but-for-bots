@@ -62,8 +62,9 @@ path spelling stored at open.
 A correctly framed relative-looking path that differs from the stored path is stale.
 The decoder never converts supplied path bytes to a filesystem path.
 Path portability requires compatible platform and Rust OS string encoding.
-The four admitted layout-3 tuples are valid format fields:
-`56`, `56+consumer-invoke-1`, `57`, and `57+consumer-invoke-1`.
+The format field accepts the layout-3 inventory tuples
+`56`, `56+consumer-invoke-1`, `57`, `57+consumer-invoke-1`, `58+consumer-invoke-1`,
+and `61+consumer-invoke-1`.
 Any nonempty UTF-8 revision is valid, including Unicode, whitespace and embedded NUL.
 Frontier uses the existing canonical unsigned decimal framing without a numeric cap.
 The consumer field can be empty.
@@ -128,6 +129,10 @@ twice the encoded width. No key, path or consumer bytes are copied before the wi
 | Replay a valid bookmark twice or supply a well-framed position after unvisited rows | The same suffix repeats, with no certificate about skipped records or reclamation eligibility. |
 
 The [native restart fixture](../../tests/current_logical_bookmarks.rs) restores the same
-stored bookmarks twice in an independent process under each base and consumer tuple.
-For profile 57, a separate process opens the successor head and rejects a bookmark saved
-before publication.
+stored bookmarks twice in an independent process under both tuples of profiles 56 and 57
+and under the consumer tuples of profiles 58 and 61.
+For profiles 57, 58 and 61, a separate process opens the successor head and rejects a
+bookmark saved before publication.
+For the 61 consumer tuple, the fixture checks exact and one-short capture and restore grants
+at the ordinary position, range transitions, spill audit and before and after the escaped
+slot within the pack walk. Capture and restore each charge ten operations at these positions.

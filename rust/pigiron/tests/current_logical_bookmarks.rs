@@ -18,8 +18,8 @@ use pigiron::{
     store::{Change, Head, NextHead, PointKey, Publication, Space, StoreErrorKind, StoreGroup},
     vm::{
         create_array_prototype_to_string_compartment, create_bigint_comparisons_compartment,
-        create_bigint_objects_compartment, evaluate, initialize_consumer_for_profile,
-        open_consumer, DeliveryProgress, Evaluation, Lineage,
+        create_bigint_objects_compartment, create_json_compartment, evaluate,
+        initialize_consumer_for_profile, open_consumer, DeliveryProgress, Evaluation, Lineage,
     },
 };
 use serde_json::{json, Value as Json};
@@ -97,6 +97,7 @@ fn seed_for_profile(store: &SqliteStore, enrolled: bool, profile: ScriptProfile)
         ScriptProfile::BigIntComparisons58 => {
             create_bigint_comparisons_compartment(&mut group, 1, &[])
         }
+        ScriptProfile::Json61 => create_json_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected bookmark fixture profile {profile:?}"),
     }
     .unwrap();
@@ -130,6 +131,7 @@ fn seed_for_profile(store: &SqliteStore, enrolled: bool, profile: ScriptProfile)
             (ScriptProfile::BigIntObjects57, true) => "57+consumer-invoke-1",
             (ScriptProfile::BigIntComparisons58, false) => "58",
             (ScriptProfile::BigIntComparisons58, true) => "58+consumer-invoke-1",
+            (ScriptProfile::Json61, true) => "61+consumer-invoke-1",
             _ => unreachable!(),
         }
     );
@@ -286,6 +288,11 @@ fn profile_58_consumer_fresh_process_resumes_ranges_and_escaped_pack_slots() {
 }
 
 #[test]
+fn profile_61_consumer_fresh_process_resumes_ranges_and_escaped_pack_slots() {
+    fresh_process_resumes_ranges_and_pack_slots(ScriptProfile::Json61);
+}
+
+#[test]
 fn profile_58_base_has_no_logical_inventory_admission() {
     let fixture = cold::Fixture::new();
     let store = SqliteStore::open(fixture.path()).unwrap();
@@ -299,10 +306,9 @@ fn profile_58_base_has_no_logical_inventory_admission() {
 }
 
 fn fresh_process_resumes_ranges_and_pack_slots(profile: ScriptProfile) {
-    let admissions: &[bool] = if profile == ScriptProfile::BigIntComparisons58 {
-        &[true]
-    } else {
-        &[false, true]
+    let admissions: &[bool] = match profile {
+        ScriptProfile::BigIntComparisons58 | ScriptProfile::Json61 => &[true],
+        _ => &[false, true],
     };
     for &enrolled in admissions {
         let fixture = cold::Fixture::new();
@@ -340,6 +346,9 @@ fn fresh_process_resumes_ranges_and_pack_slots(profile: ScriptProfile) {
                 assert_eq!(&bytes[..4], HEADER);
                 assert_eq!(&bytes[4..8], &expected);
                 assert_eq!(&bytes[8..40], &SOURCE.0);
+                if profile == ScriptProfile::Json61 {
+                    check_exact_bookmark_grants(&store, &head, cursor, &bytes);
+                }
                 fs::write(directory.join(index.to_string()), bytes).unwrap();
                 captures += 1;
             }
@@ -370,7 +379,9 @@ fn fresh_process_resumes_ranges_and_pack_slots(profile: ScriptProfile) {
         assert_eq!(store.snapshot().unwrap(), Some(head.clone()));
         if matches!(
             profile,
-            ScriptProfile::BigIntObjects57 | ScriptProfile::BigIntComparisons58
+            ScriptProfile::BigIntObjects57
+                | ScriptProfile::BigIntComparisons58
+                | ScriptProfile::Json61
         ) {
             let group = if enrolled {
                 open_consumer(&store, &head, LINEAGE).unwrap()
@@ -433,6 +444,51 @@ fn short_of(work: pigiron::sqlite::InventoryWork) -> [InventoryBudget; 2] {
             ..FULL
         },
     ]
+}
+
+fn exact(work: pigiron::sqlite::InventoryWork) -> InventoryBudget {
+    InventoryBudget {
+        record_operations: work.record_operations,
+        logical_bytes: work.logical_bytes,
+    }
+}
+
+fn check_exact_bookmark_grants(
+    store: &SqliteStore,
+    head: &Head,
+    cursor: &LogicalInventoryCursor,
+    bytes: &[u8],
+) {
+    let capture = store.logical_inventory_bookmark(head, SOURCE, cursor, FULL);
+    let restore = store.restore_logical_inventory_bookmark(head, SOURCE, bytes, FULL);
+    assert_eq!(capture.work.record_operations, 10);
+    assert_eq!(restore.work.record_operations, 10);
+    assert_eq!(
+        ready(store.logical_inventory_bookmark(head, SOURCE, cursor, exact(capture.work))),
+        bytes
+    );
+    let restored =
+        ready(store.restore_logical_inventory_bookmark(head, SOURCE, bytes, exact(restore.work)));
+    assert_eq!(
+        ready(store.logical_inventory_bookmark(head, SOURCE, &restored, exact(capture.work))),
+        bytes
+    );
+    for budget in short_of(capture.work) {
+        let attempt = store.logical_inventory_bookmark(head, SOURCE, cursor, budget);
+        check_work(&attempt, budget);
+        assert!(matches!(
+            attempt.progress,
+            Ok(InventoryBookmarkProgress::Deferred)
+        ));
+    }
+    for budget in short_of(restore.work) {
+        let attempt = store.restore_logical_inventory_bookmark(head, SOURCE, bytes, budget);
+        check_work(&attempt, budget);
+        assert!(matches!(
+            attempt.progress,
+            Ok(InventoryBookmarkProgress::Deferred)
+        ));
+    }
 }
 
 #[test]
