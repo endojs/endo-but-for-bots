@@ -1,0 +1,381 @@
+#![forbid(unsafe_code)]
+#![cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
+};
+
+use pigiron::{
+    program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
+    sqlite::SqliteStore,
+    store::{Head, NextHead, Publication, StoreGroup, OBJECT_METHODS_FORMAT},
+    vm::{create_object_methods_compartment, run_delivery, DeliveryProgress, Endowment},
+};
+use rusqlite::{Connection, OpenFlags};
+
+const BUDGET: u64 = 100_000;
+const TAG: u32 = 17;
+const SETUP: &str = r#"
+let resolveGate;
+let gate = new Promise(function (resolve) { resolveGate = resolve; });
+let count = 0;
+let resumed = 0;
+let keep = { mark: 7 };
+let distinct = false;
+function push(n) { emit(new Uint8Array([n])); }
+function churn() {
+    let local = {};
+    let key = "field" + (distinct ? 100 + count : 100);
+    let expected = count;
+    local[key] = expected;
+    let scratch = {};
+    scratch.cycle = scratch;
+    async function handler() {
+        await gate;
+        resumed += local[key] === expected ? 1 : 0;
+    }
+    handler();
+    count += 1;
+    if (count % 2 === 0) push(count);
+}
+"#;
+const DISTINCT: &str = "distinct = true;";
+const REUSE: &str = "distinct = false;";
+const STEP: &str = "churn();";
+const SETTLE: &str = "resolveGate(0); gate = null; resolveGate = null; push(resumed);";
+const PROBE: &str = "push(keep.mark); push(count); push(resumed);";
+const ROLLBACK: &str = "keep.mark = 99; push(99); while (true) {}";
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let dir = std::env::temp_dir().join(format!(
+                "pigiron-history-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+
+    fn db(&self) -> PathBuf {
+        self.0.join("history.sqlite")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn run(group: &mut impl StoreGroup, source: &str) -> u64 {
+    match run_delivery(group, 1, source, BUDGET).unwrap() {
+        DeliveryProgress::Quiescent { fuel } => fuel.consumed,
+        other => panic!("unexpected delivery progress: {other:?}"),
+    }
+}
+
+fn publish(store: &SqliteStore, group: impl StoreGroup, revision: &str, retire: &[String]) -> Head {
+    match group.commit(
+        NextHead {
+            revision: revision.into(),
+            format_version: OBJECT_METHODS_FORMAT.into(),
+            consumer: Vec::new(),
+        },
+        retire,
+    ) {
+        Publication::Committed(checkpoint) => {
+            let head = store.snapshot().unwrap().unwrap();
+            assert_eq!(head.revision, checkpoint.revision);
+            head
+        }
+        other => panic!("unexpected publication: {other:?}"),
+    }
+}
+
+fn output(store: &SqliteStore, head: &Head) -> Vec<u8> {
+    store
+        .batch(head, &head.revision)
+        .unwrap()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|record| {
+            assert_eq!(record.tag, TAG);
+            let [byte] = record.payload.as_slice() else {
+                panic!("expected exactly one payload byte");
+            };
+            *byte
+        })
+        .collect()
+}
+
+fn seed(store: &SqliteStore, distinct: bool) -> Head {
+    let mut group = store.begin(None).unwrap();
+    create_object_methods_compartment(
+        &mut group,
+        1,
+        &[Endowment {
+            name: "emit".into(),
+            tag: TAG,
+        }],
+    )
+    .unwrap();
+    for source in [SETUP, DISTINCT, REUSE, STEP, SETTLE, PROBE, ROLLBACK] {
+        let artifact = compile_artifact_for_profile(source, ScriptProfile::ObjectMethods).unwrap();
+        install_for_profile(&mut group, 1, &artifact, ScriptProfile::ObjectMethods).unwrap();
+    }
+    run(&mut group, SETUP);
+    run(&mut group, if distinct { DISTINCT } else { REUSE });
+    let head = publish(store, group, "setup", &[]);
+    assert!(output(store, &head).is_empty());
+    head
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct Records {
+    heap: (u64, u64),
+    execution: (u64, u64),
+    outbox: (u64, u64),
+    scratch_cycles: u64,
+    captured_fields: u64,
+    active_frames: u64,
+}
+
+fn records(path: &Path) -> Records {
+    // Observations happen after the measured publication on a read-only handle.
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let sum = |space: u8| {
+        connection
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(length(key) + length(value)), 0)
+                 FROM pigiron_record WHERE space = ?1",
+                [space],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    let outbox = connection
+        .query_row(
+            "SELECT COUNT(*), COALESCE(SUM(length(payload)), 0) FROM pigiron_outbox",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    // The ordinary property key is a descriptor tag, object ID and UTF-16BE name.
+    let scratch_cycles = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pigiron_record
+             WHERE space = 1 AND substr(key, 1, 1) = x'02'
+             AND substr(key, 10) = x'006300790063006c0065'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let captured_fields = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pigiron_record
+             WHERE space = 1 AND substr(key, 1, 1) = x'02'
+             AND substr(key, 10, 10) = x'006600690065006c0064'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let active_frames = connection
+        .query_row(
+            "SELECT COUNT(*) FROM pigiron_record
+             WHERE space = 0 AND substr(key, 1, 13) = CAST('script-async/' AS BLOB)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    Records {
+        heap: sum(1),
+        execution: sum(3),
+        outbox,
+        scratch_cycles,
+        captured_fields,
+        active_frames,
+    }
+}
+
+fn settle(store: &SqliteStore, before: &Head) -> (u64, u64, Vec<u8>) {
+    let mut group = store.begin(Some(&before.revision)).unwrap();
+    let settlement = run(&mut group, SETTLE);
+    let probe = run(&mut group, PROBE);
+    assert_eq!(store.snapshot().unwrap().as_ref(), Some(before));
+    let head = publish(
+        store,
+        group,
+        "settled",
+        std::slice::from_ref(&before.revision),
+    );
+    (settlement, probe, output(store, &head))
+}
+
+#[test]
+#[ignore = "fresh process entry point"]
+fn reopen_workload_child() {
+    let path = std::env::var_os("PIGIRON_WORKLOAD_HISTORY_DB").unwrap();
+    let store = SqliteStore::open(path).unwrap();
+    let before = store.snapshot().unwrap().unwrap();
+    println!("REOPEN {:?}", settle(&store, &before));
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ResultSummary {
+    setup: Records,
+    pending: Records,
+    settled: Records,
+    step_fuel: Vec<u64>,
+    settlement: String,
+}
+
+fn measure(count: u8, distinct: bool, grouped: bool, cold: bool) -> ResultSummary {
+    let scratch = Scratch::new();
+    let path = scratch.db();
+    let store = SqliteStore::open(&path).unwrap();
+    let mut head = seed(&store, distinct);
+    let setup = records(&path);
+    let mut outputs = Vec::new();
+    let mut fuels = Vec::new();
+    let mut attempts = 0;
+    let mut published = 0;
+    let mut rollbacks = 0;
+    let start = Instant::now();
+    let mut staged_records = 0;
+    let mut staged_bytes = 0;
+    let mut publication_records = 0;
+    let mut publication_bytes = 0;
+    let group_size = if grouped { count } else { 1 };
+    for first in (0..count).step_by(usize::from(group_size)) {
+        let before_work = store.work();
+        let mut group = store.begin(Some(&head.revision)).unwrap();
+        for _ in 0..group_size {
+            attempts += 1;
+            fuels.push(run(&mut group, STEP));
+            if rollbacks == 0 {
+                attempts += 1;
+                assert!(matches!(
+                    run_delivery(&mut group, 1, ROLLBACK, 300).unwrap(),
+                    DeliveryProgress::FuelExhausted { .. }
+                ));
+                rollbacks += 1;
+            }
+        }
+        assert_eq!(store.snapshot().unwrap().as_ref(), Some(&head));
+        let before_commit = store.work();
+        staged_records += before_commit.written_records - before_work.written_records;
+        staged_bytes += before_commit.written_bytes - before_work.written_bytes;
+        head = publish(
+            &store,
+            group,
+            &format!("history-{}", first + group_size),
+            &[head.revision],
+        );
+        let after_commit = store.work();
+        publication_records += after_commit.written_records - before_commit.written_records;
+        publication_bytes += after_commit.written_bytes - before_commit.written_bytes;
+        published += 1;
+        outputs.extend(output(&store, &head));
+    }
+    let elapsed_us = start.elapsed().as_micros();
+    assert_eq!(attempts - rollbacks, usize::from(count));
+    assert_eq!(published, usize::from(count / group_size));
+    assert_eq!(head.frontier, (u64::from(count) + 2).to_string());
+    assert_eq!(outputs, (2..=count).step_by(2).collect::<Vec<_>>());
+    let pending = records(&path);
+    assert_eq!(
+        pending.outbox,
+        if grouped {
+            (u64::from(count / 2), u64::from(count / 2))
+        } else {
+            (1, 1)
+        }
+    );
+
+    let expected_bytes = vec![0, 7, count, count];
+    let settlement = if cold {
+        drop(store);
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "reopen_workload_child",
+                "--nocapture",
+            ])
+            .env("PIGIRON_WORKLOAD_HISTORY_DB", &path)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(output.status.success(), "{stdout}\n{:?}", output.stderr);
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("REOPEN "))
+            .unwrap()
+            .to_owned()
+    } else {
+        let observed = settle(&store, &head);
+        assert_eq!(observed.2, expected_bytes);
+        format!("{observed:?}")
+    };
+    let store = SqliteStore::open(&path).unwrap();
+    let final_head = store.snapshot().unwrap().unwrap();
+    assert_eq!(final_head.frontier, (u64::from(count) + 4).to_string());
+    assert_eq!(output(&store, &final_head), expected_bytes);
+    let settled = records(&path);
+    assert_eq!(settled.outbox, (4, 4));
+    assert_eq!(pending.active_frames, u64::from(count));
+    assert_eq!(settled.active_frames, 0);
+
+    println!(
+        "HISTORY count={count} distinct={distinct} group={group_size} cold={cold} \
+         attempts={attempts} quiescent={} rolled_back={rollbacks} publications={published} \
+         durable={} released={} staged_records={staged_records} staged_bytes={staged_bytes} \
+        publication_records={publication_records} publication_bytes={publication_bytes} \
+        fresh_process_resumes={} unresolved_publications=0 elapsed_us={elapsed_us} fuel_first_two={:?} \
+         setup={setup:?} pending={pending:?} settled={settled:?} settlement={settlement}",
+        attempts - rollbacks,
+        count,
+        outputs.len(),
+        usize::from(cold),
+        &fuels[..2],
+    );
+    ResultSummary {
+        setup,
+        pending,
+        settled,
+        step_fuel: fuels,
+        settlement,
+    }
+}
+
+#[test]
+fn native_history_and_publication_baseline() {
+    println!("SQLite {}", rusqlite::version());
+    for distinct in [false, true] {
+        let short = measure(8, distinct, true, false);
+        let long = measure(16, distinct, true, true);
+        let warm = measure(16, distinct, true, false);
+        let immediate = measure(16, distinct, false, false);
+        assert_eq!(long, warm);
+        assert_eq!(short.step_fuel, long.step_fuel[..8]);
+        assert_eq!(long.step_fuel, immediate.step_fuel);
+        assert_eq!(long.setup, immediate.setup);
+        assert_eq!(long.pending.heap, immediate.pending.heap);
+        assert_eq!(long.pending.execution, immediate.pending.execution);
+        assert_eq!(long.settled, immediate.settled);
+        assert_eq!(long.settlement, immediate.settlement);
+    }
+}
