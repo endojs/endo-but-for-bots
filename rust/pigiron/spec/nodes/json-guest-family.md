@@ -88,7 +88,9 @@ See the [admission decision](../decisions/json-guest-admission.md) and
   GetV `toJSON` and call it when callable, using the value as `this` and
   the String key as sole argument. Then call a callable replacer with the
   holder as `this` and the key and transformed value as its two arguments.
-  Then apply the prescribed scalar box treatment. Use ToNumber and ToString for
+  Each property visit performs this hook sequence once, including when either
+  hook returns a different object. Then apply the prescribed scalar box treatment.
+  Use ToNumber and ToString for
   Number and String boxes, and extract Boolean and BigInt internal slot values.
   Symbol boxes keep ordinary object behavior. Propagate the first abrupt
   completion at every step. Serialize booleans and null as JSON literals and
@@ -125,7 +127,10 @@ See the [admission decision](../decisions/json-guest-admission.md) and
   A fuel or resource trap uses existing uncatchable rollback, including guest
   writes, staged jobs and outbound effects in the failed delivery's scope.
 
-- **JSON-WORK-1** Meter work before executing it, using bounded logical chunks
+- **JSON-WORK-1** Charge emitted object-member key and separator output only after
+  serializing its value yields a String. Key selection and retention incur their own
+  work even when a getter or replacer causes omission.
+  Meter work before executing it, using bounded logical chunks
   where the total cannot be predicted cheaply. Include input reads, token and
   numeric conversion, duplicate key work, property selection and copying,
   stack transitions, allocation and result creation, deduplication and equality,
@@ -171,6 +176,9 @@ See the [admission decision](../decisions/json-guest-admission.md) and
 | JSON-V05 | JSON-STRINGIFY-TRAVERSAL-1 | Serialize a repeated alias, then an active-ancestor cycle. Only the latter throws TypeError. Check an inherited later Array index after mutation and escape a lone surrogate in a member name. |
 | JSON-V06 | JSON-AUTHORITY-1, JSON-WORK-1, JSON-RESTART-1 | Reenter from a getter after staging guest effects. Test sufficient and one-short budgets under the selected schedule. A stopped delivery publishes no effects and can be replayed from the inherited pre-delivery state. |
 | JSON-V07 | JSON-QUAL-1 | Compare pinned original-harness records per path and variant, retaining the predecessor's harness failures and applicability metadata. Record directed probes independently. |
+| JSON-V08 | JSON-STRINGIFY-VALUE-1, JSON-WORK-1 | Select a long key, observe its getter, and omit it with the replacer. With sufficient traversal fuel and output room for exactly two code units the result is `{}`. |
+| JSON-V09 | JSON-STRINGIFY-VALUE-1 | A root toJSON returns a second object and the replacer receives it and returns a third. Observe zero toJSON reads on the replacements during this visit and traverse the third object's properties. A surviving numeric negative zero emits `0`. |
+| JSON-V10 | JSON-PARSE-1, JSON-REVIVER-1 | Parsing a Symbol input throws during ToString. The reviver receives no calls. |
 
 ## Decisions
 

@@ -77,3 +77,9 @@ exception identity, and result or side-effect identity where applicable.
 | Authority and reentry | Reenter JSON through coercion, getters and callbacks. Check independent ancestor and pending state, inherited compartment and callback authority, unchanged job scheduling, and no host access from parsed content. |
 | Resource boundaries | Use deep and wide structures, sparse arrays, admitted byte views, long names, repeated aliases, long digits, output escaping and indentation amplification, and recursive reentry. When a concrete schedule exists, test exact and one-short charges and live limits on warm and cold state. Prove a failed debit precedes the costly action and verify rollback of callback mutations, queued jobs and staged effects. |
 | Restart and transfer | Publish parse results, output containing exact code units, and saved JSON method references. Reopen and transfer through admitted paths, check identities and invoke the saved methods. Retry and replay an interrupted representative delivery against the last durable frontier and compare result, callback order, fuel, state, frontier and outbound records. Reject successor intrinsic references and substituted tuples in predecessor artifacts. |
+
+For both native base and consumer tuples, exercise exact-fuel and one-short replay.
+Reopen the namespace and both saved method identities in a fresh process.
+Transfer authentic same-tuple checkpoints in each supported direction between SQLite
+and IndexedDB, and reject predecessor-to-successor and successor-to-predecessor
+substitution before publishing a destination.
