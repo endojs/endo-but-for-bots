@@ -1,0 +1,734 @@
+{
+  "implHash": "edb8227415f0ee0a1ee5a89f626100d976a0217db37127085b9265c9d751aa6b",
+  "checkHash": "2f112e7f726fd8ffacc88c5c03787207b2588f40aaab82676b2656bba9951063",
+  "baselineMs": 3153,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "adv-case-search-start",
+      "file": "src/lib.rs",
+      "line": 18,
+      "op": "extra",
+      "original": "let mut low = 0;",
+      "replacement": "let mut low = usize::from(!rows.is_empty());",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Omit the first row from each binary search."
+    },
+    {
+      "id": "adv-case-search-end",
+      "file": "src/lib.rs",
+      "line": 19,
+      "op": "extra",
+      "original": "let mut high = rows.len();",
+      "replacement": "let mut high = rows.len().saturating_sub(1);",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Omit the last row from each binary search."
+    },
+    {
+      "id": "adv-case-search-adjacent-low",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "extra",
+      "original": "core::cmp::Ordering::Less => low = mid + 1,",
+      "replacement": "core::cmp::Ordering::Less => low = (mid + 2).min(high),",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses"
+      ],
+      "class": null,
+      "note": "Skip the first candidate above the tested midpoint."
+    },
+    {
+      "id": "adv-case-search-adjacent-high",
+      "file": "src/lib.rs",
+      "line": 26,
+      "op": "extra",
+      "original": "core::cmp::Ordering::Greater => high = mid,",
+      "replacement": "core::cmp::Ordering::Greater => high = mid.saturating_sub(1),",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses"
+      ],
+      "class": null,
+      "note": "Skip the first candidate below the tested midpoint."
+    },
+    {
+      "id": "adv-case-miss-neighbor",
+      "file": "src/lib.rs",
+      "line": 29,
+      "op": "extra",
+      "original": "    None\n}",
+      "replacement": "    rows.get(low)\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses"
+      ],
+      "class": null,
+      "note": "Treat a lower-bound insertion point as an exact hit."
+    },
+    {
+      "id": "adv-case-canonical-unit-mode",
+      "file": "src/lib.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "Mode::Unit => tables::UNIT_FORWARD",
+      "replacement": "Mode::Unit => tables::UNICODE_FORWARD",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Canonicalize legacy units with Unicode folding."
+    },
+    {
+      "id": "adv-case-canonical-unicode-mode",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "Mode::Unicode => tables::UNICODE_FORWARD",
+      "replacement": "Mode::Unicode => tables::UNIT_FORWARD",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Canonicalize Unicode points with legacy uppercase."
+    },
+    {
+      "id": "adv-case-canonical-default-zero",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": ".map_or(ch, |row| row.1)",
+      "replacement": ".map_or(0, |row| row.1)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-outside-units::outside_units_with_mapped_low_bits_remain_singletons",
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint"
+      ],
+      "class": null,
+      "note": "Return zero for unlisted characters."
+    },
+    {
+      "id": "adv-case-canonical-narrow-unit",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "lookup(forward, ch, |row| row.0)",
+      "replacement": "lookup(forward, if matches!(mode, Mode::Unit) { ch & 0xFFFF } else { ch }, |row| row.0)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-outside-units::outside_units_with_mapped_low_bits_remain_singletons"
+      ],
+      "class": null,
+      "note": "Truncate out-of-domain Unit inputs before lookup."
+    },
+    {
+      "id": "adv-case-canonical-wrap-unicode",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "lookup(forward, ch, |row| row.0).map_or(ch, |row| row.1)",
+      "replacement": "let ch = if matches!(mode, Mode::Unicode) { ch % 0x110000 } else { ch };\n        lookup(forward, ch, |row| row.0).map_or(ch, |row| row.1)",
+      "outcome": "killed",
+      "killedBy": [
+        "boundaries_and_case_witnesses"
+      ],
+      "class": null,
+      "note": "Wrap out-of-domain Unicode inputs into the valid range."
+    },
+    {
+      "id": "adv-case-forward-mapped-key",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "lookup(forward, ch, |row| row.0)",
+      "replacement": "lookup(forward, ch, |row| row.1)",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unicode_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses"
+      ],
+      "class": null,
+      "note": "Search by mapped rather than original character."
+    },
+    {
+      "id": "adv-case-reverse-raw",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "let representative = self.canonicalize(mode, ch);",
+      "replacement": "let representative = ch;",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Look up the original character in the representative index."
+    },
+    {
+      "id": "adv-case-variants-wrap-unit",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "let representative = self.canonicalize(mode, ch);",
+      "replacement": "let representative = self.canonicalize(mode, if matches!(mode, Mode::Unit) { ch & 0xFFFF } else { ch });",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-outside-units::outside_units_with_mapped_low_bits_remain_singletons"
+      ],
+      "class": null,
+      "note": "Use a wrapped Unit representative for out-of-domain variants."
+    },
+    {
+      "id": "adv-case-reverse-unit-mode",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "Mode::Unit => tables::UNIT_REVERSE",
+      "replacement": "Mode::Unit => tables::UNICODE_REVERSE",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Use Unicode classes in Unit mode."
+    },
+    {
+      "id": "adv-case-reverse-unicode-mode",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "Mode::Unicode => tables::UNICODE_REVERSE",
+      "replacement": "Mode::Unicode => tables::UNIT_REVERSE",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Use legacy classes in Unicode mode."
+    },
+    {
+      "id": "adv-case-reverse-member",
+      "file": "src/lib.rs",
+      "line": 50,
+      "op": "extra",
+      "original": "lookup(reverse, representative, |row| row.0)",
+      "replacement": "lookup(reverse, representative, |row| row.2[0])",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Key reverse lookup by the first sorted member."
+    },
+    {
+      "id": "adv-case-prefix-order",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "out[..*count].copy_from_slice(&members[..*count]);",
+      "replacement": "for (index, member) in members[..*count].iter().rev().enumerate() { out[index] = *member; }",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Emit nontrivial members in decreasing order."
+    },
+    {
+      "id": "adv-case-prefix-skip-last",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "out[..*count].copy_from_slice(&members[..*count]);",
+      "replacement": "out[..*count - 1].copy_from_slice(&members[..*count - 1]);",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Leave the last specified output slot untouched."
+    },
+    {
+      "id": "adv-case-prefix-count",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "            *count\n",
+      "replacement": "            (*count).min(3)\n",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Report at most three variants even for a four-member class."
+    },
+    {
+      "id": "adv-case-prefix-full-length",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "            *count\n",
+      "replacement": "            out.len()\n",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Report all four slots even for shorter classes."
+    },
+    {
+      "id": "adv-case-singleton-empty",
+      "file": "src/lib.rs",
+      "line": 54,
+      "op": "extra",
+      "original": "out[0] = ch;\n            1",
+      "replacement": "out[0] = ch;\n            0",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-outside-units::outside_units_with_mapped_low_bits_remain_singletons",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Report no members for singleton variants."
+    },
+    {
+      "id": "adv-case-singleton-zero",
+      "file": "src/lib.rs",
+      "line": 54,
+      "op": "extra",
+      "original": "out[0] = ch;",
+      "replacement": "out[0] = 0;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-outside-units::outside_units_with_mapped_low_bits_remain_singletons",
+        "unit_variants_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Replace the singleton input with zero."
+    },
+    {
+      "id": "adv-case-unit-forward-drop-first",
+      "file": "src/tables.rs",
+      "line": 8,
+      "op": "extra",
+      "original": "    (0x0061, 0x0041),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the first key from the generated table."
+    },
+    {
+      "id": "adv-case-unit-forward-ram-horn",
+      "file": "src/tables.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "    (0x0264, 0xA7CB),",
+      "replacement": "    (0x0264, 0x0264),",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Lose the Unicode 16 legacy uppercase addition."
+    },
+    {
+      "id": "adv-case-unit-forward-final-sigma",
+      "file": "src/tables.rs",
+      "line": 280,
+      "op": "extra",
+      "original": "    (0x03C2, 0x03A3),",
+      "replacement": "    (0x03C2, 0x03C3),",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Apply simple folding to a legacy sigma source."
+    },
+    {
+      "id": "adv-case-unit-forward-drop-middle",
+      "file": "src/tables.rs",
+      "line": 591,
+      "op": "extra",
+      "original": "    (0x1E2F, 0x1E2E),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove an interior key from the generated table."
+    },
+    {
+      "id": "adv-case-unit-forward-drop-last",
+      "file": "src/tables.rs",
+      "line": 1173,
+      "op": "extra",
+      "original": "    (0xFF5A, 0xFF3A),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_canonical_fingerprint",
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the final key from the generated table."
+    },
+    {
+      "id": "adv-case-unit-reverse-drop-first",
+      "file": "src/tables.rs",
+      "line": 1177,
+      "op": "extra",
+      "original": "    (0x0041, 2, [0x0041, 0x0061, 0, 0]),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the first key from the generated table."
+    },
+    {
+      "id": "adv-case-unit-reverse-iota-order",
+      "file": "src/tables.rs",
+      "line": 1417,
+      "op": "extra",
+      "original": "    (0x0399, 4, [0x0345, 0x0399, 0x03B9, 0x1FBE]),",
+      "replacement": "    (0x0399, 4, [0x0399, 0x0345, 0x03B9, 0x1FBE]),",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Place the representative before a smaller member."
+    },
+    {
+      "id": "adv-case-unit-reverse-te-member",
+      "file": "src/tables.rs",
+      "line": 1488,
+      "op": "extra",
+      "original": "    (0x0422, 4, [0x0422, 0x0442, 0x1C84, 0x1C85]),",
+      "replacement": "    (0x0422, 3, [0x0422, 0x0442, 0x1C84, 0]),",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Drop one Cyrillic member from a four-member legacy group."
+    },
+    {
+      "id": "adv-case-unit-reverse-drop-middle",
+      "file": "src/tables.rs",
+      "line": 1766,
+      "op": "extra",
+      "original": "    (0x1C89, 2, [0x1C89, 0x1C8A, 0, 0]),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove an interior key from the generated table."
+    },
+    {
+      "id": "adv-case-unit-reverse-drop-last",
+      "file": "src/tables.rs",
+      "line": 2317,
+      "op": "extra",
+      "original": "    (0xFF3A, 2, [0xFF3A, 0xFF5A, 0, 0]),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unit_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the final key from the generated table."
+    },
+    {
+      "id": "adv-case-unicode-forward-drop-first",
+      "file": "src/tables.rs",
+      "line": 2321,
+      "op": "extra",
+      "original": "    (0x0041, 0x0061),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the first key from the generated table."
+    },
+    {
+      "id": "adv-case-unicode-forward-sharp-s",
+      "file": "src/tables.rs",
+      "line": 2978,
+      "op": "extra",
+      "original": "    (0x1E9E, 0x00DF),",
+      "replacement": "    (0x1E9E, 0x1E9E),",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Lose the simple sharp-s mapping alongside a full expansion."
+    },
+    {
+      "id": "adv-case-unicode-forward-drop-middle",
+      "file": "src/tables.rs",
+      "line": 3063,
+      "op": "extra",
+      "original": "    (0x1F59, 0x1F51),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove an interior key from the generated table."
+    },
+    {
+      "id": "adv-case-unicode-forward-greek-expansion",
+      "file": "src/tables.rs",
+      "line": 3075,
+      "op": "extra",
+      "original": "    (0x1F88, 0x1F80),",
+      "replacement": "    (0x1F88, 0x1F88),",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Wrongly apply the legacy expansion rule to a simple fold."
+    },
+    {
+      "id": "adv-case-unicode-forward-deseret",
+      "file": "src/tables.rs",
+      "line": 3523,
+      "op": "extra",
+      "original": "    (0x10400, 0x10428),",
+      "replacement": "    (0x10400, 0x10429),",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Map the first Deseret capital to the next letter’s lowercase."
+    },
+    {
+      "id": "adv-case-unicode-forward-drop-last",
+      "file": "src/tables.rs",
+      "line": 3804,
+      "op": "extra",
+      "original": "    (0x1E921, 0x1E943),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_canonical_fingerprint",
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the final key from the generated table."
+    },
+    {
+      "id": "adv-case-unicode-reverse-drop-first",
+      "file": "src/tables.rs",
+      "line": 3808,
+      "op": "extra",
+      "original": "    (0x0061, 2, [0x0041, 0x0061, 0, 0]),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the first key from the generated table."
+    },
+    {
+      "id": "adv-case-unicode-reverse-kelvin",
+      "file": "src/tables.rs",
+      "line": 3818,
+      "op": "extra",
+      "original": "    (0x006B, 3, [0x004B, 0x006B, 0x212A, 0]),",
+      "replacement": "    (0x006B, 2, [0x004B, 0x006B, 0, 0]),",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Drop the Kelvin sign from the Unicode group."
+    },
+    {
+      "id": "adv-case-unicode-reverse-theta",
+      "file": "src/tables.rs",
+      "line": 4067,
+      "op": "extra",
+      "original": "    (0x03B8, 4, [0x0398, 0x03B8, 0x03D1, 0x03F4]),",
+      "replacement": "    (0x03B8, 4, [0x0398, 0x03B8, 0x03D1, 0x03D1]),",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Duplicate a theta member in a four-member Unicode group."
+    },
+    {
+      "id": "adv-case-unicode-reverse-iota-representative",
+      "file": "src/tables.rs",
+      "line": 4068,
+      "op": "extra",
+      "original": "    (0x03B9, 4, [0x0345, 0x0399, 0x03B9, 0x1FBE]),",
+      "replacement": "    (0x03B9, 3, [0x0345, 0x0399, 0x1FBE, 0]),",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "boundaries_and_case_witnesses",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Keep the iota variants while dropping their representative."
+    },
+    {
+      "id": "adv-case-unicode-reverse-drop-middle",
+      "file": "src/tables.rs",
+      "line": 4535,
+      "op": "extra",
+      "original": "    (0x1EE1, 2, [0x1EE0, 0x1EE1, 0, 0]),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove an interior key from the generated table."
+    },
+    {
+      "id": "adv-case-unicode-reverse-drop-last",
+      "file": "src/tables.rs",
+      "line": 5261,
+      "op": "extra",
+      "original": "    (0x1E943, 2, [0x1E921, 0x1E943, 0, 0]),",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "unicode_variants_fingerprint",
+        "equivalence_partition_and_prefix_bound"
+      ],
+      "class": null,
+      "note": "Remove the final key from the generated table."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

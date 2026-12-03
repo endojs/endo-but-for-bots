@@ -1,0 +1,310 @@
+[
+  {
+    "id": "adv-case-canonical-unit-mode",
+    "file": "src/lib.rs",
+    "find": "Mode::Unit => tables::UNIT_FORWARD",
+    "replace": "Mode::Unit => tables::UNICODE_FORWARD",
+    "note": "Canonicalize legacy units with Unicode folding."
+  },
+  {
+    "id": "adv-case-canonical-unicode-mode",
+    "file": "src/lib.rs",
+    "find": "Mode::Unicode => tables::UNICODE_FORWARD",
+    "replace": "Mode::Unicode => tables::UNIT_FORWARD",
+    "note": "Canonicalize Unicode points with legacy uppercase."
+  },
+  {
+    "id": "adv-case-reverse-unit-mode",
+    "file": "src/lib.rs",
+    "find": "Mode::Unit => tables::UNIT_REVERSE",
+    "replace": "Mode::Unit => tables::UNICODE_REVERSE",
+    "note": "Use Unicode classes in Unit mode."
+  },
+  {
+    "id": "adv-case-reverse-unicode-mode",
+    "file": "src/lib.rs",
+    "find": "Mode::Unicode => tables::UNICODE_REVERSE",
+    "replace": "Mode::Unicode => tables::UNIT_REVERSE",
+    "note": "Use legacy classes in Unicode mode."
+  },
+  {
+    "id": "adv-case-reverse-raw",
+    "file": "src/lib.rs",
+    "find": "let representative = self.canonicalize(mode, ch);",
+    "replace": "let representative = ch;",
+    "note": "Look up the original character in the representative index."
+  },
+  {
+    "id": "adv-case-reverse-member",
+    "file": "src/lib.rs",
+    "find": "lookup(reverse, representative, |row| row.0)",
+    "replace": "lookup(reverse, representative, |row| row.2[0])",
+    "note": "Key reverse lookup by the first sorted member."
+  },
+  {
+    "id": "adv-case-forward-mapped-key",
+    "file": "src/lib.rs",
+    "find": "lookup(forward, ch, |row| row.0)",
+    "replace": "lookup(forward, ch, |row| row.1)",
+    "note": "Search by mapped rather than original character."
+  },
+  {
+    "id": "adv-case-canonical-default-zero",
+    "file": "src/lib.rs",
+    "find": ".map_or(ch, |row| row.1)",
+    "replace": ".map_or(0, |row| row.1)",
+    "note": "Return zero for unlisted characters."
+  },
+  {
+    "id": "adv-case-canonical-narrow-unit",
+    "file": "src/lib.rs",
+    "find": "lookup(forward, ch, |row| row.0)",
+    "replace": "lookup(forward, if matches!(mode, Mode::Unit) { ch & 0xFFFF } else { ch }, |row| row.0)",
+    "note": "Truncate out-of-domain Unit inputs before lookup."
+  },
+  {
+    "id": "adv-case-canonical-wrap-unicode",
+    "file": "src/lib.rs",
+    "find": "lookup(forward, ch, |row| row.0).map_or(ch, |row| row.1)",
+    "replace": "let ch = if matches!(mode, Mode::Unicode) { ch % 0x110000 } else { ch };\n        lookup(forward, ch, |row| row.0).map_or(ch, |row| row.1)",
+    "note": "Wrap out-of-domain Unicode inputs into the valid range."
+  },
+  {
+    "id": "adv-case-variants-wrap-unit",
+    "file": "src/lib.rs",
+    "find": "let representative = self.canonicalize(mode, ch);",
+    "replace": "let representative = self.canonicalize(mode, if matches!(mode, Mode::Unit) { ch & 0xFFFF } else { ch });",
+    "note": "Use a wrapped Unit representative for out-of-domain variants."
+  },
+  {
+    "id": "adv-case-singleton-zero",
+    "file": "src/lib.rs",
+    "find": "out[0] = ch;",
+    "replace": "out[0] = 0;",
+    "note": "Replace the singleton input with zero."
+  },
+  {
+    "id": "adv-case-singleton-empty",
+    "file": "src/lib.rs",
+    "find": "out[0] = ch;\n            1",
+    "replace": "out[0] = ch;\n            0",
+    "note": "Report no members for singleton variants."
+  },
+  {
+    "id": "adv-case-prefix-order",
+    "file": "src/lib.rs",
+    "find": "out[..*count].copy_from_slice(&members[..*count]);",
+    "replace": "for (index, member) in members[..*count].iter().rev().enumerate() { out[index] = *member; }",
+    "note": "Emit nontrivial members in decreasing order."
+  },
+  {
+    "id": "adv-case-prefix-count",
+    "file": "src/lib.rs",
+    "find": "            *count\n",
+    "replace": "            (*count).min(3)\n",
+    "note": "Report at most three variants even for a four-member class."
+  },
+  {
+    "id": "adv-case-prefix-skip-last",
+    "file": "src/lib.rs",
+    "find": "out[..*count].copy_from_slice(&members[..*count]);",
+    "replace": "out[..*count - 1].copy_from_slice(&members[..*count - 1]);",
+    "note": "Leave the last specified output slot untouched."
+  },
+  {
+    "id": "adv-case-prefix-full-length",
+    "file": "src/lib.rs",
+    "find": "            *count\n",
+    "replace": "            out.len()\n",
+    "note": "Report all four slots even for shorter classes."
+  },
+  {
+    "id": "adv-case-search-start",
+    "file": "src/lib.rs",
+    "find": "let mut low = 0;",
+    "replace": "let mut low = usize::from(!rows.is_empty());",
+    "note": "Omit the first row from each binary search."
+  },
+  {
+    "id": "adv-case-search-end",
+    "file": "src/lib.rs",
+    "find": "let mut high = rows.len();",
+    "replace": "let mut high = rows.len().saturating_sub(1);",
+    "note": "Omit the last row from each binary search."
+  },
+  {
+    "id": "adv-case-search-adjacent-low",
+    "file": "src/lib.rs",
+    "find": "core::cmp::Ordering::Less => low = mid + 1,",
+    "replace": "core::cmp::Ordering::Less => low = (mid + 2).min(high),",
+    "note": "Skip the first candidate above the tested midpoint."
+  },
+  {
+    "id": "adv-case-search-adjacent-high",
+    "file": "src/lib.rs",
+    "find": "core::cmp::Ordering::Greater => high = mid,",
+    "replace": "core::cmp::Ordering::Greater => high = mid.saturating_sub(1),",
+    "note": "Skip the first candidate below the tested midpoint."
+  },
+  {
+    "id": "adv-case-miss-neighbor",
+    "file": "src/lib.rs",
+    "find": "    None\n}",
+    "replace": "    rows.get(low)\n}",
+    "note": "Treat a lower-bound insertion point as an exact hit."
+  },
+  {
+    "id": "adv-case-unit-forward-drop-first",
+    "file": "src/tables.rs",
+    "find": "    (0x0061, 0x0041),",
+    "replace": "",
+    "note": "Remove the first key from the generated table."
+  },
+  {
+    "id": "adv-case-unit-forward-drop-middle",
+    "file": "src/tables.rs",
+    "find": "    (0x1E2F, 0x1E2E),",
+    "replace": "",
+    "note": "Remove an interior key from the generated table."
+  },
+  {
+    "id": "adv-case-unit-forward-drop-last",
+    "file": "src/tables.rs",
+    "find": "    (0xFF5A, 0xFF3A),",
+    "replace": "",
+    "note": "Remove the final key from the generated table."
+  },
+  {
+    "id": "adv-case-unit-reverse-drop-first",
+    "file": "src/tables.rs",
+    "find": "    (0x0041, 2, [0x0041, 0x0061, 0, 0]),",
+    "replace": "",
+    "note": "Remove the first key from the generated table."
+  },
+  {
+    "id": "adv-case-unit-reverse-drop-middle",
+    "file": "src/tables.rs",
+    "find": "    (0x1C89, 2, [0x1C89, 0x1C8A, 0, 0]),",
+    "replace": "",
+    "note": "Remove an interior key from the generated table."
+  },
+  {
+    "id": "adv-case-unit-reverse-drop-last",
+    "file": "src/tables.rs",
+    "find": "    (0xFF3A, 2, [0xFF3A, 0xFF5A, 0, 0]),",
+    "replace": "",
+    "note": "Remove the final key from the generated table."
+  },
+  {
+    "id": "adv-case-unicode-forward-drop-first",
+    "file": "src/tables.rs",
+    "find": "    (0x0041, 0x0061),",
+    "replace": "",
+    "note": "Remove the first key from the generated table."
+  },
+  {
+    "id": "adv-case-unicode-forward-drop-middle",
+    "file": "src/tables.rs",
+    "find": "    (0x1F59, 0x1F51),",
+    "replace": "",
+    "note": "Remove an interior key from the generated table."
+  },
+  {
+    "id": "adv-case-unicode-forward-drop-last",
+    "file": "src/tables.rs",
+    "find": "    (0x1E921, 0x1E943),",
+    "replace": "",
+    "note": "Remove the final key from the generated table."
+  },
+  {
+    "id": "adv-case-unicode-reverse-drop-first",
+    "file": "src/tables.rs",
+    "find": "    (0x0061, 2, [0x0041, 0x0061, 0, 0]),",
+    "replace": "",
+    "note": "Remove the first key from the generated table."
+  },
+  {
+    "id": "adv-case-unicode-reverse-drop-middle",
+    "file": "src/tables.rs",
+    "find": "    (0x1EE1, 2, [0x1EE0, 0x1EE1, 0, 0]),",
+    "replace": "",
+    "note": "Remove an interior key from the generated table."
+  },
+  {
+    "id": "adv-case-unicode-reverse-drop-last",
+    "file": "src/tables.rs",
+    "find": "    (0x1E943, 2, [0x1E921, 0x1E943, 0, 0]),",
+    "replace": "",
+    "note": "Remove the final key from the generated table."
+  },
+  {
+    "id": "adv-case-unit-forward-ram-horn",
+    "file": "src/tables.rs",
+    "find": "    (0x0264, 0xA7CB),",
+    "replace": "    (0x0264, 0x0264),",
+    "note": "Lose the Unicode 16 legacy uppercase addition."
+  },
+  {
+    "id": "adv-case-unit-forward-final-sigma",
+    "file": "src/tables.rs",
+    "find": "    (0x03C2, 0x03A3),",
+    "replace": "    (0x03C2, 0x03C3),",
+    "note": "Apply simple folding to a legacy sigma source."
+  },
+  {
+    "id": "adv-case-unit-reverse-iota-order",
+    "file": "src/tables.rs",
+    "find": "    (0x0399, 4, [0x0345, 0x0399, 0x03B9, 0x1FBE]),",
+    "replace": "    (0x0399, 4, [0x0399, 0x0345, 0x03B9, 0x1FBE]),",
+    "note": "Place the representative before a smaller member."
+  },
+  {
+    "id": "adv-case-unit-reverse-te-member",
+    "file": "src/tables.rs",
+    "find": "    (0x0422, 4, [0x0422, 0x0442, 0x1C84, 0x1C85]),",
+    "replace": "    (0x0422, 3, [0x0422, 0x0442, 0x1C84, 0]),",
+    "note": "Drop one Cyrillic member from a four-member legacy group."
+  },
+  {
+    "id": "adv-case-unicode-forward-sharp-s",
+    "file": "src/tables.rs",
+    "find": "    (0x1E9E, 0x00DF),",
+    "replace": "    (0x1E9E, 0x1E9E),",
+    "note": "Lose the simple sharp-s mapping alongside a full expansion."
+  },
+  {
+    "id": "adv-case-unicode-forward-greek-expansion",
+    "file": "src/tables.rs",
+    "find": "    (0x1F88, 0x1F80),",
+    "replace": "    (0x1F88, 0x1F88),",
+    "note": "Wrongly apply the legacy expansion rule to a simple fold."
+  },
+  {
+    "id": "adv-case-unicode-forward-deseret",
+    "file": "src/tables.rs",
+    "find": "    (0x10400, 0x10428),",
+    "replace": "    (0x10400, 0x10429),",
+    "note": "Map the first Deseret capital to the next letter\u2019s lowercase."
+  },
+  {
+    "id": "adv-case-unicode-reverse-kelvin",
+    "file": "src/tables.rs",
+    "find": "    (0x006B, 3, [0x004B, 0x006B, 0x212A, 0]),",
+    "replace": "    (0x006B, 2, [0x004B, 0x006B, 0, 0]),",
+    "note": "Drop the Kelvin sign from the Unicode group."
+  },
+  {
+    "id": "adv-case-unicode-reverse-theta",
+    "file": "src/tables.rs",
+    "find": "    (0x03B8, 4, [0x0398, 0x03B8, 0x03D1, 0x03F4]),",
+    "replace": "    (0x03B8, 4, [0x0398, 0x03B8, 0x03D1, 0x03D1]),",
+    "note": "Duplicate a theta member in a four-member Unicode group."
+  },
+  {
+    "id": "adv-case-unicode-reverse-iota-representative",
+    "file": "src/tables.rs",
+    "find": "    (0x03B9, 4, [0x0345, 0x0399, 0x03B9, 0x1FBE]),",
+    "replace": "    (0x03B9, 3, [0x0345, 0x0399, 0x1FBE, 0]),",
+    "note": "Keep the iota variants while dropping their representative."
+  }
+]

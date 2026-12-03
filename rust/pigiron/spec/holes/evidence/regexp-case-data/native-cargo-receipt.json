@@ -1,0 +1,58 @@
+{
+  "toolchain": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+  "command": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--no-default-features",
+    "--tests",
+    "--no-run",
+    "--message-format=json"
+  ],
+  "mode": "native, isolated empty workspace and adversarial test target declarations, original Cargo.lock",
+  "artifacts": [
+    {
+      "target": "adv-outside-units",
+      "sha256": "bdc6c3a58570f2e1836555c9d669ff4a2f08396f5ceeb2aef817d9612f64fad3",
+      "features": [],
+      "result": [
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ]
+    },
+    {
+      "target": "checks",
+      "sha256": "9731fcbee35922dbe0e92115225bbb48bf366664ec7d7b95778cd0e81b138f19",
+      "features": [],
+      "result": [
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.92s"
+      ]
+    }
+  ],
+  "inputs": {
+    "regexp-case-data": {
+      "Cargo.lock": "a191cbd54af8ec2db3a06d2bba8724f87a7840666bee34a318d7156067554bc7",
+      "Cargo.toml": "acb203b5b53c392833c302b966743087ff608dba439f53b09ef6b87d2eb4b9f2",
+      "check/adv-outside-units.rs": "b3e3a41b546ce076b4e17947aed77e6209d792d4d0c9010bba1c87971f57f925",
+      "check/checks.rs": "4cb2e18fad001642ec1e6cfcda16865e1993f8e21e057e27d05489367e12da95",
+      "check/inputs.sha256": "445914d4428bbb949c3fbf5839cdecbdc10aa8c02a01a9bf972f20f0ded409ca",
+      "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+      "src/lib.rs": "39c5a5d651246c96fc7e895e6121e587a8fbcb9af8f4eadab9d85d7abdb866b1",
+      "src/tables.rs": "08486b35650f74837a5eb1e733c0e58327a5a8cbaa9b6c60877d2f4e2a223172"
+    },
+    "regexp-matcher": {
+      "Cargo.lock": "8bc01515250cba50c87abf0690f197dd939f3b3f9805356890d7353621941800",
+      "Cargo.toml": "2a71dbee684ee8e84d491932e50625715db5329ec14499c164f419e39d345177",
+      "check/adv-public.rs": "2417642d20fc2f1eb2f338ea448ec827a35beaf8ba51a46e4eaeb9fd571fcca3",
+      "check/adv-scratch-collection.rs": "c9f6884ff0eee32ab0ecedf6de3a44bae8e0f4c32f04696a19c06c27dea792c1",
+      "check/checks.rs": "ceeea05afd9decab0a9b3673395e95f2a0a543325018d4c7f2da3b3b218eb2d6",
+      "check/inputs.sha256": "69b51109b6591d94f876caa31cbc5f47b6e995a086956f51c28bcfa865106b18",
+      "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+      "lock.json": "0b37c28dde06a93106560cf297058ce26953094e35b0f804ae72a8890c2a724a",
+      "src/lib.rs": "cf7b1e3884b44fea737695c74516f29e1305ab3a824709cc8e135b5eb4b33237"
+    }
+  }
+}

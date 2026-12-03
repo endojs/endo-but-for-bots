@@ -1,0 +1,56 @@
+mutate regexp-case-data: baseline run of the unmodified suite
+mutate regexp-case-data: baseline with 3 copies at once
+  [1/44] adv-case-canonical-unit-mode  src/lib.rs:36  extra: killed
+  [2/44] adv-case-canonical-unicode-mode  src/lib.rs:38  extra: killed
+  [3/44] adv-case-reverse-unit-mode  src/lib.rs:47  extra: killed
+  [4/44] adv-case-reverse-unicode-mode  src/lib.rs:48  extra: killed
+  [5/44] adv-case-reverse-raw  src/lib.rs:45  extra: killed
+  [6/44] adv-case-reverse-member  src/lib.rs:50  extra: killed
+  [7/44] adv-case-forward-mapped-key  src/lib.rs:40  extra: killed
+  [8/44] adv-case-canonical-default-zero  src/lib.rs:40  extra: killed
+  [9/44] adv-case-canonical-narrow-unit  src/lib.rs:40  extra: survived
+  [10/44] adv-case-canonical-wrap-unicode  src/lib.rs:40  extra: killed
+  [11/44] adv-case-variants-wrap-unit  src/lib.rs:45  extra: survived
+  [12/44] adv-case-singleton-zero  src/lib.rs:54  extra: killed
+  [13/44] adv-case-singleton-empty  src/lib.rs:54  extra: killed
+  [14/44] adv-case-prefix-order  src/lib.rs:51  extra: killed
+  [15/44] adv-case-prefix-count  src/lib.rs:52  extra: killed
+  [16/44] adv-case-prefix-skip-last  src/lib.rs:51  extra: killed
+  [17/44] adv-case-prefix-full-length  src/lib.rs:52  extra: killed
+  [18/44] adv-case-search-start  src/lib.rs:18  extra: killed
+  [19/44] adv-case-search-end  src/lib.rs:19  extra: killed
+  [20/44] adv-case-search-adjacent-low  src/lib.rs:24  extra: killed
+  [21/44] adv-case-search-adjacent-high  src/lib.rs:26  extra: killed
+  [22/44] adv-case-miss-neighbor  src/lib.rs:29  extra: killed
+  [23/44] adv-case-unit-forward-drop-first  src/tables.rs:8  extra: killed
+  [24/44] adv-case-unit-forward-drop-middle  src/tables.rs:591  extra: killed
+  [25/44] adv-case-unit-forward-drop-last  src/tables.rs:1173  extra: killed
+  [26/44] adv-case-unit-reverse-drop-first  src/tables.rs:1177  extra: killed
+  [27/44] adv-case-unit-reverse-drop-middle  src/tables.rs:1766  extra: killed
+  [28/44] adv-case-unit-reverse-drop-last  src/tables.rs:2317  extra: killed
+  [29/44] adv-case-unicode-forward-drop-first  src/tables.rs:2321  extra: killed
+  [30/44] adv-case-unicode-forward-drop-middle  src/tables.rs:3063  extra: killed
+  [31/44] adv-case-unicode-forward-drop-last  src/tables.rs:3804  extra: killed
+  [32/44] adv-case-unicode-reverse-drop-first  src/tables.rs:3808  extra: killed
+  [33/44] adv-case-unicode-reverse-drop-middle  src/tables.rs:4535  extra: killed
+  [34/44] adv-case-unicode-reverse-drop-last  src/tables.rs:5261  extra: killed
+  [35/44] adv-case-unit-forward-ram-horn  src/tables.rs:227  extra: killed
+  [36/44] adv-case-unit-forward-final-sigma  src/tables.rs:280  extra: killed
+  [37/44] adv-case-unit-reverse-iota-order  src/tables.rs:1417  extra: killed
+  [38/44] adv-case-unit-reverse-te-member  src/tables.rs:1488  extra: killed
+  [39/44] adv-case-unicode-forward-sharp-s  src/tables.rs:2978  extra: killed
+  [40/44] adv-case-unicode-forward-greek-expansion  src/tables.rs:3075  extra: killed
+  [41/44] adv-case-unicode-forward-deseret  src/tables.rs:3523  extra: killed
+  [42/44] adv-case-unicode-reverse-kelvin  src/tables.rs:3818  extra: killed
+  [43/44] adv-case-unicode-reverse-theta  src/tables.rs:4067  extra: killed
+  [44/44] adv-case-unicode-reverse-iota-representative  src/tables.rs:4068  extra: killed
+mutate regexp-case-data: ran 44 mutants with 3 jobs (baseline 2.9 s; timeout 30 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 44 extras
+  run: 44 (invalid 0, killed 42, timeout 0, survived 2); not run: 0
+  mutation score: 42 of 44 = 95.5% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (2):
+  unclassified (2):
+    adv-case-canonical-narrow-unit  src/lib.rs:40  extra  lookup(forward, ch, |row| row.0) → lookup(forward, if matches!(mode, Mode::Unit) { ch & 0xFFFF…  — Truncate out-of-domain Unit inputs before lookup.
+    adv-case-variants-wrap-unit  src/lib.rs:45  extra  let representative = self.canonicalize(mode, ch); → let representative = self.canonicalize(mode, if matches!(mo…  — Use a wrapped Unit representative for out-of-domain variants.
+wrote gen/regexp-case-data/mutation.json
+verdict: 2 unclassified — classify every survivor (mutate regexp-case-data --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-case-data --materialize <mutant> <dir>) and record a check-gap hole
