@@ -1,0 +1,88 @@
+{
+  "unit": "intrinsic-manifest-v16",
+  "ran": 3,
+  "jobs": 1,
+  "baselineMs": 10779,
+  "timeoutMs": 43116,
+  "confirmed": 0,
+  "discarded": 3,
+  "summary": {
+    "generated": 0,
+    "extra": 53,
+    "run": 3,
+    "invalid": 0,
+    "killed": 3,
+    "timeout": 0,
+    "survived": 0,
+    "notRun": 50,
+    "score": 1,
+    "scoreOf": {
+      "killed": 3,
+      "of": 3
+    },
+    "unclassified": [],
+    "byClass": {
+      "equivalent": [],
+      "unpromised": [],
+      "gap": []
+    }
+  },
+  "changedSet": null,
+  "mutation": {
+    "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+    "checkHash": "826d991f53b40c14c5200514cc52cca3bf3db7151a5c9fa2018a0d881fb52628",
+    "baselineMs": 10779,
+    "operators": {
+      "comparison": 0,
+      "assignment": 0,
+      "boolean": 0
+    },
+    "generated": 0,
+    "mutants": [
+      {
+        "id": "S08",
+        "file": "src/lib.rs",
+        "line": 106,
+        "op": "extra",
+        "original": "ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()",
+        "replacement": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)",
+        "outcome": "killed",
+        "killedBy": [
+          "canonical_enumeration_is_the_exact_byte_sorted_merge"
+        ],
+        "class": null,
+        "note": "sort canonical names case insensitively with independently exact name lookup"
+      },
+      {
+        "id": "S09",
+        "file": "src/lib.rs",
+        "line": 106,
+        "op": "extra",
+        "original": "ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()",
+        "replacement": "ids.rotate_right(2);\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)",
+        "outcome": "killed",
+        "killedBy": [
+          "canonical_enumeration_is_the_exact_byte_sorted_merge"
+        ],
+        "class": null,
+        "note": "publish new names first without merging with independently exact name lookup"
+      },
+      {
+        "id": "S21",
+        "file": "src/lib.rs",
+        "line": 169,
+        "op": "extra",
+        "original": "frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits()))",
+        "replacement": "frozen_data(\"arity\", Value::NumberBits(2.0_f64.to_bits()))",
+        "outcome": "killed",
+        "killedBy": [
+          "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+        ],
+        "class": null,
+        "note": "publish arity instead of length on Reflect.construct"
+      }
+    ],
+    "retained": [],
+    "changed": null
+  }
+}

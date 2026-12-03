@@ -1,0 +1,1 @@
+[{"id": "F09", "file": "src/lib.rs", "find": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);", "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);", "note": "Omit required public Id Hash implementation during revision lift"}]

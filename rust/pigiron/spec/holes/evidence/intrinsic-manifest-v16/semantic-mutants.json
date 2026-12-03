@@ -1,0 +1,394 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "locked-realm-bootstrap-v16",
+    "replace": "locked-realm-bootstrap-v15",
+    "note": "retain previous profile identifier"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "\"Reflect.apply\",",
+    "replace": "\"Reflect.Apply\",",
+    "note": "canonical apply is capitalized"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "\"Reflect.construct\",",
+    "replace": "\"Reflect.new\",",
+    "note": "canonical construct retains provisional name"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))",
+    "replace": "if id.name() == \"Reflect.ownKeys\" { REFLECT_APPLY } else { Self(Identity::Inherited(id)) }",
+    "note": "inherit ownKeys under apply identity"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => Some(id),",
+    "replace": "Identity::Inherited(id) => (id.name() != \"Reflect.ownKeys\").then_some(id),",
+    "note": "omit ownKeys projection"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "Identity::ReflectApply | Identity::ReflectConstruct => None,",
+    "replace": "Identity::ReflectApply => v15::intrinsic(\"Reflect.ownKeys\"),\n            Identity::ReflectConstruct => None,",
+    "note": "project apply to previous Reflect native"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": ".chain([REFLECT_APPLY, REFLECT_CONSTRUCT])",
+    "replace": ".chain([REFLECT_APPLY, REFLECT_APPLY])",
+    "note": "enumerate apply twice in place of construct"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()",
+    "replace": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)",
+    "note": "sort canonical names case insensitively with independently exact name lookup"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()",
+    "replace": "ids.rotate_right(2);\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)",
+    "note": "publish new names first without merging with independently exact name lookup"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "find_index(name).map(|index| objects()[index])",
+    "replace": "find_index(name.trim_end_matches('\\0')).map(|index| objects()[index])",
+    "note": "drop NUL terminator from Rust str"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "find_index(name).map(|index| objects()[index])",
+    "replace": "find_index(name).or_else(|| objects().iter().position(|id| id.name().eq_ignore_ascii_case(name))).map(|index| objects()[index])",
+    "note": "case insensitive fallback"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "find_index(name).map(|index| objects()[index])",
+    "replace": "find_index(name).or_else(|| v15::intrinsic(name.trim()).and_then(|id| find_index(id.name()))).map(|index| objects()[index])",
+    "note": "trim whitespace on inherited name fallback"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "find_index(name).map(|index| objects()[index])",
+    "replace": "if name == \"Reflect.construct\" { Some(REFLECT_APPLY) } else { find_index(name).map(|index| objects()[index]) }",
+    "note": "return apply for construct native lookup"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "v15::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v15::Value::NumberBits(bits) => Value::NumberBits(f64::from_bits(bits).abs().to_bits()),",
+    "note": "normalize sign on inherited numeric payload"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "v15::Value::String(string) => Value::String(string),",
+    "replace": "v15::Value::String(string) => Value::String(string.trim()),",
+    "note": "trim inherited string payload"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "v15::Value::Symbol(id) => Value::Symbol(id),",
+    "replace": "v15::Value::Symbol(id) => Value::Symbol(v15::symbol(\"toStringTag\").unwrap_or(id)),",
+    "note": "canonicalize all symbol values to tag where present"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "enumerable: property.enumerable,",
+    "replace": "enumerable: false,",
+    "note": "force inherited property nonenumerability"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "configurable: property.configurable,",
+    "replace": "configurable: true,",
+    "note": "allow inherited property reconfiguration"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),\n                writable,",
+    "replace": "value: lift_value(value),\n                writable: !writable,",
+    "note": "invert inherited data writability"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v15),\n                set: set.map(Id::from_v15),",
+    "replace": "get: set.map(Id::from_v15),\n                set: get.map(Id::from_v15),",
+    "note": "swap inherited getter and setter"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits()))",
+    "replace": "frozen_data(\"arity\", Value::NumberBits(2.0_f64.to_bits()))",
+    "note": "publish arity instead of length on Reflect.construct"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,\n        configurable: false,",
+    "replace": "enumerable: true,\n        configurable: false,",
+    "note": "enumerate new locked descriptors"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,\n        configurable: false,",
+    "replace": "enumerable: false,\n        configurable: true,",
+    "note": "allow reconfiguration of new descriptors"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "writable: false,",
+    "replace": "writable: true,",
+    "note": "allow assignment to new descriptors"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "3.0_f64.to_bits()",
+    "replace": "2.0_f64.to_bits()",
+    "note": "reuse construct arity for apply"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "2.0_f64.to_bits()",
+    "replace": "3.0_f64.to_bits()",
+    "note": "reuse apply arity for construct"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"apply\")",
+    "replace": "Value::String(\"Reflect.apply\")",
+    "note": "record qualified name for apply"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"construct\")",
+    "replace": "Value::String(\"apply\")",
+    "note": "reuse apply name for construct"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits())),\n    frozen_data(\"name\", Value::String(\"construct\")),",
+    "replace": "frozen_data(\"name\", Value::String(\"construct\")),\n    frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits())),",
+    "note": "publish construct name before length"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "prototype: intrinsic(\"Function.prototype\"),",
+    "replace": "prototype: intrinsic(\"Object.prototype\"),",
+    "note": "inherit Object.prototype directly"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::Native,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "publish Reflect methods as noncallable"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "accidentally allow calling Reflect methods as constructors"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "create extensible Reflect methods"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "if id.name() == \"Reflect\"",
+    "replace": "if id.name().starts_with(\"Reflect\")",
+    "note": "install edges on every prior Reflect object"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"apply\", Value::Object(REFLECT_APPLY)),\n            frozen_data(\"construct\", Value::Object(REFLECT_CONSTRUCT)),",
+    "replace": "frozen_data(\"construct\", Value::Object(REFLECT_CONSTRUCT)),\n            frozen_data(\"apply\", Value::Object(REFLECT_APPLY)),",
+    "note": "reverse the two Reflect edges"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"apply\", Value::Object(REFLECT_APPLY)),",
+    "replace": "frozen_data(\"apply\", Value::Object(REFLECT_CONSTRUCT)),",
+    "note": "point apply Reflect edge at construct"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"construct\", Value::Object(REFLECT_CONSTRUCT)),",
+    "replace": "frozen_data(\"construct\", Value::Object(REFLECT_APPLY)),",
+    "note": "point construct Reflect edge at apply"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "prototype: original.prototype.map(Id::from_v15),",
+    "replace": "prototype: original.prototype.filter(|_| id.name() != \"Reflect\").map(Id::from_v15),",
+    "note": "lose Reflect prototype during extension"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "call: original.call,",
+    "replace": "call: if id.name() == \"Reflect\" { Dispatch::Native } else { original.call },",
+    "note": "make Reflect namespace callable"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "construct: original.construct,",
+    "replace": "construct: Dispatch::Absent,",
+    "note": "drop inherited constructor dispatch"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "extensible: original.extensible,",
+    "replace": "extensible: !original.extensible,",
+    "note": "invert inherited object lock state"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "Identity::ReflectConstruct => reflect_method(CONSTRUCT_PROPERTIES),",
+    "replace": "Identity::ReflectConstruct => reflect_method(APPLY_PROPERTIES),",
+    "note": "reuse apply descriptor for construct"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().take_while(|&unit| unit != 0))",
+    "note": "truncate property input at NUL"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().map(|unit| unit as u8).eq(key.iter().map(|&unit| unit as u8))",
+    "note": "compare only low byte of property code unit"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied()) || (name == \"constructor\" && name.encode_utf16().take(key.len()).eq(key.iter().copied()))",
+    "note": "accept abbreviations for inherited constructor key"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "own.key == Key::Symbol(key)",
+    "replace": "matches!(own.key, Key::Symbol(_))",
+    "note": "use first symbol without checking symbol identity"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "id.as_v15().and_then(v15::scalar_slot)",
+    "replace": "id.as_v15().or_else(|| v15::intrinsic(\"Boolean.prototype\")).and_then(v15::scalar_slot)",
+    "note": "give both new methods Boolean prototype scalar data"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "v15::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v15::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "resolve the compartment global using the constructor recipe"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "name: original.name,",
+    "replace": "name: original.name.trim_start_matches(\"global\"),",
+    "note": "remove global prefix from inherited recipe names"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "writable: original.writable,",
+    "replace": "writable: !original.writable,",
+    "note": "invert global recipe writability"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "enumerable: original.enumerable,",
+    "replace": "enumerable: true,",
+    "note": "enumerate all globals"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "find": "configurable: original.configurable,",
+    "replace": "configurable: !original.configurable,",
+    "note": "invert global recipe configurability"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "find": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+    "replace": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { v15::is_protected(name) || name == [0x52, 0x65, 0x66, 0x6c, 0x65, 0x63, 0x74, 0x20] }",
+    "note": "protect a trailing-space variant of Reflect"
+  },
+  {
+    "id": "S54",
+    "file": "src/lib.rs",
+    "find": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+    "replace": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { symbols().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name)) }",
+    "note": "case-fold the symbol registry lookup while preserving its records"
+  },
+  {
+    "id": "S55",
+    "file": "src/lib.rs",
+    "find": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+    "replace": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { let narrow: Vec<_> = name.iter().map(|unit| unit & 0xff).collect(); v15::is_protected(&narrow) }",
+    "note": "narrow protected-name UTF-16 code units to bytes"
+  },
+  {
+    "id": "S56",
+    "file": "src/lib.rs",
+    "find": ".find(|own| own.key == Key::Symbol(key))",
+    "replace": ".find(|own| own.key == Key::Symbol(key)).or_else(|| id.as_v15().and_then(|_| object(id).prototype).and_then(|parent| own_symbol(parent, key)))",
+    "note": "confuse own symbol lookup with prototype-chain lookup"
+  }
+]

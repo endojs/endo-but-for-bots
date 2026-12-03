@@ -1,0 +1,90 @@
+{
+  "ok": true,
+  "graphErrors": [],
+  "unknown": [],
+  "units": [
+    {
+      "id": "intrinsic-manifest-v16",
+      "ok": true,
+      "results": [
+        {
+          "id": "RUST-UNIT-1",
+          "constraint": "rust-unit",
+          "status": "pass",
+          "how": "isolated Cargo profile, unsafe-code lint and pinned compiler",
+          "findings": []
+        },
+        {
+          "id": "RUST-UNIT-2",
+          "constraint": "rust-unit",
+          "status": "pass",
+          "how": "scoped graph-input digest",
+          "findings": []
+        },
+        {
+          "id": "RUST-SAFE-1",
+          "constraint": "safe-rust",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "RUST-BOUNDARY-1",
+          "constraint": "safe-rust",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "SPEC-AUTHOR-1",
+          "constraint": "spec-first",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "SPEC-TRACE-1",
+          "constraint": "spec-first",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "TRACE-1",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "literal Rust check citations, reconciled with the Cargo test harness",
+          "findings": []
+        },
+        {
+          "id": "TRACE-2",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "literal Rust implementation citations",
+          "findings": []
+        },
+        {
+          "id": "TRACE-3",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "citation IDs exist in the graph",
+          "findings": []
+        }
+      ],
+      "tests": {
+        "ok": true,
+        "files": [
+          "gen/intrinsic-manifest-v16/check/adv-inherited-lookups.rs",
+          "gen/intrinsic-manifest-v16/check/checks.rs"
+        ],
+        "tests": 9,
+        "pass": 9,
+        "fail": 0,
+        "output": "{\"results\":[{\"name\":\"adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-inherited-lookups::inherited_protected_names_preserve_exact_membership\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"canonical_enumeration_is_the_exact_byte_sorted_merge\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"native_lookup_rejects_near_names_and_byte_variations\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"predecessor_objects_and_edges_lift_in_full\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"symbols_globals_and_protected_names_are_inherited\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"reflect_has_two_locked_edges_to_distinct_nonconstructors\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"reflect_lookup_compares_utf16_units_and_symbol_identity\",\"outcome\":\"pass\",\"error\":\"\"}]}\n",
+        "message": "9/9 passed",
+        "runner": "cargo"
+      },
+      "warnings": []
+    }
+  ]
+}

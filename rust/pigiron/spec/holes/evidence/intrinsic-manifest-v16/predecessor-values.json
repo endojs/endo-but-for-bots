@@ -1,0 +1,107 @@
+{
+  "changed_by_trim": 0,
+  "command": "cargo run --offline --locked",
+  "counts": {
+    "canonical_ids": 183,
+    "global_recipes": 29,
+    "own_descriptors": 545,
+    "trim_stable_descriptor_strings": 182,
+    "trim_stable_global_strings": 0
+  },
+  "nonenumerable_own_descriptors": 545,
+  "normative_chain": [
+    {
+      "line": 36,
+      "node": "intrinsic-manifest-v16",
+      "source_sha256": "e57390d0f32b3e50ccf111738562ab17beda94ce1d760338ba8b96c926936797",
+      "text": "Use the [v15 interface](intrinsic-manifest-v15.md#rust-contract), its shared types and\nrevision-local identity-bearing types."
+    },
+    {
+      "line": 41,
+      "node": "intrinsic-manifest-v15",
+      "source_sha256": "37915748b43f4ac6379cdf8740dd3c747d954543142d98994f6ee3019c628910",
+      "text": "Use the [v14 Rust interface](intrinsic-manifest-v14.md#rust-contract), its shared types,\nand revision-local identity-bearing types."
+    },
+    {
+      "line": 34,
+      "node": "intrinsic-manifest-v14",
+      "source_sha256": "30a150fc449270926994ffeb78a47c6a4df4117a46f5987a0241562fb1ec5dab",
+      "text": "Use the [v13 Rust interface](intrinsic-manifest-v13.md#rust-contract), its shared types\nand revision-local identity-bearing types. Set PROFILE to `locked-realm-bootstrap-v14`."
+    },
+    {
+      "line": 40,
+      "node": "intrinsic-manifest-v13",
+      "source_sha256": "4ce0e45f7f00df6df4f63a5f128e87d37c04736424ca2ab62ce882ebf5ac6323",
+      "text": "Use the [v12 Rust interface](intrinsic-manifest-v12.md#rust-contract), preserving the\nshared types and using revision-local identity-bearing types."
+    },
+    {
+      "line": 43,
+      "node": "intrinsic-manifest-v12",
+      "source_sha256": "ef338e87f8c8f5d6b1b3adf9f7689a24f0fc6d179a3962fe87a1dda1d7b9a2c3",
+      "text": "Use the [v11 Rust interface](intrinsic-manifest-v11.md#rust-contract).\nKeep the shared Dispatch, Key, SymbolId and ScalarSlot types."
+    },
+    {
+      "line": 64,
+      "node": "intrinsic-manifest-v11",
+      "source_sha256": "7a02590c628a2128da80b22df36b5335f63fd1ab55b99db59b59a1c86c588207",
+      "text": "Use the [v10 Rust interface](intrinsic-manifest-v10.md#rust-contract), including\nScalarSlot and scalar_slot. Keep its shared Dispatch, Key, SymbolId and"
+    },
+    {
+      "line": 55,
+      "node": "intrinsic-manifest-v10",
+      "source_sha256": "0fdcde0b70713b8ef9060cdb73627aa6fe5782dc4184237a8d6feb92969f2203",
+      "text": "Use the [v9 Rust interface](intrinsic-manifest-v9.md#rust-contract) with the\nfollowing deltas. Use the same types and query semantics as v9, versioning"
+    },
+    {
+      "line": 40,
+      "node": "intrinsic-manifest-v9",
+      "source_sha256": "918ea378fb4fd9a866ac06cca2dba8dbf8d2e48d3087a04e95db8b2c0d1c6fa3",
+      "text": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(/* private */);"
+    }
+  ],
+  "predecessor_graph_lock": {
+    "git_blob_sha256": "ff67f043fe46c11fab39946e06940528df6894f6ba8fd19b8ca56ff7db1a9b9a",
+    "git_tree_revision": "ce229f48006de502dee32ebed23b95e97a61d0c3",
+    "lock": {
+      "constraints": {
+        "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+        "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+        "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+        "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+      },
+      "deps": {
+        "intrinsic-manifest-v14": {
+          "contract": "714d51b9e493e7aaf80d10735ff940f3c686bdc4eac852707112be3f695ffd87",
+          "node": "0295a26a54bfcae7f8c489dad716008ddea3aa26d4679d067b693ea11a267ca4"
+        }
+      },
+      "files": {
+        "Cargo.lock": "30717a89944a26b3da17ba6d669dd41792d351641699c2e89d287baa4c08485c",
+        "Cargo.toml": "4f8e632dbd3a1bd15335cc9dc2fdd587f4b60e6f935bf96f3c14a23909476297",
+        "check/adv-exact-lookups.rs": "7308e7e6d54f59eab425b80e8733ca15a3ef7c316b54833440cc309a896f51e4",
+        "check/checks.rs": "a70df4ac00071f58c9c311102db78733116c47cd79cf3c5043032c273115d7e6",
+        "check/inputs.sha256": "ef7a1c81eada64131e3bfb3c9097ae6c698870699392476df2c1c5ad99d58afc",
+        "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+        "src/lib.rs": "fb9e6957768cdfe0655c8d198c952579f017616c22d0453ba539b9fb5e140b51"
+      },
+      "generation": {
+        "changed": [],
+        "patches": 0
+      },
+      "id": "intrinsic-manifest-v15",
+      "nodeHash": "3af75e2b900a552269a0b46f25515ef09d40208dee1b5467c58a9e26f2f06a72",
+      "requirements": {
+        "INTRINSIC-V15-ID-1": "9ef6fec3f1c1a0fb16103d8ff69627b96c2cb8d3786ad8545b55dde6c4469125",
+        "INTRINSIC-V15-SHAPE-1": "f5b5c1f1ac82a50de9cb25fb2153dce02a8ea9c6598b2ac7216fadb991ec92fc"
+      },
+      "sections": {
+        "contract": "11fbfe423ad95c4572a56ddfde23835833dc7d8ee00baf441768272342d2b635",
+        "other": "ceea4b0cf95df0d113932116f359596e43955da2a61edf1545f9e364f7e465d4",
+        "vectors": "cac13d544bf150bd8bef263af2db3c158e933a43ccf31b6d095759693634e975"
+      }
+    },
+    "mounted_sha256": "ff67f043fe46c11fab39946e06940528df6894f6ba8fd19b8ca56ff7db1a9b9a",
+    "path": "rust/pigiron/gen/intrinsic-manifest-v15/lock.json"
+  },
+  "source_sha256": "35df643163f8ac8001b8c0f5070d72e46ec9f31e7e4f43a8a9d5fcfebad6a658"
+}

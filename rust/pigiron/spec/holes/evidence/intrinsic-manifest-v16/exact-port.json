@@ -1,0 +1,98 @@
+{
+  "files": {
+    "Cargo.lock": "b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7",
+    "Cargo.toml": "c59e9adc31ee16bb2dde1a579d6db529ee934c191dc3722dbec00dcdf3abc7b5",
+    "check/adv-inherited-lookups.rs": "b58ca09a446d1cadd15c25c7bbbb7443c03ba2b32878f46eb0a399785f742f8d",
+    "check/checks.rs": "3ff8926348e145ebd0bc23bcd2cc20806ce11659f915d38d4beca21c490552a4",
+    "check/inputs.sha256": "5bf7b0a678d2ded2fb8027f79767d2026d575ecfa9c87278dd9d64a98a57e3e0",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7"
+  },
+  "archivedWitnessSha256": "b58ca09a446d1cadd15c25c7bbbb7443c03ba2b32878f46eb0a399785f742f8d",
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "b8a2b74ddc6ec96b28cb33d6b5f9a9633a5f912106e8c707972e6ef840cda33e",
+  "nativeProbeRuns": {
+    "original": {
+      "sourceSha256": "1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7",
+      "checkReportSha256": "427dfcb320aea636bd7bdd70ea346a369612de7e849258e96ef2e752540f1b25",
+      "checkReport": "check-original.json",
+      "passing": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names",
+        "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys",
+        "adv-inherited-lookups::inherited_protected_names_preserve_exact_membership",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "predecessor_objects_and_edges_lift_in_full",
+        "symbols_globals_and_protected_names_are_inherited",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "assertionFailures": []
+    },
+    "S12": {
+      "sourceSha256": "de894150e12f11c4d612d41a34a1ad2ea46b7d1637db5d6ecc810e359e2390b1",
+      "checkReportSha256": "4c43d23db64f2a587528a052bce3df2bc60587b42aa1353b93a6ae6ead7019fe",
+      "checkReport": "check-S12.json",
+      "passing": [
+        "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys",
+        "adv-inherited-lookups::inherited_protected_names_preserve_exact_membership",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "predecessor_objects_and_edges_lift_in_full",
+        "symbols_globals_and_protected_names_are_inherited",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "assertionFailures": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names"
+      ]
+    },
+    "S45": {
+      "sourceSha256": "3c858570c9963d3801631c3b11dd7c1c3bbc8d995b1a79823a82a18cf1d40497",
+      "checkReportSha256": "97dc8c798d2a5b3b0d2543f44693af8938fec58b763722be605fd753d2369fd1",
+      "checkReport": "check-S45.json",
+      "passing": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names",
+        "adv-inherited-lookups::inherited_protected_names_preserve_exact_membership",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "predecessor_objects_and_edges_lift_in_full",
+        "symbols_globals_and_protected_names_are_inherited",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "assertionFailures": [
+        "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys"
+      ]
+    },
+    "S53": {
+      "sourceSha256": "d42af8869f7c524f94c8996c66a4482bfbe34c167909791ddc44a307d8fb1bda",
+      "checkReportSha256": "ef406871829c42bbd6041b17d6f87fab1a4e62e31039b88fb0ebf939dea1d51a",
+      "checkReport": "check-S53.json",
+      "passing": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names",
+        "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "predecessor_objects_and_edges_lift_in_full",
+        "symbols_globals_and_protected_names_are_inherited",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "assertionFailures": [
+        "adv-inherited-lookups::inherited_protected_names_preserve_exact_membership"
+      ]
+    }
+  },
+  "killedGaps": {
+    "S12": [
+      "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names"
+    ],
+    "S45": [
+      "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys"
+    ],
+    "S53": [
+      "adv-inherited-lookups::inherited_protected_names_preserve_exact_membership"
+    ]
+  }
+}

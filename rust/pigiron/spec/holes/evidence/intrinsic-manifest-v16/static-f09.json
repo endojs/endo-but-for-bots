@@ -1,0 +1,35 @@
+{
+  "id": "F09",
+  "classification": "static-compile-fail",
+  "includedInRuntimeScore": false,
+  "definition": "extra-hash.json",
+  "witness": "adv-rust-id-hash.rs",
+  "witnessSha256": "e9d1f1450d7a13501f8ddb368ac0b146dadc8c9a6926c0abe0b780bf1ef59ab1",
+  "command": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "test",
+    "--frozen",
+    "--manifest-path",
+    "<case>/hash-driver/Cargo.toml"
+  ],
+  "original": {
+    "sourceSha256": "1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7",
+    "exitCode": 0,
+    "passed": [
+      "canonical_identities_work_as_hash_keys"
+    ]
+  },
+  "mutant": {
+    "sourceSha256": "d590435b530bb46d46b3e4555347cc39d980cf42d71ed8fc5b29861a1497cc9e",
+    "exitCode": 101,
+    "compiledWitness": false,
+    "diagnostics": [
+      "error[E0277]: the trait bound `pigiron_intrinsic_manifest_v16::Id: Hash` is not satisfied",
+      "error[E0599]: the method `contains` exists for struct `HashSet<pigiron_intrinsic_manifest_v16::Id>`, but its trait bounds were not satisfied",
+      "error[E0599]: the method `contains` exists for struct `HashSet<pigiron_intrinsic_manifest_v16::Id>`, but its trait bounds were not satisfied"
+    ]
+  }
+}

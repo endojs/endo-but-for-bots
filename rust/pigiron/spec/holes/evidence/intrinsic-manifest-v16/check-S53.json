@@ -1,0 +1,186 @@
+{
+  "ok": false,
+  "graphErrors": [
+    {
+      "file": "spec/holes/closure-record-wire-corners.md",
+      "line": 1,
+      "message": "evidence 'gen/closure-record/check/adv-wire-corners.rs' does not exist"
+    },
+    {
+      "file": "spec/holes/closure-record-wire-corners.md",
+      "line": 1,
+      "message": "evidence 'gen/closure-record/check/adv-wide-scope-bound.rs' does not exist"
+    },
+    {
+      "file": "spec/holes/closure-record-wire-corners.md",
+      "line": 1,
+      "message": "evidence 'gen/closure-record/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/consumer-pin-codec-boundaries.md",
+      "line": 1,
+      "message": "evidence 'gen/consumer-pin-codec/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/generator-manifest-query-spelling.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v13/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/intrinsic-manifest-v7-exact-spellings.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v7/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/intrinsic-manifest-v8-exact-lookups.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v8/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/intrinsic-manifest-v9-exact-lookups.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v9/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/intrinsic-v10-exact-lookups.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v10/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/intrinsic-v10-target-coverage.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v10/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/intrinsic-v11-exact-lookups.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v11/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/number-power-finite-boundaries.md",
+      "line": 1,
+      "message": "evidence 'gen/number-power/check/adv-finite-boundaries.rs' does not exist"
+    },
+    {
+      "file": "spec/holes/number-power-finite-boundaries.md",
+      "line": 1,
+      "message": "evidence 'gen/number-power/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/number-power-reference-coefficient.md",
+      "line": 1,
+      "message": "evidence 'gen/number-power/check/adv-finite-boundaries.rs' does not exist"
+    },
+    {
+      "file": "spec/holes/number-power-source-audit.md",
+      "line": 1,
+      "message": "evidence 'gen/number-power/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/number-radix-text-boundaries.md",
+      "line": 1,
+      "message": "evidence 'gen/number-radix-text/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/promise-codec-boundaries.md",
+      "line": 1,
+      "message": "evidence 'gen/promise-codec/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/promise-combinator-manifest-lookups.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v14/mutation.json' does not exist"
+    },
+    {
+      "file": "spec/holes/typed-iterator-exact-lookups.md",
+      "line": 1,
+      "message": "evidence 'gen/intrinsic-manifest-v15/mutation.json' does not exist"
+    }
+  ],
+  "unknown": [],
+  "units": [
+    {
+      "id": "intrinsic-manifest-v16",
+      "ok": false,
+      "results": [
+        {
+          "id": "RUST-UNIT-1",
+          "constraint": "rust-unit",
+          "status": "pass",
+          "how": "isolated Cargo profile, unsafe-code lint and pinned compiler",
+          "findings": []
+        },
+        {
+          "id": "RUST-UNIT-2",
+          "constraint": "rust-unit",
+          "status": "pass",
+          "how": "scoped graph-input digest",
+          "findings": []
+        },
+        {
+          "id": "RUST-SAFE-1",
+          "constraint": "safe-rust",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "RUST-BOUNDARY-1",
+          "constraint": "safe-rust",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "SPEC-AUTHOR-1",
+          "constraint": "spec-first",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "SPEC-TRACE-1",
+          "constraint": "spec-first",
+          "status": "manual",
+          "how": "not mechanised",
+          "findings": []
+        },
+        {
+          "id": "TRACE-1",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "literal Rust check citations, reconciled with the Cargo test harness",
+          "findings": []
+        },
+        {
+          "id": "TRACE-2",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "literal Rust implementation citations",
+          "findings": []
+        },
+        {
+          "id": "TRACE-3",
+          "constraint": "traceability",
+          "status": "pass",
+          "how": "citation IDs exist in the graph",
+          "findings": []
+        }
+      ],
+      "tests": {
+        "ok": false,
+        "files": [
+          "gen/intrinsic-manifest-v16/check/adv-inherited-lookups.rs",
+          "gen/intrinsic-manifest-v16/check/checks.rs"
+        ],
+        "tests": 9,
+        "pass": 8,
+        "fail": 1,
+        "output": "{\"results\":[{\"name\":\"adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"adv-inherited-lookups::inherited_protected_names_preserve_exact_membership\",\"outcome\":\"assertion\",\"error\":\"\"},{\"name\":\"canonical_enumeration_is_the_exact_byte_sorted_merge\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"native_lookup_rejects_near_names_and_byte_variations\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"predecessor_objects_and_edges_lift_in_full\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"symbols_globals_and_protected_names_are_inherited\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"reflect_has_two_locked_edges_to_distinct_nonconstructors\",\"outcome\":\"pass\",\"error\":\"\"},{\"name\":\"reflect_lookup_compares_utf16_units_and_symbol_identity\",\"outcome\":\"pass\",\"error\":\"\"}]}\n",
+        "message": "8/9 passed",
+        "runner": "cargo"
+      },
+      "warnings": []
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "intrinsic-manifest-v16",
+  "nodeHash": "66f3efbf5528c68eff4052bf042c4af2df892adbbbb7e3c3d95f4eb512ab2b83",
+  "requirements": {
+    "INTRINSIC-V16-ID-1": "aa94f7799f5a6eb07aa70ccf99524207364a4ce2df2d70c3914bbb2dcdda6023",
+    "INTRINSIC-V16-SHAPE-1": "afce1614cdf10bf1f6a9a67552165ac702da16a7cbdce7bdaca84b3513b1b5d5"
+  },
+  "sections": {
+    "contract": "e2f849d96ae70c516db7260b4712810b612769a054d1c21349c05ecc6acdf5c3",
+    "vectors": "c33d1d95e7d1b1ad9e50010a3bfae56d4128b644c0c37fe0587b87cc5b0c2181",
+    "other": "3d2d0cc176c75b46cb9d536d0b59a182272f42cda9df476bf23c9f1a3cbe421c"
+  },
+  "deps": {
+    "intrinsic-manifest-v15": {
+      "contract": "11fbfe423ad95c4572a56ddfde23835833dc7d8ee00baf441768272342d2b635",
+      "node": "3af75e2b900a552269a0b46f25515ef09d40208dee1b5467c58a9e26f2f06a72"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7",
+    "Cargo.toml": "c59e9adc31ee16bb2dde1a579d6db529ee934c191dc3722dbec00dcdf3abc7b5",
+    "check/adv-inherited-lookups.rs": "b58ca09a446d1cadd15c25c7bbbb7443c03ba2b32878f46eb0a399785f742f8d",
+    "check/adv-inherited-symbol-identity.rs": "cba92423fd7bd291f6ffec4072aca3ab3a3e6ec76be3fde9c632a903c156db28",
+    "check/adv-query-boundaries.rs": "911b8c72a7e478b31155ecfb4796fcfef3fcc5dcab4761999eaebaebbe483e80",
+    "check/adv-rust-id-hash.rs": "e9d1f1450d7a13501f8ddb368ac0b146dadc8c9a6926c0abe0b780bf1ef59ab1",
+    "check/adv-unicode-spellings.rs": "822f2dc858c1a90438d29dd72a919456f8a82ccf0ffdff26e66a8391f14bab3b",
+    "check/checks.rs": "3ff8926348e145ebd0bc23bcd2cc20806ce11659f915d38d4beca21c490552a4",
+    "check/inputs.sha256": "5bf7b0a678d2ded2fb8027f79767d2026d575ecfa9c87278dd9d64a98a57e3e0",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

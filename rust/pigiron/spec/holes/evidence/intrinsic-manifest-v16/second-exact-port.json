@@ -1,0 +1,57 @@
+{
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "b616de11959634231ba8a78b4cd4c0675a6d802e00229c4fd9bb8d0d1b28f5bc",
+  "baselineMs": 10202,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S54",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { symbols().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name)) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::inherited_symbol_names_are_exact"
+      ],
+      "class": null,
+      "note": "case-fold the symbol registry lookup while preserving its records"
+    },
+    {
+      "id": "S55",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { let narrow: Vec<_> = name.iter().map(|unit| unit & 0xff).collect(); v15::is_protected(&narrow) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::protected_names_compare_all_utf16_bits"
+      ],
+      "class": null,
+      "note": "narrow protected-name UTF-16 code units to bytes"
+    },
+    {
+      "id": "S56",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": ".find(|own| own.key == Key::Symbol(key))",
+      "replacement": ".find(|own| own.key == Key::Symbol(key)).or_else(|| id.as_v15().and_then(|_| object(id).prototype).and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::inherited_lookup_ignores_symbols_on_prototypes"
+      ],
+      "class": null,
+      "note": "confuse own symbol lookup with prototype-chain lookup"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

@@ -1,0 +1,77 @@
+{
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "b616de11959634231ba8a78b4cd4c0675a6d802e00229c4fd9bb8d0d1b28f5bc",
+  "baselineMs": 9652,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "F02",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "    find_index(name).map(|index| objects()[index])",
+      "replacement": "    find_index(name).map(|index| objects()[index]).or_else(|| name.strip_prefix('\\u{feff}').and_then(v15::intrinsic).map(Id::from_v15))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V16-ID-1 requires exact UTF-8 lookup. A leading BOM followed by Object is not a canonical name."
+    },
+    {
+      "id": "F03",
+      "file": "src/lib.rs",
+      "line": 222,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    if let Some(old) = id.as_v15().filter(|old| old.name() != \"Reflect\") {\n        let key: Vec<_> = key.iter().map(|u| u & 0xff).collect();\n        return v15::own_string(old, &key).and_then(|property| object(id).own.iter().find(|own| own.key == property.key));\n    }\n    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V16-SHAPE-1 requires exact UTF-16 units. Object.prototype has no key consisting of U+0174 followed by oString."
+    },
+    {
+      "id": "F01",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "    )\n}\n\n// req: INTRINSIC-V16-SHAPE-1\npub fn own_symbol",
+      "replacement": "    ).or_else(|| id.as_v15().and_then(|_| object(id).prototype).and_then(|parent| own_string(parent, key)))\n}\n\n// req: INTRINSIC-V16-SHAPE-1\npub fn own_symbol",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V16-SHAPE-1 inherits own-only string lookup. Reflect.ownKeys has no own call key even though its prototype Function.prototype owns call."
+    }
+  ],
+  "retained": [
+    {
+      "id": "S12",
+      "class": "gap",
+      "note": "INTRINSIC-V16-ID-1 requires exact UTF-8 identity lookup. The fallback accepts an inherited canonical ID padded with whitespace."
+    },
+    {
+      "id": "S15",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors and global recipes. All reachable inherited static string values are already trim-stable, so no declared value changes."
+    },
+    {
+      "id": "S17",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors. Every inherited own property already has enumerable false, so assigning it explicitly yields the same descriptor."
+    },
+    {
+      "id": "S45",
+      "class": "gap",
+      "note": "INTRINSIC-V16-SHAPE-1 requires exact UTF-16 own string key lookup. Inherited own constructor entries may instead be retrieved by incomplete keys such as constructo."
+    },
+    {
+      "id": "S53",
+      "class": "gap",
+      "note": "INTRINSIC-V16-SHAPE-1 inherits the exact v15 protected-name set. Adding Reflect followed by U+0020 changes the protected-name result."
+    }
+  ],
+  "changed": null
+}

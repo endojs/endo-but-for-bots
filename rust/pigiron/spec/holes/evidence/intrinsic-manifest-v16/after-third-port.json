@@ -1,0 +1,876 @@
+{
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "10ad8c7dfc447099adfd3674279f825705e4d93631ba608fa07aa0a4c80328fd",
+  "baselineMs": 9834,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S53",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { v15::is_protected(name) || name == [0x52, 0x65, 0x66, 0x6c, 0x65, 0x63, 0x74, 0x20] }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-lookups::inherited_protected_names_preserve_exact_membership",
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings"
+      ],
+      "class": null,
+      "note": "protect a trailing-space variant of Reflect"
+    },
+    {
+      "id": "S54",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> { symbols().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name)) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::inherited_symbol_names_are_exact",
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings"
+      ],
+      "class": null,
+      "note": "case-fold the symbol registry lookup while preserving its records"
+    },
+    {
+      "id": "S55",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};\npub fn is_protected(name: &[u16]) -> bool { let narrow: Vec<_> = name.iter().map(|unit| unit & 0xff).collect(); v15::is_protected(&narrow) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::protected_names_compare_all_utf16_bits",
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings"
+      ],
+      "class": null,
+      "note": "narrow protected-name UTF-16 code units to bytes"
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 8,
+      "op": "extra",
+      "original": "locked-realm-bootstrap-v16",
+      "replacement": "locked-realm-bootstrap-v15",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_enumeration_is_the_exact_byte_sorted_merge"
+      ],
+      "class": null,
+      "note": "retain previous profile identifier"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 29,
+      "op": "extra",
+      "original": "\"Reflect.apply\",",
+      "replacement": "\"Reflect.Apply\",",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "canonical apply is capitalized"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 30,
+      "op": "extra",
+      "original": "\"Reflect.construct\",",
+      "replacement": "\"Reflect.new\",",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "canonical construct retains provisional name"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "Self(Identity::Inherited(id))",
+      "replacement": "if id.name() == \"Reflect.ownKeys\" { REFLECT_APPLY } else { Self(Identity::Inherited(id)) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "predecessor_objects_and_edges_lift_in_full",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "inherit ownKeys under apply identity"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "Identity::Inherited(id) => Some(id),",
+      "replacement": "Identity::Inherited(id) => (id.name() != \"Reflect.ownKeys\").then_some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge"
+      ],
+      "class": null,
+      "note": "omit ownKeys projection"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "Identity::ReflectApply | Identity::ReflectConstruct => None,",
+      "replacement": "Identity::ReflectApply => v15::intrinsic(\"Reflect.ownKeys\"),\n            Identity::ReflectConstruct => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations"
+      ],
+      "class": null,
+      "note": "project apply to previous Reflect native"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": ".chain([REFLECT_APPLY, REFLECT_CONSTRUCT])",
+      "replacement": ".chain([REFLECT_APPLY, REFLECT_APPLY])",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "enumerate apply twice in place of construct"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 106,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_enumeration_is_the_exact_byte_sorted_merge"
+      ],
+      "class": null,
+      "note": "sort canonical names case insensitively with independently exact name lookup"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 106,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()",
+      "replacement": "ids.rotate_right(2);\n        ids\n    })\n}\n\nfn find_index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_enumeration_is_the_exact_byte_sorted_merge"
+      ],
+      "class": null,
+      "note": "publish new names first without merging with independently exact name lookup"
+    },
+    {
+      "id": "F02",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "    find_index(name).map(|index| objects()[index])",
+      "replacement": "    find_index(name).map(|index| objects()[index]).or_else(|| name.strip_prefix('\\u{feff}').and_then(v15::intrinsic).map(Id::from_v15))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings"
+      ],
+      "class": null,
+      "note": "Use a BOM-stripped inherited compatibility lookup"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "find_index(name).map(|index| objects()[index])",
+      "replacement": "find_index(name.trim_end_matches('\\0')).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names",
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings",
+        "native_lookup_rejects_near_names_and_byte_variations"
+      ],
+      "class": null,
+      "note": "drop NUL terminator from Rust str"
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "find_index(name).map(|index| objects()[index])",
+      "replacement": "find_index(name).or_else(|| objects().iter().position(|id| id.name().eq_ignore_ascii_case(name))).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names",
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings",
+        "native_lookup_rejects_near_names_and_byte_variations"
+      ],
+      "class": null,
+      "note": "case insensitive fallback"
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "find_index(name).map(|index| objects()[index])",
+      "replacement": "find_index(name).or_else(|| v15::intrinsic(name.trim()).and_then(|id| find_index(id.name()))).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-lookups::inherited_native_lookup_rejects_noncanonical_names",
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings"
+      ],
+      "class": null,
+      "note": "trim whitespace on inherited name fallback"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "find_index(name).map(|index| objects()[index])",
+      "replacement": "if name == \"Reflect.construct\" { Some(REFLECT_APPLY) } else { find_index(name).map(|index| objects()[index]) }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings",
+        "canonical_enumeration_is_the_exact_byte_sorted_merge",
+        "native_lookup_rejects_near_names_and_byte_variations",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "return apply for construct native lookup"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 124,
+      "op": "extra",
+      "original": "v15::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "v15::Value::NumberBits(bits) => Value::NumberBits(f64::from_bits(bits).abs().to_bits()),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "normalize sign on inherited numeric payload"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 125,
+      "op": "extra",
+      "original": "v15::Value::String(string) => Value::String(string),",
+      "replacement": "v15::Value::String(string) => Value::String(string.trim()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors and global recipes. All reachable inherited static string values are already trim-stable, so no declared value changes."
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "v15::Value::Symbol(id) => Value::Symbol(id),",
+      "replacement": "v15::Value::Symbol(id) => Value::Symbol(v15::symbol(\"toStringTag\").unwrap_or(id)),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "canonicalize all symbol values to tag where present"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "enumerable: property.enumerable,",
+      "replacement": "enumerable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors. Every inherited own property already has enumerable false, so assigning it explicitly yields the same descriptor."
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 136,
+      "op": "extra",
+      "original": "configurable: property.configurable,",
+      "replacement": "configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "allow inherited property reconfiguration"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 139,
+      "op": "extra",
+      "original": "value: lift_value(value),\n                writable,",
+      "replacement": "value: lift_value(value),\n                writable: !writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "invert inherited data writability"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 143,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v15),\n                set: set.map(Id::from_v15),",
+      "replacement": "get: set.map(Id::from_v15),\n                set: get.map(Id::from_v15),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "swap inherited getter and setter"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "enumerable: false,\n        configurable: false,",
+      "replacement": "enumerable: true,\n        configurable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "enumerate new locked descriptors"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 154,
+      "op": "extra",
+      "original": "enumerable: false,\n        configurable: false,",
+      "replacement": "enumerable: false,\n        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "allow reconfiguration of new descriptors"
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "writable: false,",
+      "replacement": "writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "allow assignment to new descriptors"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "3.0_f64.to_bits()",
+      "replacement": "2.0_f64.to_bits()",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "reuse construct arity for apply"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 165,
+      "op": "extra",
+      "original": "Value::String(\"apply\")",
+      "replacement": "Value::String(\"Reflect.apply\")",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "record qualified name for apply"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits()))",
+      "replacement": "frozen_data(\"arity\", Value::NumberBits(2.0_f64.to_bits()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "publish arity instead of length on Reflect.construct"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "2.0_f64.to_bits()",
+      "replacement": "3.0_f64.to_bits()",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "reuse apply arity for construct"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits())),\n    frozen_data(\"name\", Value::String(\"construct\")),",
+      "replacement": "frozen_data(\"name\", Value::String(\"construct\")),\n    frozen_data(\"length\", Value::NumberBits(2.0_f64.to_bits())),",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "publish construct name before length"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "Value::String(\"construct\")",
+      "replacement": "Value::String(\"apply\")",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "reuse apply name for construct"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 176,
+      "op": "extra",
+      "original": "prototype: intrinsic(\"Function.prototype\"),",
+      "replacement": "prototype: intrinsic(\"Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "inherit Object.prototype directly"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "extra",
+      "original": "call: Dispatch::Native,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "publish Reflect methods as noncallable"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "accidentally allow calling Reflect methods as constructors"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 179,
+      "op": "extra",
+      "original": "extensible: false,",
+      "replacement": "extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "create extensible Reflect methods"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "if id.name() == \"Reflect\"",
+      "replacement": "if id.name().starts_with(\"Reflect\")",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "install edges on every prior Reflect object"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "frozen_data(\"apply\", Value::Object(REFLECT_APPLY)),\n            frozen_data(\"construct\", Value::Object(REFLECT_CONSTRUCT)),",
+      "replacement": "frozen_data(\"construct\", Value::Object(REFLECT_CONSTRUCT)),\n            frozen_data(\"apply\", Value::Object(REFLECT_APPLY)),",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "reverse the two Reflect edges"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "frozen_data(\"apply\", Value::Object(REFLECT_APPLY)),",
+      "replacement": "frozen_data(\"apply\", Value::Object(REFLECT_CONSTRUCT)),",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "point apply Reflect edge at construct"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "frozen_data(\"construct\", Value::Object(REFLECT_CONSTRUCT)),",
+      "replacement": "frozen_data(\"construct\", Value::Object(REFLECT_APPLY)),",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "point construct Reflect edge at apply"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "prototype: original.prototype.map(Id::from_v15),",
+      "replacement": "prototype: original.prototype.filter(|_| id.name() != \"Reflect\").map(Id::from_v15),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "lose Reflect prototype during extension"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "call: original.call,",
+      "replacement": "call: if id.name() == \"Reflect\" { Dispatch::Native } else { original.call },",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "make Reflect namespace callable"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "construct: original.construct,",
+      "replacement": "construct: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "drop inherited constructor dispatch"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "extensible: original.extensible,",
+      "replacement": "extensible: !original.extensible,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "invert inherited object lock state"
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 213,
+      "op": "extra",
+      "original": "Identity::ReflectConstruct => reflect_method(CONSTRUCT_PROPERTIES),",
+      "replacement": "Identity::ReflectConstruct => reflect_method(APPLY_PROPERTIES),",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "reuse apply descriptor for construct"
+    },
+    {
+      "id": "F03",
+      "file": "src/lib.rs",
+      "line": 222,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    if let Some(old) = id.as_v15().filter(|old| old.name() != \"Reflect\") {\n        let key: Vec<_> = key.iter().map(|u| u & 0xff).collect();\n        return v15::own_string(old, &key).and_then(|property| object(id).own.iter().find(|own| own.key == property.key));\n    }\n    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback"
+      ],
+      "class": null,
+      "note": "Narrow UTF-16 units in v15 compatibility lookup while Reflect uses its own exact path"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().take_while(|&unit| unit != 0))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys",
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "truncate property input at NUL"
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().map(|unit| unit as u8).eq(key.iter().map(|&unit| unit as u8))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "compare only low byte of property code unit"
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied()) || (name == \"constructor\" && name.encode_utf16().take(key.len()).eq(key.iter().copied()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-lookups::inherited_own_strings_reject_abbreviated_and_altered_keys",
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback"
+      ],
+      "class": null,
+      "note": "accept abbreviations for inherited constructor key"
+    },
+    {
+      "id": "F01",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "    )\n}\n\n// req: INTRINSIC-V16-SHAPE-1\npub fn own_symbol",
+      "replacement": "    ).or_else(|| id.as_v15().and_then(|_| object(id).prototype).and_then(|parent| own_string(parent, key)))\n}\n\n// req: INTRINSIC-V16-SHAPE-1\npub fn own_symbol",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback"
+      ],
+      "class": null,
+      "note": "Confuse own string with prototype lookup in the inherited adapter"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": "own.key == Key::Symbol(key)",
+      "replacement": "matches!(own.key, Key::Symbol(_))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::inherited_lookup_ignores_symbols_on_prototypes",
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback",
+        "predecessor_objects_and_edges_lift_in_full",
+        "reflect_lookup_compares_utf16_units_and_symbol_identity"
+      ],
+      "class": null,
+      "note": "use first symbol without checking symbol identity"
+    },
+    {
+      "id": "S56",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": ".find(|own| own.key == Key::Symbol(key))",
+      "replacement": ".find(|own| own.key == Key::Symbol(key)).or_else(|| id.as_v15().and_then(|_| object(id).prototype).and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-inherited-symbol-identity::inherited_lookup_ignores_symbols_on_prototypes",
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback"
+      ],
+      "class": null,
+      "note": "confuse own symbol lookup with prototype-chain lookup"
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 237,
+      "op": "extra",
+      "original": "id.as_v15().and_then(v15::scalar_slot)",
+      "replacement": "id.as_v15().or_else(|| v15::intrinsic(\"Boolean.prototype\")).and_then(v15::scalar_slot)",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_has_two_locked_edges_to_distinct_nonconstructors"
+      ],
+      "class": null,
+      "note": "give both new methods Boolean prototype scalar data"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 247,
+      "op": "extra",
+      "original": "name: original.name,",
+      "replacement": "name: original.name.trim_start_matches(\"global\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "remove global prefix from inherited recipe names"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 250,
+      "op": "extra",
+      "original": "v15::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v15::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "resolve the compartment global using the constructor recipe"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 253,
+      "op": "extra",
+      "original": "writable: original.writable,",
+      "replacement": "writable: !original.writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "invert global recipe writability"
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 254,
+      "op": "extra",
+      "original": "enumerable: original.enumerable,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "enumerate all globals"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "configurable: original.configurable,",
+      "replacement": "configurable: !original.configurable,",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "invert global recipe configurability"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

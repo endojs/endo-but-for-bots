@@ -1,0 +1,40 @@
+{
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "01e5db6e789a03c04d3e9a121b5ffc4c870a714e96a021105bc9c70078fa2d32",
+  "baselineMs": 11359,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "F09",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Id(Identity);",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Omit required public Id Hash implementation during revision lift"
+    }
+  ],
+  "retained": [
+    {
+      "id": "S15",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors and global recipes. All reachable inherited static string values are already trim-stable, so no declared value changes."
+    },
+    {
+      "id": "S17",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors. Every inherited own property already has enumerable false, so assigning it explicitly yields the same descriptor."
+    }
+  ],
+  "changed": null
+}

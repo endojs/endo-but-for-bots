@@ -1,0 +1,83 @@
+{
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "10ad8c7dfc447099adfd3674279f825705e4d93631ba608fa07aa0a4c80328fd",
+  "baselineMs": 10959,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "F02",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "    find_index(name).map(|index| objects()[index])",
+      "replacement": "    find_index(name).map(|index| objects()[index]).or_else(|| name.strip_prefix('\\u{feff}').and_then(v15::intrinsic).map(Id::from_v15))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::name_queries_use_exact_registry_spellings"
+      ],
+      "class": null,
+      "note": "Use a BOM-stripped inherited compatibility lookup"
+    },
+    {
+      "id": "F03",
+      "file": "src/lib.rs",
+      "line": 222,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    if let Some(old) = id.as_v15().filter(|old| old.name() != \"Reflect\") {\n        let key: Vec<_> = key.iter().map(|u| u & 0xff).collect();\n        return v15::own_string(old, &key).and_then(|property| object(id).own.iter().find(|own| own.key == property.key));\n    }\n    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback"
+      ],
+      "class": null,
+      "note": "Narrow UTF-16 units in v15 compatibility lookup while Reflect uses its own exact path"
+    },
+    {
+      "id": "F01",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "    )\n}\n\n// req: INTRINSIC-V16-SHAPE-1\npub fn own_symbol",
+      "replacement": "    ).or_else(|| id.as_v15().and_then(|_| object(id).prototype).and_then(|parent| own_string(parent, key)))\n}\n\n// req: INTRINSIC-V16-SHAPE-1\npub fn own_symbol",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-boundaries::own_queries_use_exact_keys_without_prototype_fallback"
+      ],
+      "class": null,
+      "note": "Confuse own string with prototype lookup in the inherited adapter"
+    }
+  ],
+  "retained": [
+    {
+      "id": "S12",
+      "class": "gap",
+      "note": "INTRINSIC-V16-ID-1 requires exact UTF-8 identity lookup. The fallback accepts an inherited canonical ID padded with whitespace."
+    },
+    {
+      "id": "S15",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors and global recipes. All reachable inherited static string values are already trim-stable, so no declared value changes."
+    },
+    {
+      "id": "S17",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors. Every inherited own property already has enumerable false, so assigning it explicitly yields the same descriptor."
+    },
+    {
+      "id": "S45",
+      "class": "gap",
+      "note": "INTRINSIC-V16-SHAPE-1 requires exact UTF-16 own string key lookup. Inherited own constructor entries may instead be retrieved by incomplete keys such as constructo."
+    },
+    {
+      "id": "S53",
+      "class": "gap",
+      "note": "INTRINSIC-V16-SHAPE-1 inherits the exact v15 protected-name set. Adding Reflect followed by U+0020 changes the protected-name result."
+    }
+  ],
+  "changed": null
+}

@@ -1,0 +1,97 @@
+{
+  "implHash": "3b4fa7fb09f23122f0506bd569e41a23ac79b665ac1f693d77473b1d2204993c",
+  "checkHash": "bbcac0b78db2badd9de947608868eda0177fd3d540a19f5339f2401a1e16c774",
+  "baselineMs": 11260,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "F06",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbols};\n\npub fn symbol(name: &str) -> Option<SymbolId> {\n    let folded: String = name.chars().map(|c| match c {\n        '\\u{ff01}'..='\\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap(),\n        _ => c,\n    }).collect();\n    v15::symbol(&folded)\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-unicode-spellings::lookup_keeps_unicode_spellings_distinct"
+      ],
+      "class": null,
+      "note": "Normalize fullwidth ASCII before symbol registry lookup"
+    },
+    {
+      "id": "F07",
+      "file": "src/lib.rs",
+      "line": 6,
+      "op": "extra",
+      "original": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, is_protected, symbol, symbols};",
+      "replacement": "pub use v15::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};\n\npub fn is_protected(name: &[u16]) -> bool {\n    let folded: Vec<_> = name.iter().map(|&unit| match unit {\n        0xff01..=0xff5e => unit - 0xfee0,\n        _ => unit,\n    }).collect();\n    v15::is_protected(&folded)\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-unicode-spellings::lookup_keeps_unicode_spellings_distinct"
+      ],
+      "class": null,
+      "note": "Normalize fullwidth ASCII before protected-name lookup"
+    },
+    {
+      "id": "F05",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "    find_index(name).map(|index| objects()[index])",
+      "replacement": "    let canonical = name.replace('\\u{212a}', \"K\");\n    find_index(&canonical).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-unicode-spellings::lookup_keeps_unicode_spellings_distinct"
+      ],
+      "class": null,
+      "note": "Apply the Kelvin-sign canonical decomposition before native ID lookup"
+    },
+    {
+      "id": "F08",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "    find_index(name).map(|index| objects()[index])",
+      "replacement": "    let folded: String = name.chars().map(|c| match c {\n        '\\u{ff01}'..='\\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap(),\n        _ => c,\n    }).collect();\n    find_index(&folded).map(|index| objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-unicode-spellings::lookup_keeps_unicode_spellings_distinct",
+        "native_lookup_rejects_near_names_and_byte_variations"
+      ],
+      "class": null,
+      "note": "Full registry native-width normalization negative control"
+    },
+    {
+      "id": "F04",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+      "replacement": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let folded: Vec<_> = key.iter().map(|&unit| match unit {\n        0xff01..=0xff5e => unit - 0xfee0,\n        _ => unit,\n    }).collect();\n    let key = &folded;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-unicode-spellings::lookup_keeps_unicode_spellings_distinct"
+      ],
+      "class": null,
+      "note": "Normalize fullwidth ASCII before property lookup"
+    }
+  ],
+  "retained": [
+    {
+      "id": "S15",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors and global recipes. All reachable inherited static string values are already trim-stable, so no declared value changes."
+    },
+    {
+      "id": "S17",
+      "class": "equivalent",
+      "note": "INTRINSIC-V16-SHAPE-1 preserves the finite v15 descriptors. Every inherited own property already has enumerable false, so assigning it explicitly yields the same descriptor."
+    }
+  ],
+  "changed": null
+}
