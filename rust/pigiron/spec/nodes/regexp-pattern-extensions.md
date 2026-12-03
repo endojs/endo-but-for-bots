@@ -15,7 +15,9 @@ sources: [upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-compile]
 Close the ES2025 pattern admission domain after the first matching profile
 through separately lockable pattern control, Unicode property and Unicode sets
 increments. Use the primary ECMA-262 and Unicode 16.0 pins in the roadmap.
-Extensions reuse the leaf's capture and budget interfaces.
+The [native successor matcher](regexp-matcher-lookahead-v2.md) specifies positive and
+negative lookahead and numeric backreferences.
+Its integration retains the other control and Unicode requirements below.
 
 ## Requirements
 
