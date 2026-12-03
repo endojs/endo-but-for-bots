@@ -49,6 +49,12 @@ The original native harness passes all 142 parse negatives.
 The 443 positives yield 435 harness errors and eight failures.
 With the same executable, profile 53 passes 12 parse negatives and reports 573
 unimplemented variants.
+Use `--shard string-from-code-point-development --script-profile 55` for the
+[12 strict String.fromCodePoint cases](../spec/registries/string-from-code-point-test262.md).
+All 12 encounter the original lockdown harness error.
+The separate own-method diagnostic passes eight.
+The full native original-harness profile 55 run matches all 103,719 case records
+of the profile 54 run, including its 38,163 attempted variants.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.

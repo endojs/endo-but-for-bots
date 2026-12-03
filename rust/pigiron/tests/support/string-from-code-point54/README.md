@@ -1,6 +1,6 @@
 # Sealed profile 54 predecessor
 
-The shipped profile 54 VM at revision `662909665` produced
+The shipped profile 54 VM at revision `6629096653d03d0a1f08598161fabbac5d40bf9a` produced
 `profile54.sqlite` with Rust 1.91.1 and the `native-sqlite` feature.
 The ignored `profile54_retention_child` test in
 [`string_from_code_point54_retention.rs`](../../string_from_code_point54_retention.rs)
