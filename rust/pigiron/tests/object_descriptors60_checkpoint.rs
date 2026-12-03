@@ -14,6 +14,7 @@ use std::{
 };
 
 use pigiron::{
+    program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
     sqlite::SqliteStore,
     store::{Head, NextHead, Publication, StoreGroup},
     vm::{
@@ -263,11 +264,21 @@ fn base_descriptor_state_rolls_back_and_replays_across_sqlite() {
 #[test]
 fn consumer_descriptor_state_reopens_with_live_pin_and_retires_once() {
     let fixture = cold::Fixture::new();
-    let seed = native("consumerNativeExport", &fixture.path(), json!({}));
+    let regenerated = cold::Fixture::new();
+    let seed = native("consumerNativeExport", &regenerated.path(), json!({}));
     assert_eq!(seed["backend"], "sqlite");
     assert_descriptor_identities(&seed["transfer"]);
     assert_eq!(seed["reply"]["fuel"]["consumed"], CONSUMER_GRANT);
+    std::fs::write(
+        fixture.path(),
+        include_bytes!("support/object-descriptors60/profile60-consumer.sqlite"),
+    )
+    .unwrap();
     let store = SqliteStore::open(fixture.path()).unwrap();
+    assert_eq!(
+        store.export_transfer(CONSUMER_HEX).unwrap().to_json(),
+        seed["transfer"]
+    );
     let pending = store.snapshot().unwrap().unwrap();
     assert_eq!(pending.format_version, "60+consumer-invoke-1");
     let serial = NonZeroU128::new(u128::from_be_bytes(
@@ -278,6 +289,13 @@ fn consumer_descriptor_state_reopens_with_live_pin_and_retires_once() {
         .unwrap()
         .unwrap();
     let schedule = "pigiron-script-work-60+consumer-invoke-1";
+    let profile = ScriptProfile::ObjectDescriptors60;
+    let witness = "if (Object.getOwnPropertyDescriptor(globalThis, 'JSON') !== undefined) throw 1; globalThis.JSON = 23; if (globalThis.JSON !== 23) throw 2;";
+    let mut probe = open_consumer(&store, &pending, LINEAGE).unwrap();
+    let artifact = compile_artifact_for_profile(witness, profile).unwrap();
+    install_for_profile(&mut probe, 1, &artifact, profile).unwrap();
+    assert_exact(run(&mut probe, witness, 34), 34, profile.schedule());
+    probe.discard().unwrap();
     let mut group = open_consumer(&store, &pending, LINEAGE).unwrap();
     assert_short(
         reply(&mut group, &pin, CONSUMER_GRANT - 1),

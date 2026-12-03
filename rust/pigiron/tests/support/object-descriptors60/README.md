@@ -15,6 +15,18 @@ the Symbol identity and key order.
 Base setup costs 334 credits and verification costs 61 credits.
 The base outbox records `[123]`, then `[8]` and `[42]`, then `[124]`.
 The consumer publishes one tag-35 `[42]` and retires its retained resolver.
+
+The committed [pre-JSON consumer checkpoint](profile60-consumer.sqlite) comes from
+native revision `22929aece8145d56a42caf4377be48dc75f6a924`.
+Its SHA-256 is `f13e80f5052d672d70196cc9c6ae7f5ac023d23d4f96c9fbca9c40d5dafc9c45`.
+The producer ran the debug `pigiron-browser` executable with the features in the
+build command below, command `consumerNativeExport`, profile `object-descriptors`,
+and a fresh SQLite path.
+The checkpoint holds the suspended guest, saved descriptor methods and a live resolver
+at frontier 2.
+Its historical guest global has no own `JSON` and accepts an assignment to that name.
+The native replay test checks those observations in a discarded 34-credit delivery
+before replaying the saved frame at the original consumer grant.
 A one-short attempt leaves the pending image unchanged after reopen.
 SQLite checks the canonical name encoding of saved callables and prototypes
 before and after replay.
