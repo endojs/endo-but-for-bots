@@ -2,6 +2,7 @@
 import { openIndexedStore } from './indexed-store.mjs';
 import { checkLargeByteViewsPoints } from './large-byte-views-checkpoint.mjs';
 import { damagePropertySource } from './regexp-properties-checkpoint.mjs';
+import { damageFromCodePointReference } from './string-from-code-point-checkpoint.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
 
@@ -49,6 +50,11 @@ const profiles = {
   'consumer-invoke-named-async-functions': ['52', 'named-async-functions', 101],
   'consumer-invoke-array-reduction': ['53', 'array-reduction', 106],
   'consumer-invoke-regexp-properties': ['54', 'regexp-properties', 42],
+  'consumer-invoke-string-from-code-point': [
+    '55',
+    'string-from-code-point',
+    42,
+  ],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -60,9 +66,11 @@ const matchesReply = bytes =>
     ? bytes?.join(',') === '42,1,2,43'
     : scriptProfile === 'regexp-properties'
       ? bytes?.join(',') === '42,1,3,2'
-      : ['large-byte-views', 'array-reduction'].includes(scriptProfile)
-        ? bytes?.length === 1 && bytes[0] === replyByte
-        : bytes?.[0] === replyByte;
+      : scriptProfile === 'string-from-code-point'
+        ? bytes?.join(',') === '42,4,0,2'
+        : ['large-byte-views', 'array-reduction'].includes(scriptProfile)
+          ? bytes?.length === 1 && bytes[0] === replyByte
+          : bytes?.[0] === replyByte;
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );
@@ -164,11 +172,13 @@ async function prepare(original) {
         const other =
           scriptProfile === 'regexp-properties'
             ? '53'
-            : scriptProfile === 'large-byte-views'
-              ? '49'
-              : baseFormat === '22'
-                ? '21'
-                : '22';
+            : scriptProfile === 'string-from-code-point'
+              ? '54'
+              : scriptProfile === 'large-byte-views'
+                ? '49'
+                : baseFormat === '22'
+                  ? '21'
+                  : '22';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -190,6 +200,21 @@ async function prepare(original) {
         (await target.request({ id: 'open', op: 'open' })).status === 'fresh',
         'invalid import exposed a browser head',
       );
+    }
+    if (scriptProfile === 'string-from-code-point') {
+      for (const kind of /** @type {const} */ (['saved', 'bound'])) {
+        const damaged = transferWire(original);
+        damageFromCodePointReference(damaged, kind);
+        assert(
+          (await target.importCheckpoint(decodeTransfer(damaged), authority))
+            .status === 'failed',
+          'malformed String.fromCodePoint reference imported into consumer store',
+        );
+        assert(
+          (await target.request({ id: 'open', op: 'open' })).status === 'fresh',
+          'malformed String.fromCodePoint reference exposed a consumer head',
+        );
+      }
     }
     if (scriptProfile === 'regexp-properties') {
       const damaged = transferWire(original);
@@ -233,7 +258,9 @@ async function transfer(original) {
   let reply;
   let retry;
   try {
-    if (scriptProfile === 'regexp-properties') {
+    if (
+      ['regexp-properties', 'string-from-code-point'].includes(scriptProfile)
+    ) {
       const { exhausted, exact } = fixture.retry;
       const before = JSON.stringify(
         transferWire(await reopened.exportCheckpoint('pending')),
@@ -331,6 +358,7 @@ try {
       'named-async-functions',
       'array-reduction',
       'regexp-properties',
+      'string-from-code-point',
     ].includes(scriptProfile) ||
     phase === 'consumer-seed'
   ) {

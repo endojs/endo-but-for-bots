@@ -12,6 +12,7 @@ import {
   lateSourceKey,
 } from './object-literal-checkpoint.mjs';
 import { damagePropertySource } from './regexp-properties-checkpoint.mjs';
+import { damageFromCodePointReference } from './string-from-code-point-checkpoint.mjs';
 import { checkSpreadPoints } from './spread-checkpoint.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
@@ -47,6 +48,7 @@ const coldReadPrefix = {
   'named-async-functions': framePrefix,
   'array-reduction': framePrefix,
   'regexp-properties': framePrefix,
+  'string-from-code-point': framePrefix,
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
@@ -672,6 +674,7 @@ try {
                 'named-async-functions',
                 'array-reduction',
                 'regexp-properties',
+                'string-from-code-point',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -859,6 +862,7 @@ try {
           'named-async-functions',
           'array-reduction',
           'regexp-properties',
+          'string-from-code-point',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -929,6 +933,7 @@ try {
           'named-async-functions',
           'array-reduction',
           'regexp-properties',
+          'string-from-code-point',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -948,6 +953,7 @@ try {
             'named-async-functions',
             'array-reduction',
             'regexp-properties',
+            'string-from-code-point',
           ].includes(profile)
         ) {
           const unconfigured = await openIndexedStore({
@@ -991,7 +997,9 @@ try {
             ? '49'
             : profile === 'regexp-properties'
               ? '53'
-              : undefined;
+              : profile === 'string-from-code-point'
+                ? '54'
+                : undefined;
         incompatible.head.formatVersion = predecessor ?? '99';
         if (predecessor !== undefined) {
           for (const entry of incompatible.history)
@@ -1006,6 +1014,27 @@ try {
           (await target.request({ id: 1, op: 'open' })).status !== 'fresh'
         ) {
           throw Error('incompatible transfer exposed an imported head');
+        }
+        if (profile === 'string-from-code-point') {
+          for (const kind of /** @type {const} */ (['saved', 'bound'])) {
+            const damaged = structuredClone(
+              /** @type {WireTransfer} */ (fixture.nativeExport),
+            );
+            damageFromCodePointReference(damaged, kind);
+            if (
+              (
+                await target.importCheckpoint(
+                  decodeTransfer(damaged),
+                  authorize,
+                )
+              ).status !== 'failed' ||
+              (await target.request({ id: 2, op: 'open' })).status !== 'fresh'
+            ) {
+              throw Error(
+                'malformed String.fromCodePoint reference exposed a head',
+              );
+            }
+          }
         }
         if (profile === 'regexp-properties') {
           const damaged = structuredClone(
@@ -1405,6 +1434,7 @@ try {
             'named-async-functions',
             'array-reduction',
             'regexp-properties',
+            'string-from-code-point',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

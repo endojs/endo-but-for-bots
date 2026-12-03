@@ -189,6 +189,7 @@ const expectedOutputs = {
   'named-async-functions': [[100], [8, 101], [102]],
   'array-reduction': [[104], [8, 103], [105]],
   'regexp-properties': [[107], [8, 108], [109]],
+  'string-from-code-point': [[110], [8, 111], [112]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -254,6 +255,7 @@ const profiles = [
   'named-async-functions',
   'array-reduction',
   'regexp-properties',
+  'string-from-code-point',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -286,6 +288,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-named-async-functions', 'named-async-functions'],
   ['consumer-invoke-array-reduction', 'array-reduction'],
   ['consumer-invoke-regexp-properties', 'regexp-properties'],
+  ['consumer-invoke-string-from-code-point', 'string-from-code-point'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -311,6 +314,7 @@ const sqliteScriptProfiles = new Set([
   'named-async-functions',
   'array-reduction',
   'regexp-properties',
+  'string-from-code-point',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 const denseProfile = 'dense-large-byte-views';
@@ -399,6 +403,7 @@ const fixtures = new Map(
         'named-async-functions',
         'array-reduction',
         'regexp-properties',
+        'string-from-code-point',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -408,6 +413,7 @@ const fixtures = new Map(
       'named-async-functions',
       'array-reduction',
       'regexp-properties',
+      'string-from-code-point',
     ].includes(profile)
       ? sqlite('scriptSqliteExport', profile)
       : native({ command: 'nativeExport', profile });
@@ -472,6 +478,7 @@ const modules = await loadFixtureModules([
   'transfer-fixture.mjs',
   'large-byte-views-checkpoint.mjs',
   'regexp-properties-checkpoint.mjs',
+  'string-from-code-point-checkpoint.mjs',
   'for-in-checkpoint.mjs',
   'spread-checkpoint.mjs',
   'object-literal-checkpoint.mjs',
@@ -548,6 +555,7 @@ try {
           'consumer-invoke-named-async-functions',
           'consumer-invoke-array-reduction',
           'consumer-invoke-regexp-properties',
+          'consumer-invoke-string-from-code-point',
         ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
         : ['transfer']
@@ -591,6 +599,7 @@ try {
             'named-async-functions',
             'array-reduction',
             'regexp-properties',
+            'string-from-code-point',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify'];
@@ -691,6 +700,7 @@ try {
           'named-async-functions',
           'array-reduction',
           'regexp-properties',
+          'string-from-code-point',
         ].includes(executionProfile);
         const result = importedIntoSqlite
           ? sqlite('scriptSqliteImport', executionProfile, options)

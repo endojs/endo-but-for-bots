@@ -36,6 +36,7 @@ use pigiron::{
         REFLECT_CALL_FORMAT, REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_PROPERTIES_FORMAT,
         SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
+        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
         STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         UINT8ARRAY_ITERATION_FORMAT,
@@ -62,11 +63,11 @@ use pigiron::{
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_regexp_compartment,
         create_regexp_properties_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_iterator_compartment,
-        create_template_literals_compartment, create_uint8array_iteration_compartment,
-        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
-        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
-        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_spread_compartment, create_string_from_code_point_compartment,
+        create_string_iterator_compartment, create_template_literals_compartment,
+        create_uint8array_iteration_compartment, initialize_consumer_for_profile, open_consumer,
+        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
+        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -82,6 +83,8 @@ mod regexp_consumer;
 
 #[path = "regexp-properties-fixture.rs"]
 mod regexp_properties;
+#[path = "string-from-code-point-fixture.rs"]
+mod string_from_code_point;
 
 mod asynchronous {
     include!("async-fixture.rs");
@@ -500,6 +503,14 @@ const REGEXP_PROPERTIES: Fixture = Fixture {
     setup: regexp_properties::SETUP,
     settle: regexp_properties::SETTLE,
     verify: regexp_properties::VERIFY,
+};
+
+const STRING_FROM_CODE_POINT: Fixture = Fixture {
+    profile: ScriptProfile::StringFromCodePoint55,
+    format: STRING_FROM_CODE_POINT_FORMAT,
+    setup: string_from_code_point::SETUP,
+    settle: string_from_code_point::SETTLE,
+    verify: string_from_code_point::VERIFY,
 };
 
 const ARRAY_REDUCTION: Fixture = Fixture {
@@ -935,6 +946,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         tag: 7,
     }];
     match fixture.profile {
+        ScriptProfile::StringFromCodePoint55 => {
+            create_string_from_code_point_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::RegExpProperties54 => {
             create_regexp_properties_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1516,6 +1530,11 @@ const CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP: &str = "
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::StringFromCodePoint55 => (
+            string_from_code_point::CONSUMER_SETUP,
+            STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_string_from_code_point_compartment,
+        ),
         ScriptProfile::RegExpProperties54 => (
             regexp_properties::CONSUMER_SETUP,
             REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1750,7 +1769,10 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
     consumer_seed(&SqliteStore::open(&control).unwrap(), profile);
     let reply = consumer_reply(&SqliteStore::open(&control).unwrap());
     let mut export = json!({ "backend": "sqlite", "transfer": transfer, "reply": reply });
-    if profile == ScriptProfile::RegExpProperties54 {
+    if matches!(
+        profile,
+        ScriptProfile::RegExpProperties54 | ScriptProfile::StringFromCodePoint55
+    ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
         let exact = export["reply"]["fuel"]["consumed"].as_u64().unwrap();
@@ -1867,6 +1889,7 @@ fn main() {
         Some("named-async-functions") => &NAMED_ASYNC_FUNCTIONS,
         Some("array-reduction") => &ARRAY_REDUCTION,
         Some("regexp-properties") => &REGEXP_PROPERTIES,
+        Some("string-from-code-point") => &STRING_FROM_CODE_POINT,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1886,7 +1909,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::RegExpProperties54
+            profile @ (ScriptProfile::StringFromCodePoint55
+            | ScriptProfile::RegExpProperties54
             | ScriptProfile::ArrayReduction53
             | ScriptProfile::NamedAsyncFunctions52
             | ScriptProfile::LargeByteViews50
