@@ -123,3 +123,9 @@ Traversing ordinary own properties of a Map wrapper reads none of its Map entrie
 The [ordinary strict arguments registry](script-arguments-object.md#slot-points-and-transfer)
 registers the profile 36 object metadata byte `1d`. Its descriptors and references use
 the ordinary point formats above.
+
+## Proxy and revoker headers
+
+The [Proxy record layout](../decisions/proxy-record-layout.md) reserves object
+metadata tags `23` and `24` under the Heap `01` key family.
+Only explicitly admitting successor tuples use these tags.

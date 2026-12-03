@@ -58,6 +58,16 @@ direct body lexical. A lexical loop head's names must be disjoint from VarDeclar
 its body in both classic for and for-of. A catch pattern's names must be disjoint from both
 LexicallyDeclaredNames and VarDeclaredNames of the catch block.
 Apply strict BindingIdentifier restrictions to leaves after escape decoding.
+A decoded name prohibited in a strict BindingIdentifier produces a parse-phase
+SyntaxError in a recognized binding position, including binding leaves in declarations,
+loop heads, catch parameters and formals.
+A property key before a colon is an IdentifierName, while a shorthand property
+supplies a BindingIdentifier.
+An ordinary declaration or a classic for declaration with a missing required
+initializer produces a parse-phase SyntaxError once its declarator boundary is
+established. An initializer is required for every const declarator and for every
+var or let declarator with a binding pattern in these positions.
+The for-in, for-of and for-await-of declaration heads use their own initializer rules.
 A local Use Strict Directive in a function with a non-simple parameter list is an early error
 even when an enclosing unit is already strict. Apply the formal-list YieldExpression and
 AwaitExpression early errors, with the specified Contains traversal boundaries.
