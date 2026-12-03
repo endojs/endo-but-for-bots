@@ -106,6 +106,21 @@ canonicalization idempotence and source bounds. Verify the expected sizes below.
 | Legacy ignore-case | 1166 | 1141 | 4 |
 | Unicode ignore-case | 1484 | 1454 | 4 |
 
+The following fingerprints cover every input in ascending order from zero through FFFF
+in Unit and 10FFFF in Unicode, inclusive.
+For the canonical stream append the representative as a big-endian four-byte integer.
+For the variants stream append the count as one byte, then each member of the returned
+prefix as a big-endian four-byte integer.
+Include singleton groups and surrogate inputs. Unused output slots contribute no bytes.
+Compute SHA-256 separately for each stream with no separators, headers or final newline.
+
+| Mode | Stream | SHA-256 |
+| --- | --- | --- |
+| Unit | canonical | `6d2cddc66cff1b9f0a5bfc969594fb1882d4963343793e22b6c0222fa8f1d651` |
+| Unit | variants | `9b223d9c81e303aa7042e0d797a3403f8ad37c44b35c5bfec4dcb8ca0165010f` |
+| Unicode | canonical | `dfcf2384ab399b28c35596eecdd81a8bb062abe1cab7a435c461962127532337` |
+| Unicode | variants | `ca6b3758e7372c99100fc8a313df0ccbb85bef1de4e3d4284f706d472b1c7436` |
+
 Require these explicit expected canonical values. Hex is used throughout.
 
 | Input | Legacy /i | Unicode /iu | Witness |
