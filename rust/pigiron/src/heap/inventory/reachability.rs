@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use pigiron_promise_jobs::CompartmentId;
 
 use super::{
-    bytes::PAGE_BYTES, classify_point_impl, corrupt, AsyncSlotEncoding, FrameRecord, ObjectId,
+    bytes::PAGE_BYTES, classify_point_impl, corrupt, map, AsyncSlotEncoding, FrameRecord, ObjectId,
     ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole, StoreError,
 };
 use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
@@ -15,8 +15,8 @@ use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 #[derive(Debug, Eq, PartialEq)]
 pub struct Reachability<'a> {
     pub reached: Vec<&'a PointKey>,
-    /// Unknown roles, unfinished execution diagnostics, invalid binary backing
-    /// relations, and reached records with an unresolved outgoing reference.
+    /// Unknown roles, unfinished execution diagnostics, invalid collection or
+    /// binary backing relations, and reached records with an unresolved reference.
     /// This list may overlap reached.
     pub unresolved: Vec<&'a PointKey>,
 }
@@ -94,6 +94,14 @@ pub fn classify_reachability<'a>(
                     buffers.insert(*owner, length);
                 }
                 Some(PointOwner::Object(*owner))
+            }
+            PointRole::ObjectCompanion { .. }
+                if details
+                    .map
+                    .as_ref()
+                    .is_some_and(map::MapRecord::is_companion) =>
+            {
+                None
             }
             PointRole::StringProperty { owner, .. }
             | PointRole::ObjectCompanion { owner, .. }
@@ -200,6 +208,14 @@ pub fn classify_reachability<'a>(
                 }),
             },
         };
+    }
+    for (owner, index) in map::select(&roles, &mut unresolved, |edge| graph.map_value_exists(edge))
+    {
+        graph
+            .owned
+            .entry(PointOwner::Object(owner))
+            .or_default()
+            .push(index);
     }
     while let Some(index) = roots.pop() {
         if core::mem::replace(&mut seen[index], true) {
@@ -383,6 +399,24 @@ struct Graph<'a> {
 }
 
 impl Graph<'_> {
+    fn endowment_index(&self, identity: ObjectId, tag: u32) -> Option<&usize> {
+        self.plain_functions
+            .contains(&identity)
+            .then(|| self.endowments.get(&(identity, tag)))
+            .flatten()
+    }
+
+    fn map_value_exists(&self, edge: &PointEdge) -> bool {
+        match edge {
+            PointEdge::Object(id) => self.objects.contains_key(id),
+            PointEdge::Endowment { identity, tag } => {
+                self.endowment_index(*identity, *tag).is_some()
+            }
+            PointEdge::Intrinsic(_) | PointEdge::WellKnownSymbol(_) => true,
+            _ => unreachable!("Map Value carries only object and manifest references"),
+        }
+    }
+
     fn follow(&mut self, edge: &PointEdge, queue: &mut Vec<usize>) -> bool {
         let owner = match edge {
             PointEdge::Object(id) if self.objects.contains_key(id) => PointOwner::Object(*id),
@@ -393,8 +427,8 @@ impl Graph<'_> {
                 }
                 PointOwner::Object(object)
             }
-            PointEdge::Endowment { identity, tag } if self.plain_functions.contains(identity) => {
-                let Some(&index) = self.endowments.get(&(*identity, *tag)) else {
+            PointEdge::Endowment { identity, tag } => {
+                let Some(&index) = self.endowment_index(*identity, *tag) else {
                     return false;
                 };
                 queue.push(index);

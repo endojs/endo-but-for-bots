@@ -11,11 +11,15 @@ use super::{
     ObjectId, Value,
 };
 
+pub(super) const ENTRY_PREFIX: u8 = 3;
+pub(super) const ORDER_PREFIX: u8 = 4;
+pub(super) const MASK_PREFIX: u8 = 0x12;
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct MapMetadata {
-    size: u64,
-    next: u64,
-    first: u64,
+    pub(super) size: u64,
+    pub(super) next: u64,
+    pub(super) first: u64,
 }
 
 impl MapMetadata {
@@ -103,17 +107,38 @@ impl IndexedValueRecord {
     }
 
     pub(crate) fn decode(&self) -> Result<Value, StoreError> {
-        let value = decode_value_for_profile(self.value_bytes(), self.profile)?;
-        // Order keys use the exact bytes that point lookup derives.
-        // String framing was checked in new(), and every UTF-16 code unit is legal.
-        if self.offset == 0
-            && !matches!(value, Value::String(_))
-            && encode_map_key(&value) != self.value_bytes()
-        {
-            return Err(corrupt("noncanonical indexed collection order key"));
+        if self.offset == 0 {
+            decode_indexed_key(self.value_bytes(), self.profile)
+        } else {
+            decode_value_for_profile(self.value_bytes(), self.profile)
         }
-        Ok(value)
     }
+}
+
+pub(super) fn decode_indexed_key(
+    bytes: &[u8],
+    profile: ScriptProfile,
+) -> Result<Value, StoreError> {
+    let value = decode_value_for_profile(bytes, profile)?;
+    // Every UTF-16 code unit is legal and the String codec preserves their bytes.
+    if !matches!(value, Value::String(_)) && encode_map_key(&value) != bytes {
+        return Err(corrupt("noncanonical indexed collection order key"));
+    }
+    Ok(value)
+}
+
+pub(super) fn decode_entry_fields(record: &[u8]) -> Result<(u64, &[u8]), StoreError> {
+    let (ordinal, value) = record
+        .split_at_checked(8)
+        .ok_or_else(|| corrupt("truncated Map entry"))?;
+    Ok((u64_record(ordinal)?, value))
+}
+
+pub(super) fn decode_map_mask(record: &[u8]) -> Result<u16, StoreError> {
+    record
+        .try_into()
+        .map(u16::from_be_bytes)
+        .map_err(|_| corrupt("invalid Map order mask"))
 }
 
 pub(crate) enum MapOp {
@@ -530,10 +555,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         record: Vec<u8>,
         metadata: MapMetadata,
     ) -> Result<(u64, IndexedValueRecord), StoreError> {
-        let Some(ordinal) = record.get(..8) else {
-            return Err(corrupt("truncated Map entry"));
-        };
-        let ordinal = u64_record(ordinal)?;
+        let (ordinal, _) = decode_entry_fields(&record)?;
         metadata.validate_position(ordinal)?;
         let value = IndexedValueRecord::new(record, 8, self.script_profile())?;
         Ok((ordinal, value))
@@ -547,12 +569,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Option<u16>, StoreError> {
         self.group
             .read_bounded(&mask_key(id, first, node), 2)?
-            .map(|record| {
-                record
-                    .try_into()
-                    .map(u16::from_be_bytes)
-                    .map_err(|_| corrupt("invalid Map order mask"))
-            })
+            .map(|record| decode_map_mask(&record))
             .transpose()
     }
 
@@ -605,19 +622,19 @@ fn generation_key(id: ObjectId, kind: u8, first: u64) -> PointKey {
 }
 
 fn entry_key(id: ObjectId, first: u64, canonical_key: &[u8]) -> PointKey {
-    let mut point = generation_key(id, 3, first);
+    let mut point = generation_key(id, ENTRY_PREFIX, first);
     point.key.extend(canonical_key);
     point
 }
 
 fn position_key(id: ObjectId, first: u64, ordinal: u64) -> PointKey {
-    let mut point = generation_key(id, 4, first);
+    let mut point = generation_key(id, ORDER_PREFIX, first);
     point.key.extend(ordinal.to_be_bytes());
     point
 }
 
 fn mask_key(id: ObjectId, first: u64, node: Node) -> PointKey {
-    let mut point = generation_key(id, 0x12, first);
+    let mut point = generation_key(id, MASK_PREFIX, first);
     point.key.push(node.depth);
     point.key.extend(node.prefix.to_be_bytes());
     point

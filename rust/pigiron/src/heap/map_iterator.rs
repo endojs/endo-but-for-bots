@@ -3,7 +3,7 @@
 use super::{corrupt, object_key, u64_record, Heap, Object, ObjectId};
 use crate::store::{Change, StoreError, StoreGroup};
 
-const CURSOR_PREFIX: u8 = 0x13;
+pub(super) const CURSOR_PREFIX: u8 = 0x13;
 const MAX_CURSOR_RECORD_BYTES: usize = 17;
 
 #[derive(Clone, Copy)]
@@ -31,6 +31,17 @@ pub(crate) struct MapIteratorCursor {
 }
 
 impl MapIteratorCursor {
+    pub(super) fn decode(record: &[u8]) -> Result<Option<Self>, StoreError> {
+        match record {
+            [0] => Ok(None),
+            [1, rest @ ..] if rest.len() == 16 => Ok(Some(Self {
+                next: u64_record(&rest[..8])?,
+                map: ObjectId::read(&rest[8..])?,
+            })),
+            _ => Err(corrupt("invalid Map Iterator cursor")),
+        }
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut record = Vec::with_capacity(MAX_CURSOR_RECORD_BYTES);
         record.push(1);
@@ -73,14 +84,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             .group
             .read_bounded(&object_key(id, CURSOR_PREFIX), MAX_CURSOR_RECORD_BYTES)?
             .ok_or_else(|| corrupt("missing Map Iterator cursor"))?;
-        match record.as_slice() {
-            [0] => Ok(None),
-            [1, rest @ ..] if rest.len() == 16 => Ok(Some(MapIteratorCursor {
-                next: u64_record(&rest[..8])?,
-                map: ObjectId::read(&rest[8..])?,
-            })),
-            _ => Err(corrupt("invalid Map Iterator cursor")),
-        }
+        MapIteratorCursor::decode(&record)
     }
 
     pub(crate) fn write_map_iterator_cursor(

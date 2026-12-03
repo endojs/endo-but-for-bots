@@ -1,5 +1,6 @@
 //! Local roles of selected native history points. This decoder performs no I/O.
 
+mod map;
 mod reachability;
 
 pub use reachability::{classify_reachability, Reachability};
@@ -77,6 +78,8 @@ pub enum PointRole {
         owner: ObjectId,
         number: u32,
     },
+    /// Local references from Map entries and order points require active
+    /// membership before the traversal treats them as strong edges.
     ObjectCompanion {
         owner: ObjectId,
         edges: Vec<PointEdge>,
@@ -129,11 +132,14 @@ pub enum PointRole {
 
 // Locally decoded metadata used for cross-point checks in reachability.
 #[derive(Default)]
-struct PointDetails {
+struct PointDetails<'a> {
     frame: Option<FrameRecord>,
     buffer_length: Option<u32>,
     view: Option<Uint8View>,
+    map: Option<map::MapRecord<'a>>,
 }
+
+type InventoryPoint<'a> = (&'a PointKey, PointRole, PointDetails<'a>);
 
 enum FrameRecord {
     Header {
@@ -162,11 +168,11 @@ pub fn classify_point(
     classify_point_impl(format, key, record, None)
 }
 
-fn classify_point_impl(
+fn classify_point_impl<'a>(
     format: &str,
-    key: &PointKey,
-    record: &[u8],
-    details: Option<&mut PointDetails>,
+    key: &'a PointKey,
+    record: &'a [u8],
+    details: Option<&mut PointDetails<'a>>,
 ) -> Result<PointRole, StoreError> {
     if format != OBJECT_METHODS_FORMAT {
         return Err(incompatible_format());
@@ -332,11 +338,11 @@ fn value_edges(record: &[u8], profile: ScriptProfile) -> Result<Vec<PointEdge>, 
         .collect())
 }
 
-fn heap_role(
-    key: &[u8],
-    record: &[u8],
+fn heap_role<'a>(
+    key: &'a [u8],
+    record: &'a [u8],
     profile: ScriptProfile,
-    details: Option<&mut PointDetails>,
+    details: Option<&mut PointDetails<'a>>,
 ) -> Result<PointRole, StoreError> {
     use property::{
         ARRAY_LENGTH_PREFIX, ENUMERABLE_PREFIX, EXTENSIBILITY_PREFIX, PROTOTYPE_PREFIX,
@@ -345,6 +351,12 @@ fn heap_role(
     let Some((&prefix, rest)) = key.split_first() else {
         return Ok(PointRole::Unclassified);
     };
+    if let Some((role, map_record)) = map::classify(prefix, rest, record, profile)? {
+        if let Some(details) = details {
+            details.map = Some(map_record);
+        }
+        return Ok(role);
+    }
     if !matches!(
         prefix,
         1 | bytes::PAGE_TAG
@@ -385,8 +397,19 @@ fn heap_role(
                     }
                     vec![]
                 }
-                Object::IndexedMap(_)
-                | Object::Array(_)
+                Object::IndexedMap(metadata) => {
+                    if let Some(details) = details {
+                        details.map = Some(map::MapRecord::Header(metadata));
+                    }
+                    vec![]
+                }
+                Object::MapIterator(_) => {
+                    if let Some(details) = details {
+                        details.map = Some(map::MapRecord::IteratorHeader);
+                    }
+                    vec![]
+                }
+                Object::Array(_)
                 | Object::ConstructibleClosure
                 | Object::MethodFunction
                 | Object::BoundFunction { .. }
@@ -395,7 +418,6 @@ fn heap_role(
                 | Object::Error(_)
                 | Object::String(_)
                 | Object::ArrayIterator(_)
-                | Object::MapIterator(_)
                 | Object::StringIterator => vec![],
                 _ => return Err(corrupt("object header outside format 16")),
             };
