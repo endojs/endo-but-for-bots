@@ -55,6 +55,25 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'bigint-boxing-development') {
+    const companions = new Set([
+      'test/built-ins/Object/bigint.js',
+      'test/built-ins/Object/prototype/toString/Object.prototype.toString.call-bigint.js',
+      'test/built-ins/Number/bigint-conversion.js',
+      'test/language/expressions/typeof/bigint.js',
+    ]);
+    const wrapperOperators =
+      /^test\/language\/expressions\/[^/]+\/bigint-(?:wrapped-values|non-primitive|and-object)\.js$/;
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          (entry.path.startsWith('test/built-ins/BigInt/') ||
+            companions.has(entry.path) ||
+            wrapperOperators.test(entry.path)),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'array-string-development') {
     const prefixes = [
       'test/built-ins/Array/prototype/toString/',
