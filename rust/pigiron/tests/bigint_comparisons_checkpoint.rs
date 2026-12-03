@@ -24,6 +24,9 @@ use pigiron::{
 use serde_json::{json, Value as Json};
 
 #[allow(dead_code)]
+#[path = "support/checkpoint_points.rs"]
+mod checkpoint_points;
+#[allow(dead_code)]
 #[path = "support/cold.rs"]
 mod cold;
 #[allow(dead_code)]
@@ -263,4 +266,70 @@ fn consumer_fixture_restarts_with_live_pin_and_transfers_retired_reply() {
         json!({"transfer": seed["transfer"]}),
     );
     assert_eq!(imported["reply"], seed["reply"]);
+}
+
+#[test]
+fn preserved_58_consumer_keeps_comparison_fuel_and_old_operator_boundaries() {
+    use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
+
+    let fixture = cold::Fixture::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/support/bigint-operators58/profile58-consumer.sqlite");
+    std::fs::copy(source, fixture.path()).unwrap();
+    let digest = || checkpoint_points::point_digest(&checkpoint_points::points(&fixture.path()));
+    let initial = "219c6c6f4b2ce8c9ea7e83170bb67799b3a284d1aaefde81436b2d4de7789b9b";
+    assert_eq!(digest(), initial);
+
+    let store = SqliteStore::open(fixture.path()).unwrap();
+    let pending = store.snapshot().unwrap().unwrap();
+    assert_eq!(pending.format_version, "58+consumer-invoke-1");
+    let serial = NonZeroU128::new(u128::from_be_bytes(
+        pending.consumer.as_slice().try_into().unwrap(),
+    ))
+    .unwrap();
+    let pin = recover_resolver(&store, &pending, ORIGIN, serial)
+        .unwrap()
+        .unwrap();
+    let mut attempt = open_consumer(&store, &pending, LINEAGE).unwrap();
+    for source in [
+        "emit(new Uint8Array([99])); ~1n;",
+        "emit(new Uint8Array([99])); 8n << -2n;",
+        "emit(new Uint8Array([99])); 2n ** 10n;",
+    ] {
+        let profile = ScriptProfile::BigIntComparisons58;
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut attempt, 1, &artifact, profile).unwrap();
+        assert_eq!(
+            run(&mut attempt, source, 100_000),
+            DeliveryProgress::Rejected
+        );
+    }
+    let value = Scalar::NumberBits(42.0f64.to_bits());
+    assert!(matches!(
+        run_resolver_delivery(&mut attempt, ORIGIN, &pin, value.clone(), 2069).unwrap(),
+        DeliveryProgress::FuelExhausted { fuel } if fuel.consumed == 2069
+    ));
+    attempt.discard().unwrap();
+    assert_eq!(store.snapshot().unwrap(), Some(pending.clone()));
+    assert!(store.batch(&pending, "retired").unwrap().is_none());
+    assert_eq!(digest(), initial);
+
+    let mut attempt = open_consumer(&store, &pending, LINEAGE).unwrap();
+    assert!(matches!(
+        run_resolver_delivery(&mut attempt, ORIGIN, &pin, value, 2070).unwrap(),
+        DeliveryProgress::Quiescent { fuel }
+            if fuel.consumed == 2070 && fuel.remaining == 0 &&
+                fuel.schedule == "pigiron-script-work-58+consumer-invoke-1"
+    ));
+    assert!(release_resolver(&mut attempt, ORIGIN, &pin).unwrap());
+    publish(attempt, &pending, "retired", pending.consumer.clone());
+    let retired = store.snapshot().unwrap().unwrap();
+    assert_eq!(outbox(&store, &retired, "retired"), [vec![42]]);
+    assert!(recover_resolver(&store, &retired, ORIGIN, serial)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        digest(),
+        "f382abc4939dd6b4fc00be3c34b4bf69418e68958cb407418735b75b0dee9646"
+    );
 }
