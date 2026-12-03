@@ -1,0 +1,387 @@
+[
+  {
+    "id": "Q01",
+    "file": "src/lib.rs",
+    "find": "\"locked-realm-bootstrap-v21\"",
+    "replace": "\"locked-realm-bootstrap-v20\"",
+    "note": "Advertise predecessor profile"
+  },
+  {
+    "id": "Q02",
+    "file": "src/lib.rs",
+    "find": ".chain(Addition::ALL.map(Addition::id))",
+    "replace": ".chain(Addition::ALL.map(Addition::id)).skip(1)",
+    "note": "Drop the first merged identity"
+  },
+  {
+    "id": "Q03",
+    "file": "src/lib.rs",
+    "find": "[Self::Species, Self::Every, Self::Filter, Self::Some]",
+    "replace": "[Self::Species, Self::Every, Self::Filter, Self::Filter]",
+    "note": "Duplicate a new identity and omit another"
+  },
+  {
+    "id": "Q04",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+    "note": "Sort case-insensitively"
+  },
+  {
+    "id": "Q05",
+    "file": "src/lib.rs",
+    "find": "        Self(Identity::Retained(id))",
+    "replace": "        Self(Identity::Retained(v20::intrinsic(\"Object\").unwrap()))",
+    "note": "Collapse all predecessor identifiers in the lift"
+  },
+  {
+    "id": "Q06",
+    "file": "src/lib.rs",
+    "find": "Identity::Retained(id) => Some(id),",
+    "replace": "Identity::Retained(_) => None,",
+    "note": "Drop predecessor projections"
+  },
+  {
+    "id": "Q07",
+    "file": "src/lib.rs",
+    "find": "Identity::Added(_) => None,",
+    "replace": "Identity::Added(_) => v20::intrinsic(\"Array.prototype\"),",
+    "note": "Project successor identifiers to their owner"
+  },
+  {
+    "id": "Q08",
+    "file": "src/lib.rs",
+    "find": "Identity::Retained(id) => id.name(),",
+    "replace": "Identity::Retained(id) => id.name().split('.').next().unwrap(),",
+    "note": "Truncate retained canonical names at a segment boundary"
+  },
+  {
+    "id": "Q09",
+    "file": "src/lib.rs",
+    "find": "\"Array.get [@@species]\"",
+    "replace": "\"Array.get [Symbol.species]\"",
+    "note": "Confuse getter canonical and reflective symbol notation"
+  },
+  {
+    "id": "Q10",
+    "file": "src/lib.rs",
+    "find": "Self::Every => (\"Array.prototype.every\", \"every\", ONE),",
+    "replace": "Self::Every => (\"Array.prototype.every\", \"every\", 0),",
+    "note": "Use getter arity for every"
+  },
+  {
+    "id": "Q11",
+    "file": "src/lib.rs",
+    "find": "Self::Filter => (\"Array.prototype.filter\", \"filter\", ONE),",
+    "replace": "Self::Filter => (\"Array.prototype.filter\", \"Filter\", ONE),",
+    "note": "Use title case for filter function name"
+  },
+  {
+    "id": "Q12",
+    "file": "src/lib.rs",
+    "find": "Self::Some => (\"Array.prototype.some\", \"some\", ONE),",
+    "replace": "Self::Some => (\"Array.prototype.some\", \"some\", 0x4000_0000_0000_0000),",
+    "note": "Use two arguments for some"
+  },
+  {
+    "id": "Q13",
+    "file": "src/lib.rs",
+    "find": "\"get [Symbol.species]\", 0",
+    "replace": "\"get [Symbol.species]\", ONE",
+    "note": "Give the species getter a method arity"
+  },
+  {
+    "id": "Q14",
+    "file": "src/lib.rs",
+    "find": "\"get [Symbol.species]\"",
+    "replace": "\"[Symbol.species]\"",
+    "note": "Drop getter prefix from function name"
+  },
+  {
+    "id": "Q15",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(function_prototype),",
+    "replace": "prototype: None,",
+    "note": "Drop new function prototype links"
+  },
+  {
+    "id": "Q16",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::Native,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "Remove native callable role"
+  },
+  {
+    "id": "Q17",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "Give new functions native constructor role"
+  },
+  {
+    "id": "Q18",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "Leave new functions extensible"
+  },
+  {
+    "id": "Q19",
+    "file": "src/lib.rs",
+    "find": "                frozen_data(\"length\", Value::NumberBits(length)),\n                frozen_data(\"name\", Value::String(name)),",
+    "replace": "                frozen_data(\"name\", Value::String(name)),\n                frozen_data(\"length\", Value::NumberBits(length)),",
+    "note": "Invert ordering of function metadata"
+  },
+  {
+    "id": "Q20",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),\n            writable,",
+    "replace": "value: lift_value(value),\n            writable: !writable,",
+    "note": "Invert retained writability"
+  },
+  {
+    "id": "Q21",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v20),\n            set: set.map(Id::from_v20),",
+    "replace": "get: set.map(Id::from_v20),\n            set: get.map(Id::from_v20),",
+    "note": "Transpose retained accessor slots"
+  },
+  {
+    "id": "Q22",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v20),",
+    "replace": "get: None,",
+    "note": "Drop retained getter"
+  },
+  {
+    "id": "Q23",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v20),",
+    "replace": "set: None,",
+    "note": "Drop retained setter"
+  },
+  {
+    "id": "Q24",
+    "file": "src/lib.rs",
+    "find": "v20::Value::Object(id) => Value::Object(Id::from_v20(id)),",
+    "replace": "v20::Value::Object(_) => Value::Undefined,",
+    "note": "Drop retained object reference values"
+  },
+  {
+    "id": "Q25",
+    "file": "src/lib.rs",
+    "find": "prototype: source.prototype.map(Id::from_v20),",
+    "replace": "prototype: None,",
+    "note": "Drop retained prototype references"
+  },
+  {
+    "id": "Q26",
+    "file": "src/lib.rs",
+    "find": "            key: Key::Symbol(symbol(\"species\").expect(\"registered species symbol\")),",
+    "replace": "            key: Key::Symbol(symbol(\"iterator\").expect(\"registered iterator symbol\")),",
+    "note": "Use existing iterator symbol for species accessor"
+  },
+  {
+    "id": "Q27",
+    "file": "src/lib.rs",
+    "find": "            key: Key::Symbol(symbol(\"species\").expect(\"registered species symbol\")),",
+    "replace": "            key: Key::String(\"species\"),",
+    "note": "Use a string key for species"
+  },
+  {
+    "id": "Q28",
+    "file": "src/lib.rs",
+    "find": "get: Some(Addition::Species.id()),",
+    "replace": "get: Some(Addition::Every.id()),",
+    "note": "Point the species getter at a callback method"
+  },
+  {
+    "id": "Q29",
+    "file": "src/lib.rs",
+    "find": "                set: None,",
+    "replace": "                set: Some(Addition::Species.id()),",
+    "note": "Install a setter by copying the getter slot"
+  },
+  {
+    "id": "Q30",
+    "file": "src/lib.rs",
+    "find": "            enumerable: false,\n            configurable: false,",
+    "replace": "            enumerable: true,\n            configurable: true,",
+    "note": "Leave species accessor attributes mutable or exposed"
+  },
+  {
+    "id": "Q31",
+    "file": "src/lib.rs",
+    "find": "        \"Array\" => own.push(OwnProperty {",
+    "replace": "        \"Array\" => own.insert(0, OwnProperty {",
+    "note": "Put species before retained Array keys"
+  },
+  {
+    "id": "Q32",
+    "file": "src/lib.rs",
+    "find": "        \"Array\" => own.push(OwnProperty {",
+    "replace": "        \"Function\" => own.push(OwnProperty {",
+    "note": "Install species on Function instead of Array"
+  },
+  {
+    "id": "Q33",
+    "file": "src/lib.rs",
+    "find": "&[Addition::Every, Addition::Filter]",
+    "replace": "&[Addition::Filter, Addition::Every]",
+    "note": "Transpose the first two Array callback keys"
+  },
+  {
+    "id": "Q34",
+    "file": "src/lib.rs",
+    "find": "insert_methods(&mut own, \"values\", &[Addition::Some]);",
+    "replace": "insert_methods(&mut own, \"map\", &[Addition::Some]);",
+    "note": "Insert some ahead of the wrong retained key"
+  },
+  {
+    "id": "Q35",
+    "file": "src/lib.rs",
+    "find": "frozen_data(key, Value::Object(method.id()))",
+    "replace": "frozen_data(key, Value::Object(Addition::Every.id()))",
+    "note": "Reuse the first method reference for all callback links"
+  },
+  {
+    "id": "Q36",
+    "file": "src/lib.rs",
+    "find": "    own.splice(\n        index..index,",
+    "replace": "    own.splice(\n        index..=index,",
+    "note": "Replace adjacent retained methods instead of inserting new methods"
+  },
+  {
+    "id": "Q37",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Make installed data properties writable"
+  },
+  {
+    "id": "Q38",
+    "file": "src/lib.rs",
+    "find": "        key: Key::String(key),\n        enumerable: false,\n        configurable: false,",
+    "replace": "        key: Key::String(key),\n        enumerable: true,\n        configurable: false,",
+    "note": "Make installed data properties enumerable"
+  },
+  {
+    "id": "Q39",
+    "file": "src/lib.rs",
+    "find": "        key: Key::String(key),\n        enumerable: false,\n        configurable: false,",
+    "replace": "        key: Key::String(key),\n        enumerable: false,\n        configurable: true,",
+    "note": "Make installed data properties configurable"
+  },
+  {
+    "id": "Q40",
+    "file": "src/lib.rs",
+    "find": "map(lift_global).collect();",
+    "replace": "map(lift_global).rev().collect();",
+    "note": "Reverse initial global recipes"
+  },
+  {
+    "id": "Q41",
+    "file": "src/lib.rs",
+    "find": "v20::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+    "replace": "v20::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentGlobal,",
+    "note": "Confuse dynamic compartment recipes"
+  },
+  {
+    "id": "Q42",
+    "file": "src/lib.rs",
+    "find": "    locate(ids, name).map(|index| ids[index])",
+    "replace": "    ids.iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+    "note": "Make canonical lookup case insensitive"
+  },
+  {
+    "id": "Q43",
+    "file": "src/lib.rs",
+    "find": "    locate(ids, name).map(|index| ids[index])",
+    "replace": "    locate(ids, name.trim_matches('\\0')).map(|index| ids[index])",
+    "note": "Treat embedded input boundaries as C-style string terminators"
+  },
+  {
+    "id": "Q44",
+    "file": "src/lib.rs",
+    "find": "    locate(ids, name).map(|index| ids[index])",
+    "replace": "    locate(ids, &name.replace(\"Symbol.\", \"@@\")).map(|index| ids[index])",
+    "note": "Accept reflective symbol notation as canonical"
+  },
+  {
+    "id": "Q45",
+    "file": "src/lib.rs",
+    "find": "    locate(ids, name).map(|index| ids[index])",
+    "replace": "    let normalized = name.chars().map(|c| if ('\\u{ff01}'..='\\u{ff5e}').contains(&c) { char::from_u32(c as u32 - 0xfee0).unwrap() } else { c }).collect::<String>();\n    locate(ids, &normalized).map(|index| ids[index])",
+    "note": "Compatibility-normalize UTF-8 input before canonical lookup"
+  },
+  {
+    "id": "Q46",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => name.bytes().eq(key.iter().map(|&unit| unit as u8)),",
+    "note": "Truncate UTF-16 units through an unchecked ASCII fast path"
+  },
+  {
+    "id": "Q47",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit))),",
+    "note": "Silently strip surrogate code units from own queries"
+  },
+  {
+    "id": "Q48",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(_) => false,",
+    "replace": "Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+    "note": "Coerce own symbol keys to strings"
+  },
+  {
+    "id": "Q49",
+    "file": "src/lib.rs",
+    "find": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
+    "replace": ".find(|descriptor| matches!(descriptor.key, Key::Symbol(_)))",
+    "note": "Ignore requested symbol identity when scanning own descriptors"
+  },
+  {
+    "id": "Q50",
+    "file": "src/lib.rs",
+    "find": "id.as_v20().and_then(v20::scalar_slot)",
+    "replace": "None",
+    "note": "Discard retained scalar slots"
+  },
+  {
+    "id": "Q51",
+    "file": "src/lib.rs",
+    "find": "    v20::is_protected(name)",
+    "replace": "    initial_globals().iter().any(|row| row.name.encode_utf16().eq(name.iter().copied()))",
+    "note": "Forget reserved protected names outside initial globals"
+  },
+  {
+    "id": "Q52",
+    "file": "src/lib.rs",
+    "find": "    v20::is_protected(name)",
+    "replace": "    v20::is_protected(name) || String::from_utf16(name).is_ok_and(|name| intrinsic(&name).is_some())",
+    "note": "Confuse protected globals with all intrinsic IDs"
+  },
+  {
+    "id": "Q53",
+    "file": "src/lib.rs",
+    "find": "    v20::is_protected(name)",
+    "replace": "    v20::is_protected(&name.iter().map(|&unit| u16::from(unit as u8)).collect::<Vec<_>>())",
+    "note": "Truncate UTF-16 units through a protected-name ASCII path"
+  },
+  {
+    "id": "Q54",
+    "file": "src/lib.rs",
+    "find": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\n\npub fn symbol(name: &str) -> Option<SymbolId> { v20::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name)) }",
+    "note": "Allow qualified well-known symbol spellings in registry lookup"
+  },
+  {
+    "id": "Q55",
+    "file": "src/lib.rs",
+    "find": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbol};\n\npub fn symbols() -> &'static [SymbolId] { &v20::symbols()[1..] }",
+    "note": "Omit a retained registry entry"
+  }
+]

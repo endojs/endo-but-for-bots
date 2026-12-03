@@ -1,0 +1,63 @@
+mutate intrinsic-manifest-v21: baseline run of the unmodified suite
+mutate intrinsic-manifest-v21: baseline with 3 copies at once
+  [1/55] Q02  src/lib.rs:162  extra: invalid
+  [2/55] Q03  src/lib.rs:32  extra: killed
+  [3/55] Q01  src/lib.rs:10  extra: killed
+  [4/55] Q04  src/lib.rs:164  extra: invalid
+  [5/55] Q05  src/lib.rs:68  extra: invalid
+  [6/55] Q06  src/lib.rs:74  extra: killed
+  [7/55] Q07  src/lib.rs:75  extra: killed
+  [8/55] Q08  src/lib.rs:82  extra: invalid
+  [9/55] Q09  src/lib.rs:42  extra: killed
+  [10/55] Q10  src/lib.rs:43  extra: killed
+  [11/55] Q11  src/lib.rs:44  extra: killed
+  [12/55] Q12  src/lib.rs:45  extra: killed
+  [13/55] Q13  src/lib.rs:42  extra: killed
+  [14/55] Q14  src/lib.rs:42  extra: killed
+  [15/55] Q15  src/lib.rs:53  extra: killed
+  [16/55] Q16  src/lib.rs:54  extra: killed
+  [17/55] Q17  src/lib.rs:55  extra: killed
+  [18/55] Q18  src/lib.rs:56  extra: killed
+  [19/55] Q19  src/lib.rs:58  extra: killed
+  [20/55] Q20  src/lib.rs:198  extra: killed
+  [21/55] Q21  src/lib.rs:202  extra: killed
+  [22/55] Q22  src/lib.rs:202  extra: killed
+  [23/55] Q23  src/lib.rs:203  extra: killed
+  [24/55] Q24  src/lib.rs:189  extra: killed
+  [25/55] Q25  src/lib.rs:238  extra: killed
+  [26/55] Q26  src/lib.rs:222  extra: killed
+  [27/55] Q27  src/lib.rs:222  extra: killed
+  [28/55] Q28  src/lib.rs:226  extra: killed
+  [29/55] Q29  src/lib.rs:227  extra: killed
+  [30/55] Q30  src/lib.rs:223  extra: killed
+  [31/55] Q31  src/lib.rs:221  extra: killed
+  [32/55] Q32  src/lib.rs:221  extra: killed
+  [33/55] Q33  src/lib.rs:231  extra: killed
+  [34/55] Q34  src/lib.rs:232  extra: killed
+  [35/55] Q35  src/lib.rs:256  extra: killed
+  [36/55] Q36  src/lib.rs:252  extra: killed
+  [37/55] Q37  src/lib.rs:269  extra: killed
+  [38/55] Q38  src/lib.rs:264  extra: killed
+  [39/55] Q39  src/lib.rs:264  extra: killed
+  [40/55] Q40  src/lib.rs:174  extra: killed
+  [41/55] Q41  src/lib.rs:279  extra: killed
+  [42/55] Q42  src/lib.rs:298  extra: killed
+  [43/55] Q43  src/lib.rs:298  extra: killed
+  [44/55] Q44  src/lib.rs:298  extra: killed
+  [45/55] Q45  src/lib.rs:298  extra: killed
+  [46/55] Q46  src/lib.rs:313  extra: killed
+  [47/55] Q47  src/lib.rs:313  extra: killed
+  [48/55] Q48  src/lib.rs:314  extra: killed
+  [49/55] Q49  src/lib.rs:323  extra: killed
+  [50/55] Q50  src/lib.rs:328  extra: killed
+  [51/55] Q51  src/lib.rs:338  extra: killed
+  [52/55] Q52  src/lib.rs:338  extra: killed
+  [53/55] Q53  src/lib.rs:338  extra: killed
+  [54/55] Q54  src/lib.rs:7  extra: killed
+  [55/55] Q55  src/lib.rs:7  extra: killed
+mutate intrinsic-manifest-v21: ran 55 mutants with 3 jobs (baseline 15.2 s; timeout 61 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 55 extras
+  run: 55 (invalid 4, killed 51, timeout 0, survived 0); not run: 0
+  mutation score: 51 of 51 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/intrinsic-manifest-v21/mutation.json
+verdict: no unclassified survivor and no gap

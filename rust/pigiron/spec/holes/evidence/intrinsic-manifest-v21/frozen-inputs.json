@@ -1,0 +1,15 @@
+{
+  "contract_revision": "c5e89f41a",
+  "blind_checks_before_signature_formatting": "35f5629ebe9bbc2361b56b7fcd782dcfc159743935574deb8b59e9d359ead07c",
+  "inputs": {
+    "gen/intrinsic-manifest-v20/lock.json": "bbbdf304455cc321af81da85f6a7ffc676971a13b1bc4ddd5e65ddfeaa0455d1",
+    "spec/nodes/intrinsic-manifest-v21.md": "212e21815b5838bed2544e72e8db6e96c56f2179123a2c8298c7395f9af87e60",
+    "gen/intrinsic-manifest-v21/Cargo.toml": "1871fb1f8692d174262e19c749dae86fef820c4c05d8eeebf0aeae3b867a3453",
+    "gen/intrinsic-manifest-v21/Cargo.lock": "98083fadd2ad073def1d3450014e55355e1e3cf8c9dc4ae630fc7440e70a3cd2",
+    "gen/intrinsic-manifest-v21/check/inputs.sha256": "df029224b346c1eaea34bb859a6f1cc353b0cd57d79697c51e14fc52ba4d1617",
+    "gen/intrinsic-manifest-v21/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/intrinsic-manifest-v21/src/lib.rs": "58ebd4bbfc8b686bb053dc2dc55a809d7b5689046191c0d2e487c44cb8753ce1",
+    "gen/intrinsic-manifest-v21/check/checks.rs": "eb0073d930398d37f6fd69c9d7b0860d9948e52e848b3cddd32eb6bbf7c96f03",
+    "gen/intrinsic-manifest-v21/check/adv-query-exactness.rs": "f6848d53c3ea5802c23c7b500bf90fb5a45bc20f7ba1225445d47c4c35edec4e"
+  }
+}

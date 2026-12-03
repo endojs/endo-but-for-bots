@@ -1,0 +1,39 @@
+{
+  "id": "intrinsic-manifest-v21",
+  "nodeHash": "25b497fd85cb794cd488632b7214239d81b360cebeea6ff9464f05ff9c3f8557",
+  "requirements": {
+    "INTRINSIC-ARRCB-API-1": "975791ba80b22ecf23f924ba0387df59fade336317155d0e335004900b47058e",
+    "INTRINSIC-ARRCB-ID-1": "0d755b24220b7f6564f6bab528c4183641ae85ccf40f01103d2b4f39c6250cd3",
+    "INTRINSIC-ARRCB-SHAPE-1": "60e33ef0b24d061bfb0ecd4ff320b8c633fcd3861109e247836189a4eec715e7"
+  },
+  "sections": {
+    "contract": "82e17ead9e32cce1b3b4f4949e72a443d6544fcb9887c14c1414290b15150fba",
+    "vectors": "e27d7daba55761767b0b82c825bf5bb03354b01aa447eb65924f4a778c25cee6",
+    "other": "f5256caa8984a143894515fc017bfa3687bc56f4afe6b0fec3e00b43450454a7"
+  },
+  "deps": {
+    "intrinsic-manifest-v20": {
+      "contract": "c8b799c1abd4d6a0a83751121a89644c03342ef9d548e656e2828a6ac66fb46e",
+      "node": "b593494a7b3b706e57983a0d008d523ab3d75d9abcfecd09a31842c4e504dd7a"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "98083fadd2ad073def1d3450014e55355e1e3cf8c9dc4ae630fc7440e70a3cd2",
+    "Cargo.toml": "1871fb1f8692d174262e19c749dae86fef820c4c05d8eeebf0aeae3b867a3453",
+    "check/adv-query-exactness.rs": "f6848d53c3ea5802c23c7b500bf90fb5a45bc20f7ba1225445d47c4c35edec4e",
+    "check/checks.rs": "eb0073d930398d37f6fd69c9d7b0860d9948e52e848b3cddd32eb6bbf7c96f03",
+    "check/inputs.sha256": "df029224b346c1eaea34bb859a6f1cc353b0cd57d79697c51e14fc52ba4d1617",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "58ebd4bbfc8b686bb053dc2dc55a809d7b5689046191c0d2e487c44cb8753ce1"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

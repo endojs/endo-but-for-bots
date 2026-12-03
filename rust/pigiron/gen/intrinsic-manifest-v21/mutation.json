@@ -1,0 +1,814 @@
+{
+  "implHash": "034b20fc38fe52740796c78a4e0eab35459a1ebc1fcf1252928daf9bb60dee59",
+  "checkHash": "02698722ad785a468c1a72e3f57770404324302cedb4ab33637c506042ced784",
+  "baselineMs": 15234,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "Q54",
+      "file": "src/lib.rs",
+      "line": 7,
+      "op": "extra",
+      "original": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\n\npub fn symbol(name: &str) -> Option<SymbolId> { v20::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name)) }",
+      "outcome": "killed",
+      "killedBy": [
+        "symbol_registry_preserves_each_identity_and_exact_spelling"
+      ],
+      "class": null,
+      "note": "Allow qualified well-known symbol spellings in registry lookup"
+    },
+    {
+      "id": "Q55",
+      "file": "src/lib.rs",
+      "line": 7,
+      "op": "extra",
+      "original": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v20::{Dispatch, Key, ScalarSlot, SymbolId, symbol};\n\npub fn symbols() -> &'static [SymbolId] { &v20::symbols()[1..] }",
+      "outcome": "killed",
+      "killedBy": [
+        "symbol_registry_preserves_each_identity_and_exact_spelling"
+      ],
+      "class": null,
+      "note": "Omit a retained registry entry"
+    },
+    {
+      "id": "Q01",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "\"locked-realm-bootstrap-v21\"",
+      "replacement": "\"locked-realm-bootstrap-v20\"",
+      "outcome": "killed",
+      "killedBy": [
+        "advertises_the_locked_profile"
+      ],
+      "class": null,
+      "note": "Advertise predecessor profile"
+    },
+    {
+      "id": "Q03",
+      "file": "src/lib.rs",
+      "line": 32,
+      "op": "extra",
+      "original": "[Self::Species, Self::Every, Self::Filter, Self::Some]",
+      "replacement": "[Self::Species, Self::Every, Self::Filter, Self::Filter]",
+      "outcome": "killed",
+      "killedBy": [
+        "entire_identity_order_is_the_byte_sorted_merge",
+        "array_through_array_buffer_has_the_specified_sequence",
+        "lift_and_projection_identify_every_enumerated_record",
+        "every_reference_edge_is_resolved_in_the_published_graph",
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Duplicate a new identity and omit another"
+    },
+    {
+      "id": "Q09",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "\"Array.get [@@species]\"",
+      "replacement": "\"Array.get [Symbol.species]\"",
+      "outcome": "killed",
+      "killedBy": [
+        "entire_identity_order_is_the_byte_sorted_merge",
+        "array_through_array_buffer_has_the_specified_sequence",
+        "lift_and_projection_identify_every_enumerated_record",
+        "addition_rows_have_exact_frozen_callable_metadata",
+        "array_owns_the_species_getter_as_an_accessor_without_setter"
+      ],
+      "class": null,
+      "note": "Confuse getter canonical and reflective symbol notation"
+    },
+    {
+      "id": "Q13",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "\"get [Symbol.species]\", 0",
+      "replacement": "\"get [Symbol.species]\", ONE",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Give the species getter a method arity"
+    },
+    {
+      "id": "Q14",
+      "file": "src/lib.rs",
+      "line": 42,
+      "op": "extra",
+      "original": "\"get [Symbol.species]\"",
+      "replacement": "\"[Symbol.species]\"",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Drop getter prefix from function name"
+    },
+    {
+      "id": "Q10",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "Self::Every => (\"Array.prototype.every\", \"every\", ONE),",
+      "replacement": "Self::Every => (\"Array.prototype.every\", \"every\", 0),",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Use getter arity for every"
+    },
+    {
+      "id": "Q11",
+      "file": "src/lib.rs",
+      "line": 44,
+      "op": "extra",
+      "original": "Self::Filter => (\"Array.prototype.filter\", \"filter\", ONE),",
+      "replacement": "Self::Filter => (\"Array.prototype.filter\", \"Filter\", ONE),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-exactness::own_string_rejects_units_with_matching_low_bytes",
+        "every_retained_descriptor_preserves_flags_edges_and_order",
+        "addition_rows_have_exact_frozen_callable_metadata",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Use title case for filter function name"
+    },
+    {
+      "id": "Q12",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "Self::Some => (\"Array.prototype.some\", \"some\", ONE),",
+      "replacement": "Self::Some => (\"Array.prototype.some\", \"some\", 0x4000_0000_0000_0000),",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Use two arguments for some"
+    },
+    {
+      "id": "Q15",
+      "file": "src/lib.rs",
+      "line": 53,
+      "op": "extra",
+      "original": "prototype: Some(function_prototype),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Drop new function prototype links"
+    },
+    {
+      "id": "Q16",
+      "file": "src/lib.rs",
+      "line": 54,
+      "op": "extra",
+      "original": "call: Dispatch::Native,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Remove native callable role"
+    },
+    {
+      "id": "Q17",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Give new functions native constructor role"
+    },
+    {
+      "id": "Q18",
+      "file": "src/lib.rs",
+      "line": 56,
+      "op": "extra",
+      "original": "extensible: false,",
+      "replacement": "extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Leave new functions extensible"
+    },
+    {
+      "id": "Q19",
+      "file": "src/lib.rs",
+      "line": 58,
+      "op": "extra",
+      "original": "                frozen_data(\"length\", Value::NumberBits(length)),\n                frozen_data(\"name\", Value::String(name)),",
+      "replacement": "                frozen_data(\"name\", Value::String(name)),\n                frozen_data(\"length\", Value::NumberBits(length)),",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata"
+      ],
+      "class": null,
+      "note": "Invert ordering of function metadata"
+    },
+    {
+      "id": "Q05",
+      "file": "src/lib.rs",
+      "line": 68,
+      "op": "extra",
+      "original": "        Self(Identity::Retained(id))",
+      "replacement": "        Self(Identity::Retained(v20::intrinsic(\"Object\").unwrap()))",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Collapse all predecessor identifiers in the lift"
+    },
+    {
+      "id": "Q06",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "Identity::Retained(id) => Some(id),",
+      "replacement": "Identity::Retained(_) => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "lift_and_projection_identify_every_enumerated_record",
+        "every_retained_object_preserves_roles_slots_and_prototype"
+      ],
+      "class": null,
+      "note": "Drop predecessor projections"
+    },
+    {
+      "id": "Q07",
+      "file": "src/lib.rs",
+      "line": 75,
+      "op": "extra",
+      "original": "Identity::Added(_) => None,",
+      "replacement": "Identity::Added(_) => v20::intrinsic(\"Array.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "lift_and_projection_identify_every_enumerated_record"
+      ],
+      "class": null,
+      "note": "Project successor identifiers to their owner"
+    },
+    {
+      "id": "Q08",
+      "file": "src/lib.rs",
+      "line": 82,
+      "op": "extra",
+      "original": "Identity::Retained(id) => id.name(),",
+      "replacement": "Identity::Retained(id) => id.name().split('.').next().unwrap(),",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Truncate retained canonical names at a segment boundary"
+    },
+    {
+      "id": "Q02",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": ".chain(Addition::ALL.map(Addition::id))",
+      "replacement": ".chain(Addition::ALL.map(Addition::id)).skip(1)",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Drop the first merged identity"
+    },
+    {
+      "id": "Q04",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+      "replacement": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Sort case-insensitively"
+    },
+    {
+      "id": "Q40",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "map(lift_global).collect();",
+      "replacement": "map(lift_global).rev().collect();",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_preserve_order_recipes_flags_and_lifted_references"
+      ],
+      "class": null,
+      "note": "Reverse initial global recipes"
+    },
+    {
+      "id": "Q24",
+      "file": "src/lib.rs",
+      "line": 189,
+      "op": "extra",
+      "original": "v20::Value::Object(id) => Value::Object(Id::from_v20(id)),",
+      "replacement": "v20::Value::Object(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order",
+        "globals_preserve_order_recipes_flags_and_lifted_references",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Drop retained object reference values"
+    },
+    {
+      "id": "Q20",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "value: lift_value(value),\n            writable,",
+      "replacement": "value: lift_value(value),\n            writable: !writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Invert retained writability"
+    },
+    {
+      "id": "Q21",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v20),\n            set: set.map(Id::from_v20),",
+      "replacement": "get: set.map(Id::from_v20),\n            set: get.map(Id::from_v20),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order"
+      ],
+      "class": null,
+      "note": "Transpose retained accessor slots"
+    },
+    {
+      "id": "Q22",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v20),",
+      "replacement": "get: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order"
+      ],
+      "class": null,
+      "note": "Drop retained getter"
+    },
+    {
+      "id": "Q23",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v20),",
+      "replacement": "set: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order"
+      ],
+      "class": null,
+      "note": "Drop retained setter"
+    },
+    {
+      "id": "Q31",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "        \"Array\" => own.push(OwnProperty {",
+      "replacement": "        \"Array\" => own.insert(0, OwnProperty {",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owns_the_species_getter_as_an_accessor_without_setter"
+      ],
+      "class": null,
+      "note": "Put species before retained Array keys"
+    },
+    {
+      "id": "Q32",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "        \"Array\" => own.push(OwnProperty {",
+      "replacement": "        \"Function\" => own.push(OwnProperty {",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owns_the_species_getter_as_an_accessor_without_setter",
+        "own_queries_reject_reflective_and_inherited_spellings"
+      ],
+      "class": null,
+      "note": "Install species on Function instead of Array"
+    },
+    {
+      "id": "Q26",
+      "file": "src/lib.rs",
+      "line": 222,
+      "op": "extra",
+      "original": "            key: Key::Symbol(symbol(\"species\").expect(\"registered species symbol\")),",
+      "replacement": "            key: Key::Symbol(symbol(\"iterator\").expect(\"registered iterator symbol\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order",
+        "array_owns_the_species_getter_as_an_accessor_without_setter",
+        "own_queries_reject_reflective_and_inherited_spellings"
+      ],
+      "class": null,
+      "note": "Use existing iterator symbol for species accessor"
+    },
+    {
+      "id": "Q27",
+      "file": "src/lib.rs",
+      "line": 222,
+      "op": "extra",
+      "original": "            key: Key::Symbol(symbol(\"species\").expect(\"registered species symbol\")),",
+      "replacement": "            key: Key::String(\"species\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order",
+        "array_owns_the_species_getter_as_an_accessor_without_setter",
+        "own_queries_reject_reflective_and_inherited_spellings"
+      ],
+      "class": null,
+      "note": "Use a string key for species"
+    },
+    {
+      "id": "Q30",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "            enumerable: false,\n            configurable: false,",
+      "replacement": "            enumerable: true,\n            configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owns_the_species_getter_as_an_accessor_without_setter"
+      ],
+      "class": null,
+      "note": "Leave species accessor attributes mutable or exposed"
+    },
+    {
+      "id": "Q28",
+      "file": "src/lib.rs",
+      "line": 226,
+      "op": "extra",
+      "original": "get: Some(Addition::Species.id()),",
+      "replacement": "get: Some(Addition::Every.id()),",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owns_the_species_getter_as_an_accessor_without_setter"
+      ],
+      "class": null,
+      "note": "Point the species getter at a callback method"
+    },
+    {
+      "id": "Q29",
+      "file": "src/lib.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "                set: None,",
+      "replacement": "                set: Some(Addition::Species.id()),",
+      "outcome": "killed",
+      "killedBy": [
+        "array_owns_the_species_getter_as_an_accessor_without_setter"
+      ],
+      "class": null,
+      "note": "Install a setter by copying the getter slot"
+    },
+    {
+      "id": "Q33",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "extra",
+      "original": "&[Addition::Every, Addition::Filter]",
+      "replacement": "&[Addition::Filter, Addition::Every]",
+      "outcome": "killed",
+      "killedBy": [
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Transpose the first two Array callback keys"
+    },
+    {
+      "id": "Q34",
+      "file": "src/lib.rs",
+      "line": 232,
+      "op": "extra",
+      "original": "insert_methods(&mut own, \"values\", &[Addition::Some]);",
+      "replacement": "insert_methods(&mut own, \"map\", &[Addition::Some]);",
+      "outcome": "killed",
+      "killedBy": [
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Insert some ahead of the wrong retained key"
+    },
+    {
+      "id": "Q25",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "prototype: source.prototype.map(Id::from_v20),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_object_preserves_roles_slots_and_prototype"
+      ],
+      "class": null,
+      "note": "Drop retained prototype references"
+    },
+    {
+      "id": "Q36",
+      "file": "src/lib.rs",
+      "line": 252,
+      "op": "extra",
+      "original": "    own.splice(\n        index..index,",
+      "replacement": "    own.splice(\n        index..=index,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_descriptor_preserves_flags_edges_and_order",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Replace adjacent retained methods instead of inserting new methods"
+    },
+    {
+      "id": "Q35",
+      "file": "src/lib.rs",
+      "line": 256,
+      "op": "extra",
+      "original": "frozen_data(key, Value::Object(method.id()))",
+      "replacement": "frozen_data(key, Value::Object(Addition::Every.id()))",
+      "outcome": "killed",
+      "killedBy": [
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Reuse the first method reference for all callback links"
+    },
+    {
+      "id": "Q38",
+      "file": "src/lib.rs",
+      "line": 264,
+      "op": "extra",
+      "original": "        key: Key::String(key),\n        enumerable: false,\n        configurable: false,",
+      "replacement": "        key: Key::String(key),\n        enumerable: true,\n        configurable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Make installed data properties enumerable"
+    },
+    {
+      "id": "Q39",
+      "file": "src/lib.rs",
+      "line": 264,
+      "op": "extra",
+      "original": "        key: Key::String(key),\n        enumerable: false,\n        configurable: false,",
+      "replacement": "        key: Key::String(key),\n        enumerable: false,\n        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Make installed data properties configurable"
+    },
+    {
+      "id": "Q37",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "addition_rows_have_exact_frozen_callable_metadata",
+        "array_prototype_preserves_callback_order_and_iterator_alias"
+      ],
+      "class": null,
+      "note": "Make installed data properties writable"
+    },
+    {
+      "id": "Q41",
+      "file": "src/lib.rs",
+      "line": 279,
+      "op": "extra",
+      "original": "v20::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+      "replacement": "v20::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentGlobal,",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_preserve_order_recipes_flags_and_lifted_references"
+      ],
+      "class": null,
+      "note": "Confuse dynamic compartment recipes"
+    },
+    {
+      "id": "Q42",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "extra",
+      "original": "    locate(ids, name).map(|index| ids[index])",
+      "replacement": "    ids.iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_queries_use_exact_utf8_across_deterministic_mutations"
+      ],
+      "class": null,
+      "note": "Make canonical lookup case insensitive"
+    },
+    {
+      "id": "Q43",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "extra",
+      "original": "    locate(ids, name).map(|index| ids[index])",
+      "replacement": "    locate(ids, name.trim_matches('\\0')).map(|index| ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_queries_use_exact_utf8_across_deterministic_mutations"
+      ],
+      "class": null,
+      "note": "Treat embedded input boundaries as C-style string terminators"
+    },
+    {
+      "id": "Q44",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "extra",
+      "original": "    locate(ids, name).map(|index| ids[index])",
+      "replacement": "    locate(ids, &name.replace(\"Symbol.\", \"@@\")).map(|index| ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_lookup_matches_every_enumerated_identity",
+        "every_reference_edge_is_resolved_in_the_published_graph",
+        "own_queries_reject_reflective_and_inherited_spellings"
+      ],
+      "class": null,
+      "note": "Accept reflective symbol notation as canonical"
+    },
+    {
+      "id": "Q45",
+      "file": "src/lib.rs",
+      "line": 298,
+      "op": "extra",
+      "original": "    locate(ids, name).map(|index| ids[index])",
+      "replacement": "    let normalized = name.chars().map(|c| if ('\\u{ff01}'..='\\u{ff5e}').contains(&c) { char::from_u32(c as u32 - 0xfee0).unwrap() } else { c }).collect::<String>();\n    locate(ids, &normalized).map(|index| ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-exactness::canonical_lookup_rejects_compatibility_width_aliases"
+      ],
+      "class": null,
+      "note": "Compatibility-normalize UTF-8 input before canonical lookup"
+    },
+    {
+      "id": "Q46",
+      "file": "src/lib.rs",
+      "line": 313,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => name.bytes().eq(key.iter().map(|&unit| unit as u8)),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-exactness::own_string_rejects_units_with_matching_low_bytes"
+      ],
+      "class": null,
+      "note": "Truncate UTF-16 units through an unchecked ASCII fast path"
+    },
+    {
+      "id": "Q47",
+      "file": "src/lib.rs",
+      "line": 313,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit))),",
+      "outcome": "killed",
+      "killedBy": [
+        "utf16_own_queries_compare_units_without_coercion_or_repair"
+      ],
+      "class": null,
+      "note": "Silently strip surrogate code units from own queries"
+    },
+    {
+      "id": "Q48",
+      "file": "src/lib.rs",
+      "line": 314,
+      "op": "extra",
+      "original": "Key::Symbol(_) => false,",
+      "replacement": "Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),",
+      "outcome": "killed",
+      "killedBy": [
+        "own_queries_match_rows_for_every_owner_and_registered_key",
+        "own_queries_reject_reflective_and_inherited_spellings"
+      ],
+      "class": null,
+      "note": "Coerce own symbol keys to strings"
+    },
+    {
+      "id": "Q49",
+      "file": "src/lib.rs",
+      "line": 323,
+      "op": "extra",
+      "original": ".find(|descriptor| descriptor.key == Key::Symbol(key))",
+      "replacement": ".find(|descriptor| matches!(descriptor.key, Key::Symbol(_)))",
+      "outcome": "killed",
+      "killedBy": [
+        "own_queries_match_rows_for_every_owner_and_registered_key",
+        "own_queries_reject_reflective_and_inherited_spellings"
+      ],
+      "class": null,
+      "note": "Ignore requested symbol identity when scanning own descriptors"
+    },
+    {
+      "id": "Q50",
+      "file": "src/lib.rs",
+      "line": 328,
+      "op": "extra",
+      "original": "id.as_v20().and_then(v20::scalar_slot)",
+      "replacement": "None",
+      "outcome": "killed",
+      "killedBy": [
+        "every_retained_object_preserves_roles_slots_and_prototype"
+      ],
+      "class": null,
+      "note": "Discard retained scalar slots"
+    },
+    {
+      "id": "Q51",
+      "file": "src/lib.rs",
+      "line": 338,
+      "op": "extra",
+      "original": "    v20::is_protected(name)",
+      "replacement": "    initial_globals().iter().any(|row| row.name.encode_utf16().eq(name.iter().copied()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-exactness::protected_queries_reject_units_with_matching_low_bytes",
+        "protected_queries_preserve_names_and_utf16_boundaries"
+      ],
+      "class": null,
+      "note": "Forget reserved protected names outside initial globals"
+    },
+    {
+      "id": "Q52",
+      "file": "src/lib.rs",
+      "line": 338,
+      "op": "extra",
+      "original": "    v20::is_protected(name)",
+      "replacement": "    v20::is_protected(name) || String::from_utf16(name).is_ok_and(|name| intrinsic(&name).is_some())",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_queries_preserve_names_and_utf16_boundaries"
+      ],
+      "class": null,
+      "note": "Confuse protected globals with all intrinsic IDs"
+    },
+    {
+      "id": "Q53",
+      "file": "src/lib.rs",
+      "line": 338,
+      "op": "extra",
+      "original": "    v20::is_protected(name)",
+      "replacement": "    v20::is_protected(&name.iter().map(|&unit| u16::from(unit as u8)).collect::<Vec<_>>())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-query-exactness::protected_queries_reject_units_with_matching_low_bytes"
+      ],
+      "class": null,
+      "note": "Truncate UTF-16 units through a protected-name ASCII path"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
