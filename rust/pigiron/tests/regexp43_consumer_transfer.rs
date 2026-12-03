@@ -215,3 +215,55 @@ fn imported_regexp_consumer_matches_warm_effects_aliases_and_fuel() {
     );
     println!("retained RegExp delivery {exact} credits");
 }
+
+#[allow(dead_code)]
+#[path = "support/checkpoint_points.rs"]
+mod checkpoint_points;
+
+#[test]
+fn frozen_regexp43_consumer_replays_at_its_original_cuts() {
+    const PARKED: &[u8] = include_bytes!("support/regexp43/v43-consumer.sqlite");
+    const IMAGE: &[u8] = include_bytes!("support/regexp43/v43-consumer.json");
+    const COST: u64 = 1_958;
+    assert_eq!(
+        checkpoint_points::digest(PARKED),
+        "cd4967a4dca442be5c054c9b6ce86b8e04f3763099ee15b7b98965448273f9ed"
+    );
+    assert_eq!(
+        checkpoint_points::digest(IMAGE),
+        "2520c0ed11d0bf4fea9bb1c86255962b8eb9b3f84c108979cc2b82831afb6d96"
+    );
+    let warm = cold::Fixture::new();
+    let cold = cold::Fixture::new();
+    let image = warm.path().with_extension("json");
+    fs::write(&image, IMAGE).unwrap();
+    fs::write(warm.path(), PARKED).unwrap();
+    let warm_store = SqliteStore::open(warm.path()).unwrap();
+    let path = cold.path();
+    let exported = || {
+        serde_json::to_vec(
+            &SqliteStore::open(&path)
+                .unwrap()
+                .export_transfer(LINEAGE_HEX)
+                .unwrap()
+                .to_json(),
+        )
+        .unwrap()
+    };
+    child(&path, &image, "import", 0);
+    assert_eq!(exported(), IMAGE);
+    child(&path, &image, "short", COST - 1);
+    assert_eq!(exported(), IMAGE);
+    assert_eq!(reply(&warm_store, COST, false), Some(COST));
+    child(&path, &image, "reply", COST);
+    assert_eq!(
+        exported(),
+        serde_json::to_vec(&warm_store.export_transfer(LINEAGE_HEX).unwrap().to_json()).unwrap()
+    );
+    let points = checkpoint_points::points(&path);
+    assert_eq!(points, checkpoint_points::points(&warm.path()));
+    assert_eq!(
+        checkpoint_points::point_digest(&points),
+        "88b686c1f8797f86b2a327e9f0d7ad5461513a5eee011ceec15f8dba4aabadb6"
+    );
+}

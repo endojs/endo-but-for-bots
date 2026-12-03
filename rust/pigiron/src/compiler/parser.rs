@@ -647,7 +647,7 @@ impl<'a> Parser<'a> {
         let lexeme = &mut self.tokens[self.offset];
         let position = source.unit_offset(lexeme.start);
         let suffix = &source.units[position..];
-        let mut meter = pigiron_regexp_frontend::Meter::new(source.fuel, None);
+        let mut meter = crate::regexp::FrontendMeter::new(self.profile, source.fuel);
         let literal = super::regexp_literal::scan(suffix, &mut meter)
             .map_err(super::regexp_literal::source_error)?;
         let end = source
@@ -3244,6 +3244,7 @@ impl<'a> Parser<'a> {
                     let lexeme = &self.tokens[self.offset];
                     let start = source.unit_offset(lexeme.start);
                     super::regexp_literal::verify_division(
+                        self.profile,
                         &source.units[start..],
                         lexeme.end - lexeme.start,
                         &mut source.fuel,

@@ -738,6 +738,7 @@ const main = async () => {
     '41',
     '42',
     '43',
+    '44',
   ];
   const { values } = parseArgs({
     options: {
@@ -772,6 +773,8 @@ const main = async () => {
   }
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
+  if (scriptProfile === '44' && values.target !== 'native')
+    throw Error('Script profile 44 requires the native development adapter');
   const timeout = Number(values.timeout);
   if (!Number.isInteger(timeout) || timeout <= 0)
     throw Error('Timeout must be a positive integer in milliseconds');

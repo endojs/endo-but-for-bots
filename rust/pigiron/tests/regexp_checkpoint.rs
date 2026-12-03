@@ -182,3 +182,35 @@ fn native_regexp_restarts_with_identical_aliases_effects_fuel_and_heap() {
     );
     println!("native RegExp match {exact} credits, verify {verify} credits");
 }
+
+#[test]
+fn frozen_regexp43_checkpoint_replays_at_its_original_cuts() {
+    const PARKED: &[u8] = include_bytes!("support/regexp43/v43-base.sqlite");
+    const MATCH_COST: u64 = 451;
+    const VERIFY_COST: u64 = 102;
+    assert_eq!(
+        checkpoint_points::digest(PARKED),
+        "faf5058aaceaf1f087c78817f933d2dec6d5c86b35d85d4e9d6700826bf1cafc"
+    );
+    let warm = cold::Fixture::new();
+    let cold = cold::Fixture::new();
+    for path in [warm.path(), cold.path()] {
+        std::fs::write(path, PARKED).unwrap();
+    }
+    let warm_store = SqliteStore::open(warm.path()).unwrap();
+    assert_eq!(step(&warm_store, "match", MATCH_COST), Some(MATCH_COST));
+    assert_eq!(step(&warm_store, "verify", VERIFY_COST), Some(VERIFY_COST));
+
+    let path = cold.path();
+    let parked = checkpoint_points::points(&path);
+    assert_eq!(child(&path, "short", MATCH_COST - 1), 0);
+    assert_eq!(checkpoint_points::points(&path), parked);
+    assert_eq!(child(&path, "match", MATCH_COST), MATCH_COST);
+    assert_eq!(child(&path, "verify", VERIFY_COST), VERIFY_COST);
+    let verified = checkpoint_points::points(&path);
+    assert_eq!(verified, checkpoint_points::points(&warm.path()));
+    assert_eq!(
+        checkpoint_points::point_digest(&verified),
+        "68c28efbfe78f9e02bbe2b527095d03816b4821ed59ddc711d47c229b9a44fd1"
+    );
+}

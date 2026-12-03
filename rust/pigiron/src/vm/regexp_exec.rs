@@ -1,7 +1,8 @@
 //! RegExp built-in execution, RegExpExec dispatch, and match result Arrays.
 
 use pigiron_regexp_case_data::Unicode16;
-use pigiron_regexp_matcher::{self as matcher, Input, Matched, Meter, Mode, Program, Span};
+use pigiron_regexp_matcher::{self as matcher, Mode, Span};
+use pigiron_regexp_matcher_lookahead_v2 as lookahead_matcher;
 
 use super::{
     invalid_code, key_units,
@@ -14,7 +15,7 @@ use crate::{
         regexp::{RegExpData, LAST_INDEX},
         ObjectId, Value,
     },
-    regexp::{compile_pattern, CompileError},
+    regexp::{compile_pattern, CompileError, Program},
     store::StoreGroup,
 };
 
@@ -84,41 +85,33 @@ impl<G: StoreGroup> Vm<'_, G> {
             Mode::Unit
         };
         let flags_units = flags.iter().copied().map(u16::from).collect::<Vec<_>>();
-        let (program, spent) = compile_pattern(&source, &flags_units, self.fuel.remaining);
+        let (program, spent) =
+            compile_pattern(self.profile, &source, &flags_units, self.fuel.remaining);
         self.charge(spent)?;
         let program = program.map_err(stored_compile_stop)?;
 
-        let mut meter = Meter::new(self.fuel.remaining, None);
-        let matched = match_input(
+        let (matched, spent) = execute_matcher(
             &input,
             mode,
             &program,
             if stateful { start } else { 0 },
             sticky,
-            &mut meter,
+            self.fuel.remaining,
         );
-        self.charge(meter.spent())?;
-        let (prepared, Some(found)) = matched.map_err(match_stop)? else {
+        self.charge(spent)?;
+        let Some(found) = matched? else {
             if stateful {
                 self.regexp_set_last_index(receiver, &last_index, 0)?;
             }
             return Ok(Value::Null);
         };
-
-        // Keep the guest probe and the matcher boundary distinct until the
-        // profile decides how to project a successful interior Unicode probe.
-        if found.probe != found.boundary_offset {
-            return Err(Stop::UNSUPPORTED);
-        }
-        let span = project_span(&prepared, found.matched.span())?;
         if stateful {
-            self.regexp_set_last_index(receiver, &last_index, span.end)?;
+            self.regexp_set_last_index(receiver, &last_index, found.full.end)?;
         }
         self.regexp_result(
             input,
-            &prepared,
-            &found.matched,
-            span,
+            found.full,
+            &found.captures[..found.capture_count],
             flags.contains(&b'd'),
         )
     }
@@ -136,12 +129,10 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn regexp_result(
         &mut self,
         input: Vec<u16>,
-        prepared: &Input,
-        matched: &Matched,
         full: Span,
+        captures: &[Option<Span>],
         has_indices: bool,
     ) -> VmResult<Value> {
-        let captures = matched.captures();
         let length = captures.len() as u32 + 1;
         let result = self.regexp_result_array(length)?;
         self.regexp_result_property(result, "index", &Value::Number(f64::from(full.start)))?;
@@ -155,20 +146,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.regexp_result_property(result, "0", &full_string)?;
         self.regexp_result_property(result, "groups", &Value::Undefined)?;
         for (index, captured) in captures.iter().enumerate() {
-            let captured = captured
-                .map(|span| project_span(prepared, span))
-                .transpose()?;
-            let string = self.regexp_substring(input, captured)?;
+            let string = self.regexp_substring(input, *captured)?;
             self.regexp_result_property(result, &(index + 1).to_string(), &string)?;
         }
         if has_indices {
             let indices = self.regexp_result_array(length)?;
             self.regexp_result_index(indices, 0, Some(full))?;
             for (index, captured) in captures.iter().enumerate() {
-                let captured = captured
-                    .map(|span| project_span(prepared, span))
-                    .transpose()?;
-                self.regexp_result_index(indices, index + 1, captured)?;
+                self.regexp_result_index(indices, index + 1, *captured)?;
             }
             self.regexp_result_property(indices, "groups", &Value::Undefined)?;
             self.regexp_result_property(result, "indices", &Value::Object(indices))?;
@@ -226,79 +211,121 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
-struct Found {
-    matched: Matched,
-    probe: u32,
-    boundary_offset: u32,
+struct ProjectedMatch {
+    full: Span,
+    captures: [Option<Span>; 64],
+    capture_count: usize,
 }
 
-fn match_input(
+fn execute_matcher(
     units: &[u16],
     mode: Mode,
     program: &Program,
     start: u64,
     sticky: bool,
-    meter: &mut Meter<'_>,
-) -> Result<(Input, Option<Found>), matcher::Error> {
-    let prepared = matcher::prepare(units, mode, meter)?;
-    if start > units.len() as u64 {
-        return Ok((prepared, None));
+    fuel: u64,
+) -> (VmResult<Option<ProjectedMatch>>, u64) {
+    macro_rules! execute {
+        ($leaf:ident, $program:expr) => {{
+            let mut meter = $leaf::Meter::new(fuel, None);
+            let result = (|| {
+                let prepared = $leaf::prepare(units, mode, &mut meter).map_err(match_stop)?;
+                if start > units.len() as u64 {
+                    return Ok(None);
+                }
+                let offset = |boundary| prepared.unit_offset(boundary);
+                let found = match_input(
+                    mode,
+                    start as u32,
+                    sticky,
+                    prepared.len(),
+                    offset,
+                    |cursor| $leaf::attempt($program, &prepared, cursor, &Unicode16, &mut meter),
+                )?;
+                let Some(matched) = found else {
+                    return Ok(None);
+                };
+                let full = project_span(offset, units.len(), matched.span())?;
+                let mut projected = ProjectedMatch {
+                    full,
+                    captures: [None; 64],
+                    capture_count: matched.captures().len(),
+                };
+                let captures = projected
+                    .captures
+                    .get_mut(..projected.capture_count)
+                    .ok_or_else(|| invalid_code("RegExp matcher returned too many captures"))?;
+                for (destination, span) in captures.iter_mut().zip(matched.captures()) {
+                    *destination = span
+                        .map(|span| project_span(offset, units.len(), span))
+                        .transpose()?;
+                }
+                Ok(Some(projected))
+            })();
+            (result, meter.spent())
+        }};
     }
-    let mut probe = start as u32;
+    match program {
+        Program::Core(program) => execute!(matcher, program),
+        Program::Lookahead(program) => execute!(lookahead_matcher, program),
+    }
+}
+
+fn match_input<T>(
+    mode: Mode,
+    mut probe: u32,
+    sticky: bool,
+    len: u32,
+    offset: impl Fn(u32) -> Option<u32>,
+    mut attempt: impl FnMut(u32) -> Result<Option<T>, matcher::Error>,
+) -> VmResult<Option<T>> {
+    let invalid_boundary = || match_stop(matcher::Error::Boundary);
     let (mut cursor, mut boundary_offset) = if mode == Mode::Unit {
         (probe, probe)
     } else {
-        containing_boundary(&prepared, probe)?
+        let cursor = containing_boundary(len, probe, &offset).ok_or_else(invalid_boundary)?;
+        (cursor, offset(cursor).ok_or_else(invalid_boundary)?)
     };
     loop {
-        if let Some(matched) = matcher::attempt(program, &prepared, cursor, &Unicode16, meter)? {
-            return Ok((
-                prepared,
-                Some(Found {
-                    matched,
-                    probe,
-                    boundary_offset,
-                }),
-            ));
+        if let Some(matched) = attempt(cursor).map_err(match_stop)? {
+            // A successful start inside a surrogate pair is outside the
+            // development profiles. Failure still follows ordinary search.
+            if probe != boundary_offset {
+                return Err(Stop::UNSUPPORTED);
+            }
+            return Ok(Some(matched));
         }
-        if sticky || cursor == prepared.len() {
-            return Ok((prepared, None));
+        if sticky || cursor == len {
+            return Ok(None);
         }
         cursor += 1;
-        boundary_offset = prepared
-            .unit_offset(cursor)
-            .ok_or(matcher::Error::Boundary)?;
+        boundary_offset = offset(cursor).ok_or_else(invalid_boundary)?;
         probe = boundary_offset;
     }
 }
 
-fn containing_boundary(input: &Input, probe: u32) -> Result<(u32, u32), matcher::Error> {
+fn containing_boundary(len: u32, probe: u32, offset: impl Fn(u32) -> Option<u32>) -> Option<u32> {
     let mut low = 0;
-    let mut high = input.len();
-    let mut offset = 0;
+    let mut high = len;
     while low < high {
         let mid = low + (high - low).div_ceil(2);
-        let mid_offset = input.unit_offset(mid).ok_or(matcher::Error::Boundary)?;
-        if mid_offset <= probe {
+        if offset(mid)? <= probe {
             low = mid;
-            offset = mid_offset;
         } else {
             high = mid - 1;
         }
     }
-    Ok((low, offset))
+    Some(low)
 }
 
-fn project_span(input: &Input, span: Span) -> VmResult<Span> {
-    let unit_offset = |boundary| {
-        input
-            .unit_offset(boundary)
-            .ok_or_else(|| invalid_code("RegExp matcher returned an invalid boundary"))
-    };
-    Ok(Span {
-        start: unit_offset(span.start)?,
-        end: unit_offset(span.end)?,
-    })
+fn project_span(offset: impl Fn(u32) -> Option<u32>, len: usize, span: Span) -> VmResult<Span> {
+    let invalid_span = || invalid_code("RegExp matcher returned an invalid span");
+    let start = offset(span.start).ok_or_else(invalid_span)?;
+    let end = offset(span.end).ok_or_else(invalid_span)?;
+    if end < start || end as usize > len {
+        return Err(invalid_span());
+    }
+    Ok(Span { start, end })
 }
 
 fn stored_compile_stop(error: CompileError) -> Stop {

@@ -89,13 +89,25 @@ impl<G: StoreGroup> Vm<'_, G> {
 
         let prototype = self
             .native_allocation_prototype(new_target.unwrap_or(constructor), "RegExp.prototype")?;
-        let reservation = self.reserve_regexp(prototype)?;
+        // Tuple 43 reserves an identity before converting the arguments.
+        // Tuple 44 reserves only after the selected leaf has built the pattern.
+        let (reservation, prototype) = if self.profile == crate::compiler::ScriptProfile::RegExp43 {
+            (Some(self.reserve_regexp(prototype)?), Value::Undefined)
+        } else {
+            (None, prototype)
+        };
         let source = self.regexp_constructor_string(&source)?;
         let flags = self.regexp_constructor_string(&flags)?;
-        let (compiled, spent) = compile_pattern(&source, &flags, self.fuel.remaining);
+        let (compiled, spent) = compile_pattern(self.profile, &source, &flags, self.fuel.remaining);
         self.charge(spent)?;
         match compiled {
-            Ok(_) => self.install_regexp(reservation, &source, &flags),
+            Ok(_) => {
+                let reservation = match reservation {
+                    Some(reservation) => reservation,
+                    None => self.reserve_regexp(prototype)?,
+                };
+                self.install_regexp(reservation, &source, &flags)
+            }
             Err(CompileError::Syntax) => Err(Stop::SYNTAX_ERROR),
             Err(CompileError::Unsupported) => Err(Stop::UNSUPPORTED),
             Err(CompileError::Fuel) => Err(Stop::Fuel),

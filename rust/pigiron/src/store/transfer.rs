@@ -324,11 +324,9 @@ impl LogicalCheckpoint {
         let profile = profile_for_format(&self.head.format_version)
             .ok_or_else(|| corrupt("unknown transfer checkpoint format"))?;
         let mut view = TransferView::new(&self.points, &self.head.format_version, &self.lineage)?;
-        crate::heap::regexp::validate_points(
-            &self.points,
-            profile,
-            crate::regexp::validate_stored_pattern,
-        )?;
+        crate::heap::regexp::validate_points(&self.points, profile, |source, flags| {
+            crate::regexp::validate_stored_pattern(profile, source, flags)
+        })?;
         crate::heap::arguments::validate_transfer(&self.points, profile)?;
         crate::heap::async_from_sync::validate_transfer(&self.points, profile, &mut view)?;
         crate::heap::async_generators::validate_transfer(&self.points, profile, &mut view)?;
@@ -420,11 +418,9 @@ impl LogicalCheckpoint {
                 return Err(corrupt("duplicate transfer point"));
             }
         }
-        crate::heap::regexp::validate_points(
-            &points,
-            profile,
-            crate::regexp::validate_stored_pattern,
-        )?;
+        crate::heap::regexp::validate_points(&points, profile, |source, flags| {
+            crate::regexp::validate_stored_pattern(profile, source, flags)
+        })?;
         crate::heap::arguments::validate_transfer(&points, profile)?;
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
         let mut view = TransferView::new(&points, &head.format_version, enrolled_lineage)?;

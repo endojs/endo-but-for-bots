@@ -1,9 +1,11 @@
-use pigiron_regexp_frontend::{scan_slash, Goal, Literal, Meter, Slash};
+use pigiron_regexp_frontend::{Goal, Literal, Slash};
+
+use super::ScriptProfile;
 
 use crate::{
     heap::MAX_STRING_UNITS,
     program_wire::WireError,
-    regexp::{compile_pattern_metered, CompileError as Error, IdentifierContinue},
+    regexp::{compile_pattern_metered, CompileError as Error, FrontendMeter},
 };
 
 /// A literal whose original spelling passed both the Script scanner and the
@@ -24,9 +26,14 @@ impl VerifiedRegExpLiteral {
     }
 }
 
-pub(super) fn verify_division(suffix: &[u16], width: usize, fuel: &mut u64) -> Result<(), Error> {
-    let mut meter = Meter::new(*fuel, None);
-    let division = scan_slash(suffix, Goal::Div, &IdentifierContinue, &mut meter);
+pub(super) fn verify_division(
+    profile: ScriptProfile,
+    suffix: &[u16],
+    width: usize,
+    fuel: &mut u64,
+) -> Result<(), Error> {
+    let mut meter = FrontendMeter::new(profile, *fuel);
+    let division = meter.scan_slash(suffix, Goal::Div);
     *fuel -= meter.spent();
     match division? {
         Slash::Division { end } if end as usize == width => Ok(()),
@@ -34,8 +41,8 @@ pub(super) fn verify_division(suffix: &[u16], width: usize, fuel: &mut u64) -> R
     }
 }
 
-pub(super) fn scan(suffix: &[u16], meter: &mut Meter<'_>) -> Result<Literal, Error> {
-    match scan_slash(suffix, Goal::RegExp, &IdentifierContinue, meter)? {
+pub(super) fn scan(suffix: &[u16], meter: &mut FrontendMeter) -> Result<Literal, Error> {
+    match meter.scan_slash(suffix, Goal::RegExp)? {
         Slash::Literal(literal) => Ok(literal),
         _ => Err(Error::Syntax),
     }
@@ -44,7 +51,7 @@ pub(super) fn scan(suffix: &[u16], meter: &mut Meter<'_>) -> Result<Literal, Err
 pub(super) fn compile_scanned(
     body: &[u16],
     flags: &[u16],
-    meter: &mut Meter<'_>,
+    meter: &mut FrontendMeter,
 ) -> (Result<VerifiedRegExpLiteral, Error>, u64) {
     if body.len() > MAX_STRING_UNITS {
         return (Err(Error::Limit("regexp-literal-length")), 0);
@@ -67,8 +74,13 @@ pub(super) fn source_error(error: Error) -> super::CompileError {
 }
 
 impl VerifiedRegExpLiteral {
-    pub(crate) fn verify(body: &[u16], flags: &[u16], fuel: &mut u64) -> Result<Self, WireError> {
-        let mut meter = Meter::new(*fuel, None);
+    pub(crate) fn verify(
+        profile: ScriptProfile,
+        body: &[u16],
+        flags: &[u16],
+        fuel: &mut u64,
+    ) -> Result<Self, WireError> {
+        let mut meter = FrontendMeter::new(profile, *fuel);
         let mut matcher_spent = 0;
         let verified = (|| {
             let mut token = Vec::with_capacity(2 + body.len() + flags.len());

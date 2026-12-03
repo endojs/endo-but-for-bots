@@ -175,11 +175,9 @@ impl SqliteStore {
         checkpoint.validate_consumer_records(enrolled_lineage)?;
         let regexp_profile = crate::sqlite::regexp::profile(&checkpoint.head.format_version);
         if let Some(profile) = regexp_profile {
-            crate::heap::regexp::validate_points(
-                &checkpoint.points,
-                profile,
-                crate::regexp::validate_stored_pattern,
-            )?;
+            crate::heap::regexp::validate_points(&checkpoint.points, profile, |source, flags| {
+                crate::regexp::validate_stored_pattern(profile, source, flags)
+            })?;
         }
         let mut connection = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         configure_writer(&connection, false)?;

@@ -3802,7 +3802,9 @@ dependencies = [
  "pigiron-promise-jobs",
  "pigiron-regexp-case-data",
  "pigiron-regexp-frontend",
+ "pigiron-regexp-frontend-lookahead-v2",
  "pigiron-regexp-matcher",
+ "pigiron-regexp-matcher-lookahead-v2",
  "pigiron-switch-plan",
  "rusqlite",
  "serde_json",
@@ -3978,8 +3980,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-regexp-frontend-lookahead-v2"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-frontend",
+ "pigiron-regexp-matcher-lookahead-v2",
+]
+
+[[package]]
 name = "pigiron-regexp-matcher"
 version = "0.0.0"
+
+[[package]]
+name = "pigiron-regexp-matcher-lookahead-v2"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-matcher",
+]
 
 [[package]]
 name = "pigiron-switch-plan"

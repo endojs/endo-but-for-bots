@@ -153,6 +153,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | ASYNC_GENERATORS_FORMAT
             | ASSIGNMENT_PATTERNS_FORMAT
             | REGEXP_FORMAT
+            | super::REGEXP_LOOKAHEAD_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -265,7 +266,19 @@ impl Store for BrowserStore {
         let response = self.request(json!({"op": "open"}))?;
         match status(&response) {
             "fresh" => Ok(None),
-            "open" => parse_head(&response["head"]).map(Some),
+            "open" => {
+                let head = parse_head(&response["head"])?;
+                // Logical transfer also uses parse_head. This adapter qualifies
+                // its checkpoint formats separately from native SQLite.
+                if matches!(
+                    head.format_version.as_str(),
+                    super::REGEXP_LOOKAHEAD_FORMAT
+                        | super::REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT
+                ) {
+                    return Err(incompatible_format());
+                }
+                Ok(Some(head))
+            }
             _ => Err(outcome_error(&response)),
         }
     }

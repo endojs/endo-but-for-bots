@@ -1,0 +1,41 @@
+--- a/rust/pigiron/tests/regexp_checkpoint.rs
++++ b/rust/pigiron/tests/regexp_checkpoint.rs
+@@ -182,3 +182,16 @@
+     );
+     println!("native RegExp match {exact} credits, verify {verify} credits");
+ }
++
++#[test]
++fn write_genuine_43_base_for_44() {
++    let dir = std::path::PathBuf::from(std::env::var_os("PIGIRON_VERIFIED_PREDECESSOR_OUT").unwrap());
++    let path = dir.join("v43-base.sqlite");
++    assert!(!path.exists());
++    drop(seed(&path));
++    let witness = dir.join("base-replay.sqlite");
++    std::fs::copy(path, &witness).unwrap();
++    assert_eq!(child(&witness, "short", 450), 0);
++    assert_eq!(child(&witness, "match", 451), 451);
++    assert_eq!(child(&witness, "verify", 102), 102);
++}
+--- a/rust/pigiron/tests/regexp43_consumer_transfer.rs
++++ b/rust/pigiron/tests/regexp43_consumer_transfer.rs
+@@ -215,3 +215,19 @@
+     );
+     println!("retained RegExp delivery {exact} credits");
+ }
++
++#[test]
++fn write_genuine_43_consumer_for_44() {
++    let dir = std::path::PathBuf::from(std::env::var_os("PIGIRON_VERIFIED_PREDECESSOR_OUT").unwrap());
++    let path = dir.join("v43-consumer.sqlite");
++    assert!(!path.exists());
++    let store = SqliteStore::open(&path).unwrap();
++    seed(&store);
++    let image = dir.join("v43-consumer.json");
++    std::fs::write(&image, serde_json::to_vec(&store.export_transfer(LINEAGE_HEX).unwrap().to_json()).unwrap()).unwrap();
++    drop(store);
++    let witness = dir.join("consumer-replay.sqlite");
++    std::fs::copy(path, &witness).unwrap();
++    child(&witness, &image, "short", 1957);
++    child(&witness, &image, "reply", 1958);
++}

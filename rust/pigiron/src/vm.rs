@@ -36,8 +36,9 @@ pub use consumer_delivery::{
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
-    REGEXP_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
-    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    REGEXP_CONSUMER_INVOKE_SCHEDULE, REGEXP_LOOKAHEAD_CONSUMER_INVOKE_SCHEDULE,
+    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
+    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -556,6 +557,20 @@ pub fn create_regexp_compartment(
     endowments: &[Endowment],
 ) -> Result<(), StoreError> {
     provision_compartment(group, compartment, endowments, ScriptProfile::RegExp43)
+}
+
+/// Provision a compartment with profile 44 lookahead and numeric references.
+pub fn create_regexp_lookahead_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::RegExpLookahead44,
+    )
 }
 
 /// Provision a compartment with durable guest Symbols.

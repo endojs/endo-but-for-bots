@@ -1,9 +1,14 @@
 //! Shared admission and reconstruction of an original RegExp pattern.
 
 use pigiron_regexp_frontend as frontend;
+use pigiron_regexp_frontend_lookahead_v2 as lookahead_frontend;
 use pigiron_regexp_matcher as matcher;
+use pigiron_regexp_matcher_lookahead_v2 as lookahead_matcher;
 
-use crate::store::{problem, StoreError, StoreErrorKind};
+use crate::{
+    compiler::ScriptProfile,
+    store::{problem, StoreError, StoreErrorKind},
+};
 
 pub(crate) const TRUSTED_EVENT_LIMIT: u64 = 16_777_216;
 
@@ -17,6 +22,81 @@ impl frontend::IdentifierContinue16 for IdentifierContinue {
     }
 }
 
+impl lookahead_frontend::IdentifierContinue16 for IdentifierContinue {
+    fn id_continue(&self, cp: u32) -> bool {
+        frontend::IdentifierContinue16::id_continue(self, cp)
+    }
+}
+
+pub(crate) enum Program {
+    Core(matcher::Program),
+    Lookahead(lookahead_matcher::Program),
+}
+
+pub(crate) enum FrontendMeter {
+    Core(frontend::Meter<'static>),
+    Lookahead(lookahead_frontend::Meter<'static>),
+}
+
+impl FrontendMeter {
+    pub(crate) fn new(profile: ScriptProfile, fuel: u64) -> Self {
+        match profile {
+            ScriptProfile::RegExp43 => Self::Core(frontend::Meter::new(fuel, None)),
+            ScriptProfile::RegExpLookahead44 => {
+                Self::Lookahead(lookahead_frontend::Meter::new(fuel, None))
+            }
+            _ => unreachable!("RegExp frontend requires a RegExp profile"),
+        }
+    }
+
+    pub(crate) fn spent(&self) -> u64 {
+        match self {
+            Self::Core(meter) => meter.spent(),
+            Self::Lookahead(meter) => meter.spent(),
+        }
+    }
+
+    pub(crate) fn scan_slash(
+        &mut self,
+        suffix: &[u16],
+        goal: frontend::Goal,
+    ) -> Result<frontend::Slash, CompileError> {
+        match self {
+            Self::Core(meter) => Ok(frontend::scan_slash(
+                suffix,
+                goal,
+                &IdentifierContinue,
+                meter,
+            )?),
+            Self::Lookahead(meter) => {
+                use lookahead_frontend::{Goal, Slash};
+                let goal = match goal {
+                    frontend::Goal::Div => Goal::Div,
+                    frontend::Goal::RegExp => Goal::RegExp,
+                };
+                Ok(
+                    match lookahead_frontend::scan_slash(suffix, goal, &IdentifierContinue, meter)?
+                    {
+                        Slash::Comment => frontend::Slash::Comment,
+                        Slash::Division { end } => frontend::Slash::Division { end },
+                        Slash::Literal(literal) => frontend::Slash::Literal(frontend::Literal {
+                            body: frontend::Units {
+                                start: literal.body.start,
+                                end: literal.body.end,
+                            },
+                            flags: frontend::Units {
+                                start: literal.flags.start,
+                                end: literal.flags.end,
+                            },
+                            end: literal.end,
+                        }),
+                    },
+                )
+            }
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CompileError {
     Syntax,
@@ -26,21 +106,28 @@ pub(crate) enum CompileError {
     Invariant,
 }
 
-impl From<frontend::Error> for CompileError {
-    fn from(error: frontend::Error) -> Self {
-        use frontend::{Error, Resource};
-        match error {
-            Error::Lexical | Error::Flags | Error::Pattern => Self::Syntax,
-            Error::Unchecked(_) | Error::Deferred(_) => Self::Unsupported,
-            Error::Resource(Resource::Fuel) => Self::Fuel,
-            Error::Resource(Resource::Source) => Self::Limit("regexp-source"),
-            Error::Resource(Resource::Depth) => Self::Limit("regexp-depth"),
-            Error::Resource(Resource::Program) => Self::Limit("regexp-program"),
-            Error::Resource(Resource::Allocation) => Self::Limit("regexp-allocation"),
-            Error::Boundary => Self::Invariant,
+macro_rules! frontend_error {
+    ($leaf:ident) => {
+        impl From<$leaf::Error> for CompileError {
+            fn from(error: $leaf::Error) -> Self {
+                use $leaf::{Error, Resource};
+                match error {
+                    Error::Lexical | Error::Flags | Error::Pattern => Self::Syntax,
+                    Error::Unchecked(_) | Error::Deferred(_) => Self::Unsupported,
+                    Error::Resource(Resource::Fuel) => Self::Fuel,
+                    Error::Resource(Resource::Source) => Self::Limit("regexp-source"),
+                    Error::Resource(Resource::Depth) => Self::Limit("regexp-depth"),
+                    Error::Resource(Resource::Program) => Self::Limit("regexp-program"),
+                    Error::Resource(Resource::Allocation) => Self::Limit("regexp-allocation"),
+                    Error::Boundary => Self::Invariant,
+                }
+            }
         }
-    }
+    };
 }
+
+frontend_error!(frontend);
+frontend_error!(lookahead_frontend);
 
 impl From<matcher::Error> for CompileError {
     fn from(error: matcher::Error) -> Self {
@@ -59,11 +146,12 @@ impl From<matcher::Error> for CompileError {
 
 /// Report the exact debited prefix on every exit. Both phases share one budget.
 pub(crate) fn compile_pattern(
+    profile: ScriptProfile,
     source: &[u16],
     flags: &[u16],
     fuel: u64,
-) -> (Result<matcher::Program, CompileError>, u64) {
-    let mut parser = frontend::Meter::new(fuel, None);
+) -> (Result<Program, CompileError>, u64) {
+    let mut parser = FrontendMeter::new(profile, fuel);
     let (result, matcher_spent) = compile_pattern_metered(source, flags, &mut parser);
     (result, parser.spent() + matcher_spent)
 }
@@ -73,21 +161,37 @@ pub(crate) fn compile_pattern(
 pub(crate) fn compile_pattern_metered(
     source: &[u16],
     flags: &[u16],
-    parser: &mut frontend::Meter<'_>,
-) -> (Result<matcher::Program, CompileError>, u64) {
-    let mut matcher_spent = 0;
-    let result = (|| {
-        let admitted = frontend::admit(source, flags, &IdentifierContinue, parser)?;
-        let terms = admitted.terms(parser)?;
-        let mut builder = matcher::Meter::new(parser.remaining(), None);
-        let program = matcher::compile(&terms, admitted.options(), &mut builder);
-        matcher_spent = builder.spent();
-        program.map_err(CompileError::from)
-    })();
-    (result, matcher_spent)
+    parser: &mut FrontendMeter,
+) -> (Result<Program, CompileError>, u64) {
+    // Each leaf has distinct term and meter types. The same admission phases
+    // keep the original scanner balance, then give the builder its remainder.
+    macro_rules! compile {
+        ($parser:expr, $frontend:ident, $matcher:ident, $variant:ident) => {{
+            let mut matcher_spent = 0;
+            let result = (|| {
+                let admitted = $frontend::admit(source, flags, &IdentifierContinue, $parser)?;
+                let terms = admitted.terms($parser)?;
+                let mut builder = $matcher::Meter::new($parser.remaining(), None);
+                let program = $matcher::compile(&terms, admitted.options(), &mut builder);
+                matcher_spent = builder.spent();
+                Ok(Program::$variant(program?))
+            })();
+            (result, matcher_spent)
+        }};
+    }
+    match parser {
+        FrontendMeter::Core(parser) => compile!(parser, frontend, matcher, Core),
+        FrontendMeter::Lookahead(parser) => {
+            compile!(parser, lookahead_frontend, lookahead_matcher, Lookahead)
+        }
+    }
 }
 
-pub(crate) fn validate_stored_pattern(source: &[u16], flags: &[u8]) -> Result<(), StoreError> {
+pub(crate) fn validate_stored_pattern(
+    profile: ScriptProfile,
+    source: &[u16],
+    flags: &[u8],
+) -> Result<(), StoreError> {
     if source.len() > 65_536 || flags.len() > 8 {
         return Err(problem(
             StoreErrorKind::Corrupt,
@@ -98,7 +202,7 @@ pub(crate) fn validate_stored_pattern(source: &[u16], flags: &[u8]) -> Result<()
     for (slot, byte) in units.iter_mut().zip(flags) {
         *slot = u16::from(*byte);
     }
-    let (result, _) = compile_pattern(source, &units[..flags.len()], TRUSTED_EVENT_LIMIT);
+    let (result, _) = compile_pattern(profile, source, &units[..flags.len()], TRUSTED_EVENT_LIMIT);
     match result {
         Ok(_) => Ok(()),
         Err(CompileError::Invariant | CompileError::Limit("regexp-allocation")) => {
@@ -122,13 +226,55 @@ mod tests {
         let flags = [u16::from(b'i'), u16::from(b'g')];
         // Two Flag events, then Decode, Consume, Emit, Project, ValidateTerm, BuildTerm.
         for budget in 0..8 {
-            let (result, spent) = compile_pattern(&source, &flags, budget);
+            let (result, spent) = compile_pattern(ScriptProfile::RegExp43, &source, &flags, budget);
             assert!(matches!(result, Err(CompileError::Fuel)));
             assert_eq!(spent, budget);
         }
-        let (result, spent) = compile_pattern(&source, &flags, 8);
+        let (result, spent) = compile_pattern(ScriptProfile::RegExp43, &source, &flags, 8);
         assert!(result.is_ok());
         assert_eq!(spent, 8);
+    }
+
+    #[test]
+    fn lookahead_reconstruction_pays_the_exact_frontend_and_matcher_prefix() {
+        let profile = ScriptProfile::RegExpLookahead44;
+        let source = r"(?=(a))\1".encode_utf16().collect::<Vec<_>>();
+        let flags = [u16::from(b'd'), u16::from(b'g'), u16::from(b'u')];
+        for budget in 0..44 {
+            let (result, spent) = compile_pattern(profile, &source, &flags, budget);
+            assert!(matches!(result, Err(CompileError::Fuel)), "{budget}");
+            assert_eq!(spent, budget);
+        }
+        for budget in [44, 45] {
+            let (result, spent) = compile_pattern(profile, &source, &flags, budget);
+            assert!(matches!(result, Ok(Program::Lookahead(_))));
+            assert_eq!(spent, 44);
+        }
+        assert!(validate_stored_pattern(profile, &source, b"dgu").is_ok());
+        assert_eq!(
+            validate_stored_pattern(ScriptProfile::RegExp43, &source, b"dgu")
+                .unwrap_err()
+                .kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+
+    #[test]
+    fn lookahead_depth_failure_charges_through_the_failing_opener() {
+        let profile = ScriptProfile::RegExpLookahead44;
+        let source = ("(?=".repeat(257) + &")".repeat(257))
+            .encode_utf16()
+            .collect::<Vec<_>>();
+        let exact = 1028 + 771;
+        for (budget, error) in [
+            (exact - 1, CompileError::Fuel),
+            (exact, CompileError::Limit("regexp-depth")),
+            (exact + 1, CompileError::Limit("regexp-depth")),
+        ] {
+            let (result, spent) = compile_pattern(profile, &source, &[], budget);
+            assert_eq!(result.err(), Some(error));
+            assert_eq!(spent, budget.min(exact));
+        }
     }
 
     #[test]
@@ -147,15 +293,19 @@ mod tests {
             ("a", "v", CompileError::Unsupported),
         ] {
             assert_eq!(
-                compile_pattern(&source(body), &source(flags), 100).0.err(),
+                compile_pattern(ScriptProfile::RegExp43, &source(body), &source(flags), 100)
+                    .0
+                    .err(),
                 Some(expected)
             );
         }
-        assert!(validate_stored_pattern(&[], b"ig").is_ok());
-        assert!(validate_stored_pattern(&[0xd800], b"u").is_ok());
+        assert!(validate_stored_pattern(ScriptProfile::RegExp43, &[], b"ig").is_ok());
+        assert!(validate_stored_pattern(ScriptProfile::RegExp43, &[0xd800], b"u").is_ok());
         for flags in [&b"gg"[..], b"v", &[0xff]] {
             assert_eq!(
-                validate_stored_pattern(&[], flags).unwrap_err().kind,
+                validate_stored_pattern(ScriptProfile::RegExp43, &[], flags)
+                    .unwrap_err()
+                    .kind,
                 StoreErrorKind::Corrupt
             );
         }

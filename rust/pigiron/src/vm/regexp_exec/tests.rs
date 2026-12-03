@@ -5,8 +5,8 @@ use crate::{
     program_wire::{compile_artifact_for_profile, install_for_profile},
     store::{MemoryStore, Store},
     vm::{
-        compartment_global, create_regexp_compartment, evaluate_delivery, promises::ActiveScript,
-        DeliveryProgress, Frame, FuelAccounting,
+        compartment_global, create_regexp_compartment, create_regexp_lookahead_compartment,
+        evaluate_delivery, promises::ActiveScript, DeliveryProgress, Frame, FuelAccounting,
     },
 };
 
@@ -18,6 +18,7 @@ fn exec_vm<'a, 's>(
     group: &'a mut MemoryGroup<'s>,
     global: ObjectId,
     budget: u64,
+    profile: ScriptProfile,
 ) -> Vm<'a, MemoryGroup<'s>> {
     Vm {
         heap: Heap::new(group),
@@ -31,20 +32,25 @@ fn exec_vm<'a, 's>(
         code_cache: Default::default(),
         meter_artifact_loads: false,
         fuel: FuelAccounting {
-            schedule: PROFILE.schedule(),
+            schedule: profile.schedule(),
             initial: budget,
             consumed: 0,
             remaining: budget,
         },
-        profile: PROFILE,
+        profile,
         script_association: ActiveScript::Bound(None),
         output_records: 0,
         output_bytes: 0,
     }
 }
 
-fn create(group: &mut MemoryGroup<'_>, source: &str, flags: &[u8]) -> (ObjectId, ObjectId) {
-    create_regexp_compartment(group, 1, &[]).unwrap();
+fn create(
+    group: &mut MemoryGroup<'_>,
+    source: &str,
+    flags: &[u8],
+    profile: ScriptProfile,
+) -> (ObjectId, ObjectId) {
+    provision(group, profile);
     let global = compartment_global(group, 1).unwrap().unwrap();
     group.begin_delivery().unwrap();
     let mut heap = Heap::new(group);
@@ -62,14 +68,14 @@ fn create(group: &mut MemoryGroup<'_>, source: &str, flags: &[u8]) -> (ObjectId,
 fn exec_exact_fuel_and_rollback_at_every_short_boundary() {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
-    let (id, global) = create(&mut group, "a", b"ig");
+    let (id, global) = create(&mut group, "a", b"ig", PROFILE);
     let input = [Value::from("A")];
     let receiver = Value::Object(id);
     // Registry's 23 RegExp-specific credits, plus input conversion and the
     // ordinary lastIndex Get and Set. This test calls the native body directly.
     for budget in 0..=26 {
         group.begin_delivery().unwrap();
-        let mut vm = exec_vm(&mut group, global, budget);
+        let mut vm = exec_vm(&mut group, global, budget, PROFILE);
         let result = vm.regexp_exec(&receiver, &input);
         assert_eq!(vm.fuel.consumed, budget, "budget {budget}");
         if budget == 26 {
@@ -100,15 +106,15 @@ fn exec_exact_fuel_and_rollback_at_every_short_boundary() {
 fn matcher_scratch_limit_and_one_short_fuel_map_to_distinct_stops() {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
-    let (id, global) = create(&mut group, "a*", b"y");
-    let (_, compile_work) = compile_pattern(&key_units("a*"), &key_units("y"), 65_536);
+    let (id, global) = create(&mut group, "a*", b"y", PROFILE);
+    let (_, compile_work) = compile_pattern(PROFILE, &key_units("a*"), &key_units("y"), 65_536);
     let input = [Value::String(vec![u16::from(b'a'); 4096])];
     // 64 for ToString, 1 for Get, 2 for the companions, 4096 matcher
     // Decode events, and 28676 matcher events through the failing Fork.
     let exact = 64 + 1 + 2 + compile_work + 4096 + 28_676;
     for budget in [exact - 1, exact] {
         group.begin_delivery().unwrap();
-        let mut vm = exec_vm(&mut group, global, budget);
+        let mut vm = exec_vm(&mut group, global, budget, PROFILE);
         let result = vm.regexp_exec(&Value::Object(id), &input);
         if budget < exact {
             assert!(matches!(result, Err(Stop::Fuel)), "{result:?}");
@@ -123,12 +129,26 @@ fn matcher_scratch_limit_and_one_short_fuel_map_to_distinct_stops() {
     }
 }
 
+fn provision(group: &mut MemoryGroup<'_>, profile: ScriptProfile) {
+    match profile {
+        ScriptProfile::RegExp43 => create_regexp_compartment(group, 1, &[]).unwrap(),
+        ScriptProfile::RegExpLookahead44 => {
+            create_regexp_lookahead_compartment(group, 1, &[]).unwrap()
+        }
+        _ => unreachable!(),
+    }
+}
+
 fn expect(source: &str) {
+    expect_for_profile(source, PROFILE);
+}
+
+fn expect_for_profile(source: &str, profile: ScriptProfile) {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
-    create_regexp_compartment(&mut group, 1, &[]).unwrap();
-    let bytes = compile_artifact_for_profile(source, PROFILE).unwrap();
-    install_for_profile(&mut group, 1, &bytes, PROFILE).unwrap();
+    provision(&mut group, profile);
+    let bytes = compile_artifact_for_profile(source, profile).unwrap();
+    install_for_profile(&mut group, 1, &bytes, profile).unwrap();
     let (progress, result) = evaluate_delivery(&mut group, 1, source, 100_000).unwrap();
     assert!(
         matches!(progress, DeliveryProgress::Quiescent { .. }),
@@ -217,5 +237,84 @@ fn result_arrays_use_utf16_captures_explicit_undefined_and_fresh_pairs() {
             index.writable && index.enumerable && index.configurable &&
             hole.enumerable && indexHole.enumerable && fold;
     "#,
+    );
+}
+
+#[test]
+fn lookahead_exec_pays_every_prefix_and_completes_at_exact_fuel() {
+    let profile = ScriptProfile::RegExpLookahead44;
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    let (id, global) = create(&mut group, r"(?=(a))\1", b"dgu", profile);
+    let input = [Value::from("a")];
+    let receiver = Value::Object(id);
+    // 84 RegExp credits plus ordinary input conversion and lastIndex Get.
+    for budget in 0..=88 {
+        group.begin_delivery().unwrap();
+        let mut vm = exec_vm(&mut group, global, budget, profile);
+        let result = vm.regexp_exec(&receiver, &input);
+        assert_eq!(vm.fuel.consumed, budget.min(86), "budget {budget}");
+        if budget >= 86 {
+            let Ok(Value::Object(result)) = result else {
+                panic!("{budget}: {result:?}")
+            };
+            assert_eq!(
+                vm.heap.get_property(result, &key_units("0")).unwrap(),
+                Value::from("a")
+            );
+            assert_eq!(
+                vm.heap.get_property(result, &key_units("1")).unwrap(),
+                Value::from("a")
+            );
+            assert_eq!(
+                vm.heap.get_property(id, LAST_INDEX).unwrap(),
+                Value::Number(1.0)
+            );
+        } else {
+            assert!(matches!(result, Err(Stop::Fuel)), "{budget}: {result:?}");
+        }
+        group.discard_delivery().unwrap();
+        assert_eq!(
+            Heap::new(&mut group).get_property(id, LAST_INDEX).unwrap(),
+            Value::Number(0.0)
+        );
+    }
+}
+
+#[test]
+fn lookahead_results_project_each_capture_and_preserve_unicode_units() {
+    expect_for_profile(
+        r#"
+        const a = /(?=(a))\1/dgu;
+        const b = new RegExp('(?=(a))\\1', 'dgu');
+        const x = a.exec('a');
+        const y = b.exec('a');
+        const r = /(?=(.))/dgu;
+        const m = r.exec('😀');
+        const n = /(?!(a)b)\1a/d.exec('a');
+        const f = /\1(a)/d.exec('a');
+        const u = /(?=(s))s\1/diu.exec('ſs');
+        const interior = /(?!.)/uy;
+        interior.lastIndex = 1;
+        a !== b && Object.getPrototypeOf(a) === Object.getPrototypeOf(b) &&
+            x !== y && x[0] === 'a' && x[1] === 'a' && y[0] === 'a' && y[1] === 'a' &&
+            a.lastIndex === 1 && b.lastIndex === 1 && x.indices[0] !== x.indices[1] &&
+            m.length === 2 && m[0] === '' && m[1] === '😀' && m.index === 0 &&
+            m.indices[0][0] === 0 && m.indices[0][1] === 0 &&
+            m.indices[1][0] === 0 && m.indices[1][1] === 2 && r.lastIndex === 0 &&
+            n[0] === 'a' && n[1] === undefined && n.indices[1] === undefined &&
+            Object.getOwnPropertyDescriptor(n, '1').enumerable &&
+            Object.getOwnPropertyDescriptor(n.indices, '1').enumerable &&
+            f[0] === 'a' && f[1] === 'a' &&
+            /(?=(a|ab))\1c/.exec('abc') === null &&
+            /(?:(?=(abc)))a/.exec('abc')[1] === 'abc' &&
+            /(?:(?=(abc))){1,1}a/.exec('abc')[1] === 'abc' &&
+            /(?:(?=(abc)))?a/.exec('abc')[1] === undefined &&
+            /(?:(?=(abc))){0,1}a/.exec('abc')[1] === undefined &&
+            u[0] === 'ſs' && u[1] === 'ſ' && u.indices[0][1] === 2 && u.indices[1][1] === 1 &&
+            /(?=(s))s\1/di.exec('ſs') === null &&
+            interior.exec('😀') === null && 1 / interior.lastIndex === Infinity;
+        "#,
+        ScriptProfile::RegExpLookahead44,
     );
 }

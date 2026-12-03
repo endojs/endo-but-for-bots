@@ -44,12 +44,16 @@ impl Drop for Fixture {
 }
 
 fn generate(group: &mut impl StoreGroup, another: usize) -> ObjectId {
+    generate_with_pattern(group, another, &[0x61])
+}
+
+fn generate_with_pattern(group: &mut impl StoreGroup, another: usize, pattern: &[u16]) -> ObjectId {
     group.begin_delivery().unwrap();
     let mut heap = Heap::new(group);
     let mut id = None;
     for _ in 0..=another {
         let reservation = heap.reserve_regexp(Value::Null).unwrap();
-        let created = heap.install_regexp(reservation, &[0x61], b"ig").unwrap();
+        let created = heap.install_regexp(reservation, pattern, b"ig").unwrap();
         heap.set_property(created, LAST_INDEX, &Value::Number(0.0))
             .unwrap();
         id.get_or_insert(created);
@@ -74,10 +78,23 @@ fn commit(group: impl StoreGroup, revision: &str) -> Publication {
 }
 
 fn fixture(another: usize) -> (Fixture, ObjectId) {
+    profile_fixture(another, ScriptProfile::RegExp43)
+}
+
+fn select_profile(group: &mut impl StoreGroup, profile: ScriptProfile) {
+    match profile {
+        ScriptProfile::RegExp43 => group.enable_regexp_format().unwrap(),
+        ScriptProfile::RegExpLookahead44 => group.enable_regexp_lookahead_format().unwrap(),
+        ScriptProfile::AssignmentPatterns => group.enable_assignment_patterns_format().unwrap(),
+        _ => panic!("unexpected fixture profile {profile:?}"),
+    }
+}
+
+fn profile_fixture(another: usize, profile: ScriptProfile) -> (Fixture, ObjectId) {
     let fixture = Fixture::new();
     let store = SqliteStore::open(fixture.db()).unwrap();
     let mut group = store.begin(None).unwrap();
-    group.enable_regexp_format().unwrap();
+    select_profile(&mut group, profile);
     let id = generate(&mut group, another);
     assert!(matches!(commit(group, "base"), Publication::Committed(_)));
     (fixture, id)
@@ -120,9 +137,15 @@ fn assert_rejected(publication: Publication) {
 
 #[test]
 fn clean_open_and_last_index_publication_are_constant_with_unrelated_instances() {
+    for profile in [ScriptProfile::RegExp43, ScriptProfile::RegExpLookahead44] {
+        compare_unrelated_instances(profile);
+    }
+}
+
+fn compare_unrelated_instances(profile: ScriptProfile) {
     let mut baseline = None;
     for unrelated in [0, 128] {
-        let (fixture, id) = fixture(unrelated);
+        let (fixture, id) = profile_fixture(unrelated, profile);
         let store = SqliteStore::open(fixture.db()).unwrap();
         let opened = store.work();
         let opened_schema = store.regexp_schema_work();
@@ -149,7 +172,7 @@ fn clean_open_and_last_index_publication_are_constant_with_unrelated_instances()
         }
         baseline = Some((opened, published, opened_schema, published_schema));
         println!(
-            "{unrelated} unrelated RegExps: open {opened:?} RegExp schema {opened_schema:?}; \
+            "{profile:?}, {unrelated} unrelated RegExps: open {opened:?} RegExp schema {opened_schema:?}; \
              publication {published:?} RegExp schema {published_schema:?}"
         );
     }
@@ -159,15 +182,15 @@ fn clean_open_and_last_index_publication_are_constant_with_unrelated_instances()
 fn ordinary_property_insert_and_overwrite_work_by_profile() {
     const PROPERTIES: u64 = 100;
     let mut observed = Vec::new();
-    for reg_exp in [false, true] {
+    for profile in [
+        ScriptProfile::AssignmentPatterns,
+        ScriptProfile::RegExp43,
+        ScriptProfile::RegExpLookahead44,
+    ] {
         let fixture = Fixture::new();
         let store = SqliteStore::open(fixture.db()).unwrap();
         let mut group = store.begin(None).unwrap();
-        if reg_exp {
-            group.enable_regexp_format().unwrap();
-        } else {
-            group.enable_assignment_patterns_format().unwrap();
-        }
+        select_profile(&mut group, profile);
         let owner = Heap::for_initialization(&mut group)
             .allocate(ObjectKind::Ordinary)
             .unwrap();
@@ -208,9 +231,10 @@ fn ordinary_property_insert_and_overwrite_work_by_profile() {
              publication {commit_steps} VM steps (insert and overwrite report records, VM steps)",
             writes[0], writes[1],
         );
-        observed.push(writes);
+        observed.push((writes, commit_steps));
     }
-    for (prior, current) in observed[0].iter().zip(&observed[1]) {
+    assert_eq!(observed[1], observed[2]);
+    for (prior, current) in observed[0].0.iter().zip(&observed[1].0) {
         assert_eq!(prior.0, current.0);
     }
 }
@@ -448,4 +472,83 @@ fn native_typed_import_requires_full_validation_before_sealing_the_proof() {
         reopened.export_transfer(&lineage).unwrap().to_json(),
         image.to_json()
     );
+}
+
+#[test]
+fn lookahead_publication_and_cold_proof_follow_the_exact_version() {
+    let pattern = "(?=a)".encode_utf16().collect::<Vec<_>>();
+    for profile in [ScriptProfile::RegExp43, ScriptProfile::RegExpLookahead44] {
+        let fixture = Fixture::new();
+        let store = SqliteStore::open(fixture.db()).unwrap();
+        let mut group = store.begin(None).unwrap();
+        select_profile(&mut group, profile);
+        let id = generate_with_pattern(&mut group, 0, &pattern);
+        let published = commit(group, "pattern");
+        if profile == ScriptProfile::RegExp43 {
+            assert_rejected(published);
+            assert!(store.snapshot().unwrap().is_none());
+            continue;
+        }
+        assert!(matches!(published, Publication::Committed(_)));
+        assert_eq!(
+            SqliteStore::open(fixture.db())
+                .unwrap()
+                .snapshot()
+                .unwrap()
+                .unwrap()
+                .format_version,
+            "44"
+        );
+        Connection::open(fixture.db())
+            .unwrap()
+            .execute(
+                "UPDATE pigiron_record SET value = value WHERE space = 1 AND key = ?1",
+                [companion(regexp::SOURCE_PREFIX, id).key],
+            )
+            .unwrap();
+        assert_corrupt_open(&fixture);
+    }
+}
+
+#[cfg(feature = "browser-cli")]
+#[test]
+fn import_checks_the_pattern_against_the_checkpoint_tuple() {
+    use crate::store::transfer::LogicalCheckpoint;
+    use crate::vm::{initialize_consumer_for_profile, Lineage};
+    let lineage = "2b".repeat(32);
+    let lookahead = "(?=a)"
+        .encode_utf16()
+        .flat_map(u16::to_be_bytes)
+        .collect::<Vec<_>>();
+    for profile in [ScriptProfile::RegExp43, ScriptProfile::RegExpLookahead44] {
+        let source = Fixture::new();
+        let destination = Fixture::new();
+        let store = SqliteStore::open(source.db()).unwrap();
+        let mut group = store.begin(None).unwrap();
+        initialize_consumer_for_profile(&mut group, Lineage::new([43; 32]), profile).unwrap();
+        let id = generate_with_pattern(&mut group, 0, &[0x61; 5]);
+        assert!(matches!(
+            commit(group, "original"),
+            Publication::Committed(_)
+        ));
+        let mut image = store.export_transfer(&lineage).unwrap();
+        image
+            .points
+            .insert(companion(regexp::SOURCE_PREFIX, id), lookahead.clone());
+        let imported = SqliteStore::open(destination.db()).unwrap();
+        let decoded = LogicalCheckpoint::from_json(&image.to_json(), &lineage);
+        let publication = imported.import_transfer(&image, &lineage);
+        if profile == ScriptProfile::RegExp43 {
+            assert_eq!(decoded.err().unwrap().kind, StoreErrorKind::Corrupt);
+            assert_eq!(publication.unwrap_err().kind, StoreErrorKind::Corrupt);
+            assert!(imported.snapshot().unwrap().is_none());
+        } else {
+            assert_eq!(decoded.unwrap().to_json(), image.to_json());
+            publication.unwrap();
+            assert_eq!(
+                imported.export_transfer(&lineage).unwrap().to_json(),
+                image.to_json()
+            );
+        }
+    }
 }

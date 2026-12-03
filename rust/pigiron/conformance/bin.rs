@@ -27,7 +27,8 @@ use pigiron::{
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_reflection_keys_compartment,
-        create_regexp_compartment, create_set_composition_compartment, create_spread_compartment,
+        create_regexp_compartment, create_regexp_lookahead_compartment,
+        create_set_composition_compartment, create_spread_compartment,
         create_string_iterator_compartment, create_template_literals_compartment,
         create_uint8array_iteration_compartment, evaluate, DeliveryProgress, Evaluation,
         GuestError,
@@ -283,6 +284,9 @@ fn create_compartment(
             create_assignment_patterns_compartment(group, compartment, &[])
         }
         ScriptProfile::RegExp43 => create_regexp_compartment(group, compartment, &[]),
+        ScriptProfile::RegExpLookahead44 => {
+            create_regexp_lookahead_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -341,6 +345,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(41) => ScriptProfile::AsyncGenerators,
         Some(value) if value.as_u64() == Some(42) => ScriptProfile::AssignmentPatterns,
         Some(value) if value.as_u64() == Some(43) => ScriptProfile::RegExp43,
+        Some(value) if value.as_u64() == Some(44) => ScriptProfile::RegExpLookahead44,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

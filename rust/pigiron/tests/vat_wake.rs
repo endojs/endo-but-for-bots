@@ -30,7 +30,7 @@ use pigiron::store::{
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT,
     MAP_ITERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
-    REGEXP_FORMAT,
+    REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
@@ -39,8 +39,8 @@ use pigiron::vm::{
     create_iterator_compartment, create_map_iteration_compartment,
     create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
-    create_reflect_call_compartment, create_regexp_compartment, run_delivery, DeliveryProgress,
-    Endowment,
+    create_reflect_call_compartment, create_regexp_compartment,
+    create_regexp_lookahead_compartment, run_delivery, DeliveryProgress, Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -292,6 +292,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_regexp_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::RegExp43
         }
+        REGEXP_LOOKAHEAD_FORMAT => {
+            create_regexp_lookahead_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::RegExpLookahead44
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -319,6 +323,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ASYNC_GENERATORS_FORMAT
             | ASSIGNMENT_PATTERNS_FORMAT
             | REGEXP_FORMAT
+            | REGEXP_LOOKAHEAD_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -388,6 +393,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ASYNC_GENERATORS_FORMAT
             | ASSIGNMENT_PATTERNS_FORMAT
             | REGEXP_FORMAT
+            | REGEXP_LOOKAHEAD_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1036,14 +1042,20 @@ fn cold_bound_map_lookup_reads_the_same_records_at_both_scales() {
 
 #[test]
 fn cold_bound_object_map_current_profile_at_two_scales() {
-    // Advance this current-release fixture when its checkpoint tuple changes.
+    // Advance this current native development fixture when its checkpoint tuple changes.
     // Keep the profile 13 case as the historical control.
     let mut schema_baseline = None;
     for size in [1_024, 1_000_000] {
         let fixture = Fixture::new();
-        fixture.profile_child("seed-objects", size, 0, "seed", REGEXP_FORMAT);
+        fixture.profile_child("seed-objects", size, 0, "seed", REGEXP_LOOKAHEAD_FORMAT);
         let (value, marker) = fixture.expected(size / 2);
-        let result = fixture.profile_child("bound-object-hit", size, 0, "found", REGEXP_FORMAT);
+        let result = fixture.profile_child(
+            "bound-object-hit",
+            size,
+            0,
+            "found",
+            REGEXP_LOOKAHEAD_FORMAT,
+        );
         check_output(&result, &marker.to_le_bytes());
         assert_eq!(
             result
@@ -1067,7 +1079,7 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             assert_eq!(schema, previous, "fixed schema-catalog work at {size}");
         }
         schema_baseline = Some(schema.to_owned());
-        println!("profile {REGEXP_FORMAT} bound Map.get at {size}: {counts}; {schema}");
+        println!("profile {REGEXP_LOOKAHEAD_FORMAT} bound Map.get at {size}: {counts}; {schema}");
     }
 }
 
@@ -1340,6 +1352,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                 | ASYNC_GENERATORS_FORMAT
                 | ASSIGNMENT_PATTERNS_FORMAT
                 | REGEXP_FORMAT
+                | REGEXP_LOOKAHEAD_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1378,6 +1391,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                     | ASYNC_GENERATORS_FORMAT
                     | ASSIGNMENT_PATTERNS_FORMAT
                     | REGEXP_FORMAT
+                    | REGEXP_LOOKAHEAD_FORMAT
             ) {
                 17
             } else {
@@ -1783,6 +1797,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             ScriptProfile::AssignmentPatterns,
         ),
         REGEXP_FORMAT => (REGEXP_FORMAT, ScriptProfile::RegExp43),
+        REGEXP_LOOKAHEAD_FORMAT => (REGEXP_LOOKAHEAD_FORMAT, ScriptProfile::RegExpLookahead44),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -1845,7 +1860,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         fuel.consumed, adapter.read_records, adapter.read_bytes
     );
     println!("adapter publish released syscall {adapter:?}");
-    if format == REGEXP_FORMAT {
+    if matches!(format, REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT) {
         println!(
             "adapter publish RegExp schema {:?}",
             store.regexp_schema_work()
@@ -1937,7 +1952,9 @@ fn cold_guest_child() {
     let before = store.snapshot().unwrap().unwrap();
     assert_eq!(before.format_version, format);
     println!("adapter open {:?}", store.work());
-    if format == REGEXP_FORMAT && mode == "bound-object-hit" {
+    if matches!(format.as_str(), REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT)
+        && mode == "bound-object-hit"
+    {
         println!(
             "adapter open RegExp schema {:?}",
             store.regexp_schema_work()

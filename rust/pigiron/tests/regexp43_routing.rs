@@ -28,7 +28,7 @@ fn out() -> [Endowment; 1] {
 #[test]
 fn profile_header_is_explicit_and_cumulative() {
     assert_eq!(ScriptProfile::from_id(43), Some(PROFILE));
-    assert_eq!(ScriptProfile::from_id(44), None);
+    assert_eq!(ScriptProfile::from_id(u16::MAX), None);
     assert!(PROFILE.has_regexp());
     assert!(PROFILE.supports_assignment_patterns());
     assert!(!PREDECESSOR.has_regexp());
@@ -175,4 +175,54 @@ fn sqlite_reopens_both_formats() {
     let file = cold::Fixture::new();
     check_consumer(&SqliteStore::open(file.path()).unwrap());
     check_reopened_consumer(&SqliteStore::open(file.path()).unwrap());
+}
+
+#[test]
+fn lookahead_tuple_is_selected_by_the_header_and_the_compartment_grant() {
+    use pigiron::vm::create_regexp_lookahead_compartment;
+    let next = ScriptProfile::RegExpLookahead44;
+    let incumbent = compile_artifact_for_profile("1;", PROFILE).unwrap();
+    let lookahead =
+        compile_artifact_for_profile(r"function dormant() { return /(?=(a))\1/; }", next).unwrap();
+    assert_eq!(
+        &lookahead.bytes()[8..20],
+        &[2, 0, 44, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(load_artifact(lookahead.bytes()).unwrap().profile(), next);
+    let mut relabeled = lookahead.bytes().to_vec();
+    relabeled[10] = 43;
+    assert_eq!(
+        load_artifact(&relabeled).unwrap_err(),
+        WireError::Incompatible
+    );
+    for selected in [PROFILE, next] {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        if selected == PROFILE {
+            create_regexp_compartment(&mut group, 1, &[]).unwrap();
+        } else {
+            create_regexp_lookahead_compartment(&mut group, 1, &[]).unwrap();
+        }
+        let (wrong, right) = if selected == PROFILE {
+            (&lookahead, &incumbent)
+        } else {
+            (&incumbent, &lookahead)
+        };
+        assert!(matches!(
+            install_for_profile(&mut group, 1, wrong, selected),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+        install_for_profile(&mut group, 1, right, selected).unwrap();
+        if selected == PROFILE {
+            assert_eq!(
+                group.enable_regexp_lookahead_format().unwrap_err().kind,
+                StoreErrorKind::UnsupportedFormat
+            );
+        } else {
+            assert_eq!(
+                group.enable_regexp_format().unwrap_err().kind,
+                StoreErrorKind::UnsupportedFormat
+            );
+        }
+    }
 }

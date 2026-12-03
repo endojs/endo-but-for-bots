@@ -234,7 +234,9 @@ impl SqliteStore {
                                 id,
                                 profile,
                                 &mut read,
-                                &mut crate::regexp::validate_stored_pattern,
+                                &mut |source, flags| {
+                                    crate::regexp::validate_stored_pattern(profile, source, flags)
+                                },
                             )?;
                         } else {
                             regexp::validate_last_index(id, profile, &mut read)?;

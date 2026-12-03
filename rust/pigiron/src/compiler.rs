@@ -66,6 +66,7 @@ pub enum ScriptProfile {
     AsyncGenerators = 41,
     AssignmentPatterns = 42,
     RegExp43 = 43,
+    RegExpLookahead44 = 44,
 }
 
 impl ScriptProfile {
@@ -114,6 +115,7 @@ impl ScriptProfile {
             41 => Self::AsyncGenerators,
             42 => Self::AssignmentPatterns,
             43 => Self::RegExp43,
+            44 => Self::RegExpLookahead44,
             _ => return None,
         })
     }
@@ -369,6 +371,7 @@ impl ScriptProfile {
             Self::AsyncGenerators => "pigiron-script-work-41",
             Self::AssignmentPatterns => "pigiron-script-work-42",
             Self::RegExp43 => "pigiron-script-work-43",
+            Self::RegExpLookahead44 => "pigiron-script-work-44",
         }
     }
 }

@@ -42,7 +42,9 @@ pigiron-promise-codec = { path = "gen/promise-codec" }
 pigiron-promise-jobs = { path = "gen/promise-jobs" }
 pigiron-regexp-case-data = { path = "gen/regexp-case-data" }
 pigiron-regexp-frontend = { path = "gen/regexp-frontend" }
+pigiron-regexp-frontend-lookahead-v2 = { path = "gen/regexp-frontend-lookahead-v2" }
 pigiron-regexp-matcher = { path = "gen/regexp-matcher" }
+pigiron-regexp-matcher-lookahead-v2 = { path = "gen/regexp-matcher-lookahead-v2" }
 pigiron-switch-plan = { path = "gen/switch-plan" }
 serde_json = { version = "1", optional = true }
 

@@ -719,6 +719,7 @@ pub(super) fn template_concat_parts(n: u32) -> Result<usize, WireError> {
 }
 
 fn read_regexp_literal(
+    profile: ScriptProfile,
     r: &mut Reader<'_>,
     fuel: &mut u64,
 ) -> Result<VerifiedRegExpLiteral, WireError> {
@@ -740,7 +741,7 @@ fn read_regexp_literal(
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     let (body, flags) = units.split_at(body);
-    VerifiedRegExpLiteral::verify(body, flags, fuel)
+    VerifiedRegExpLiteral::verify(profile, body, flags, fuel)
 }
 
 #[cfg(test)]
@@ -1164,7 +1165,7 @@ pub(super) fn decode_code_metered(
             0x8a if profile.supports_async_generators() => Op::AsyncGeneratorDelegate,
             0x8b if profile.supports_async_generators() => Op::AsyncGeneratorReturn,
             0x8c if profile.has_regexp() => {
-                Op::RegExpLiteral(read_regexp_literal(&mut r, regexp_fuel)?)
+                Op::RegExpLiteral(read_regexp_literal(profile, &mut r, regexp_fuel)?)
             }
             0x8c => return Err(WireError::Incompatible),
             0x32..=0x84 => return Err(WireError::Incompatible),
@@ -1245,6 +1246,55 @@ mod tests {
             WireError::Bounds,
         );
         assert_eq!(fuel, 0);
+    }
+
+    #[test]
+    fn regexp_lookahead_verifies_the_exact_literal_and_its_spent_prefix() {
+        let immediate = [
+            0x8c, 9, 0, 0, 0, 3, b'(', 0, b'?', 0, b'=', 0, b'(', 0, b'a', 0, b')', 0, b')', 0,
+            b'\\', 0, b'1', 0, b'd', 0, b'g', 0, b'u', 0,
+        ];
+        let profile = ScriptProfile::RegExpLookahead44;
+        let compile = crate::compiler::compile_script_for_profile;
+        assert_eq!(
+            compile(r"if (false) { /(?=(a))\1/dgu; }", ScriptProfile::RegExp43).unwrap_err(),
+            crate::compiler::CompileError::RegExpUnsupported
+        );
+        assert!(compile(r"if (false) { /(?=(a))\1/dgu; }", profile).is_ok());
+        assert_eq!(
+            decode_code(&immediate, &[], &mut 0, ScriptProfile::RegExp43).unwrap_err(),
+            WireError::Incompatible
+        );
+        for budget in 0..=59 {
+            let mut fuel = budget;
+            let decoded = decode_code_metered(&immediate, &[], &mut 0, profile, &mut fuel);
+            if budget < 58 {
+                assert_eq!(decoded.unwrap_err(), WireError::Bounds, "{budget}");
+                assert_eq!(fuel, 0);
+            } else {
+                assert!(decoded.is_ok(), "{decoded:?}");
+                assert_eq!(fuel, budget - 58);
+            }
+        }
+        for (index, replacement) in [(22, b'2'), (26, b'd')] {
+            let mut invalid = immediate;
+            invalid[index] = replacement;
+            assert_eq!(
+                decode_code(&invalid, &[], &mut 0, profile).unwrap_err(),
+                WireError::Format
+            );
+        }
+        for source in [
+            r"if (false) { /(?=a)*/u; }",
+            r"function dormant() { return /(?=(a))\2/; }",
+        ] {
+            for profile in [ScriptProfile::RegExp43, profile] {
+                assert_eq!(
+                    compile(source, profile).unwrap_err(),
+                    crate::compiler::CompileError::RegExpSyntax
+                );
+            }
+        }
     }
 
     #[test]

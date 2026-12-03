@@ -262,6 +262,9 @@ pub fn initialize_consumer_for_profile(
             group.enable_assignment_patterns_consumer_message_delivery_format()?
         }
         ScriptProfile::RegExp43 => group.enable_regexp_consumer_message_delivery_format()?,
+        ScriptProfile::RegExpLookahead44 => {
+            group.enable_regexp_lookahead_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {
