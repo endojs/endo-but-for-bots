@@ -180,6 +180,10 @@ Requalify them under the exact current ABI.
   Preserve live authority and enrollment/issuance floors, including after pin retirement.
   Validate guest and host realm roots and registration, brand, and global identity agreement.
 - **Pending async and Promise state.**
+  The [selected pending await policy](native-positive-mark-pending-await.md) traces one
+  eligible pin through a real ordinary Await Resume reaction to its verified plain closure.
+  Frame slots, other callable and suspension roles, and Code verification whose maintenance
+  work lacks a proven bound stay recorded as coverage obligations.
   Reuse current selected scope and Value slot decoding and historical site, reaction, capability,
   allocation and frame membership rules.
   Admit exact active-root/header pairs.

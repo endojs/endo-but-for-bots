@@ -184,6 +184,10 @@ width and decode operations. A short grant cannot copy a value that exceeds its 
 
 For a nonempty Pending count, persist an exclusive next reaction index under the same
 generation and evidence candidate.
+The [selected pending await policy](native-positive-mark-pending-await.md) specifies a
+single-reaction successor that proves one callee path before expanding general fanout.
+Its two-sided Boolean range proof bounds malformed keys and its Code phase has a separate
+verifier-work admission gate.
 Use one exact index or one bounded prefix successor per quantum.
 Require the declared sequence with no omissions, invalid addresses, out-of-range
 extra entries or duplicates. Validate both action branches through their actual
