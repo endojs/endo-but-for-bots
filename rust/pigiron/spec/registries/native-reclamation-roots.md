@@ -100,6 +100,41 @@ must agree with its owner reaction, verified code and exact slot inventory.
 | Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. Frame-owned slots are unclassified. |
 | Execution `script-method-home/` | `method_home_key` and `decode_method_home` | Owned by the homed callable and directed to its home object. |
 
+### Format 16 ordinary object, callable and realm graph
+
+The following directions apply to the plain format 16 tuple and use its manifest.
+A numeric compartment ID, an object ID, and an artifact digest represent different identities.
+The host compartment number may be zero, whereas a guest registration uses a nonzero number.
+The guest compartment allocation point is retained as a descending allocation frontier.
+
+| Point family and authority | Owner and edges |
+| --- | --- |
+| Root `script-global/` | Independent realm registration selecting the compartment and its global object. |
+| Root `script-guest/` | Independent guest registration selecting the same compartment and its branded receiver. |
+| Root `script-global-identity/` | Validation marker owned by the selected global object. The reverse marker does not independently retain an object. |
+| Heap receiver brand (14) and constructor marker (15) | The receiver owns its brand, which selects its compartment and global. The callable owns its constructor marker. Validate the brand against the two registration records. |
+| Execution `script-lexical/`, `script-scope/` and `script-function-name/` | Compartment-owned lexical cells and scoped object-owned cells select their stored value when initialized. The global function-name marker is compartment-owned and retains no separate value. Variable bindings in global descriptors follow the global object. |
+| Execution `script-closure/` and `script-arrow-this/` | The callable owns the closure, which selects the artifact, compartment, global and captured scope objects. The effective function coordinate selects an entry of that artifact, with no separate point. The captured receiver and method home are separate callable-owned edges. |
+| Execution `script-bound-function/` | The callable owns its argument-count and byte-count header and distinctly numbered target, receiver and argument records. Every stored capture selects its decoded value. |
+| Execution `script-endowment-home/` | The endowment identity owns the home association, carrying its key tag and its compartment target. The pair of identity and tag identifies the endowment value. The association confers no authority independent of an incoming reference. |
+| Execution `admit:` and `admit-guest:` | Admissions are independent roots selecting the Code digest. Numeric admission can precede provisioning and has no required target object. Guest admission selects its registered guest compartment and requires the matching receiver and global. |
+| Code content address | The digest selects a verified format 16 artifact body. The body has no edge to a heap allocation. Bytecode coordinates and manifest constants do not root guest heap objects. |
+| Heap descriptor, prototype override, property shape and integrity | The object owns its string descriptors, species and other well-known Symbol descriptors, dense shape count and slots, reverse positions, Enumerable projections, extensibility and array-length integrity markers. Only descriptors, manifest Symbol keys and non-null prototype overrides carry identity targets. Slot and position points encode the same key as the selected descriptor and do not create an independent membership edge. |
+| Heap object headers | The object owns its header. Most header payloads are scalar metadata. A Uint8Array header selects its backing ArrayBuffer. Formats introducing new header variants qualify those variants separately. |
+
+An admission names the source hash in its key and the artifact digest in its value.
+A content-addressed Code point matches the hash of its bytes and its profile, and the
+admitted artifact must also match the source hash carried by its grant.
+
+A read-only traversal over the classified portion of a coherent inventory can establish
+positive paths from roots through selected objects, compartments, artifacts and their owned
+records.
+It may report which points it reached and which points remain unresolved.
+Unknown point families, execution edges awaiting verification, and unresolved references prevent
+interpreting unreached points as dead or using the traversal as removal authority.
+The diagnostic does not add work to ordinary open or wake and has no reclamation allowance
+or physical I/O qualification.
+
 The history fixture discovers cycle and pending root keys independently and reads their records
 through the native snapshot API.
 It verifies that a persisted frame receiver slot is unclassified.
