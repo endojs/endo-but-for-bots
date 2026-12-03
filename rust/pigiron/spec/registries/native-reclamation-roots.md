@@ -263,3 +263,44 @@ Acquisitions include SQLite cache hits.
 | --- | --- | --- | --- |
 | 512 | 2 | 0 | 0 |
 | 131,072 | 2 | 64 | 262,158 |
+
+### Read-only locator qualification experiment
+
+Use the three-point probe above as the control for exploring a locator that can preflight
+a successor before fetching its value.
+The experiment covers authoritative points in the plain format 16 shared layout.
+A private native fixture may use another physical table layout or an optional index if it
+can faithfully represent those same points and the same ordered range traversal.
+
+- In fresh processes, use the same three increasing one-byte keys in the same namespace,
+  with one-byte outer values and a middle value of either 512 or 131,072 bytes.
+  For each width and each physical layout, subtract its own open-plus-first-point baseline
+  from open, the same first point, and a deferred continuation using four operations and
+  256 bytes.
+  Use the bundled SQLite page probe to report ordinary and overflow page acquisitions and
+  requested B-tree payload bytes, alongside logical charges and statement counters.
+  To close this short-key deferral case, show that the continuation does not request the
+  middle value's overflow payload at either width and that its native work is bounded
+  independently of that deferred value's width.
+- Compare the admitted successor with the current inventory using the same input cursor.
+  Check the namespace, exact key and value bytes, and the charge for materializing the
+  point, including any locator and record lookup attempts.
+  Document a sufficient operation and byte allowance for the experiment and demonstrate
+  that it advances at both widths.
+  Verify that the exclusive lower bound skips the preceding point, that reusing the
+  retained cursor after deferral returns the same successor, and that continuing with
+  the resulting cursor reaches the third point without repeating the successor.
+- Account for the locator's key and metadata reads, index depth, native allocations and
+  overflow behavior.
+  The short-key, large-value probe leaves large keys, large head metadata, and nonempty
+  packs to their own bounds and qualification.
+
+Before real adapter integration, demonstrate how the locator and authoritative records
+remain in exact agreement within a coherent expected-head snapshot, including after
+publication, rollback, and reopen.
+Any foreground bookkeeping must satisfy the existing point wake and publication bounds
+and must scale with affected records and bytes.
+Ordinary opens and wakes must work without eager migration, background builds or
+catch-up. Any persistent layout or metadata change needs explicit compatibility and
+transfer evidence.
+The experiment is read-only and supplies no removal authority.
