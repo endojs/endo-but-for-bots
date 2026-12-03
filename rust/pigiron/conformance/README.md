@@ -11,6 +11,8 @@ focused Wasm tests for browser host imports, IndexedDB and cross-target transfer
 
 Native profile 43 and its retained profile 42 replay have a
 [RegExp result ledger](../spec/registries/regexp-test262.md#native-profile-43-development-results).
+The [native profile 44 ledger](../spec/registries/regexp-test262-lookahead-v2.md#native-profile-44-results)
+covers lookahead, numeric references and exact replays of profiles 42 and 43.
 
 ## Run the inventory and development shard
 

@@ -17,7 +17,8 @@ this RegExp-only increment. Keep the v18 manifest and qualify it by explicit
 selection. The extra admitted source changes what identical raw RegExp records
 can mean, and successor construction and exec can pay new events. Selecting
 by the existing tuple boundary preserves readers and schedules for prior
-artifacts and checkpoints. The String slice registry leaves its proposed successor number unassigned.
+artifacts and checkpoints. The [String method registry](../registries/script-string-slice-code-units.md)
+assigns its subsequent development tuple to profile 45.
 
 Profile 44 remains an opt-in development tuple with no release or browser
 promotion. The existing owner adjudication concerning successful interior
