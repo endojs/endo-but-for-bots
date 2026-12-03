@@ -6,14 +6,14 @@ use pigiron_object_descriptors::{self as descriptors, Descriptor, Patch, PatchKi
 use crate::compiler::ScriptProfile;
 
 use super::{
-    array_index, corrupt, decode_value, decode_value_for_profile, encode_value, is_length,
-    object_key,
+    array_index, corrupt, decode_value, decode_value_for_profile, encode_value,
+    encoded_value_width, is_length, object_key,
     promise::MAX_VALUE_BYTES,
     property_key, string_index,
     value::{encode_intrinsic_reference, is_manifest_native_reference, MAX_REFERENCE_BYTES},
     Heap, Native, Object, ObjectId, ObjectKind, Value,
 };
-use crate::store::{Change, PointKey, StoreError, StoreGroup};
+use crate::store::{Change, PointKey, PrecopyPoint, PrecopyRead, StoreError, StoreGroup};
 
 const ACCESSOR_TAG: u8 = 8;
 // A profile 3 data descriptor with fixed attributes: non-writable,
@@ -92,6 +92,97 @@ pub(super) fn validate_descriptor_references(
 pub(crate) enum PropertyReadWork {
     StringUnits(usize),
     BigIntBytes(usize),
+    RetainedBytes(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum DescriptorValueRead {
+    Complete(usize),
+    Get(Option<usize>),
+}
+
+impl DescriptorValueRead {
+    pub(crate) fn limit(self) -> Option<usize> {
+        match self {
+            Self::Complete(limit) => Some(limit),
+            Self::Get(limit) => limit,
+        }
+    }
+}
+
+fn data_offset(point: &mut dyn PrecopyPoint) -> Result<Option<usize>, StoreError> {
+    Ok(match point.byte(0)? {
+        Some(ACCESSOR_TAG) => None,
+        Some(DATA_DESCRIPTOR_TAG) => Some(2),
+        Some(FUNCTION_METADATA_TAG) => Some(1),
+        _ => Some(0),
+    })
+}
+
+fn precopy_value_width(
+    point: &mut dyn PrecopyPoint,
+    start: usize,
+    width: usize,
+    profile: ScriptProfile,
+) -> Result<usize, StoreError> {
+    // Compact primitives already use their canonical widths. A stored native
+    // reference can instead spell an intrinsic that decodes to a compact tag.
+    if point.byte(start)? != Some(7) {
+        return Ok(width);
+    }
+    if width > MAX_REFERENCE_BYTES {
+        return Err(corrupt("invalid native property reference width"));
+    }
+    let bytes = (start..start + width)
+        .map(|index| {
+            point
+                .byte(index)?
+                .ok_or_else(|| corrupt("short native property reference"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(encoded_value_width(&decode_value_for_profile(
+        &bytes, profile,
+    )?))
+}
+
+fn precopy_descriptor_width(
+    point: &mut dyn PrecopyPoint,
+    offset: Option<usize>,
+    profile: ScriptProfile,
+    read: DescriptorValueRead,
+) -> Result<usize, StoreError> {
+    if let Some(start) = offset {
+        let width = point
+            .len()
+            .checked_sub(start)
+            .ok_or_else(|| corrupt("short property descriptor"))?;
+        return precopy_value_width(point, start, width, profile);
+    }
+    if matches!(read, DescriptorValueRead::Get(_)) {
+        // The caller checks the getter result, not the getter's identity.
+        return Ok(0);
+    }
+    let getter_width = usize::from(
+        point
+            .byte(2)?
+            .ok_or_else(|| corrupt("short accessor descriptor"))?,
+    );
+    let setter_start = 3 + getter_width;
+    let setter_width = point
+        .len()
+        .checked_sub(setter_start)
+        .ok_or_else(|| corrupt("invalid property getter length"))?;
+    let get = if getter_width == 0 {
+        1
+    } else {
+        precopy_value_width(point, 3, getter_width, profile)?
+    };
+    let set = if setter_width == 0 {
+        1
+    } else {
+        precopy_value_width(point, setter_start, setter_width, profile)?
+    };
+    Ok(get + set)
 }
 
 fn bigint_data_width(point: &mut dyn crate::store::PrecopyPoint) -> Result<usize, StoreError> {
@@ -628,6 +719,66 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         Ok(Some(OwnProperty::decode(&record, self.script_profile())?))
     }
+
+    fn read_descriptor_value<E: From<StoreError>>(
+        &mut self,
+        key: PointKey,
+        read: DescriptorValueRead,
+        mut meter: impl FnMut(PropertyReadWork) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
+        let profile = self.script_profile();
+        let mut failure = None;
+        let record =
+            self.group
+                .read_bounded_with_probe(&key, MAX_PROPERTY_BYTES, &mut |point| {
+                    let offset = data_offset(point)?;
+                    if read.limit().is_some() {
+                        let width = precopy_descriptor_width(point, offset, profile, read)?;
+                        if let Err(error) = meter(PropertyReadWork::RetainedBytes(width)) {
+                            failure = Some(error);
+                            return Ok(false);
+                        }
+                    }
+                    if let Some(start) = offset {
+                        let width = point
+                            .len()
+                            .checked_sub(start)
+                            .ok_or_else(|| corrupt("short property descriptor"))?;
+                        let work = match point.byte(start)? {
+                            Some(5)
+                                if (1..=MAX_VALUE_BYTES).contains(&width)
+                                    && (width - 1) % 2 == 0 =>
+                            {
+                                Some(PropertyReadWork::StringUnits((width - 1) / 2))
+                            }
+                            Some(5) => {
+                                return Err(corrupt("invalid String width in property descriptor"))
+                            }
+                            Some(super::value::BIGINT_TAG) => {
+                                Some(PropertyReadWork::BigIntBytes(point.len() + width))
+                            }
+                            _ => None,
+                        };
+                        if let Some(work) = work {
+                            failure = meter(work).err();
+                        }
+                    }
+                    Ok(failure.is_none())
+                })?;
+        let property = match record {
+            PrecopyRead::Missing => return Ok(None),
+            PrecopyRead::Refused => {
+                return Err(failure.unwrap_or_else(|| {
+                    corrupt("point refused without a descriptor limit or debit failure").into()
+                }))
+            }
+            PrecopyRead::Present(record) => OwnProperty::decode(&record, profile)?,
+        };
+        if let OwnProperty::Accessor { get, set, .. } = &property {
+            self.check_accessors(get.iter().chain(set.iter()))?;
+        }
+        Ok(Some(property))
+    }
 }
 
 fn species_key(id: ObjectId) -> PointKey {
@@ -652,6 +803,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.own_property_metered(id, name, false, |work| match work {
             PropertyReadWork::StringUnits(units) => meter(units),
             PropertyReadWork::BigIntBytes(_) => unreachable!("BigInt meter disabled"),
+            PropertyReadWork::RetainedBytes(_) => unreachable!("descriptor retention disabled"),
         })
     }
 
@@ -691,6 +843,48 @@ impl<G: StoreGroup> Heap<'_, G> {
             self.check_accessors(get.iter().chain(set.iter()))?;
         }
         Ok(property)
+    }
+
+    pub(crate) fn own_descriptor_value<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        read: DescriptorValueRead,
+        mut meter: impl FnMut(PropertyReadWork) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
+        match self.object(id)? {
+            Object::Array(length) if is_length(name) => {
+                meter(PropertyReadWork::RetainedBytes(9))?;
+                return Ok(Some(OwnProperty::DataDescriptor {
+                    value: Value::Number(f64::from(length)),
+                    writable: self.array_length_writable(id)?,
+                    enumerable: false,
+                    configurable: false,
+                }));
+            }
+            Object::String(length) if is_length(name) || string_index(name, length).is_some() => {
+                if is_length(name) {
+                    meter(PropertyReadWork::RetainedBytes(9))?;
+                } else {
+                    meter(PropertyReadWork::RetainedBytes(3))?;
+                    meter(PropertyReadWork::StringUnits(1))?;
+                }
+                return Ok(self.string_exotic_property(id, length, name)?);
+            }
+            _ => {}
+        }
+        self.read_descriptor_value(property_key(id, name), read, meter)
+    }
+
+    pub(crate) fn own_symbol_descriptor_value<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolKey,
+        read: DescriptorValueRead,
+        meter: impl FnMut(PropertyReadWork) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
+        self.kind(id)?;
+        self.read_descriptor_value(symbol_key(id, symbol), read, meter)
     }
 
     // The class validator has already authenticated the constructor brand. Read
@@ -753,6 +947,44 @@ impl<G: StoreGroup> Heap<'_, G> {
         record.as_deref().map_or(Ok(false), |bytes| {
             OwnProperty::probe_enumerable(bytes, self.script_profile())
         })
+    }
+
+    pub(crate) fn probe_symbol_enumerable(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolKey,
+    ) -> Result<bool, StoreError> {
+        self.kind(id)?;
+        let mut enumerable = false;
+        self.group.read_bounded_with_probe(
+            &symbol_key(id, symbol),
+            MAX_PROPERTY_BYTES,
+            &mut |point| {
+                enumerable = match point.byte(0)? {
+                    Some(ACCESSOR_TAG) => {
+                        point
+                            .byte(1)?
+                            .filter(|flags| *flags <= 3)
+                            .ok_or_else(|| corrupt("invalid property accessor attributes"))?
+                            & 1
+                            != 0
+                    }
+                    Some(DATA_DESCRIPTOR_TAG) => {
+                        point
+                            .byte(1)?
+                            .filter(|flags| *flags < 7)
+                            .ok_or_else(|| corrupt("invalid data descriptor attributes"))?
+                            & 2
+                            != 0
+                    }
+                    Some(FUNCTION_METADATA_TAG) => false,
+                    Some(_) => true,
+                    None => return Err(corrupt("empty own property record")),
+                };
+                Ok(false)
+            },
+        )?;
+        Ok(enumerable)
     }
 
     fn checked_own_property(&mut self, key: PointKey) -> Result<Option<OwnProperty>, StoreError> {
@@ -1274,9 +1506,210 @@ mod tests {
     }
     use super::*;
     use crate::{
-        heap::Native,
-        store::{MemoryStore, Store},
+        heap::{BigInt, Native},
+        store::{MemoryStore, NextHead, Output, Publication, Store},
     };
+
+    struct ObservedRead<'a, G> {
+        group: &'a mut G,
+        selected: PointKey,
+        copied: usize,
+        refused: usize,
+    }
+
+    impl<G: StoreGroup> StoreGroup for ObservedRead<'_, G> {
+        fn checkpoint_format(&self) -> &str {
+            self.group.checkpoint_format()
+        }
+        fn fail_group(&mut self) {
+            self.group.fail_group();
+        }
+        fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
+            self.group.stage_group(changes)
+        }
+        fn begin_delivery(&mut self) -> Result<(), StoreError> {
+            self.group.begin_delivery()
+        }
+        fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
+            self.group.stage(changes, outputs)
+        }
+        fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+            assert!(!keys.contains(&self.selected));
+            self.group.read(keys)
+        }
+        fn read_bounded(
+            &mut self,
+            key: &PointKey,
+            limit: usize,
+        ) -> Result<Option<Vec<u8>>, StoreError> {
+            assert_ne!(key, &self.selected);
+            self.group.read_bounded(key, limit)
+        }
+        fn read_bounded_with_probe(
+            &mut self,
+            key: &PointKey,
+            limit: usize,
+            approve: &mut dyn FnMut(&mut dyn PrecopyPoint) -> Result<bool, StoreError>,
+        ) -> Result<PrecopyRead, StoreError> {
+            let read = self.group.read_bounded_with_probe(key, limit, approve)?;
+            if key == &self.selected {
+                match &read {
+                    PrecopyRead::Present(body) => self.copied += body.len(),
+                    PrecopyRead::Refused => self.refused += 1,
+                    PrecopyRead::Missing => panic!("fixture must have a selected point"),
+                }
+            }
+            Ok(read)
+        }
+        fn finish_delivery(&mut self) -> Result<(), StoreError> {
+            self.group.finish_delivery()
+        }
+        fn discard_delivery(&mut self) -> Result<(), StoreError> {
+            self.group.discard_delivery()
+        }
+        fn discard(self) -> Result<(), StoreError> {
+            unreachable!("fixture owns the group")
+        }
+        fn commit(self, _next: NextHead, _retire: &[String]) -> Publication {
+            unreachable!("fixture owns the group")
+        }
+    }
+
+    struct DescriptorPoint<'a> {
+        prefix: &'a [u8],
+        len: usize,
+    }
+
+    impl PrecopyPoint for DescriptorPoint<'_> {
+        fn len(&self) -> usize {
+            self.len
+        }
+
+        fn byte(&mut self, offset: usize) -> Result<Option<u8>, StoreError> {
+            if offset >= self.len {
+                return Ok(None);
+            }
+            Ok(Some(self.prefix[offset]))
+        }
+    }
+
+    #[test]
+    fn descriptor_probe_measures_variable_values_without_visiting_the_body() {
+        let profile = ScriptProfile::ObjectDescriptors60;
+        for (prefix, width) in [
+            (&[DATA_DESCRIPTOR_TAG, 2, 5][..], MAX_VALUE_BYTES),
+            (
+                &[DATA_DESCRIPTOR_TAG, 2, super::super::value::BIGINT_TAG][..],
+                129,
+            ),
+        ] {
+            let mut point = DescriptorPoint {
+                prefix,
+                len: width + 2,
+            };
+            let offset = data_offset(&mut point).unwrap();
+            let read = DescriptorValueRead::Complete(width);
+            assert_eq!(
+                precopy_descriptor_width(&mut point, offset, profile, read).unwrap(),
+                width
+            );
+        }
+    }
+
+    #[test]
+    fn descriptor_probe_counts_canonical_accessor_width_and_missing_sides() {
+        let profile = ScriptProfile::ObjectDescriptors60;
+        let alias = profile.manifest().intrinsic("Map.prototype.get").unwrap();
+        let getter = encode_intrinsic_reference(alias);
+        let data = [&[ACCESSOR_TAG, 3, getter.len() as u8], getter.as_slice()].concat();
+        let mut point = DescriptorPoint {
+            prefix: &data,
+            len: data.len(),
+        };
+        let offset = data_offset(&mut point).unwrap();
+        let width = precopy_descriptor_width(
+            &mut point,
+            offset,
+            profile,
+            DescriptorValueRead::Complete(3),
+        )
+        .unwrap();
+        assert_eq!(
+            width,
+            encoded_value_width(&Value::Native(Native::MapGet)) + 1
+        );
+        assert_eq!(
+            precopy_descriptor_width(
+                &mut point,
+                offset,
+                profile,
+                DescriptorValueRead::Get(Some(0)),
+            )
+            .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn descriptor_probe_refuses_one_short_variable_value_before_a_body_copy() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.enable_object_descriptors_format().unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let object = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let profile = ScriptProfile::ObjectDescriptors60;
+        let symbol = profile.manifest().symbol("iterator").unwrap().into();
+        let name = [u16::from(b'x')];
+        let string = Value::String(vec![0xd800; 65]);
+        let mut magnitude = vec![0x80; 65];
+        magnitude[0] = 0;
+        let bigint = Value::BigInt(BigInt::from_payload(&magnitude).unwrap());
+        for value in [string, bigint] {
+            for (key, symbol_keyed) in [
+                (property_key(object, &name), false),
+                (symbol_key(object, symbol), true),
+            ] {
+                let record = OwnProperty::encode_data(&value, false, true, false);
+                heap.put_own_property(object, key.clone(), record.clone(), true)
+                    .unwrap();
+                let mut observed = ObservedRead {
+                    group: heap.group,
+                    selected: key,
+                    copied: 0,
+                    refused: 0,
+                };
+                let width = encoded_value_width(&value);
+                let select = |observed: &mut ObservedRead<'_, _>, limit| {
+                    let mut heap = Heap::new(observed);
+                    let read = DescriptorValueRead::Complete(limit);
+                    let meter = |work| match work {
+                        PropertyReadWork::RetainedBytes(width) if width > limit => {
+                            Err(corrupt("fixture exceeded its retention limit"))
+                        }
+                        _ => Ok(()),
+                    };
+                    if symbol_keyed {
+                        heap.own_symbol_descriptor_value(object, symbol, read, meter)
+                    } else {
+                        heap.own_descriptor_value(object, &name, read, meter)
+                    }
+                };
+                let Err(error) = select(&mut observed, width - 1) else {
+                    panic!("one short retention limit must refuse the point")
+                };
+                assert_eq!(error.diagnostic, "fixture exceeded its retention limit");
+                assert_eq!((observed.refused, observed.copied), (1, 0));
+                assert_eq!(
+                    select(&mut observed, width)
+                        .unwrap()
+                        .and_then(OwnProperty::into_data),
+                    Some(value.clone())
+                );
+                assert_eq!((observed.refused, observed.copied), (1, record.len()));
+            }
+        }
+    }
 
     #[cfg(feature = "checkpoint-transfer")]
     #[test]

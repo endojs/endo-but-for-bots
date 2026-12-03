@@ -1,5 +1,8 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
+mod bulk_descriptors;
+use bulk_descriptors::{DescriptorPatch, ValueBudget};
+
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
 use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
@@ -339,13 +342,20 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if !is_object(input) && *input != Value::Null {
                     return Err(Stop::TYPE_ERROR);
                 }
-                if !matches!(argument(args, 1), Value::Undefined) {
+                let properties = argument(args, 1);
+                if !self.profile.has_object_descriptors() && !matches!(properties, Value::Undefined)
+                {
                     return Err(Stop::UNSUPPORTED);
                 }
                 self.charge(1)?;
                 let object = self.heap.allocate(ObjectKind::Ordinary)?;
                 self.write_binding_prototype(object, input)?;
-                Ok(Value::Object(object))
+                let result = Value::Object(object);
+                if matches!(properties, Value::Undefined) {
+                    Ok(result)
+                } else {
+                    self.bulk_define_properties(&result, properties)
+                }
             }
             "Object.getOwnPropertyNames" => self.reflect_own_keys(input, true),
             "Object.getOwnPropertySymbols" => self.reflect_own_keys(input, false),
@@ -355,6 +365,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.reflect_construct(args)
             }
             "Reflect.ownKeys" => self.binding_keys(input, false),
+            "Object.getOwnPropertyDescriptors" if self.profile.has_object_descriptors() => {
+                self.bulk_own_descriptors(input)
+            }
+            "Object.defineProperties" if self.profile.has_object_descriptors() => {
+                self.bulk_define_properties(input, argument(args, 1))
+            }
             "Object.getOwnPropertyDescriptor" => {
                 if matches!(input, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
@@ -677,23 +693,8 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn descriptor_object(&mut self, property: OwnProperty) -> VmResult<Value> {
         self.charge(1)?;
         let object = self.heap.allocate(ObjectKind::Ordinary)?;
-        let mut fields = vec![
-            ("enumerable", Value::Bool(property.enumerable())),
-            ("configurable", Value::Bool(property.configurable())),
-        ];
-        let writable = property.writable();
-        if let OwnProperty::Accessor { get, set, .. } = property {
-            fields.push(("get", get.unwrap_or(Value::Undefined)));
-            fields.push(("set", set.unwrap_or(Value::Undefined)));
-        } else {
-            fields.push(("writable", Value::Bool(writable)));
-            fields.push((
-                "value",
-                property
-                    .into_data()
-                    .ok_or_else(|| invalid_code("invalid own descriptor"))?,
-            ));
-        }
+        let fields =
+            Self::complete_descriptor_fields(property, self.profile.has_object_descriptors());
         for (key, value) in fields {
             self.charge(1)?;
             self.heap.set_property(object, &key_units(key), &value)?;
@@ -716,39 +717,73 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         descriptor_object: &Value,
     ) -> VmResult<()> {
+        let patch = self.capture_descriptor(descriptor_object, None)?;
+        self.apply_descriptor(input, key, patch)
+    }
+
+    fn capture_descriptor(
+        &mut self,
+        descriptor_object: &Value,
+        budget: Option<ValueBudget>,
+    ) -> VmResult<DescriptorPatch> {
         if !is_object(descriptor_object) {
             return Err(Stop::TYPE_ERROR);
         }
         let enumerable = self
-            .descriptor_field(descriptor_object, "enumerable")?
+            .select_descriptor_field(descriptor_object, budget, "enumerable")?
             .as_ref()
             .map(truthy);
         let configurable = self
-            .descriptor_field(descriptor_object, "configurable")?
+            .select_descriptor_field(descriptor_object, budget, "configurable")?
             .as_ref()
             .map(truthy);
-        let value = self.descriptor_field(descriptor_object, "value")?;
+        let value = self.select_descriptor_field(descriptor_object, budget, "value")?;
         let writable = self
-            .descriptor_field(descriptor_object, "writable")?
+            .select_descriptor_field(descriptor_object, budget, "writable")?
             .as_ref()
             .map(truthy);
-        let getter = self.descriptor_field(descriptor_object, "get")?;
+        let getter = self.select_descriptor_field(descriptor_object, budget, "get")?;
         if let Some(getter) = &getter {
             if !matches!(getter, Value::Undefined) && !self.is_callable(getter)? {
                 return Err(Stop::TYPE_ERROR);
             }
         }
-        let setter = self.descriptor_field(descriptor_object, "set")?;
+        let setter = self.select_descriptor_field(descriptor_object, budget, "set")?;
         if let Some(setter) = &setter {
             if !matches!(setter, Value::Undefined) && !self.is_callable(setter)? {
                 return Err(Stop::TYPE_ERROR);
             }
         }
-        let accessor = getter.is_some() || setter.is_some();
-        let data = value.is_some() || writable.is_some();
-        if accessor && data {
+        let patch = DescriptorPatch {
+            enumerable,
+            configurable,
+            value,
+            writable,
+            getter,
+            setter,
+        };
+        if patch.is_accessor() && patch.is_data() {
             return Err(Stop::TYPE_ERROR);
         }
+        Ok(patch)
+    }
+
+    fn apply_descriptor(
+        &mut self,
+        input: &Value,
+        key: &PropertyKey,
+        patch: DescriptorPatch,
+    ) -> VmResult<()> {
+        let accessor = patch.is_accessor();
+        let data = patch.is_data();
+        let DescriptorPatch {
+            enumerable,
+            configurable,
+            value,
+            writable,
+            getter,
+            setter,
+        } = patch;
         let desc = indexed::IndexedDescriptor {
             value: value.as_ref(),
             writable,

@@ -310,6 +310,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::BigIntOperators59 => {
             group.enable_bigint_operators_consumer_message_delivery_format()?
         }
+        ScriptProfile::ObjectDescriptors60 => {
+            group.enable_object_descriptors_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

@@ -4,8 +4,8 @@ use super::*;
 use crate::heap::{array_index, string_index, OwnKey};
 
 const MAX_STORED_SLOTS: usize = 65_537;
-const MAX_RESULT_KEYS: usize = 65_537;
-const MAX_RESULT_UNITS: usize = 1_048_576;
+pub(in crate::vm) const MAX_RESULT_KEYS: usize = 65_537;
+pub(in crate::vm) const MAX_RESULT_UNITS: usize = 1_048_576;
 
 #[derive(Clone, Copy)]
 enum KeySelection {
@@ -32,19 +32,29 @@ enum KeyOrder {
     Symbol(u64),
 }
 
-#[derive(Default)]
 struct KeySnapshot {
     entries: Vec<(KeyOrder, PropertyKey)>,
     units: usize,
+    max_keys: usize,
+    max_units: usize,
 }
 
 impl KeySnapshot {
+    fn new(max_keys: usize, max_units: usize) -> Self {
+        Self {
+            entries: Vec::new(),
+            units: 0,
+            max_keys,
+            max_units,
+        }
+    }
+
     fn check_additional_keys(&self, count: usize) -> VmResult<()> {
         if self
             .entries
             .len()
             .checked_add(count)
-            .is_none_or(|total| total > MAX_RESULT_KEYS)
+            .is_none_or(|total| total > self.max_keys)
         {
             return Err(Stop::Resource("own-key-result-count"));
         }
@@ -63,7 +73,7 @@ impl KeySnapshot {
         let units = self
             .units
             .checked_add(width)
-            .filter(|total| *total <= MAX_RESULT_UNITS)
+            .filter(|total| *total <= self.max_units)
             .ok_or(Stop::Resource("own-key-result-code-units"))?;
         if virtual_key {
             charge(1)?;
@@ -111,8 +121,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         target: &Value,
         selection: KeySelection,
+        max_keys: usize,
+        max_units: usize,
     ) -> VmResult<KeySnapshot> {
-        let mut snapshot = KeySnapshot::default();
+        let mut snapshot = KeySnapshot::new(max_keys, max_units);
         let names = selection.names();
         let symbols = selection.symbols();
         match target {
@@ -204,8 +216,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         source: &Value,
     ) -> VmResult<Vec<PropertyKey>> {
-        let snapshot = self.own_key_snapshot(source, KeySelection::All)?;
-        Ok(snapshot.entries.into_iter().map(|(_, key)| key).collect())
+        let (keys, _) = self.bounded_all_key_snapshot(source, MAX_RESULT_KEYS, MAX_RESULT_UNITS)?;
+        Ok(keys)
+    }
+
+    pub(in crate::vm) fn bounded_all_key_snapshot(
+        &mut self,
+        source: &Value,
+        max_keys: usize,
+        max_units: usize,
+    ) -> VmResult<(Vec<PropertyKey>, usize)> {
+        let snapshot = self.own_key_snapshot(source, KeySelection::All, max_keys, max_units)?;
+        Ok((
+            snapshot.entries.into_iter().map(|(_, key)| key).collect(),
+            snapshot.units,
+        ))
     }
 
     pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
@@ -218,7 +243,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             KeySelection::Symbols
         };
         let boxed = self.box_reflection_primitive(target)?;
-        let snapshot = self.own_key_snapshot(boxed.as_ref().unwrap_or(target), selection)?;
+        let snapshot = self.own_key_snapshot(
+            boxed.as_ref().unwrap_or(target),
+            selection,
+            MAX_RESULT_KEYS,
+            MAX_RESULT_UNITS,
+        )?;
         self.charge(1)?;
         let result = self.heap.allocate_array(snapshot.entries.len() as u32)?;
         for (index, (_, key)) in snapshot.entries.into_iter().enumerate() {

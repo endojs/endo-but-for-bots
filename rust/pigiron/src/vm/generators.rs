@@ -492,6 +492,7 @@ pub(crate) fn validate_generator_frame<G: StoreGroup>(
         active_array_iterators: Vec::new(),
         aggregate_error_list: Default::default(),
         reflect_list: Default::default(),
+        descriptor_keys: Default::default(),
         code_cache: std::mem::take(code_cache),
         meter_artifact_loads: false,
         fuel: FuelAccounting {
@@ -583,6 +584,7 @@ mod tests {
                 executing_generators: Vec::new(),
                 aggregate_error_list: Default::default(),
                 reflect_list: Default::default(),
+                descriptor_keys: Default::default(),
                 code_cache: if primed {
                     BTreeMap::from([(code, Rc::clone(&verified))])
                 } else {

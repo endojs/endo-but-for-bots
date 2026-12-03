@@ -205,6 +205,7 @@ fn qualification(store: &impl Store) {
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
         reflect_list: Default::default(),
+        descriptor_keys: Default::default(),
         code_cache: Default::default(),
         meter_artifact_loads: false,
         fuel: fuel(BUDGET),

@@ -83,6 +83,7 @@ pub enum ScriptProfile {
     BigIntObjects57 = 57,
     BigIntComparisons58 = 58,
     BigIntOperators59 = 59,
+    ObjectDescriptors60 = 60,
 }
 
 impl ScriptProfile {
@@ -147,6 +148,7 @@ impl ScriptProfile {
             57 => Self::BigIntObjects57,
             58 => Self::BigIntComparisons58,
             59 => Self::BigIntOperators59,
+            60 => Self::ObjectDescriptors60,
             _ => return None,
         })
     }
@@ -340,6 +342,9 @@ impl ScriptProfile {
     pub const fn has_bigint_operators(self) -> bool {
         self.includes(Self::BigIntOperators59)
     }
+    pub const fn has_object_descriptors(self) -> bool {
+        self.includes(Self::ObjectDescriptors60)
+    }
 
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
@@ -350,7 +355,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_bigint_objects() {
+        if self.has_object_descriptors() {
+            crate::realm_manifest::RealmManifest::V27
+        } else if self.has_bigint_objects() {
             crate::realm_manifest::RealmManifest::V26
         } else if self.supports_array_prototype_to_string() {
             crate::realm_manifest::RealmManifest::V25
@@ -466,6 +473,7 @@ impl ScriptProfile {
             Self::BigIntObjects57 => "pigiron-script-work-57",
             Self::BigIntComparisons58 => "pigiron-script-work-58",
             Self::BigIntOperators59 => "pigiron-script-work-59",
+            Self::ObjectDescriptors60 => "pigiron-script-work-60",
         }
     }
 }

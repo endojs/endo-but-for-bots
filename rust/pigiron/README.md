@@ -68,8 +68,15 @@ Profile 59 adds [BigInt bitwise operations, shifts and powers](spec/nodes/bigint
 Compile with `ScriptProfile::BigIntOperators59` and provision with
 `create_bigint_operators_compartment`.
 For example, `(-3n >> 1n) ** 3n` yields `-8n`.
-The native [hardening workload](spec/registries/native-uint8array-hardening.md)
-exercises views up to 100 MiB with a fully populated backing store.
+
+Profile 60 adds [bulk property descriptors](spec/nodes/object-descriptor-guest-family.md).
+Compile with `ScriptProfile::ObjectDescriptors60` and provision with
+`create_object_descriptors_compartment`.
+Use `Object.create(proto, Object.getOwnPropertyDescriptors(source))` to copy own
+properties, including accessors and Symbol keys, onto a new object with prototype `proto`.
+The [native hardening fixture](spec/registries/native-uint8array-hardening.md#native-release-profile-60)
+compares hardening a 100 MiB byte view with requesting its indexed descriptors,
+on sparse and fully populated backing stores.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

@@ -8,7 +8,7 @@ mod integrity;
 mod library;
 mod map_iterators;
 pub(super) mod native_errors;
-mod reflection_keys;
+pub(super) mod reflection_keys;
 mod scalar_objects;
 mod set_composition;
 mod set_objects;
@@ -22,7 +22,10 @@ use crate::realm_manifest::{self as manifest, Id, SymbolId};
 
 use crate::{
     compiler::ScriptProfile,
-    heap::{Native, ObjectId, ObjectKind, OwnProperty, Value},
+    heap::{
+        encoded_value_width, DescriptorValueRead, Native, ObjectId, ObjectKind, OwnProperty,
+        PropertyReadWork, Value,
+    },
     store::StoreGroup,
 };
 
@@ -360,6 +363,184 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
+    pub(super) fn bulk_descriptor_map_enumerable(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+    ) -> VmResult<bool> {
+        if let (Value::Object(id), Some(symbol)) = (receiver, key.symbol_key()) {
+            self.validate_dynamic_key(key)?;
+            return Ok(self.heap.probe_symbol_enumerable(*id, symbol)?);
+        }
+        self.copy_own_enumerable(receiver, key)
+    }
+
+    pub(super) fn bulk_own_descriptor(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        remaining_bytes: usize,
+    ) -> VmResult<Option<OwnProperty>> {
+        self.validate_dynamic_key(key)?;
+        self.bulk_property_value(
+            receiver,
+            key,
+            DescriptorValueRead::Complete(remaining_bytes),
+        )
+    }
+
+    fn descriptor_width_fits(width: usize, limit: Option<usize>) -> VmResult<()> {
+        if limit.is_some_and(|limit| width > limit) {
+            return Err(Stop::Resource("descriptor-retained-value-bytes"));
+        }
+        Ok(())
+    }
+
+    fn bulk_property_value(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        read: DescriptorValueRead,
+    ) -> VmResult<Option<OwnProperty>> {
+        let limit = read.limit();
+        match receiver {
+            Value::Object(id) => {
+                let PropertyKey::String(name) = key else {
+                    let fuel = &mut self.fuel;
+                    return self.heap.own_symbol_descriptor_value(
+                        *id,
+                        key.symbol_key().unwrap(),
+                        read,
+                        |work| Self::descriptor_read_work(fuel, limit, work),
+                    );
+                };
+                if let Some(index) = index_key_for_profile(name, self.profile) {
+                    if self.checked_kind(*id)? == ObjectKind::Uint8Array {
+                        let Some(index) = index else {
+                            return Ok(None);
+                        };
+                        let view = self.heap.uint8_view(*id)?;
+                        if index >= view.length {
+                            return Ok(None);
+                        }
+                        Self::descriptor_width_fits(9, limit)?;
+                        let byte = self.heap.uint8_view_byte(view, index)?;
+                        return Ok(Some(descriptor(
+                            Value::Number(f64::from(byte)),
+                            true,
+                            true,
+                            true,
+                        )));
+                    }
+                }
+                let fuel = &mut self.fuel;
+                self.heap.own_descriptor_value(*id, name, read, |work| {
+                    Self::descriptor_read_work(fuel, limit, work)
+                })
+            }
+            Value::Native(native) => {
+                let Some(property) = self.native_own_property(*native, key)? else {
+                    return Ok(None);
+                };
+                match &property.property {
+                    manifest::Property::Data {
+                        value: manifest::Value::String(text),
+                        ..
+                    } => {
+                        let units = text.encode_utf16().count();
+                        Self::descriptor_width_fits(1 + 2 * units, limit)?;
+                        self.charge_units(units)?;
+                    }
+                    manifest::Property::Data { value, .. } => {
+                        let width = match *value {
+                            manifest::Value::Undefined => 1,
+                            manifest::Value::NumberBits(_) => 9,
+                            manifest::Value::Symbol(symbol) => {
+                                encoded_value_width(&Value::Symbol(symbol))
+                            }
+                            manifest::Value::Object(id) => {
+                                encoded_value_width(&manifest_object(id))
+                            }
+                            manifest::Value::String(_) => unreachable!("metered above"),
+                        };
+                        Self::descriptor_width_fits(width, limit)?;
+                    }
+                    manifest::Property::Accessor { get, set }
+                        if matches!(read, DescriptorValueRead::Complete(_)) =>
+                    {
+                        let width = [get, set]
+                            .into_iter()
+                            .map(|side| {
+                                encoded_value_width(&side.map_or(Value::Undefined, manifest_object))
+                            })
+                            .sum();
+                        Self::descriptor_width_fits(width, limit)?;
+                    }
+                    _ => {}
+                }
+                Ok(Some(Self::manifest_own_descriptor(property)))
+            }
+            Value::String(units) => {
+                if let PropertyKey::String(name) = key {
+                    if is_key(name, "length") {
+                        Self::descriptor_width_fits(9, limit)?;
+                    } else if crate::heap::string_index(name, units.len() as u32).is_some() {
+                        Self::descriptor_width_fits(3, limit)?;
+                        self.charge_units(1)?;
+                    }
+                }
+                Ok(Self::primitive_string_own_property(units, key))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn descriptor_read_work(
+        fuel: &mut super::FuelAccounting,
+        limit: Option<usize>,
+        work: PropertyReadWork,
+    ) -> VmResult<()> {
+        match work {
+            PropertyReadWork::RetainedBytes(width) => Self::descriptor_width_fits(width, limit),
+            PropertyReadWork::StringUnits(units) => Self::debit(fuel, (units as u64).div_ceil(64)),
+            PropertyReadWork::BigIntBytes(bytes) => Self::debit(fuel, bytes as u64),
+        }
+    }
+
+    fn native_own_property(
+        &self,
+        native: Native,
+        key: &PropertyKey,
+    ) -> VmResult<Option<manifest::OwnProperty>> {
+        let Some(id) = manifest_identity(native) else {
+            return Ok(None);
+        };
+        self.manifest_descriptor(id)?;
+        let manifest = self.profile.manifest();
+        Ok(match key {
+            PropertyKey::String(key) => manifest.own_string(id, key),
+            PropertyKey::Symbol(key) => manifest.own_symbol(id, *key),
+            PropertyKey::DynamicSymbol(_) => None,
+        })
+    }
+
+    fn manifest_own_descriptor(own: manifest::OwnProperty) -> OwnProperty {
+        match own.property {
+            manifest::Property::Data { value, writable } => descriptor(
+                manifest_value(value),
+                writable,
+                own.enumerable,
+                own.configurable,
+            ),
+            manifest::Property::Accessor { get, set } => OwnProperty::Accessor {
+                get: get.map(manifest_object),
+                set: set.map(manifest_object),
+                enumerable: own.enumerable,
+                configurable: own.configurable,
+            },
+        }
+    }
+
     pub(super) fn binding_own_property(
         &mut self,
         receiver: &Value,
@@ -385,16 +566,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Option<OwnProperty>> {
         match receiver {
             Value::Native(native) => {
-                let Some(id) = manifest_identity(*native) else {
-                    return Ok(None);
-                };
-                self.manifest_descriptor(id)?;
-                let manifest = self.profile.manifest();
-                let property = match key {
-                    PropertyKey::String(key) => manifest.own_string(id, key),
-                    PropertyKey::Symbol(key) => manifest.own_symbol(id, *key),
-                    PropertyKey::DynamicSymbol(_) => None,
-                };
+                let property = self.native_own_property(*native, key)?;
                 if meter_strings {
                     if let Some(manifest::OwnProperty {
                         property:
@@ -408,20 +580,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         self.charge_units(text.encode_utf16().count())?;
                     }
                 }
-                Ok(property.map(|own| match own.property {
-                    manifest::Property::Data { value, writable } => descriptor(
-                        manifest_value(value),
-                        writable,
-                        own.enumerable,
-                        own.configurable,
-                    ),
-                    manifest::Property::Accessor { get, set } => OwnProperty::Accessor {
-                        get: get.map(manifest_object),
-                        set: set.map(manifest_object),
-                        enumerable: own.enumerable,
-                        configurable: own.configurable,
-                    },
-                }))
+                Ok(property.map(Self::manifest_own_descriptor))
             }
             Value::Object(id) => {
                 let PropertyKey::String(key) = key else {
@@ -507,6 +666,18 @@ impl<G: StoreGroup> Vm<'_, G> {
         meter_edges: bool,
         meter_strings: bool,
     ) -> VmResult<Option<OwnProperty>> {
+        self.lookup_binding_property_with(receiver, key, meter_edges, |vm, receiver, key| {
+            vm.binding_own_property_with_string_meter(receiver, key, meter_strings)
+        })
+    }
+
+    fn lookup_binding_property_with<T>(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        meter_edges: bool,
+        mut own: impl FnMut(&mut Self, &Value, &PropertyKey) -> VmResult<Option<T>>,
+    ) -> VmResult<Option<T>> {
         if self.profile.has_guest_symbols()
             && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
         {
@@ -520,9 +691,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             if seen.contains(current.as_ref()) {
                 return Err(invalid_code("cyclic stored prototype chain"));
             }
-            if let Some(property) =
-                self.binding_own_property_with_string_meter(&current, key, meter_strings)?
-            {
+            if let Some(property) = own(self, &current, key)? {
                 return Ok(Some(property));
             }
             // Integer-indexed exotic misses never follow the prototype.
@@ -581,6 +750,48 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(self
             .lookup_binding_property(receiver, &PropertyKey::String(key.to_vec()), false)?
             .is_some())
+    }
+
+    pub(super) fn has_bulk_descriptor_field(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+    ) -> VmResult<bool> {
+        let present =
+            self.lookup_binding_property_with(receiver, key, false, |vm, target, key| {
+                if !is_object(target) {
+                    return Ok(None);
+                }
+                if let Value::Native(native) = target {
+                    return Ok(vm.native_own_property(*native, key)?.map(|_| ()));
+                }
+                let PropertyKey::String(name) = key else {
+                    unreachable!("descriptor field names are strings");
+                };
+                let profile = vm.profile;
+                let own = vm.heap.own_string_enumerable(target, name, |name| {
+                    index_key_for_profile(name, profile)
+                })?;
+                Ok(own.map(|_| ()))
+            })?;
+        Ok(present.is_some())
+    }
+
+    pub(super) fn get_bulk_descriptor_field(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        remaining_bytes: Option<usize>,
+    ) -> VmResult<Value> {
+        self.validate_dynamic_key(key)?;
+        let read = DescriptorValueRead::Get(remaining_bytes);
+        let property =
+            self.lookup_binding_property_with(receiver, key, false, |vm, target, key| {
+                vm.bulk_property_value(target, key, read)
+            })?;
+        let value = self.finish_property_get(receiver, property)?;
+        Self::descriptor_width_fits(encoded_value_width(&value), remaining_bytes)?;
+        Ok(value)
     }
 
     pub(super) fn get_binding_property(

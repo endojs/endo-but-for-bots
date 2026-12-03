@@ -251,6 +251,7 @@ mod tests {
             executing_generators: Vec::new(),
             aggregate_error_list: Default::default(),
             reflect_list: Default::default(),
+            descriptor_keys: Default::default(),
             code_cache: BTreeMap::new(),
             meter_artifact_loads: true,
             fuel: FuelAccounting {

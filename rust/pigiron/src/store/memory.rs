@@ -38,6 +38,7 @@ use super::{
     MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     NAMED_ASYNC_FUNCTIONS_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
+    OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
     OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
@@ -859,6 +860,18 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(BIGINT_OPERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_object_descriptors_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -984,6 +997,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_bigint_operators_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BIGINT_OPERATORS_FORMAT)
+    }
+    fn enable_object_descriptors_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(OBJECT_DESCRIPTORS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

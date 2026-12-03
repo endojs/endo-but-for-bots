@@ -29,8 +29,9 @@ use pigiron::{
         LARGE_BYTE_VIEWS_FORMAT, MAP_ITERATION_FORMAT,
         NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
         NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
-        NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
-        OBJECT_REST_SPREAD_FORMAT,
+        NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
+        OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
+        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
@@ -63,7 +64,8 @@ use pigiron::{
         create_iterator_compartment, create_large_byte_views_compartment,
         create_map_iteration_compartment, create_named_async_functions_compartment,
         create_native_errors_compartment, create_new_target_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_object_descriptors_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment,
         create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
@@ -95,6 +97,8 @@ mod bigint_comparisons;
 mod bigint_objects;
 #[path = "bigint-operators-fixture.rs"]
 mod bigint_operators;
+#[path = "object-descriptors-fixture.rs"]
+mod object_descriptors;
 #[path = "regexp-properties-fixture.rs"]
 mod regexp_properties;
 #[path = "string-from-code-point-fixture.rs"]
@@ -532,6 +536,13 @@ const ARRAY_PROTOTYPE_TO_STRING: Fixture = Fixture {
     setup: array_string::SETUP,
     settle: array_string::SETTLE,
     verify: array_string::VERIFY,
+};
+const OBJECT_DESCRIPTORS: Fixture = Fixture {
+    profile: ScriptProfile::ObjectDescriptors60,
+    format: OBJECT_DESCRIPTORS_FORMAT,
+    setup: object_descriptors::SETUP,
+    settle: object_descriptors::SETTLE,
+    verify: object_descriptors::VERIFY,
 };
 const BIGINT_OPERATORS: Fixture = Fixture {
     profile: ScriptProfile::BigIntOperators59,
@@ -1004,6 +1015,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::BigIntOperators59 => {
             create_bigint_operators_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::ObjectDescriptors60 => {
+            create_object_descriptors_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::BigIntComparisons58 => {
             create_bigint_comparisons_compartment(&mut group, COMPARTMENT, &endowments)
@@ -1602,6 +1616,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_array_prototype_to_string_compartment,
         ),
+        ScriptProfile::ObjectDescriptors60 => (
+            object_descriptors::CONSUMER_SETUP,
+            OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_object_descriptors_compartment,
+        ),
         ScriptProfile::BigIntOperators59 => (
             bigint_operators::CONSUMER_SETUP,
             BIGINT_OPERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1859,6 +1878,7 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
             | ScriptProfile::BigIntObjects57
             | ScriptProfile::BigIntComparisons58
             | ScriptProfile::BigIntOperators59
+            | ScriptProfile::ObjectDescriptors60
     ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
@@ -1980,6 +2000,7 @@ fn main() {
         Some("array-string") => &ARRAY_PROTOTYPE_TO_STRING,
         Some("bigint-objects") => &BIGINT_OBJECTS,
         Some("bigint-operators") => &BIGINT_OPERATORS,
+        Some("object-descriptors") => &OBJECT_DESCRIPTORS,
         Some("bigint-comparisons") => &BIGINT_COMPARISONS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
@@ -2000,7 +2021,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::BigIntOperators59
+            profile @ (ScriptProfile::ObjectDescriptors60
+            | ScriptProfile::BigIntOperators59
             | ScriptProfile::BigIntComparisons58
             | ScriptProfile::BigIntObjects57
             | ScriptProfile::ArrayPrototypeToString56
