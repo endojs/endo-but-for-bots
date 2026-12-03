@@ -160,6 +160,10 @@ controls and adapter has SHA-256
 The final formatted-source build reproduced the exact full, retained, focused, and
 diagnostic rows from the first independent replay.
 
+The committed runtime at `582cadf1d7c1acdda14608fc2fc4be70a9e12fc5` matches
+the frozen release adapter inputs. The generated manifest's mutation report subsequently
+recorded the completed review. Its Rust library source was identical.
+
 ## Native isolation and cold SQLite results
 
 A native process restored each saved activation, including simple and non-simple generator
