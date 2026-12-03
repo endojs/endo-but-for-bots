@@ -235,6 +235,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "String" => self.string_call(args),
             "String.fromCharCode" => self.string_from_char_code(args),
+            "String.fromCodePoint" => self.string_from_code_point(args),
             "String.prototype.charCodeAt" => self.string_char_code_at(receiver, args),
             "String.prototype.slice" => self.string_slice(receiver, args),
             "String.prototype[@@iterator]" => self.create_string_iterator(receiver),

@@ -86,6 +86,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::String(units))
     }
 
+    // req: STRFCP-CALL-1, STRFCP-ENCODE-1, STRFCP-REENTER-1, STRFCP-WORK-1
+    pub(super) fn string_from_code_point(&mut self, args: &[Value]) -> VmResult<Value> {
+        let mut units = Vec::new();
+        for value in args {
+            let point = self.metered_number(value)?;
+            if !(0.0..=f64::from(0x10_ffff)).contains(&point) || point != point.trunc() {
+                return Err(Stop::RANGE_ERROR);
+            }
+            let point = point as u32;
+            let width = if point <= 0xffff { 1 } else { 2 };
+            if width > MAX_STRING_UNITS - units.len() {
+                return Err(Stop::Resource("string-code-units"));
+            }
+            if width == 1 {
+                units.push(point as u16);
+            } else {
+                let offset = point - 0x1_0000;
+                units.extend([
+                    0xd800 + (offset >> 10) as u16,
+                    0xdc00 + (offset & 0x3ff) as u16,
+                ]);
+            }
+        }
+        Ok(Value::String(units))
+    }
+
     // req: STRCCA-CALL-1, STRCCA-REENTER-1, STRCCA-FUEL-1
     fn string_method_receiver(&mut self, receiver: &Value) -> VmResult<Vec<u16>> {
         if matches!(receiver, Value::Null | Value::Undefined) {

@@ -161,6 +161,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | super::NAMED_ASYNC_FUNCTIONS_FORMAT
             | super::ARRAY_REDUCTION_FORMAT
             | super::REGEXP_PROPERTIES_FORMAT
+            | super::STRING_FROM_CODE_POINT_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -913,6 +914,18 @@ impl StoreGroup for BrowserGroup<'_> {
         }
         self.select_format(super::REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_string_from_code_point_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(super::STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -998,6 +1011,9 @@ impl StoreGroup for BrowserGroup<'_> {
     }
     fn enable_regexp_properties_format(&mut self) -> Result<(), StoreError> {
         self.select_format(super::REGEXP_PROPERTIES_FORMAT)
+    }
+    fn enable_string_from_code_point_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::STRING_FROM_CODE_POINT_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

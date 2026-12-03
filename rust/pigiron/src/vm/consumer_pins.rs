@@ -295,6 +295,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::RegExpProperties54 => {
             group.enable_regexp_properties_consumer_message_delivery_format()?
         }
+        ScriptProfile::StringFromCodePoint55 => {
+            group.enable_string_from_code_point_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

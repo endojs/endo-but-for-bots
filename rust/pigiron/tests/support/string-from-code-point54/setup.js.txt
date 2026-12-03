@@ -1,0 +1,10 @@
+globalThis.originalString = String;
+globalThis.intrinsicAbsent = function () {
+  return (
+    typeof String.fromCodePoint === 'undefined' &&
+    Object.getOwnPropertyDescriptor(String, 'fromCodePoint') === undefined &&
+    !('fromCodePoint' in String)
+  );
+};
+globalThis.savedRegExp = /\p{ASCII}/du;
+if (!intrinsicAbsent()) throw 1;

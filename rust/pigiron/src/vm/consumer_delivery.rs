@@ -85,6 +85,8 @@ pub const ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE;
 pub const REGEXP_PROPERTIES_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::REGEXP_PROPERTIES_CONSUMER_INVOKE_SCHEDULE;
+pub const STRING_FROM_CODE_POINT_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::STRING_FROM_CODE_POINT_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

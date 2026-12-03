@@ -42,6 +42,10 @@ to RegExp literals and constructors in Unicode mode.
 Compile with `ScriptProfile::RegExpProperties54` and provision with
 `create_regexp_properties_compartment`.
 For example, `/\p{Script=Deseret}/u` matches a Deseret letter encoded as a UTF-16 surrogate pair.
+Profile 55 adds the [native String.fromCodePoint method](spec/nodes/string-from-code-point.md).
+Compile with `ScriptProfile::StringFromCodePoint55` and provision with
+`create_string_from_code_point_compartment`.
+In that profile, `/\p{Script=Deseret}/u.test(String.fromCodePoint(0x10400))` evaluates to true.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

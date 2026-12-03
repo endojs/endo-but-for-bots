@@ -160,8 +160,9 @@ use crate::store::{
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
     REGEXP_LOOKAHEAD_FORMAT, REGEXP_PROPERTIES_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
-    STRING_CHAR_CODE_AT_FORMAT, STRING_CODE_UNITS_FORMAT, STRING_ITERATORS_FORMAT,
-    TEMPLATE_LITERALS_FORMAT, TYPED_ARRAY_SET_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+    STRING_CHAR_CODE_AT_FORMAT, STRING_CODE_UNITS_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
+    STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT, TYPED_ARRAY_SET_FORMAT,
+    UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 #[cfg(test)]
@@ -220,6 +221,7 @@ const TYPED_ARRAY_SET_HEADER: [u8; 12] = [2, 0, 51, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const NAMED_ASYNC_FUNCTIONS_HEADER: [u8; 12] = [2, 0, 52, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ARRAY_REDUCTION_HEADER: [u8; 12] = [2, 0, 53, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REGEXP_PROPERTIES_HEADER: [u8; 12] = [2, 0, 54, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const STRING_FROM_CODE_POINT_HEADER: [u8; 12] = [2, 0, 55, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -542,6 +544,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         NAMED_ASYNC_FUNCTIONS_FORMAT => ScriptProfile::NamedAsyncFunctions52,
         ARRAY_REDUCTION_FORMAT => ScriptProfile::ArrayReduction53,
         REGEXP_PROPERTIES_FORMAT => ScriptProfile::RegExpProperties54,
+        STRING_FROM_CODE_POINT_FORMAT => ScriptProfile::StringFromCodePoint55,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -627,6 +630,9 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::RegExpProperties54) => {
             group.enable_regexp_properties_format()
         }
+        (ScriptProfile::Core, ScriptProfile::StringFromCodePoint55) => {
+            group.enable_string_from_code_point_format()
+        }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -711,6 +717,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::NamedAsyncFunctions52 => &NAMED_ASYNC_FUNCTIONS_HEADER,
         ScriptProfile::ArrayReduction53 => &ARRAY_REDUCTION_HEADER,
         ScriptProfile::RegExpProperties54 => &REGEXP_PROPERTIES_HEADER,
+        ScriptProfile::StringFromCodePoint55 => &STRING_FROM_CODE_POINT_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

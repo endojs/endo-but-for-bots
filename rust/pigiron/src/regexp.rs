@@ -64,7 +64,7 @@ impl FrontendMeter {
             | ScriptProfile::ArrayReduction53 => {
                 Self::Lookahead(lookahead_frontend::Meter::new(fuel, None))
             }
-            ScriptProfile::RegExpProperties54 => {
+            ScriptProfile::RegExpProperties54 | ScriptProfile::StringFromCodePoint55 => {
                 Self::Properties(property_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),

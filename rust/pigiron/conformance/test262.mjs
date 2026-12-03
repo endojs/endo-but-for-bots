@@ -55,6 +55,16 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'string-from-code-point-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          (entry.path.startsWith('test/built-ins/String/fromCodePoint/') ||
+            entry.path === 'test/staging/sm/String/fromCodePoint.js'),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'regexp-unicode-properties-development') {
     return cases
       .filter(
@@ -835,6 +845,7 @@ const main = async () => {
     '52',
     '53',
     '54',
+    '55',
   ];
   const { values } = parseArgs({
     options: {
