@@ -1,0 +1,35 @@
+{
+  "initial_contract_commit": "acc732f53",
+  "initial_contract_file_sha256": "37b36e23946f29b833cdf75b3f11b3567cf952c9c247035f6b51a774a9abb285",
+  "reviewed_configuration": "Isolated default featureless Cargo Rust library, rustc 1.91.1. Runtime dispatch, storage and browser admission are qualified separately.",
+  "dependency": {
+    "id": "intrinsic-manifest-v21",
+    "locked_contract": "82e17ead9e32cce1b3b4f4949e72a443d6544fcb9887c14c1414290b15150fba",
+    "locked_node": "25b497fd85cb794cd488632b7214239d81b360cebeea6ff9464f05ff9c3f8557",
+    "implementation_files": {
+      "Cargo.lock": "98083fadd2ad073def1d3450014e55355e1e3cf8c9dc4ae630fc7440e70a3cd2",
+      "Cargo.toml": "1871fb1f8692d174262e19c749dae86fef820c4c05d8eeebf0aeae3b867a3453",
+      "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+      "src/lib.rs": "58ebd4bbfc8b686bb053dc2dc55a809d7b5689046191c0d2e487c44cb8753ce1"
+    },
+    "implementation_hash": "c3a48c95e69313a40c1a5d1a5f2dcbcdc45f46ae47c4e1d0f56c40cc3a40c359",
+    "lock_sha256": "8e16378548b6fc88e2cda0de609ae843e5ba3fc1bbc37ab9036cf8fad4069bbb",
+    "generation_fingerprint": "4d38698607d2caa47b85d408e654105a619e6b2346b4e5dc00d2447a2bac9f5e"
+  },
+  "inputs": {
+    "gen/intrinsic-manifest-v21/lock.json": "8e16378548b6fc88e2cda0de609ae843e5ba3fc1bbc37ab9036cf8fad4069bbb",
+    "spec/nodes/intrinsic-manifest-v21.md": "212e21815b5838bed2544e72e8db6e96c56f2179123a2c8298c7395f9af87e60",
+    "spec/nodes/intrinsic-manifest-v22.md": "2d23558503ee2bcf12cc903c56a13bf0cd2b8fc08adb519937c08b1064cb237b",
+    "gen/intrinsic-manifest-v22/Cargo.toml": "09a428b9c712b23432f8daf0bbd52fa52e9c0b2aba980c6b565bc1429085fb6c",
+    "gen/intrinsic-manifest-v22/Cargo.lock": "2052a706e7ec475fd045bdd286457d40bdfcb5047ac0f2f11077e8fbd3f706fa",
+    "gen/intrinsic-manifest-v22/compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "gen/intrinsic-manifest-v22/src/lib.rs": "aef153a2900ff171a13ce964e4a45dde705b171d7ef78961b16e98d6db250580",
+    "gen/intrinsic-manifest-v22/check/adv-global-recipe-order.rs": "1f3477a678385c58495d17a0b8c29c578c9167f5b8bd90477a133d90a729286a",
+    "gen/intrinsic-manifest-v22/check/adv-manifest-queries.rs": "9b78940b3af2c3f7058b377719f2e11738ed726f52ab4620eebf26f19f4044bc",
+    "gen/intrinsic-manifest-v22/check/adv-own-string-code-units.rs": "fb6775ee6a668c8bac9f0b01f519ff55bc2034baf8ba3f2d9e2a7b1895fab8c0",
+    "gen/intrinsic-manifest-v22/check/adv-own-string-exact-keys.rs": "34059912dfb7f9530d118de7f4e195e2cb1002a5eb32d6ef9f5f724c256b10b9",
+    "gen/intrinsic-manifest-v22/check/adv-own-string-whitespace.rs": "085c7b206f8717f9701fa2b610269b911ab756fb8168de85646e63b680406a8d",
+    "gen/intrinsic-manifest-v22/check/checks.rs": "09d2d6d343b9266ee1b6e2a7bc37321fdec7f73491334ae18a56d0ec407501be",
+    "gen/intrinsic-manifest-v22/check/inputs.sha256": "285364a5a7aef7d833e620876879757b5cdad3d003ab1108eb4c5c2ef65e69a2"
+  }
+}

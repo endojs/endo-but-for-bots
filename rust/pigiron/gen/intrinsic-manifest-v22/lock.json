@@ -1,0 +1,43 @@
+{
+  "id": "intrinsic-manifest-v22",
+  "nodeHash": "6903d805509e9646f3c5e22a8353636d5030b381e26d0196b03b52088f2df822",
+  "requirements": {
+    "INTRINSIC-TA-SET-API-1": "81cc3aef0e89cddf4e2c6c406cdccc57655876fd0c20d6e395449917e17f435a",
+    "INTRINSIC-TA-SET-ID-1": "91a1cc2fc3b9a9a8c3ea227e4a686453c16f8756e792f35ec1e92b102cbbcd54",
+    "INTRINSIC-TA-SET-SHAPE-1": "d7926cdf7a65a2caddf7726020e2245a2018268353d814060148713c9531b75d"
+  },
+  "sections": {
+    "contract": "036deb3a39b769315be2e95f0adb8d4ade473c0649f100ada7fb62f518e297cd",
+    "vectors": "30396ebae9cc225440f2aadab78ae0a750fe3353597030c3f30f1b3ffd66180e",
+    "other": "fa8bb809bb2038477d40c0bc15bf2ccf4e814ccceb822963cc94e9938830d55f"
+  },
+  "deps": {
+    "intrinsic-manifest-v21": {
+      "contract": "82e17ead9e32cce1b3b4f4949e72a443d6544fcb9887c14c1414290b15150fba",
+      "node": "25b497fd85cb794cd488632b7214239d81b360cebeea6ff9464f05ff9c3f8557"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "2052a706e7ec475fd045bdd286457d40bdfcb5047ac0f2f11077e8fbd3f706fa",
+    "Cargo.toml": "09a428b9c712b23432f8daf0bbd52fa52e9c0b2aba980c6b565bc1429085fb6c",
+    "check/adv-global-recipe-order.rs": "1f3477a678385c58495d17a0b8c29c578c9167f5b8bd90477a133d90a729286a",
+    "check/adv-manifest-queries.rs": "9b78940b3af2c3f7058b377719f2e11738ed726f52ab4620eebf26f19f4044bc",
+    "check/adv-own-string-code-units.rs": "fb6775ee6a668c8bac9f0b01f519ff55bc2034baf8ba3f2d9e2a7b1895fab8c0",
+    "check/adv-own-string-exact-keys.rs": "34059912dfb7f9530d118de7f4e195e2cb1002a5eb32d6ef9f5f724c256b10b9",
+    "check/adv-own-string-whitespace.rs": "085c7b206f8717f9701fa2b610269b911ab756fb8168de85646e63b680406a8d",
+    "check/checks.rs": "09d2d6d343b9266ee1b6e2a7bc37321fdec7f73491334ae18a56d0ec407501be",
+    "check/inputs.sha256": "285364a5a7aef7d833e620876879757b5cdad3d003ab1108eb4c5c2ef65e69a2",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "aef153a2900ff171a13ce964e4a45dde705b171d7ef78961b16e98d6db250580"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

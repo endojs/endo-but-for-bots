@@ -1,0 +1,359 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "    object(id)\n        .own\n        .iter()\n        .find(|entry| entry.key == Key::Symbol(key))",
+    "replace": "    let descriptor = object(id)\n        .own\n        .iter()\n        .find(|entry| entry.key == Key::Symbol(key));\n    if id.as_v21().is_none() {\n        descriptor.or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))\n    } else {\n        descriptor\n    }",
+    "note": "New callable symbol query traverses Function.prototype"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "    v21::is_protected(name)",
+    "replace": "    v21::is_protected(name) || name == [0x61, 0x72, 0x67, 0x75, 0x6d, 0x65, 0x6e, 0x74, 0x73]",
+    "note": "Legacy restricted function arguments name conflated with protected globals"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|entry| {",
+    "replace": "    if id.as_v21().is_none() && key == [0x6c, 0x65, 0x6e] {\n        return object(id).own.first();\n    }\n    object(id).own.iter().find(|entry| {",
+    "note": "Short length key accepted on new callable"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "    let manifest = manifest();\n    manifest.find(name).ok().map(|index| manifest.ids[index])",
+    "replace": "    let manifest = manifest();\n    manifest.find(name.trim()).ok().map(|index| manifest.ids[index])",
+    "note": "Trim intrinsic lookup whitespace"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Predecessor(id))",
+    "replace": "Self(Identity::Predecessor(v21::objects()[0]))",
+    "note": "Collapse lifted identities"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "Identity::Predecessor(id) => Some(id),",
+    "replace": "Identity::Predecessor(_) => None,",
+    "note": "Project existing identities to None"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "Identity::TypedArraySet => None,",
+    "replace": "Identity::TypedArraySet => v21::intrinsic(\"TypedArray.prototype\"),",
+    "note": "Project the new identity to its owner"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "Identity::Predecessor(id) => id.name(),",
+    "replace": "Identity::Predecessor(_) => SET_NAME,",
+    "note": "Use new canonical name for predecessors"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "Identity::TypedArraySet => SET_NAME,",
+    "replace": "Identity::TypedArraySet => \"TypedArray.set\",",
+    "note": "Use non-prototype canonical name"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "\"locked-realm-bootstrap-v22\"",
+    "replace": "\"locked-realm-bootstrap-v21\"",
+    "note": "Keep predecessor profile marker"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "if id.name() == \"TypedArray.prototype\" {",
+    "replace": "if id.name() == \"Uint8Array.prototype\" {",
+    "note": "Add descriptor to concrete typed array"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "            subarray,",
+    "replace": "            subarray - 1,",
+    "note": "Insert new descriptor before length"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "            subarray,",
+    "replace": "            subarray + 1,",
+    "note": "Insert new descriptor after subarray"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"set\", Value::Object(Id(Identity::TypedArraySet)))",
+    "replace": "frozen_data(\"set\", Value::Object(Id::from_v21(id)))",
+    "note": "Set edge erroneously refers to its owner"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"set\", Value::Object(Id(Identity::TypedArraySet)))",
+    "replace": "frozen_data(\"Set\", Value::Object(Id(Identity::TypedArraySet)))",
+    "note": "Use upper-case owner key"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "        prototype: original.prototype.map(Id::from_v21),",
+    "replace": "        prototype: None,",
+    "note": "Drop the inherited prototype links"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "        call: original.call,",
+    "replace": "        call: original.construct,",
+    "note": "Use construct role as call role on predecessor entries"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "        construct: original.construct,",
+    "replace": "        construct: Dispatch::Absent,",
+    "note": "Lose existing constructor roles"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "        extensible: original.extensible,",
+    "replace": "        extensible: true,",
+    "note": "Reopen predecessor entries"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "        own: Box::leak(own.into_boxed_slice()),",
+    "replace": "        own: Box::leak(own.into_iter().rev().collect()),",
+    "note": "Reverse own key order"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "v21::intrinsic(\"Function.prototype\").expect(\"v21 Function.prototype\")",
+    "replace": "v21::intrinsic(\"Object.prototype\").expect(\"v21 Object.prototype\")",
+    "note": "Choose Object.prototype for new callable"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "                    call: Dispatch::Native,",
+    "replace": "                    call: Dispatch::ThrowTypeError,",
+    "note": "Use throwing call dispatch"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "                    construct: Dispatch::Absent,",
+    "replace": "                    construct: Dispatch::Native,",
+    "note": "Give method native construction"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "                    extensible: false,",
+    "replace": "                    extensible: true,",
+    "note": "Make new callable extensible"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "0x3ff0_0000_0000_0000",
+    "replace": "0x4000_0000_0000_0000",
+    "note": "Use length two"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"name\", Value::String(\"set\"))",
+    "replace": "frozen_data(\"name\", Value::String(\"TypedArray.prototype.set\"))",
+    "note": "Use full method name locally"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "    frozen_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),\n    frozen_data(\"name\", Value::String(\"set\")),",
+    "replace": "    frozen_data(\"name\", Value::String(\"set\")),\n    frozen_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),",
+    "note": "Reverse method key order"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "writable: false,",
+    "replace": "writable: true,",
+    "note": "Unfreeze writable on the new descriptors"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,",
+    "replace": "enumerable: true,",
+    "note": "Unfreeze enumerable on the new descriptors"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "configurable: false,",
+    "replace": "configurable: true,",
+    "note": "Unfreeze configurable on the new descriptors"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "            get: get.map(Id::from_v21),",
+    "replace": "            get: set.map(Id::from_v21),",
+    "note": "Lift setter in getter slot"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "            set: set.map(Id::from_v21),",
+    "replace": "            set: get.map(Id::from_v21),",
+    "note": "Lift getter in setter slot"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "v21::Value::Object(id) => Value::Object(Id::from_v21(id)),",
+    "replace": "v21::Value::Object(_) => Value::Object(Id(Identity::TypedArraySet)),",
+    "note": "Use new identity for retained data edges"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "v21::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v21::Value::NumberBits(_) => Value::NumberBits(0),",
+    "note": "Discard retained numeric payloads"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "        writable: global.writable,",
+    "replace": "        writable: false,",
+    "note": "Freeze all writable globals"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "v21::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+    "replace": "v21::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentGlobal,",
+    "note": "Confuse dynamic global recipes"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "v21::initial_globals().iter().map(lift_global).collect()",
+    "replace": "v21::initial_globals().iter().rev().map(lift_global).collect()",
+    "note": "Reverse global recipes without changing any individual recipe"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "id.as_v21().and_then(v21::scalar_slot)",
+    "replace": "id.as_v21().and_then(v21::scalar_slot).or(Some(ScalarSlot::BooleanData(false)))",
+    "note": "Give ordinary objects a default scalar slot"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+    "note": "Order names without regard to case"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "        ids.push(Id(Identity::TypedArraySet));",
+    "replace": "        ids.push(Id(Identity::TypedArraySet));\n        ids.push(Id(Identity::TypedArraySet));",
+    "note": "Register new identity twice"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "    &manifest.objects[index]",
+    "replace": "    &manifest.objects[(index + 1) % manifest.objects.len()]",
+    "note": "Read the next object row"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+    "note": "Accept matching UTF-16 prefixes"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "entry.key == Key::Symbol(key)",
+    "replace": "matches!(entry.key, Key::Symbol(_))",
+    "note": "Ignore requested symbol identity"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "    v21::is_protected(name)",
+    "replace": "    v21::is_protected(name.strip_suffix(&[0]).unwrap_or(name))",
+    "note": "Strip a NUL terminator from protected-name queries"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "        self.ids.binary_search_by(|id| id.name().cmp(name))",
+    "replace": "        self.ids.binary_search_by(|id| id.name().as_bytes().cmp(name.as_bytes()))",
+    "note": "Order by the exact UTF-8 byte slices explicitly"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "    if id.name() == \"TypedArray.prototype\" {\n        let subarray = own\n            .iter()\n            .position(|entry| entry.key == Key::String(\"subarray\"))\n            .expect(\"v21 TypedArray.prototype has subarray\");",
+    "replace": "    if id.name() == \"Uint8Array.prototype\" {\n        let subarray = own\n            .iter()\n            .position(|entry| entry.key == Key::String(\"subarray\"))\n            .unwrap_or(own.len());",
+    "note": "Add the new edge to concrete Uint8Array.prototype instead of its shared parent without panicking"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name());\n\n        let objects = ids\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Predecessor(original) => lift_object(original),\n                Identity::TypedArraySet => Object {\n                    prototype: Some(Id::from_v21(\n                        v21::intrinsic(\"Function.prototype\").expect(\"v21 Function.prototype\"),\n                    )),\n                    call: Dispatch::Native,\n                    construct: Dispatch::Absent,\n                    extensible: false,\n                    own: &SET_OWN,\n                },\n            })\n            .collect();\n\n        Manifest {\n            ids: ids.into_boxed_slice(),\n            objects,\n            globals: v21::initial_globals().iter().map(lift_global).collect(),\n        }\n    })\n}\n\nimpl Manifest {\n    fn find(&self, name: &str) -> Result<usize, usize> {\n        self.ids.binary_search_by(|id| id.name().cmp(name))",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());\n\n        let objects = ids\n            .iter()\n            .map(|id| match id.0 {\n                Identity::Predecessor(original) => lift_object(original),\n                Identity::TypedArraySet => Object {\n                    prototype: Some(Id::from_v21(\n                        v21::intrinsic(\"Function.prototype\").expect(\"v21 Function.prototype\"),\n                    )),\n                    call: Dispatch::Native,\n                    construct: Dispatch::Absent,\n                    extensible: false,\n                    own: &SET_OWN,\n                },\n            })\n            .collect();\n\n        Manifest {\n            ids: ids.into_boxed_slice(),\n            objects,\n            globals: v21::initial_globals().iter().map(lift_global).collect(),\n        }\n    })\n}\n\nimpl Manifest {\n    fn find(&self, name: &str) -> Result<usize, usize> {\n        self.ids.iter().position(|id| id.name() == name).ok_or(self.ids.len())",
+    "note": "Sort canonical names without regard to case while keeping exact lookup functional"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|entry| {\n        matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied()))\n    })",
+    "replace": "    let key = String::from_utf16(key).ok()?;\n    let key = key.trim();\n    object(id).own.iter().find(|entry| {\n        matches!(entry.key, Key::String(name) if name == key)\n    })",
+    "note": "Port exact own-string comparison through a string conversion that trims whitespace"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.bytes().eq(key.iter().map(|&unit| unit as u8))",
+    "note": "ASCII descriptor lookup narrows UTF-16 units to bytes without rejecting high bytes"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|entry| {\n        matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied()))\n    })",
+    "replace": "    let key = String::from_utf16(key).ok()?;\n    let key = key.trim_ascii_end();\n    object(id).own.iter().find(|entry| {\n        matches!(entry.key, Key::String(name) if name == key)\n    })",
+    "note": "Trim trailing ASCII whitespace when comparing own string keys"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|entry| {\n        matches!(entry.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied()))\n    })",
+    "replace": "    object(id).own.iter().find(|entry| match entry.key {\n        Key::String(name) if matches!(id.0, Identity::TypedArraySet) => {\n            name.bytes().eq(key.iter().map(|&unit| unit as u8))\n        }\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "note": "Narrow UTF-16 units to bytes only for the new set callable's own properties"
+  }
+]

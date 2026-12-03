@@ -126,7 +126,8 @@ All returned references are to immutable manifest data.
   Enumerate exactly 217 canonical names in UTF-8 byte order, inserting
   `TypedArray.prototype.set` between `TypedArray.prototype.keys` and
   `TypedArray.prototype.subarray`.
-  Preserve all 30 global recipes, the protected-name predicate and all 13 symbols.
+  Preserve the v21 sequence of all 30 initial global recipes, including their flags
+  and lifted values, together with the protected-name predicate and all 13 symbols.
 - **INTRINSIC-TA-SET-SHAPE-1** Add `TypedArray.prototype.set` as a nonextensible object
   with native call, absent construct, `Function.prototype` prototype and no scalar slot.
   Its complete ordered own data properties are `length` and `name`, with length bits
@@ -155,7 +156,8 @@ All returned references are to immutable manifest data.
 
 Enumerate v21 independently and compare every lifted row and edge after removing the
 one new owner property.
-Compare both optional accessor slots, scalar slots, own property order, initial globals,
+Compare both optional accessor slots, scalar slots, own property order, the complete
+initial global recipe slice in predecessor order,
 registered symbols and protected queries.
 Assert the canonical-name neighbors, both owner key orders, the precise descriptor
 and callable metadata, absent construction and frozen flags using independent literals.
@@ -176,4 +178,4 @@ The leaf preserves the established locked descriptor policy.
 
 ## Open questions
 
-Independent leaf generation and qualification are pending.
+None.
