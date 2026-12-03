@@ -808,13 +808,21 @@ impl<G: StoreGroup> Vm<'_, G> {
                         return Err(invalid_code("unexpected continuation arrow arguments cell"));
                     }
                 } else {
-                    self.check_scope_binding(
+                    let strict_arguments = self.profile.supports_arguments_object();
+                    let arguments = self.check_scope_binding(
                         scope,
                         "arguments",
-                        function.formals.is_none(),
+                        !strict_arguments && function.formals.is_none(),
                         true,
                         !generator,
                     )?;
+                    if strict_arguments {
+                        self.charge(1)?;
+                        let Some(Value::Object(id)) = arguments else {
+                            return Err(invalid_code("invalid continuation arguments reference"));
+                        };
+                        self.heap.validate_arguments_callee(id)?;
+                    }
                 }
                 if let (false, Some(Op::InstantiateBody(_, functions, vars))) =
                     (separate_vars, body)
@@ -1125,7 +1133,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         mutable: bool,
         initialized: bool,
         charge_binding: bool,
-    ) -> VmResult<()> {
+    ) -> VmResult<Option<Value>> {
         if charge_binding {
             self.charge(1)?;
         }
@@ -1138,7 +1146,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if let Some(value) = &cell.value {
             self.check_frame_reference(value, !charge_binding)?;
         }
-        Ok(())
+        Ok(cell.value)
     }
 
     pub(super) fn check_frame_value(

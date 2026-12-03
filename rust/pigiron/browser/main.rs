@@ -7,6 +7,7 @@ use pigiron::{
         transfer::LogicalCheckpoint,
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
+        ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
         ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
         BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
@@ -27,13 +28,14 @@ use pigiron::{
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
-        create_array_methods_compartment, create_async_compartment,
-        create_base_classes_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_bitwise_compartment,
-        create_bound_functions_compartment, create_boxed_scalars_compartment,
-        create_coalescing_compartment, create_derived_classes_compartment,
-        create_durable_set_compartment, create_exact_math_compartment,
-        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
+        create_arguments_object_compartment, create_array_methods_compartment,
+        create_async_compartment, create_base_classes_compartment,
+        create_binding_pattern_compartment, create_bindings_compartment,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_boxed_scalars_compartment, create_coalescing_compartment,
+        create_derived_classes_compartment, create_durable_set_compartment,
+        create_exact_math_compartment, create_exception_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_new_target_compartment,
@@ -401,6 +403,28 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const ARGUMENTS_OBJECT: Fixture = Fixture {
+    profile: ScriptProfile::ArgumentsObject,
+    format: ARGUMENTS_OBJECT_FORMAT,
+    setup: "
+        let finish, saved, read, iterator;
+        const gate = new Promise(resolve => { finish = resolve; });
+        async function start(a) {
+            saved = arguments;
+            read = () => arguments;
+            iterator = saved[Symbol.iterator]();
+            iterator.next();
+            await gate;
+            const descriptor = Object.getOwnPropertyDescriptor(saved, 'callee');
+            out(read() === saved && descriptor.get === descriptor.set
+                && iterator.next().value === 42 ? 69 : 99);
+        }
+        start(40, 41);
+        out(Object.prototype.toString.call(saved) === '[object Arguments]' ? 68 : 99);
+    ",
+    settle: "saved[1] = 42; finish();",
+    verify: "out(read() === saved && iterator.next().done && Object.keys(saved).join(',') === '0,1' ? 70 : 99);",
+};
 const REFLECT_CALL: Fixture = Fixture {
     profile: ScriptProfile::ReflectCall,
     format: REFLECT_CALL_FORMAT,
@@ -783,6 +807,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::ReflectCall => {
             create_reflect_call_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::ArgumentsObject => {
+            create_arguments_object_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::DerivedClasses => {
             create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1045,6 +1072,22 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_ARGUMENTS_OBJECT_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        async function useArguments(expected) {
+            const saved = arguments;
+            const read = () => arguments;
+            const delivery = await gate;
+            let poisoned = false;
+            try { saved.callee; } catch (e) { poisoned = e instanceof TypeError; }
+            emit(new Uint8Array([delivery === expected && read() === saved && poisoned
+                && Object.prototype.toString.call(saved) === '[object Arguments]' ? 71 : 99]));
+        }
+        useArguments(42);
+    }
+";
 const CONSUMER_REFLECT_CALL_SETUP: &str = "
     var reply;
     {
@@ -1164,6 +1207,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_REFLECT_CALL_SETUP,
             REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_reflect_call_compartment,
+        ),
+        ScriptProfile::ArgumentsObject => (
+            CONSUMER_ARGUMENTS_OBJECT_SETUP,
+            ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_arguments_object_compartment,
         ),
         ScriptProfile::DerivedClasses => (
             CONSUMER_DERIVED_CLASSES_SETUP,
@@ -1371,6 +1419,7 @@ fn main() {
         Some("uint8array-iteration") => &UINT8ARRAY_ITERATION,
         Some("base-classes") => &BASE_CLASSES,
         Some("reflect-call") => &REFLECT_CALL,
+        Some("arguments-object") => &ARGUMENTS_OBJECT,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
@@ -1391,6 +1440,7 @@ fn main() {
         | ScriptProfile::BaseClasses
         | ScriptProfile::NewTarget
         | ScriptProfile::ReflectCall
+        | ScriptProfile::ArgumentsObject
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1457,6 +1507,7 @@ fn main() {
                             | ScriptProfile::BaseClasses
                             | ScriptProfile::NewTarget
                             | ScriptProfile::ReflectCall
+                            | ScriptProfile::ArgumentsObject
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1568,6 +1619,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn strict_arguments_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &ARGUMENTS_OBJECT,
+            "arguments-object",
+            &[&[&[68]], &[&[8], &[69]], &[&[70]]],
         );
     }
 

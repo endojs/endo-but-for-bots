@@ -132,11 +132,11 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    AGGREGATE_ERROR_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BASE_CLASSES_FORMAT,
-    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
-    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT,
-    EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
-    GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT,
+    BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT,
+    DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
+    FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
     REFLECT_CALL_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
@@ -177,6 +177,7 @@ const UINT8ARRAY_ITERATION_HEADER: [u8; 12] = [1, 0, 31, 0, 1, 0, 0, 0, 255, 255
 const NEW_TARGET_HEADER: [u8; 12] = [2, 0, 33, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const DERIVED_CLASSES_HEADER: [u8; 12] = [2, 0, 34, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REFLECT_CALL_HEADER: [u8; 12] = [2, 0, 35, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const ARGUMENTS_OBJECT_HEADER: [u8; 12] = [2, 0, 36, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -443,6 +444,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         NEW_TARGET_FORMAT => ScriptProfile::NewTarget,
         DERIVED_CLASSES_FORMAT => ScriptProfile::DerivedClasses,
         REFLECT_CALL_FORMAT => ScriptProfile::ReflectCall,
+        ARGUMENTS_OBJECT_FORMAT => ScriptProfile::ArgumentsObject,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -473,6 +475,9 @@ pub(crate) fn initialize_profile(
             group.enable_derived_classes_format()
         }
         (ScriptProfile::Core, ScriptProfile::ReflectCall) => group.enable_reflect_call_format(),
+        (ScriptProfile::Core, ScriptProfile::ArgumentsObject) => {
+            group.enable_arguments_object_format()
+        }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -536,6 +541,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::NewTarget => &NEW_TARGET_HEADER,
         ScriptProfile::DerivedClasses => &DERIVED_CLASSES_HEADER,
         ScriptProfile::ReflectCall => &REFLECT_CALL_HEADER,
+        ScriptProfile::ArgumentsObject => &ARGUMENTS_OBJECT_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

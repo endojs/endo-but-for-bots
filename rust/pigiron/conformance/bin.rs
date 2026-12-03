@@ -11,7 +11,8 @@ use pigiron::{
     store::{MemoryStore, Store, StoreGroup},
     syntax::{classify_script, ParseStatus},
     vm::{
-        compartment_global, create_aggregate_error_compartment, create_array_methods_compartment,
+        compartment_global, create_aggregate_error_compartment,
+        create_arguments_object_compartment, create_array_methods_compartment,
         create_base_classes_compartment, create_binding_pattern_compartment,
         create_bitwise_compartment, create_bound_functions_compartment,
         create_boxed_scalars_compartment, create_coalescing_compartment,
@@ -250,6 +251,9 @@ fn create_compartment(
             create_derived_classes_compartment(group, compartment, &[])
         }
         ScriptProfile::ReflectCall => create_reflect_call_compartment(group, compartment, &[]),
+        ScriptProfile::ArgumentsObject => {
+            create_arguments_object_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -298,6 +302,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(33) => ScriptProfile::NewTarget,
         Some(value) if value.as_u64() == Some(34) => ScriptProfile::DerivedClasses,
         Some(value) if value.as_u64() == Some(35) => ScriptProfile::ReflectCall,
+        Some(value) if value.as_u64() == Some(36) => ScriptProfile::ArgumentsObject,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

@@ -63,6 +63,120 @@ arguments reflection. Keep the selector's release applicability decisions intact
   restriction and the admitted constructor body's arguments poison. The earlier profile 34
   report records the body behavior as an existing reflection gap.
 
+## Native results
+
+Both native adapters ran on darwin-arm64 with the same runner, policy, corpus and
+5-second per-case timeout.
+The results use the adapter runner and policy SHA-256
+`1b4c97ba372c20936136e381b182692610ce568e9b21614b8f16bfecc28abef0`.
+The engine-free selector hash above identifies the earlier inventory used to pin the case IDs.
+The profile 35 baseline adapter SHA-256 is
+`877133b9cdd44164de848fb67640c1f10ab4e384d7693e1a685ee0e79a0e657d`.
+The profile 36 release adapter SHA-256 is
+`2ab34e8ec1e8254410fde34194f8b55f59e9a32617d7c1cde427ddcfb79e6e4d`.
+The release snapshot has 421 engine inputs, with manifest SHA-256
+`754a22fc1a93dea1a39c9a07bbe2206e15a86900ec84effcb18df3ebd577f298`.
+
+| Exact 221 selected IDs | Passed | Failed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 35, official | 0 | 0 | 119 | 102 |
+| Profile 36, official | 0 | 0 | 119 | 102 |
+| Profile 35, own-method diagnostic | 93 | 20 | 6 | 102 |
+| Profile 36, own-method diagnostic | 110 | 3 | 6 | 102 |
+
+The official rows agree by exact ID, including each adapter reply.
+Each official harness error occurs at runtime in `sta.js` after one harness
+evaluation, with a guest `TypeError` from assigning `Test262Error.prototype.toString`
+over the inherited locked property.
+The diagnostic replaces that assignment with an own method.
+It moves 17 cases from an unexpected throw to a normal result.
+All six remaining diagnostic harness errors come from `propertyHelper.js`
+resolving the absent global `Function` after two harness evaluations.
+The three diagnostic failures are ThrowTypeError tests.
+`prototype.js` and `unique-per-realm-function-proto.js` now reach the absent
+global `Function` and throw `ReferenceError`.
+`property-order.js` still throws `TypeError` at the unavailable Array `indexOf`
+after retrieving the own names.
+A direct native control used `Reflect.ownKeys` to observe the exact
+`length`, `name` order and reached the canonical `Function.prototype` and both
+restricted accessor pairs through a guest function.
+Two compartments in the same isolate received the same saved object and observed
+the same canonical thrower on independent invocations.
+
+| Companion | Official profiles 35 and 36 | Own-method diagnostic |
+| --- | --- | --- |
+| Array `toString`, non-callable join | Unimplemented | Unimplemented in both profiles |
+| Object `toString`, arguments | Harness runtime `TypeError` | Unexpected throw in 35, normal in 36 |
+| Async unmapped arguments | Harness runtime `TypeError` | Normal with async completion in both profiles |
+| Class strict `arguments.callee` | Harness runtime `TypeError` | Unexpected throw in 35, normal in 36 |
+
+The Array companion uses unsupported features including BigInt literals.
+A direct call with non-callable `join` observes the Arguments fallback and a custom
+String tag in profile 36.
+The class control splits the two assertions.
+Reading the superclass function's inherited `arguments` poison throws `TypeError`
+in both profiles.
+Invoking the synthesized derived constructor reaches the superclass body in both profiles.
+That body's `arguments.callee` completes in profile 35 and throws `TypeError` in
+profile 36.
+
+Both runtime-compilation reviews and the host Realm exclusion retain their
+recorded dispositions.
+The 221 official shard outcomes have the same canonical exact-ID payload SHA-256
+`aefa4512b6f0ac44cafc4e8da52072bfd6855e5a927235ab3dda6e49763b611d`.
+The corresponding diagnostic payload hashes are
+`d2d6c973fc75eb2d84183739ecd8aff047bfdb1fc5317faa1dfad682e0170793` for 35 and
+`2c97fa62312bd60b453efd275783f52e402211f6133a306038ccdaeb82f59843` for 36.
+Each sorted line contributes the case ID, a tab and compact JSON with sorted
+keys for the recorded outcome, reason, detail and adapter reply when present.
+
+### Full release inventory and retained profile
+
+The complete 103,719-case inventory contains 50,262 strict IDs.
+The official comparison has zero changed IDs across the inventory, including cases outside
+the development shard and cases whose harness uses ordinary functions.
+The profile 36 adapter running with profile 35 selected reproduces every profile 35 row,
+including phase, error type and cause.
+The release applicability and exclusion ledger remain as recorded by the inherited selector.
+
+| Scope in each of the three comparisons | Passed | Harness error | Unimplemented | Unclassified | Excluded |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full inventory | 984 | 23,984 | 13,195 | 614 | 64,942 |
+| Strict IDs | 984 | 23,984 | 13,169 | 614 | 11,511 |
+
+The canonical exact-ID payload SHA-256 is
+`1fe5458defb81a44df62e7ca7d37035d373f148cab5b4a87150731ae8255007c` for the strict rows
+and `2cf6bdca09f9525f0c8adae7f2ae107423ad21175cfdd76aa5e6df58ead7f493` for all rows.
+
+| Native report | SHA-256 of the JSON report |
+| --- | --- |
+| Profile 35 full | `650b5ec8e667b47663bd4840a9f1b167caa75aceb4dd45ca811cbe5e74221890` |
+| Profile 36 full | `78e40a58eae01b8c2be4f5e0cdb2fbe5278a1db3b338db4db702eb77a1dc132c` |
+| Profile 35 retained under the profile 36 build | `baaaa1dbb21091acde9cf8dfaaf327d53d0c91f11d7f636710c8c425be2d94ce` |
+
+The retained run manifest for the reports, comparison and replay scripts, direct
+controls and adapter has SHA-256
+`9f0284af66dfddda0047d0afec39fb3eadc7e0ce57320029cc7e10b3a4539431`.
+The final formatted-source build reproduced the exact full, retained, focused, and
+diagnostic rows from the first independent replay.
+
+## Native isolation and cold SQLite results
+
+A native process restored each saved activation, including simple and non-simple generator
+and async signatures. Parking used 1,009 credits, settlement used 288 on the bare tuple
+and 3,917 on the retained tuple, and the verification call used 477.
+Malformed callee descriptors failed both selected resume and whole-image transfer.
+A deleted configurable property survived transfer.
+A selected lookup and brand check used 26 credits and 52 logical reads at both scales,
+including the fixture with 2,048 extra own properties, 2,048 unrelated objects, and a
+65,536-code-unit String. The largest point read held 309 bytes.
+The frozen profile 35 controls replayed at their original 387 and 2,219 credits.
+
+The independent native host fixture ran on SQLite and exchanged a retained message with
+a fresh native store. Setup, settlement and verification used 212, 168 and 123 credits.
+The retained reply published byte 71 using 1,265 credits and reproduced the native
+control after import.
+
 ## Direct native oracles
 
 Run each row as its own strict Script. Compare exact Values and typed guest throws.

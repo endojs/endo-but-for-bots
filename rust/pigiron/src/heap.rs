@@ -1,5 +1,6 @@
 //! Point-addressed guest records staged in the active checkpoint group.
 
+pub(crate) mod arguments;
 mod array_iterator;
 pub(crate) mod arrow_new_target;
 pub(crate) mod bound_function;
@@ -66,6 +67,7 @@ use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind,
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObjectKind {
     Ordinary,
+    Arguments,
     SymbolWrapper,
     BooleanWrapper,
     NumberWrapper,
@@ -93,10 +95,12 @@ pub(crate) enum GeneratorStatus {
 }
 
 pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
+const ARGUMENTS_OBJECT_TAG: u8 = 0x1d;
 
 #[derive(Clone, Copy)]
 enum Object {
     Ordinary,
+    Arguments,
     DerivedScope,
     SymbolWrapper,
     BoxedScalar(BoxedScalarData),
@@ -126,6 +130,7 @@ impl Object {
     fn kind(self) -> ObjectKind {
         match self {
             Self::Ordinary | Self::DerivedScope => ObjectKind::Ordinary,
+            Self::Arguments => ObjectKind::Arguments,
             Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
             Self::BoxedScalar(BoxedScalarData::Boolean(_)) => ObjectKind::BooleanWrapper,
@@ -155,6 +160,7 @@ impl Object {
         match self {
             Self::Ordinary => vec![1],
             Self::DerivedScope => vec![derived::DERIVED_SCOPE_TAG],
+            Self::Arguments => vec![ARGUMENTS_OBJECT_TAG],
             Self::Generator(status) => vec![0x1a, status as u8],
             Self::SymbolWrapper => vec![symbol::WRAPPER_TAG],
             Self::BoxedScalar(data) => data.encode(),
@@ -202,6 +208,7 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [ARGUMENTS_OBJECT_TAG] if profile.supports_arguments_object() => Ok(Self::Arguments),
             [derived::DERIVED_SCOPE_TAG] if profile.supports_derived_classes() => {
                 Ok(Self::DerivedScope)
             }
@@ -417,6 +424,12 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     pub fn allocate(&mut self, kind: ObjectKind) -> Result<ObjectId, StoreError> {
         let object = match kind {
             ObjectKind::Ordinary => Object::Ordinary,
+            ObjectKind::Arguments if self.script_profile().supports_arguments_object() => {
+                Object::Arguments
+            }
+            ObjectKind::Arguments => {
+                return Err(corrupt("arguments object requires checkpoint format 36"));
+            }
             ObjectKind::Generator => return Err(corrupt("missing generator status")),
             ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
             ObjectKind::BooleanWrapper => return Err(corrupt("missing BooleanData")),
@@ -819,10 +832,136 @@ fn corrupt(message: &str) -> StoreError {
 }
 
 #[cfg(test)]
-mod native_error_header_tests {
+mod object_header_tests {
     use super::*;
     use crate::compiler::ScriptProfile;
     use crate::store::{MemoryStore, Store};
+
+    #[test]
+    fn arguments_metadata_is_a_single_bounded_ordinary_object_point() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        crate::vm::create_arguments_object_compartment(&mut group, 1, &[]).unwrap();
+        let mut group = test_trace::Traced::new(group);
+        group.begin_delivery().unwrap();
+
+        let mut heap = Heap::new(&mut group);
+        let arguments = heap.allocate(ObjectKind::Arguments).unwrap();
+        let length: Vec<u16> = "length".encode_utf16().collect();
+        let zero: Vec<u16> = "0".encode_utf16().collect();
+        heap.set_property(arguments, &zero, &Value::Bool(true))
+            .unwrap();
+        heap.set_property(arguments, &length, &Value::Number(0.0))
+            .unwrap();
+        assert_eq!(
+            heap.get_property(arguments, &zero).unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(heap.own_key_count(arguments).unwrap(), 2);
+
+        group.reset();
+        assert_eq!(
+            Heap::new(&mut group)
+                .get_property(arguments, &zero)
+                .unwrap(),
+            Value::Bool(true)
+        );
+        let small_read = group.reads.clone();
+
+        let mut heap = Heap::new(&mut group);
+        let unrelated = Value::String(vec![0xd800; 4096]);
+        for index in 1..256 {
+            let key: Vec<u16> = index.to_string().encode_utf16().collect();
+            heap.set_property(arguments, &key, &unrelated).unwrap();
+        }
+        assert_eq!(heap.own_key_count(arguments).unwrap(), 257);
+        group.reset();
+        assert_eq!(
+            Heap::new(&mut group)
+                .get_property(arguments, &zero)
+                .unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(group.reads, small_read);
+
+        let metadata = object_key(arguments, 1);
+        group.reset();
+        assert_eq!(
+            Heap::new(&mut group).kind(arguments).unwrap(),
+            ObjectKind::Arguments
+        );
+        assert_eq!(group.reads, [(metadata.clone(), 25)]);
+        assert_eq!(group.read_bounded(&metadata, 25).unwrap().unwrap(), [0x1d]);
+
+        for malformed in [vec![0x1d, 0], vec![0x1d; 26]] {
+            group
+                .stage(&[Change::Put(metadata.clone(), malformed)], &[])
+                .unwrap();
+            assert_eq!(
+                Heap::new(&mut group).kind(arguments).unwrap_err().kind,
+                StoreErrorKind::Corrupt
+            );
+        }
+    }
+
+    #[test]
+    fn arguments_callee_proof_reads_only_metadata_and_its_exact_descriptor_bound() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        crate::vm::create_arguments_object_compartment(&mut group, 1, &[]).unwrap();
+        let mut group = test_trace::Traced::new(group);
+        group.begin_delivery().unwrap();
+        let id = Heap::new(&mut group)
+            .allocate(ObjectKind::Arguments)
+            .unwrap();
+        let callee = arguments::callee_key(id);
+        let descriptor = arguments::callee_record(ScriptProfile::ArgumentsObject).unwrap();
+        let bound = descriptor.len();
+        let expected_reads = [(object_key(id, 1), 25), (callee.clone(), bound)];
+
+        group
+            .stage(&[Change::Put(callee.clone(), descriptor)], &[])
+            .unwrap();
+        group.reset();
+        Heap::new(&mut group).validate_arguments_callee(id).unwrap();
+        assert_eq!(group.reads, expected_reads);
+
+        group
+            .stage(&[Change::Put(callee, vec![0; bound + 1])], &[])
+            .unwrap();
+        group.reset();
+        let error = Heap::new(&mut group)
+            .validate_arguments_callee(id)
+            .unwrap_err();
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert_eq!(
+            error.diagnostic,
+            "point record exceeds encoded length bound"
+        );
+        assert_eq!(group.reads, expected_reads);
+    }
+
+    #[test]
+    fn predecessor_cannot_allocate_or_read_an_arguments_object() {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        crate::vm::create_reflect_call_compartment(&mut group, 1, &[]).unwrap();
+        group.begin_delivery().unwrap();
+
+        let mut heap = Heap::new(&mut group);
+        assert_eq!(
+            heap.allocate(ObjectKind::Arguments).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        let id = heap.allocate(ObjectKind::Ordinary).unwrap();
+        group
+            .stage(&[Change::Put(object_key(id, 1), vec![0x1d])], &[])
+            .unwrap();
+        assert_eq!(
+            Heap::new(&mut group).kind(id).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
 
     #[test]
     fn aggregate_error_header_is_scoped_to_its_profile() {

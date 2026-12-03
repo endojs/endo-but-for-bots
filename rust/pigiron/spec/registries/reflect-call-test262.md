@@ -114,6 +114,8 @@ Also require the following paired and boundary controls.
 ## Native replay
 
 Use the pinned corpus and release adapters from independent source snapshots.
+The 229 frozen compiler, runtime and runner inputs match Git revision
+`af450f7bece3550de08727a59e08a6bc9714dc53` byte for byte.
 The predecessor revision and adapter provenance are in the
 [derived-classes registry](derived-classes-test262.md#archived-artifacts).
 Run both adapters with the profile 35 runner and its policy file.

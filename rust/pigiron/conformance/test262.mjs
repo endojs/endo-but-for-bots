@@ -75,12 +75,21 @@ const developmentShard = name => {
       [
         'reflect-call',
         'cfb583c58ebfec79a3889fc1365e40dac9b56f80d740604545c17abfaf374e56',
+        '591053a4439cf07c59f6a2967569c96ae67ee95133967321f4a8f5b771e9b9a5',
+      ],
+    ],
+    [
+      'arguments-object-development',
+      [
+        'arguments-object',
+        '8a79e7dfb036bb74ce91240bc565e7f242b53d8f4467a1575cb6e994b75ebace',
+        '5e7e4bf3c7c094aca3afb6ca2b34a80a8aa5764df7c7e22aef28dc912b791488',
       ],
     ],
   ]);
   const inventory = inventories.get(name);
   if (!inventory) return profile.shards[name];
-  const [catalog, expected] = inventory;
+  const [catalog, expected, expectedTable] = inventory;
   const path = new URL(
     `../spec/registries/${catalog}-test262-cases.tsv`,
     import.meta.url,
@@ -94,10 +103,8 @@ const developmentShard = name => {
   if (digest !== expected) {
     throw Error(`${name} differs from its reviewed case inventory`);
   }
-  // This inventory retains a runtime-compilation review row for audit.
-  if (catalog === 'reflect-call') {
-    const expectedTable =
-      '591053a4439cf07c59f6a2967569c96ae67ee95133967321f4a8f5b771e9b9a5';
+  // These inventories retain the applicability of excluded and review rows.
+  if (expectedTable) {
     if (sha256().update(source).digest('hex') !== expectedTable) {
       throw Error(`${name} differs from its reviewed applicability decisions`);
     }
@@ -607,6 +614,7 @@ const main = async () => {
     '33',
     '34',
     '35',
+    '36',
   ];
   const { values } = parseArgs({
     options: {

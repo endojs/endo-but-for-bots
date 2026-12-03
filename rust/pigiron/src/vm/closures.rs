@@ -720,6 +720,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap.allocate(ObjectKind::Ordinary)?
         };
         let mut changes = Vec::with_capacity(function.parameters.len());
+        let needs_arguments = !function.is_arrow;
+        let strict_arguments = self.profile.supports_arguments_object();
+        if needs_arguments && strict_arguments {
+            self.charge(1)?; // The implicit arguments cell.
+            let id = self.create_strict_arguments(args)?;
+            changes.push(arguments_cell(parameter_scope, id, false));
+        }
         for (index, name) in function.parameters.iter().enumerate() {
             if self.profile.has_bindings() {
                 self.charge(1)?;
@@ -737,15 +744,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                 cell.encode(),
             ));
         }
-        if !function.is_arrow {
+        if needs_arguments && !strict_arguments {
             if self.profile.has_bindings() {
                 self.charge(1)?; // The implicit arguments cell.
             }
-            changes.push(self.create_arguments(
+            let id = self.create_legacy_arguments(args)?;
+            changes.push(arguments_cell(
                 parameter_scope,
-                args,
+                id,
                 function.formals.is_none(),
-            )?);
+            ));
         }
         self.heap.group().stage(&changes, &[])?;
         let mut scopes = closure.scopes;
@@ -978,12 +986,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(program)
     }
 
-    fn create_arguments(
-        &mut self,
-        parameter_scope: ObjectId,
-        args: &[Value],
-        mutable: bool,
-    ) -> VmResult<Change> {
+    fn create_legacy_arguments(&mut self, args: &[Value]) -> VmResult<ObjectId> {
         self.charge(args.len() as u64)?;
         let id = self.heap.allocate(ObjectKind::Ordinary)?;
         self.heap.set_property(
@@ -995,15 +998,82 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap
                 .set_property(id, &super::key_units(&index.to_string()), value)?;
         }
-        let cell = Cell {
-            mutable,
-            value: Some(Value::Object(id)),
-        };
-        Ok(Change::Put(
-            scoped_key(parameter_scope, "arguments"),
-            cell.encode(),
-        ))
+        Ok(id)
     }
+
+    fn create_strict_arguments(&mut self, args: &[Value]) -> VmResult<ObjectId> {
+        self.charge(1)?;
+        let id = self.heap.allocate(ObjectKind::Arguments)?;
+        let defined = self.heap.define_data_property(
+            id,
+            &super::key_units("length"),
+            &Value::Number(args.len() as f64),
+            true,
+            false,
+            true,
+        )?;
+        if !defined {
+            return Err(invalid_code("arguments object rejected length definition"));
+        }
+        for (index, value) in args.iter().enumerate() {
+            let units = match value {
+                Value::String(units) => units.len(),
+                _ => 0,
+            };
+            if units > MAX_STRING_UNITS {
+                return Err(Stop::Resource("string-code-units"));
+            }
+            self.charge(1 + (units as u64).div_ceil(64))?;
+            let defined = self.heap.define_data_property(
+                id,
+                &super::key_units(&index.to_string()),
+                value,
+                true,
+                true,
+                true,
+            )?;
+            if !defined {
+                return Err(invalid_code("arguments object rejected index definition"));
+            }
+        }
+        self.charge(1)?;
+        let iterator = self
+            .profile
+            .manifest()
+            .symbol("iterator")
+            .ok_or_else(|| invalid_code("missing well-known iterator symbol"))?;
+        let values = self.realm_intrinsic("Array.prototype.values");
+        let defined = self
+            .heap
+            .define_symbol_data_property(id, iterator, &values, true, false, true)?;
+        if !defined {
+            return Err(invalid_code(
+                "arguments object rejected iterator definition",
+            ));
+        }
+        self.charge(1)?;
+        let thrower = self.realm_intrinsic("ThrowTypeError");
+        let defined = self.heap.define_accessor(
+            id,
+            &super::key_units("callee"),
+            Some(thrower.clone()),
+            Some(thrower),
+            false,
+            false,
+        )?;
+        if !defined {
+            return Err(invalid_code("arguments object rejected callee definition"));
+        }
+        Ok(id)
+    }
+}
+
+fn arguments_cell(parameter_scope: ObjectId, id: ObjectId, mutable: bool) -> Change {
+    let cell = Cell {
+        mutable,
+        value: Some(Value::Object(id)),
+    };
+    Change::Put(scoped_key(parameter_scope, "arguments"), cell.encode())
 }
 
 fn literal_function_name_prefix(method: Option<MethodKind>) -> &'static str {

@@ -324,6 +324,7 @@ impl LogicalCheckpoint {
         let profile = profile_for_format(&self.head.format_version)
             .ok_or_else(|| corrupt("unknown transfer checkpoint format"))?;
         let mut view = TransferView::new(&self.points, &self.head.format_version, &self.lineage)?;
+        crate::heap::arguments::validate_transfer(&self.points, profile)?;
         crate::heap::promise_combinators::validate_transfer(&self.points, profile, &mut view)?;
         if profile.supports_generators() {
             check_artifacts(&self.points, profile)?.validate(&self.points, profile, &mut view)?;
@@ -412,6 +413,7 @@ impl LogicalCheckpoint {
                 return Err(corrupt("duplicate transfer point"));
             }
         }
+        crate::heap::arguments::validate_transfer(&points, profile)?;
         crate::heap::promise_finally::validate_transfer(&points, profile)?;
         let mut view = TransferView::new(&points, &head.format_version, enrolled_lineage)?;
         crate::heap::promise_combinators::validate_transfer(&points, profile, &mut view)?;
@@ -661,6 +663,113 @@ mod tests {
                 LogicalCheckpoint::from_json(&image(BOXED_SCALARS_FORMAT, points), "test"),
                 Err(error) if error.kind == StoreErrorKind::Corrupt
             ));
+        }
+    }
+
+    #[test]
+    fn arguments_metadata_transfer_validates_both_profile_36_formats() {
+        use crate::store::{
+            MemoryStore, ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            ARGUMENTS_OBJECT_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            REFLECT_CALL_FORMAT,
+        };
+        use pigiron_consumer_pin_codec::{encode_issued, encode_lineage};
+
+        let consumer_lineage = "a7".repeat(32);
+        for (current, previous, lineage) in [
+            (ARGUMENTS_OBJECT_FORMAT, REFLECT_CALL_FORMAT, "test"),
+            (
+                ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                &consumer_lineage,
+            ),
+        ] {
+            // No execution points reference this object. The configurable
+            // length, index and iterator descriptors can all be absent.
+            let id = crate::heap::ObjectId::from_bytes(1_u64.to_be_bytes());
+            let callee_key = crate::heap::arguments::callee_key(id);
+            let profile = crate::compiler::ScriptProfile::ArgumentsObject;
+            let callee = crate::heap::arguments::callee_record(profile).unwrap();
+            let make_image = |format, record, descriptor: Option<&[u8]>| {
+                let mut points = Vec::new();
+                if lineage != "test" {
+                    points.push(json!([[0, ISSUED_KEY], encode_issued(0)]));
+                    points.push(json!([
+                        [0, LINEAGE_KEY],
+                        encode_lineage(&[0xa7; 32]).as_slice()
+                    ]));
+                }
+                points.push(json!([[1, [1, 0, 0, 0, 0, 0, 0, 0, 1]], record]));
+                if let Some(descriptor) = descriptor {
+                    points.push(json!([[1, callee_key.key], descriptor]));
+                    let mut enumerable = callee_key.key.clone();
+                    enumerable[0] = 22;
+                    points.push(json!([[1, enumerable], [descriptor[1] & 1]]));
+                }
+                let mut checkpoint = image(format, json!(points));
+                checkpoint["lineage"] = json!(lineage);
+                checkpoint
+            };
+            let valid = make_image(current, vec![0x1d], Some(&callee));
+            let checkpoint = LogicalCheckpoint::from_json(&valid, lineage).unwrap();
+            let export =
+                |checkpoint| MemoryStore::from_checkpoint(checkpoint).export_checkpoint(lineage);
+            assert_eq!(export(checkpoint).unwrap().to_json(), valid);
+
+            let mut enumerable = callee.clone();
+            enumerable[1] = 1;
+            let mut configurable = callee.clone();
+            configurable[1] = 2;
+            let getter_only = &callee[..3 + usize::from(callee[2])];
+            let mut oversized = callee.clone();
+            oversized.push(0);
+            // A well-formed accessor with a different manifest-native setter.
+            let mut wrong_setter = getter_only.to_vec();
+            wrong_setter.extend([7, 17]);
+            wrong_setter.extend(b"Array.prototype.values");
+
+            for descriptor in [
+                None,
+                Some(enumerable.as_slice()),
+                Some(configurable.as_slice()),
+                Some(getter_only),
+                Some(oversized.as_slice()),
+                Some(wrong_setter.as_slice()),
+            ] {
+                let invalid = make_image(current, vec![0x1d], descriptor);
+                assert!(matches!(
+                    LogicalCheckpoint::from_json(&invalid, lineage),
+                    Err(error) if error.kind == StoreErrorKind::Corrupt
+                        && error.diagnostic == "invalid arguments callee descriptor in transfer"
+                ));
+
+                let mut copied = LogicalCheckpoint::from_json(&valid, lineage).unwrap();
+                match descriptor {
+                    Some(descriptor) => {
+                        copied
+                            .points
+                            .insert(callee_key.clone(), descriptor.to_vec());
+                    }
+                    None => {
+                        copied.points.remove(&callee_key);
+                    }
+                }
+                assert!(matches!(
+                    export(copied),
+                    Err(error) if error.kind == StoreErrorKind::Corrupt
+                        && error.diagnostic == "invalid arguments callee descriptor in transfer"
+                ));
+            }
+            for invalid in [
+                make_image(previous, vec![0x1d], Some(&callee)),
+                make_image(current, vec![0x1d, 0], Some(&callee)),
+                make_image(current, vec![0x1d; 26], Some(&callee)),
+            ] {
+                assert!(matches!(
+                    LogicalCheckpoint::from_json(&invalid, lineage),
+                    Err(error) if error.kind == StoreErrorKind::Corrupt
+                ));
+            }
         }
     }
 

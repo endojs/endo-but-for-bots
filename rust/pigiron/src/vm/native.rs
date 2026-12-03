@@ -75,7 +75,7 @@ pub(super) fn byte(number: f64) -> u8 {
 // Instance kinds determine their fixed intrinsic prototype chains.
 pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
     match kind {
-        ObjectKind::Ordinary => 1,
+        ObjectKind::Ordinary | ObjectKind::Arguments => 1,
         ObjectKind::Array
         | ObjectKind::Map
         | ObjectKind::Set
@@ -757,6 +757,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 | ObjectKind::SetIterator
                 | ObjectKind::StringIterator
                 | ObjectKind::Generator => "[object Object]",
+                ObjectKind::Arguments => "[object Arguments]",
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",

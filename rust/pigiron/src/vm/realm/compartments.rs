@@ -43,7 +43,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             [] | [Value::Undefined] => {
                 return self.create_guest_compartment(&[], allocation_prototype.as_ref())
             }
-            [Value::Object(bag)] if self.checked_kind(*bag)? == ObjectKind::Ordinary => *bag,
+            [Value::Object(bag)]
+                if matches!(
+                    self.checked_kind(*bag)?,
+                    ObjectKind::Ordinary | ObjectKind::Arguments
+                ) =>
+            {
+                *bag
+            }
             _ => return Err(Stop::TYPE_ERROR),
         };
         self.charge(1)?;

@@ -241,7 +241,7 @@ impl OwnProperty {
         record
     }
 
-    fn encode_accessor(
+    pub(super) fn encode_accessor(
         get: Option<Value>,
         set: Option<Value>,
         enumerable: bool,
