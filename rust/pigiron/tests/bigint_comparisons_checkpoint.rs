@@ -306,7 +306,7 @@ fn preserved_58_consumer_keeps_comparison_fuel_and_old_operator_boundaries() {
     }
     let value = Scalar::NumberBits(42.0f64.to_bits());
     assert!(matches!(
-        run_resolver_delivery(&mut attempt, ORIGIN, &pin, value.clone(), 2069).unwrap(),
+        run_resolver_delivery(&mut attempt, ORIGIN, &pin, value, 2069).unwrap(),
         DeliveryProgress::FuelExhausted { fuel } if fuel.consumed == 2069
     ));
     attempt.discard().unwrap();

@@ -32,6 +32,7 @@ use crate::store::{
     BIGINT_ARITHMETIC_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_ARITHMETIC_FORMAT,
     BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_COMPARISONS_FORMAT,
     BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT,
+    BIGINT_OPERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OPERATORS_FORMAT,
     BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
@@ -550,6 +551,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | ARRAY_PROTOTYPE_TO_STRING_FORMAT
         | BIGINT_OBJECTS_FORMAT
         | BIGINT_COMPARISONS_FORMAT
+        | BIGINT_OPERATORS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1830,6 +1832,15 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_bigint_operators_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BIGINT_OPERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1952,6 +1963,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_bigint_comparisons_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BIGINT_COMPARISONS_FORMAT)
+    }
+    fn enable_bigint_operators_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BIGINT_OPERATORS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

@@ -55,7 +55,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
 
         if operation == Pow {
-            return self.number_power(argument(args, 0), argument(args, 1));
+            let base = argument(args, 0);
+            let exponent = argument(args, 1);
+            let (base, exponent) = if self.profile.has_bigint_operators() {
+                (self.metered_number(base)?, self.metered_number(exponent)?)
+            } else {
+                self.numeric_pair(base, exponent, true, false)?
+            };
+            return self.number_power_result(base, exponent);
         }
 
         let first = self.metered_number(argument(args, 0))?;
@@ -84,8 +91,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::Number(result))
     }
 
-    pub(super) fn number_power(&mut self, base: &Value, exponent: &Value) -> VmResult<Value> {
-        let (base, exponent) = self.numeric_pair(base, exponent, true, false)?;
+    pub(super) fn number_power_result(&mut self, base: f64, exponent: f64) -> VmResult<Value> {
         self.charge(1)?;
         let bits = pigiron_number_power::exponentiate(base.to_bits(), exponent.to_bits());
         Ok(Value::Number(f64::from_bits(bits)))

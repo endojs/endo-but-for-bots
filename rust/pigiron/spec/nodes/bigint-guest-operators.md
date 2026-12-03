@@ -5,7 +5,7 @@ target: rust
 world: open
 prefix: BIGINT-OPERATORS
 depends: [bigint-guest-comparison, bigint-guest-arithmetic, bigint-representation, bigint-arithmetic, number-power, fuel-balance]
-sources: [upstream:ecma262-bigint-power, upstream:ecma262-bigint-shifts, upstream:ecma262-bigint-bitwise, upstream:ecma262-bigint-bitwise-not, upstream:ecma262-math-pow-order, upstream:ecma262-numeric-operator-coercion, upstream:ecma262-numeric-operator-unary-and-binary, upstream:ecma262-numeric-operator-dispatch, upstream:test262-interpretation]
+sources: [upstream:ecma262-bigint-power, upstream:ecma262-bigint-shifts, upstream:ecma262-bigint-bitwise, upstream:ecma262-bigint-bitwise-not, upstream:ecma262-math-pow-order, upstream:ecma262-numeric-operator-coercion, upstream:ecma262-numeric-operator-unary-and-binary, upstream:ecma262-numeric-operator-dispatch, upstream:ecma262-numeric-operator-references, upstream:test262-interpretation]
 ---
 
 # Native BigInt bitwise, shift and power operators
@@ -42,6 +42,10 @@ This is an explicit native candidate governed by the
   `>>=`, and `>>>=`, retain the single selected strict Reference and its already
   converted property key and receiver.
   Read once before evaluating and getting the right value.
+  In [ECMAScript 2025 §§6.2.5.5–6](https://262.ecma-international.org/16.0/index.html#sec-getvalue),
+  GetValue stores the converted property key in the Reference's `[[ReferencedName]]`.
+  PutValue converts only a referenced name that is still awaiting property-key conversion.
+  A compound assignment therefore uses the same converted key for the get and the set.
   Run the matching binary operation and perform one ordinary PutValue through the
   retained Reference only when it succeeds.
   Return the assigned value only after PutValue succeeds.

@@ -93,6 +93,8 @@ pub const BIGINT_OBJECTS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::BIGINT_OBJECTS_CONSUMER_INVOKE_SCHEDULE;
 pub const BIGINT_COMPARISONS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::BIGINT_COMPARISONS_CONSUMER_INVOKE_SCHEDULE;
+pub const BIGINT_OPERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::BIGINT_OPERATORS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

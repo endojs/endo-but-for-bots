@@ -193,6 +193,7 @@ const expectedOutputs = {
   'array-string': [[113], [8, 114], [115]],
   'bigint-objects': [[116], [8, 117], [118]],
   'bigint-comparisons': [[119], [8, 120, 121], [122]],
+  'bigint-operators': [[119], [8, 42], [122]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -262,6 +263,7 @@ const profiles = [
   'array-string',
   'bigint-objects',
   'bigint-comparisons',
+  'bigint-operators',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -298,6 +300,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-array-string', 'array-string'],
   ['consumer-invoke-bigint-objects', 'bigint-objects'],
   ['consumer-invoke-bigint-comparisons', 'bigint-comparisons'],
+  ['consumer-invoke-bigint-operators', 'bigint-operators'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -327,6 +330,7 @@ const sqliteScriptProfiles = new Set([
   'array-string',
   'bigint-objects',
   'bigint-comparisons',
+  'bigint-operators',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 const denseProfile = 'dense-large-byte-views';
@@ -419,6 +423,7 @@ const fixtures = new Map(
         'array-string',
         'bigint-objects',
         'bigint-comparisons',
+        'bigint-operators',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -432,6 +437,7 @@ const fixtures = new Map(
       'array-string',
       'bigint-objects',
       'bigint-comparisons',
+      'bigint-operators',
     ].includes(profile)
       ? sqlite('scriptSqliteExport', profile)
       : native({ command: 'nativeExport', profile });
@@ -577,6 +583,7 @@ try {
           'consumer-invoke-array-string',
           'consumer-invoke-bigint-objects',
           'consumer-invoke-bigint-comparisons',
+          'consumer-invoke-bigint-operators',
         ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
         : ['transfer']
@@ -624,6 +631,7 @@ try {
             'array-string',
             'bigint-objects',
             'bigint-comparisons',
+            'bigint-operators',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify'];
@@ -728,6 +736,7 @@ try {
           'array-string',
           'bigint-objects',
           'bigint-comparisons',
+          'bigint-operators',
         ].includes(executionProfile);
         const result = importedIntoSqlite
           ? sqlite('scriptSqliteImport', executionProfile, options)

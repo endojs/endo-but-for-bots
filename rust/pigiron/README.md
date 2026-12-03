@@ -64,6 +64,13 @@ Compile with `ScriptProfile::BigIntComparisons58` and provision with
 For example, `9007199254740993n > 9007199254740992` is true, and
 `9007199254740993n == "9007199254740993"` is also true.
 
+Profile 59 adds [BigInt bitwise operations, shifts and powers](spec/nodes/bigint-guest-operators.md).
+Compile with `ScriptProfile::BigIntOperators59` and provision with
+`create_bigint_operators_compartment`.
+For example, `(-3n >> 1n) ** 3n` yields `-8n`.
+The native [hardening workload](spec/registries/native-uint8array-hardening.md)
+exercises views up to 100 MiB with a fully populated backing store.
+
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
 The declaration blocks describe interfaces. Rust is the implementation language.

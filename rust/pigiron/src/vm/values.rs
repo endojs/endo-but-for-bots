@@ -255,7 +255,14 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn unary(&mut self, operator: Unary, value: &Value) -> VmResult<Value> {
         Ok(match operator {
             Unary::BitNot => {
-                let number = self.numeric_number(value, true)?;
+                let number = if self.profile.has_bigint_operators() {
+                    match self.operator_numeric(value)? {
+                        Numeric::Number(number) => number,
+                        Numeric::BigInt(integer) => return self.bigint_bitwise(&integer, None),
+                    }
+                } else {
+                    self.numeric_number(value, true)?
+                };
                 self.charge(1)?;
                 Value::Number(f64::from(!to_uint32(number) as i32))
             }
@@ -402,6 +409,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         }))
     }
 
+    fn operator_numeric(&mut self, value: &Value) -> VmResult<Numeric> {
+        self.charge(1)?;
+        self.numeric_value(value)
+    }
+
     pub(super) fn binary(
         &mut self,
         operator: Binary,
@@ -447,19 +459,36 @@ impl<G: StoreGroup> Vm<'_, G> {
             Binary::Subtract | Binary::Multiply | Binary::Divide | Binary::Remainder => {
                 self.arithmetic_binary(operator, left, right)?
             }
-            Binary::Exponentiate => return self.number_power(left, right),
-            Binary::BitAnd
+            Binary::Exponentiate
+            | Binary::BitAnd
             | Binary::BitOr
             | Binary::BitXor
             | Binary::ShiftLeft
             | Binary::ShiftRight
             | Binary::UnsignedShiftRight => {
-                let (left, right) = self.numeric_pair(
-                    left,
-                    right,
-                    true,
-                    matches!(operator, Binary::UnsignedShiftRight),
-                )?;
+                let (left, right) = if self.profile.has_bigint_operators() {
+                    let left = self.operator_numeric(left)?;
+                    let right = self.operator_numeric(right)?;
+                    match (left, right) {
+                        (Numeric::Number(left), Numeric::Number(right)) => (left, right),
+                        (Numeric::BigInt(left), Numeric::BigInt(right)) => {
+                            return match operator {
+                                Binary::Exponentiate => self.bigint_power(&left, &right),
+                                Binary::ShiftLeft | Binary::ShiftRight => {
+                                    self.bigint_shift(&left, &right, operator == Binary::ShiftLeft)
+                                }
+                                Binary::UnsignedShiftRight => Err(Stop::TYPE_ERROR),
+                                _ => self.bigint_bitwise(&left, Some((operator, &right))),
+                            };
+                        }
+                        _ => return Err(Stop::TYPE_ERROR),
+                    }
+                } else {
+                    self.numeric_pair(left, right, true, operator == Binary::UnsignedShiftRight)?
+                };
+                if operator == Binary::Exponentiate {
+                    return self.number_power_result(left, right);
+                }
                 self.charge(1)?;
                 let left = to_uint32(left);
                 let right = to_uint32(right);

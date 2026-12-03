@@ -58,6 +58,7 @@ const profiles = {
   'consumer-invoke-array-string': ['56', 'array-string', 42],
   'consumer-invoke-bigint-objects': ['57', 'bigint-objects', 42],
   'consumer-invoke-bigint-comparisons': ['58', 'bigint-comparisons', 42],
+  'consumer-invoke-bigint-operators': ['59', 'bigint-operators', 42],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -77,6 +78,7 @@ const matchesReply = bytes =>
               'array-string',
               'bigint-objects',
               'bigint-comparisons',
+              'bigint-operators',
             ].includes(scriptProfile)
           ? bytes?.length === 1 && bytes[0] === replyByte
           : bytes?.[0] === replyByte;
@@ -179,21 +181,23 @@ async function prepare(original) {
       },
       (/** @type {Transfer} */ image) => {
         const other =
-          scriptProfile === 'bigint-comparisons'
-            ? '57'
-            : scriptProfile === 'bigint-objects'
-              ? '56'
-              : scriptProfile === 'array-string'
-                ? '55'
-                : scriptProfile === 'regexp-properties'
-                  ? '53'
-                  : scriptProfile === 'string-from-code-point'
-                    ? '54'
-                    : scriptProfile === 'large-byte-views'
-                      ? '49'
-                      : baseFormat === '22'
-                        ? '21'
-                        : '22';
+          scriptProfile === 'bigint-operators'
+            ? '58'
+            : scriptProfile === 'bigint-comparisons'
+              ? '57'
+              : scriptProfile === 'bigint-objects'
+                ? '56'
+                : scriptProfile === 'array-string'
+                  ? '55'
+                  : scriptProfile === 'regexp-properties'
+                    ? '53'
+                    : scriptProfile === 'string-from-code-point'
+                      ? '54'
+                      : scriptProfile === 'large-byte-views'
+                        ? '49'
+                        : baseFormat === '22'
+                          ? '21'
+                          : '22';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -280,6 +284,7 @@ async function transfer(original) {
         'array-string',
         'bigint-objects',
         'bigint-comparisons',
+        'bigint-operators',
       ].includes(scriptProfile)
     ) {
       const { exhausted, exact } = fixture.retry;
@@ -383,6 +388,7 @@ try {
       'array-string',
       'bigint-objects',
       'bigint-comparisons',
+      'bigint-operators',
     ].includes(scriptProfile) ||
     phase === 'consumer-seed'
   ) {
