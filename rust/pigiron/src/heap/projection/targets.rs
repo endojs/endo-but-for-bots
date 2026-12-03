@@ -41,6 +41,8 @@ pub enum ProjectionObligationRole {
     BigIntWrapperOwner,
     /// Allocation frontier check for the wrapper identity.
     BigIntWrapperAllocation,
+    /// Allocation frontier check for an object reference or selected ordinary header.
+    ObjectAllocation,
 }
 
 impl ProjectionObligationRole {
@@ -64,6 +66,7 @@ impl ProjectionObligation {
                     self.role,
                     ProjectionObligationRole::BigIntData
                         | ProjectionObligationRole::BigIntWrapperAllocation
+                        | ProjectionObligationRole::ObjectAllocation
                 ) =>
             {
                 Some(object_key(id, OBJECT_PREFIX))
@@ -82,12 +85,23 @@ impl ProjectionObligation {
         }
     }
 
-    /// Exact object allocation frontier address for a wrapper obligation.
+    /// Exact object allocation frontier address for a BigInt wrapper obligation.
     pub fn bigint_allocation_key(&self) -> Option<PointKey> {
         (self.role == ProjectionObligationRole::BigIntWrapperAllocation).then(|| PointKey {
             space: Space::Allocation,
             key: OBJECT_ALLOCATION_KEY.to_vec(),
         })
+    }
+
+    /// Exact object allocation frontier address for any allocation obligation.
+    pub fn allocation_key(&self) -> Option<PointKey> {
+        if self.role == ProjectionObligationRole::ObjectAllocation {
+            return Some(PointKey {
+                space: Space::Allocation,
+                key: OBJECT_ALLOCATION_KEY.to_vec(),
+            });
+        }
+        self.bigint_allocation_key()
     }
 
     /// Exact Symbol metadata address, if this obligation references a guest symbol.
@@ -117,6 +131,7 @@ pub enum ProjectionObligationStatus {
     BigIntWrapperOwnerPresent,
     MissingBigIntWrapperOwner,
     BigIntWrapperIssued,
+    ObjectIssued,
 }
 
 /// Derive obligations in owner-first and then reference order from a local fact.
@@ -224,6 +239,55 @@ pub fn projection_obligations(
     Ok(obligations)
 }
 
+/// Derive source obligations including the allocation checks for selected
+/// profile 58 consumer object paths.
+pub fn projection_obligations_for_format(
+    format: &str,
+    fact: &ProjectionFact,
+) -> Result<Vec<ProjectionObligation>, StoreError> {
+    let profile = projection_profile(format)?;
+    let mut obligations = projection_obligations(fact)?;
+    if profile != ScriptProfile::BigIntComparisons58 {
+        return Ok(obligations);
+    }
+
+    use ProjectionObligationRole::ObjectAllocation;
+    let mut add_frontier = |owner| {
+        let item = ProjectionObligation {
+            role: ObjectAllocation,
+            target: ProjectionEdge::Object(owner),
+        };
+        if !obligations.contains(&item) {
+            obligations.push(item);
+        }
+    };
+    match fact {
+        ProjectionFact::OrdinaryObject { owner } => add_frontier(*owner),
+        ProjectionFact::NamedRoot { edges, .. } => match edges.as_slice() {
+            [] => {}
+            [ProjectionEdge::Object(target)] => add_frontier(*target),
+            _ => return Err(corrupt("unsupported projected root target")),
+        },
+        ProjectionFact::Property {
+            owner,
+            key: ProjectionPropertyKey::String(_),
+            kind: ProjectionDescriptorKind::Data,
+            edges,
+        } => {
+            let [ProjectionEdge::Object(target)] = edges.as_slice() else {
+                return Err(corrupt("unsupported projected data target"));
+            };
+            add_frontier(*owner);
+            add_frontier(*target);
+        }
+        ProjectionFact::BigIntData { .. }
+        | ProjectionFact::BigIntWrapper { .. }
+        | ProjectionFact::CoverageBlocker => {}
+        _ => return Err(corrupt("unsupported projected source family")),
+    }
+    Ok(obligations)
+}
+
 /// Check a single obligation. Supply the record at `header_key()` for a heap
 /// target when present, and `None` for a missing heap header or a target with
 /// no heap lookup. Role and target combinations must be admissible in format
@@ -288,13 +352,31 @@ pub(crate) fn check_projection_obligation_for_profile(
         };
     }
 
-    if profile.has_bigint_objects() {
+    if profile == ScriptProfile::BigIntComparisons58 {
+        let ProjectionEdge::Object(owner) = obligation.target else {
+            return Err(corrupt("invalid projected object identity"));
+        };
+        if obligation.role == ObjectAllocation {
+            if owner.nonzero().is_none()
+                || !matches!(record, Some(bytes) if u64::from_be_bytes(owner.to_bytes()) <= u64_record(bytes)?)
+            {
+                return Err(corrupt("invalid projected object allocation frontier"));
+            }
+            return Ok(ObjectIssued);
+        }
+        if !matches!(
+            obligation.role,
+            RootValue | DescriptorOwner | DescriptorValue
+        ) {
+            return Err(crate::store::incompatible_format());
+        }
+    } else if profile.has_bigint_objects() {
         return Err(crate::store::incompatible_format());
     }
 
     let admissible = match obligation.role {
         RootValue | DescriptorValue | AsyncValue => true,
-        BigIntData | BigIntWrapperOwner | BigIntWrapperAllocation => false,
+        BigIntData | BigIntWrapperOwner | BigIntWrapperAllocation | ObjectAllocation => false,
         PrototypeOwner | DescriptorOwner | AsyncScope => {
             matches!(obligation.target, ProjectionEdge::Object(_))
         }

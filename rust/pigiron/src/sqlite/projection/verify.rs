@@ -8,19 +8,22 @@ use super::{
 use crate::{
     compiler::ScriptProfile,
     heap::projection::{
-        bigint_wrapper_source_cap, classify_projection_point, projection_profile,
+        classify_projection_point, projection_profile, projection_source_cap,
         targets::{
-            check_projection_obligation_for_profile, projection_obligations, ProjectionObligation,
-            ProjectionObligationStatus, MAX_TARGET_HEADER_BYTES,
+            check_projection_obligation_for_profile, projection_obligations_for_format,
+            ProjectionObligation, ProjectionObligationStatus, MAX_TARGET_HEADER_BYTES,
         },
         ProjectionClassification, ProjectionFact,
     },
     heap::symbol::SYMBOL_META_BYTES,
     sqlite::{
         inventory::CommittedRead, Head, InventoryBudget, InventoryPointProgress, InventorySourceId,
-        InventoryWork, PointKey, SqliteStore,
+        InventoryWork, Layout, PointKey, SqliteStore, PACKED_SET_LAYOUT,
     },
-    store::{problem, StoreError, StoreErrorKind},
+    store::{
+        incompatible_format, problem, StoreError, StoreErrorKind,
+        BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    },
 };
 
 /// Evidence outside the local role checks made by one verification call.
@@ -172,6 +175,22 @@ pub fn verify_point(
         .is_ok_and(|profile| profile != ScriptProfile::ObjectMethods)
     {
         let (progress, work) = source.with_committed_read(expected, budget, |read| {
+            if expected.format_version == BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT {
+                if !matches!(source.layout, Layout::PackedSet) {
+                    return Err(incompatible_format());
+                }
+                if !read.reserve(1, 8) {
+                    return Ok(ProjectionVerificationProgress::Deferred);
+                }
+                let layout: i64 =
+                    read.meter
+                        .query(read.connection, "PRAGMA user_version", |statement| {
+                            statement.query_row([], |row| row.get(0))
+                        })?;
+                if layout != PACKED_SET_LAYOUT {
+                    return Err(problem(StoreErrorKind::Stale, "projection layout changed"));
+                }
+            }
             verify(read, &expected.format_version, key)
         });
         return ProjectionVerificationStep {
@@ -262,11 +281,9 @@ fn verify(
 ) -> Result<ProjectionVerificationProgress, StoreError> {
     use ProjectionVerificationProgress::{Deferred, Missing, Point};
 
-    let cap = if projection_profile(format).is_ok_and(ScriptProfile::has_bigint_objects) {
-        bigint_wrapper_source_cap(key)
-    } else {
-        None
-    };
+    let cap = projection_profile(format)
+        .ok()
+        .and_then(|profile| projection_source_cap(profile, key));
     let record = match read.read_point(key, cap)? {
         InventoryPointProgress::Deferred => return Ok(Deferred),
         InventoryPointProgress::Missing => return Ok(Missing),
@@ -290,7 +307,7 @@ fn verify(
     };
     let profile = projection_profile(format)?;
     let mut outcomes = Vec::new();
-    for obligation in projection_obligations(&fact)? {
+    for obligation in projection_obligations_for_format(format, &fact)? {
         let target = obligation
             .header_key()
             .map(|key| (key, MAX_TARGET_HEADER_BYTES))
@@ -300,7 +317,7 @@ fn verify(
                     .map(|key| (key, SYMBOL_META_BYTES))
             })
             .or_else(|| obligation.bigint_data_key())
-            .or_else(|| obligation.bigint_allocation_key().map(|key| (key, 8)));
+            .or_else(|| obligation.allocation_key().map(|key| (key, 8)));
         let target_record = if let Some((target, cap)) = target {
             match read.read_point(&target, Some(cap))? {
                 InventoryPointProgress::Deferred => return Ok(Deferred),

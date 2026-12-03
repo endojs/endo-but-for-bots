@@ -116,3 +116,37 @@ beyond the frontier yields corruption.
 The reverse owner and allocation obligations validate the wrapper identity without
 creating guest graph edges.
 This point evidence does not enter historical projection scratch receipts.
+
+## Selected profile 58 consumer object paths
+
+The native verifier admits `58+consumer-invoke-1` for this selected role proof.
+It checks physical layout 3 in the same committed-head transaction as the source,
+target and allocation frontier probes.
+The pure classifier admits named Heap Value roots that name objects or carry scalar
+Values without guest references, own string-keyed data descriptors with object targets,
+ordinary headers, and the two BigInt wrapper pair roles.
+An own data descriptor verifies its owner and selected target headers and records the
+outstanding `OwnKeyIndex` coverage gap.
+An object-valued named root verifies the selected header.
+Every object named by those paths, including an ordinary header selected by itself,
+also checks against the exact committed object allocation frontier.
+Self-links have separate role checks and one allocation obligation for the common identity.
+The format-aware obligation derivation exposes these identities and checks in deterministic
+owner and target order.
+
+Use `HeaderPresent` and `ObjectIssued` to interpret a supported object path.
+`MissingHeader` leaves the corresponding obligation unresolved regardless of coverage gaps.
+Other source families yield `SourceFamily`, including consumer pins, async frames and
+accessor descriptors.
+An absent, malformed or too-low frontier is corruption.
+BigInt wrapper pair outcomes retain the same meaning as in the format 57 verifier.
+This diagnostic supplies selected evidence for the
+[native positive-mark projection](native-positive-mark-projection.md).
+It introduces no format 58 evidence to the historical scratch wire.
+
+The [native consumer fixture](../../tests/positive_projection58.rs) parks a guest async
+function and verifies an explicit named root, a guest-created own data descriptor,
+a self-link, and both sides of a BigInt wrapper pair after reopening.
+Its checks include exact and one-short byte and operation allowances, stale head and
+layout, missing headers, an insufficient allocation frontier, and source coverage gaps
+for accessors, scalar descriptors and the pending async family.

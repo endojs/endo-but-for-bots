@@ -186,7 +186,8 @@ fn valid_status(role: Role, status: Status) -> bool {
         | MissingBigIntData
         | BigIntWrapperOwnerPresent
         | MissingBigIntWrapperOwner
-        | BigIntWrapperIssued => false,
+        | BigIntWrapperIssued
+        | ObjectIssued => false,
     }
 }
 

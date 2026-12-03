@@ -8,9 +8,10 @@ use crate::{
     store::{
         incompatible_format, PointKey, Space, StoreError,
         ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        ARRAY_PROTOTYPE_TO_STRING_FORMAT, BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        BIGINT_OBJECTS_FORMAT, OBJECT_METHODS_FORMAT,
-        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT, BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT,
+        OBJECT_METHODS_FORMAT, STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        STRING_FROM_CODE_POINT_FORMAT,
     },
 };
 
@@ -129,6 +130,10 @@ pub fn classify_projection_point(
         return Ok(ProjectionClassification::Insufficient { required });
     }
 
+    if profile == ScriptProfile::BigIntComparisons58 {
+        return classify_positive_object_point(key, record, profile)
+            .map(ProjectionClassification::Fact);
+    }
     if profile.has_bigint_objects() {
         return classify_bigint_wrapper_point(key, record).map(ProjectionClassification::Fact);
     }
@@ -150,7 +155,8 @@ pub(crate) fn projection_profile(format: &str) -> Result<ScriptProfile, StoreErr
         | ARRAY_PROTOTYPE_TO_STRING_FORMAT
         | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT
         | BIGINT_OBJECTS_FORMAT
-        | BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+        | BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        | BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
             profile_for_format(format).ok_or_else(incompatible_format)
         }
         _ => Err(incompatible_format()),
@@ -158,11 +164,22 @@ pub(crate) fn projection_profile(format: &str) -> Result<ScriptProfile, StoreErr
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
-pub(crate) fn bigint_wrapper_source_cap(point: &PointKey) -> Option<usize> {
+pub(crate) fn projection_source_cap(profile: ScriptProfile, point: &PointKey) -> Option<usize> {
+    if !profile.has_bigint_objects() {
+        return None;
+    }
     if point.key.starts_with(WRAPPER_PREFIX) {
         Some(super::bigint_wrapper::MAX_SLOT_BYTES)
     } else if point.space == Space::Heap && point.key.first() == Some(&OBJECT_PREFIX) {
         Some(targets::MAX_TARGET_HEADER_BYTES)
+    } else if profile == ScriptProfile::BigIntComparisons58 {
+        match point.space {
+            Space::Root if point.key.starts_with(NAMED_ROOT_PREFIX) => Some(MAX_VALUE_BYTES),
+            Space::Heap if point.key.first() == Some(&STRING_PROPERTY_PREFIX) => {
+                Some(2 + MAX_VALUE_BYTES)
+            }
+            _ => None,
+        }
     } else {
         None
     }
@@ -191,6 +208,45 @@ fn classify_bigint_wrapper_point(
         return Ok(ProjectionFact::BigIntWrapper { owner });
     }
     Ok(ProjectionFact::CoverageBlocker)
+}
+
+fn classify_positive_object_point(
+    point: &PointKey,
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<ProjectionFact, StoreError> {
+    use ProjectionFact::{CoverageBlocker, NamedRoot, Property};
+
+    let fact = classify_bigint_wrapper_point(point, record)?;
+    if !matches!(fact, CoverageBlocker) {
+        return Ok(fact);
+    }
+    match (point.space, point.key.first().copied()) {
+        (Space::Root, _) => {
+            let fact = classify_root(&point.key, record, profile)?;
+            match &fact {
+                NamedRoot { edges, .. }
+                    if matches!(edges.as_slice(), [] | [ProjectionEdge::Object(_)]) =>
+                {
+                    Ok(fact)
+                }
+                _ => Ok(CoverageBlocker),
+            }
+        }
+        (Space::Heap, Some(OBJECT_PREFIX)) => classify_heap(&point.key, record, profile),
+        (Space::Heap, Some(STRING_PROPERTY_PREFIX)) => {
+            let fact = classify_heap(&point.key, record, profile)?;
+            match &fact {
+                Property {
+                    kind: ProjectionDescriptorKind::Data,
+                    edges,
+                    ..
+                } if matches!(edges.as_slice(), [ProjectionEdge::Object(_)]) => Ok(fact),
+                _ => Ok(CoverageBlocker),
+            }
+        }
+        _ => Ok(CoverageBlocker),
+    }
 }
 
 pub(crate) fn projection_async_frame_slot(

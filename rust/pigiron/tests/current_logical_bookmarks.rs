@@ -17,8 +17,9 @@ use pigiron::{
     },
     store::{Change, Head, NextHead, PointKey, Publication, Space, StoreErrorKind, StoreGroup},
     vm::{
-        create_array_prototype_to_string_compartment, create_bigint_objects_compartment, evaluate,
-        initialize_consumer_for_profile, open_consumer, DeliveryProgress, Evaluation, Lineage,
+        create_array_prototype_to_string_compartment, create_bigint_comparisons_compartment,
+        create_bigint_objects_compartment, evaluate, initialize_consumer_for_profile,
+        open_consumer, DeliveryProgress, Evaluation, Lineage,
     },
 };
 use serde_json::{json, Value as Json};
@@ -93,6 +94,9 @@ fn seed_for_profile(store: &SqliteStore, enrolled: bool, profile: ScriptProfile)
             create_array_prototype_to_string_compartment(&mut group, 1, &[])
         }
         ScriptProfile::BigIntObjects57 => create_bigint_objects_compartment(&mut group, 1, &[]),
+        ScriptProfile::BigIntComparisons58 => {
+            create_bigint_comparisons_compartment(&mut group, 1, &[])
+        }
         _ => panic!("unexpected bookmark fixture profile {profile:?}"),
     }
     .unwrap();
@@ -124,6 +128,8 @@ fn seed_for_profile(store: &SqliteStore, enrolled: bool, profile: ScriptProfile)
             (ScriptProfile::ArrayPrototypeToString56, true) => "56+consumer-invoke-1",
             (ScriptProfile::BigIntObjects57, false) => "57",
             (ScriptProfile::BigIntObjects57, true) => "57+consumer-invoke-1",
+            (ScriptProfile::BigIntComparisons58, false) => "58",
+            (ScriptProfile::BigIntComparisons58, true) => "58+consumer-invoke-1",
             _ => unreachable!(),
         }
     );
@@ -274,8 +280,31 @@ fn profile_57_fresh_process_resumes_ranges_and_escaped_pack_slots_for_both_tuple
     fresh_process_resumes_ranges_and_pack_slots(ScriptProfile::BigIntObjects57);
 }
 
+#[test]
+fn profile_58_consumer_fresh_process_resumes_ranges_and_escaped_pack_slots() {
+    fresh_process_resumes_ranges_and_pack_slots(ScriptProfile::BigIntComparisons58);
+}
+
+#[test]
+fn profile_58_base_has_no_logical_inventory_admission() {
+    let fixture = cold::Fixture::new();
+    let store = SqliteStore::open(fixture.path()).unwrap();
+    let head = seed_for_profile(&store, false, ScriptProfile::BigIntComparisons58);
+    let error = store
+        .logical_inventory_next(&head, SOURCE, None, FULL)
+        .progress
+        .err()
+        .unwrap();
+    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
+}
+
 fn fresh_process_resumes_ranges_and_pack_slots(profile: ScriptProfile) {
-    for enrolled in [false, true] {
+    let admissions: &[bool] = if profile == ScriptProfile::BigIntComparisons58 {
+        &[true]
+    } else {
+        &[false, true]
+    };
+    for &enrolled in admissions {
         let fixture = cold::Fixture::new();
         let path = fixture.path();
         let directory = path.with_file_name("bookmarks");
@@ -339,7 +368,10 @@ fn fresh_process_resumes_ranges_and_pack_slots(profile: ScriptProfile) {
         run_child(&path, &directory, false);
         let store = SqliteStore::open(&path).unwrap();
         assert_eq!(store.snapshot().unwrap(), Some(head.clone()));
-        if profile == ScriptProfile::BigIntObjects57 {
+        if matches!(
+            profile,
+            ScriptProfile::BigIntObjects57 | ScriptProfile::BigIntComparisons58
+        ) {
             let group = if enrolled {
                 open_consumer(&store, &head, LINEAGE).unwrap()
             } else {
