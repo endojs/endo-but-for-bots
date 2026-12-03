@@ -63,6 +63,9 @@ on fuel or resource exhaustion.
 
 ## Iterator integration
 
+The [large byte view profile](script-large-byte-views.md) raises the per-backing
+allocation limit for newly admitted profile 50 Code.
+
 The [Uint8Array Iteration profile](script-uint8array-iteration.md) applies
 the existing fixed-view and live byte semantics to the typed native iterator
 providers. Length-tracking views, resizable backing, transfers and detachment
