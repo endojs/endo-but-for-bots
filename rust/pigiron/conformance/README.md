@@ -78,6 +78,13 @@ separate own-method diagnostic.
 The boxing diagnostic gains three passes, including the mixed comparison in the
 radix-letter loop.
 The full profile 58 original-harness run matches all 103,719 profile 57 case records.
+Use `--shard bigint-operators-development --script-profile 59` for the
+[108 strict BigInt operator, compound reference, and Math.pow cases](../spec/registries/bigint-operators-test262.md).
+The original harness stops all 108.
+The separate own-method diagnostic records 105 passes and three unchanged
+`propertyHelper.js` initialization errors.
+The boxing diagnostic gains 13 passes and retains its 18 harness errors and two body failures.
+The full profile 59 original-harness run matches all 103,719 profile 58 case records.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
