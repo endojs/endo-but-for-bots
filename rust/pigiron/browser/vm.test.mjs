@@ -6,6 +6,7 @@ import {
   forInPoints,
 } from './for-in-checkpoint.mjs';
 import { openIndexedStore } from './indexed-store.mjs';
+import { checkLargeByteViewsPoints } from './large-byte-views-checkpoint.mjs';
 import {
   checkObjectLiteralPoints,
   lateSourceKey,
@@ -41,6 +42,7 @@ const coldReadPrefix = {
   bindings: encoder.encode('script-scope/'),
   iterators: encoder.encode('script-promise-all/'),
   binary: new Uint8Array([5]),
+  'large-byte-views': new Uint8Array([5]),
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
@@ -77,7 +79,12 @@ const coldReadPrefix = {
   'assignment-patterns': encoder.encode('script-async-binding-reference/'),
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
-const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
+const coldReadSpace = [
+  'binary',
+  'large-byte-views',
+  'map',
+  'string-iterators',
+].includes(profile)
   ? 1
   : 3;
 const captureName = encoder.encode('count');
@@ -657,6 +664,7 @@ try {
                 'async-iteration',
                 'async-generators',
                 'assignment-patterns',
+                'large-byte-views',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -721,6 +729,31 @@ try {
         ) {
           checkUnrelatedPointReads(trace);
         }
+        if (profile === 'large-byte-views' && phase === 'resume') {
+          const backingReads = trace.filter(
+            ({ op, access, store, key }) =>
+              op === 'read' &&
+              access === 'get' &&
+              store === 'points' &&
+              Array.isArray(key) &&
+              key[1] === 1 &&
+              typeof key[2] === 'string' &&
+              key[2].startsWith('05'),
+          );
+          // Index 8,000,000 is observed as zero without a persisted page.
+          const expectedPages = new Set([0, 1, 1953, 25_599]);
+          if (
+            backingReads.length === 0 ||
+            backingReads.some(({ key }) => {
+              const hex = /** @type {[string, number, string]} */ (key)[2];
+              return !expectedPages.has(Number.parseInt(hex.slice(-8), 16));
+            })
+          ) {
+            throw Error(
+              'resume accessed a backing page outside the sparse fixture',
+            );
+          }
+        }
         if (phase === 'resume' && vat !== 'immediate' && !delayed) {
           throw Error('fixture missed the cold point read');
         }
@@ -767,6 +800,7 @@ try {
     const source = await openIndexedStore({
       name: database,
       vat: 'browser-to-native',
+      consumerTransferValidator: module,
     });
     try {
       const observation = await runVm(module, source, {
@@ -814,6 +848,7 @@ try {
           'async-iteration',
           'async-generators',
           'assignment-patterns',
+          'large-byte-views',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -823,6 +858,8 @@ try {
         else if (profile === 'spread') checkSpreadPoints(image, true);
         else if (profile === 'object-rest-spread')
           checkObjectLiteralPoints(image, true);
+        else if (profile === 'large-byte-views')
+          checkLargeByteViewsPoints(image, '50');
         if (
           canonical({ ...image, lineage: fixture.nativeExport.lineage }) !==
           canonical(fixture.nativeExport)
@@ -837,6 +874,7 @@ try {
     const target = await openIndexedStore({
       name: database,
       vat: 'native-to-browser',
+      consumerTransferValidator: module,
     });
     try {
       if (
@@ -877,6 +915,7 @@ try {
           'async-iteration',
           'async-generators',
           'assignment-patterns',
+          'large-byte-views',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -890,6 +929,25 @@ try {
           });
           return check.valid === true;
         };
+        if (profile === 'large-byte-views') {
+          const unconfigured = await openIndexedStore({
+            name: `${database}-unconfigured`,
+            vat: 'native-to-browser',
+          });
+          try {
+            const image = decodeTransfer(fixture.nativeExport);
+            if (
+              (await unconfigured.importCheckpoint(image, () => true))
+                .status !== 'failed' ||
+              (await unconfigured.request({ id: 0, op: 'open' })).status !==
+                'fresh'
+            ) {
+              throw Error('Profile 50 imported without the typed validator');
+            }
+          } finally {
+            unconfigured.close();
+          }
+        }
         const malformed = structuredClone(
           /** @type {WireTransfer} */ (fixture.nativeExport),
         );
@@ -908,7 +966,12 @@ try {
           throw Error('failed artifact validation exposed an imported head');
         }
         const incompatible = structuredClone(fixture.nativeExport);
-        incompatible.head.formatVersion = '99';
+        incompatible.head.formatVersion =
+          profile === 'large-byte-views' ? '49' : '99';
+        if (profile === 'large-byte-views') {
+          for (const entry of incompatible.history)
+            entry.head.formatVersion = '49';
+        }
         const refused = await target.importCheckpoint(
           decodeTransfer(incompatible),
           authorize,
@@ -1070,12 +1133,16 @@ try {
             profile,
             transfer: artifactMismatch,
           });
-          if (
-            mismatchCheck.valid ||
-            !mismatchCheck.error.includes('artifact profile')
-          ) {
+          // A profile 6 artifact can fail compatibility during decoding,
+          // before the transfer validator compares its decoded profile.
+          const artifactRejected =
+            mismatchCheck.error?.includes('artifact profile') ||
+            (profile === 'binary' &&
+              mismatchCheck.error ===
+                'Corrupt: invalid transfer artifact: Incompatible');
+          if (mismatchCheck.valid || !artifactRejected) {
             throw Error(
-              'transfer validator accepted artifacts for the wrong profile',
+              `expected artifact profile rejection: ${JSON.stringify(mismatchCheck)}`,
             );
           }
           for (const invalid of [wrongHistory, profileMismatch]) {
@@ -1296,6 +1363,7 @@ try {
             'async-iteration',
             'async-generators',
             'assignment-patterns',
+            'large-byte-views',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

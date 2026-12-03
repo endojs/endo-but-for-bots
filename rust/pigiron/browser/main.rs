@@ -20,9 +20,11 @@ use pigiron::{
         DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
         EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT,
         GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
-        ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
-        OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        ITERATORS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        LARGE_BYTE_VIEWS_FORMAT, MAP_ITERATION_FORMAT,
+        NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
+        NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
+        OBJECT_REST_SPREAD_FORMAT,
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
@@ -47,9 +49,10 @@ use pigiron::{
         create_durable_set_compartment, create_exact_math_compartment,
         create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
-        create_iterator_compartment, create_map_iteration_compartment,
-        create_native_errors_compartment, create_new_target_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_iterator_compartment, create_large_byte_views_compartment,
+        create_map_iteration_compartment, create_native_errors_compartment,
+        create_new_target_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment,
         create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
@@ -62,6 +65,9 @@ use pigiron::{
     },
 };
 use serde_json::{json, Value};
+
+#[path = "large-byte-views-fixture.rs"]
+mod large_byte_views;
 
 #[path = "regexp-consumer-fixture.rs"]
 mod regexp_consumer;
@@ -440,6 +446,14 @@ const ASYNC_GENERATORS: Fixture = Fixture {
     ",
     settle: "finish(42);",
     verify: "out(yielded && completed ? 90 : 99);",
+};
+
+const LARGE_BYTE_VIEWS: Fixture = Fixture {
+    profile: ScriptProfile::LargeByteViews50,
+    format: LARGE_BYTE_VIEWS_FORMAT,
+    setup: large_byte_views::SETUP,
+    settle: large_byte_views::SETTLE,
+    verify: large_byte_views::VERIFY,
 };
 
 const ASSIGNMENT_PATTERNS: Fixture = Fixture {
@@ -867,6 +881,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         tag: 7,
     }];
     match fixture.profile {
+        ScriptProfile::LargeByteViews50 => {
+            create_large_byte_views_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::Async => create_async_compartment(&mut group, COMPARTMENT, &endowments),
         ScriptProfile::Exception => {
             create_exception_compartment(&mut group, COMPARTMENT, &endowments)
@@ -1044,10 +1061,10 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
             (fuel, exhausted)
         }
         None => {
-            let budget = if fixture.profile == ScriptProfile::StringIterators {
-                40_000
-            } else {
-                BUDGET
+            let budget = match fixture.profile {
+                ScriptProfile::LargeByteViews50 => large_byte_views::SETUP_BUDGET,
+                ScriptProfile::StringIterators => 40_000,
+                _ => BUDGET,
             };
             (
                 execute_with_budget(&mut group, setup_source, budget),
@@ -1423,6 +1440,11 @@ const CONSUMER_CLEAR: &str = "reply = undefined;";
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::LargeByteViews50 => (
+            large_byte_views::CONSUMER_SETUP,
+            LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_large_byte_views_compartment,
+        ),
         ScriptProfile::RegExp43 => (
             regexp_consumer::SETUP,
             REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1560,7 +1582,12 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, COMPARTMENT, &artifact, profile).unwrap();
     }
-    execute(&mut group, source);
+    let setup_budget = if profile == ScriptProfile::LargeByteViews50 {
+        large_byte_views::SETUP_BUDGET
+    } else {
+        BUDGET
+    };
+    execute_with_budget(&mut group, source, setup_budget);
     let receipt = retain_resolver(
         &mut group,
         CONSUMER_ORIGIN,
@@ -1647,7 +1674,18 @@ fn script_sqlite(command: &Value, fixture: &Fixture) -> Value {
     let path = command["database"].as_str().unwrap();
     let open = || SqliteStore::open(path).unwrap();
     let short_budget = command["shortBudget"].as_u64();
-    let observation = seed(&open(), fixture, command["shortSetupBudget"].as_u64());
+    let setup_budget = command["shortSetupBudget"].as_u64();
+    if fixture.profile == ScriptProfile::LargeByteViews50
+        && short_budget.is_none()
+        && setup_budget.is_none()
+    {
+        let store = open();
+        let observation = seed(&store, fixture, None);
+        let resumed = resume(&store, fixture, None);
+        let verified = verify(&store, fixture);
+        return json!({"backend": "sqlite", "seed": observation, "resume": resumed, "verify": verified});
+    }
+    let observation = seed(&open(), fixture, setup_budget);
     if let Some(budget) = short_budget {
         assert_eq!(
             abort(&open(), fixture, budget)["state"],
@@ -1702,6 +1740,7 @@ fn main() {
         Some("optional-chains-and-logical-assignment") => &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
         Some("async-iteration") => &ASYNC_ITERATION,
         Some("assignment-patterns") => &ASSIGNMENT_PATTERNS,
+        Some("large-byte-views") => &LARGE_BYTE_VIEWS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1721,7 +1760,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::Bitwise
+            profile @ (ScriptProfile::LargeByteViews50
+            | ScriptProfile::Bitwise
             | ScriptProfile::BoxedScalars
             | ScriptProfile::DurableSet
             | ScriptProfile::SetComposition
@@ -1767,6 +1807,40 @@ fn main() {
         }
         #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
         Some("scriptSqlite") => script_sqlite(&command, fixture),
+        #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+        Some("scriptSqliteExport") => {
+            let store =
+                pigiron::sqlite::SqliteStore::open(command["database"].as_str().unwrap()).unwrap();
+            let observation = seed(&store, fixture, None);
+            let image = store.export_transfer("native-to-browser").unwrap();
+            json!({"backend": "sqlite", "seed": observation, "transfer": image.to_json()})
+        }
+        #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+        Some("scriptSqliteImport") => {
+            use pigiron::sqlite::SqliteStore;
+            let path = std::path::Path::new(command["database"].as_str().unwrap());
+            let enrolled = "browser-to-native";
+            let store = SqliteStore::open(path).unwrap();
+            let result = LogicalCheckpoint::from_json(&command["transfer"], enrolled)
+                .and_then(|image| store.import_transfer(&image, enrolled));
+            if let Err(error) = result {
+                json!({"backend": "sqlite", "error": error.to_string()})
+            } else {
+                drop(store);
+                let open = || SqliteStore::open(path).unwrap();
+                if let Some(budget) = short_budget {
+                    let before = open().export_transfer(enrolled).unwrap();
+                    abort(&open(), fixture, budget);
+                    assert_eq!(
+                        before.to_json(),
+                        open().export_transfer(enrolled).unwrap().to_json()
+                    );
+                }
+                let resumed = resume(&open(), fixture, short_budget);
+                let verified = verify(&open(), fixture);
+                json!({"backend": "sqlite", "resume": resumed, "verify": verified})
+            }
+        }
         Some("native") => {
             let store = MemoryStore::new();
             let seed = seed(&store, fixture, short_setup_budget);

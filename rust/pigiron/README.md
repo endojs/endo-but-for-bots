@@ -13,7 +13,11 @@ Native Script profile 50 supports fixed ArrayBuffer and Uint8Array allocations t
 100 MiB. Use `ScriptProfile::LargeByteViews50` when compiling and
 `create_large_byte_views_compartment` when provisioning. The
 [SQLite hardening workload](spec/registries/native-uint8array-hardening.md) covers
-sparse and fully populated 100 MiB views, including a fresh-process restart.
+sparse 100 MiB views and views with all 25,600 backing pages present, including a
+fresh-process restart.
+The [browser checkpoint fixture](spec/registries/script-large-byte-views.md)
+also resumes a sparse 100 MiB view in Chrome and transfers it both ways between
+IndexedDB and native SQLite.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

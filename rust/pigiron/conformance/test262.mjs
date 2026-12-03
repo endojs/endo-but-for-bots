@@ -828,7 +828,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '50'].includes(scriptProfile ?? '') &&
+    ['44', '45', '46', '47', '48', '49'].includes(scriptProfile ?? '') &&
     values.target !== 'native'
   )
     throw Error(

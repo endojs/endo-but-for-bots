@@ -1,5 +1,6 @@
 // @ts-check
 import { openIndexedStore } from './indexed-store.mjs';
+import { checkLargeByteViewsPoints } from './large-byte-views-checkpoint.mjs';
 import { decodeTransfer, transferWire } from './transfer-fixture.mjs';
 import { runVm } from './vm-worker.mjs';
 
@@ -8,7 +9,9 @@ import { runVm } from './vm-worker.mjs';
 
 const lineage = '35'.repeat(32);
 const prefix = new TextEncoder().encode('consumer-invoke-1/');
-const fixtureName = new URLSearchParams(location.search).get('profile');
+const parameters = new URLSearchParams(location.search);
+const fixtureName = parameters.get('profile');
+const phase = parameters.get('phase');
 /** @type {Record<string, [string, string, number]>} */
 const profiles = {
   'consumer-invoke': ['21', 'exponentiation', 42],
@@ -41,6 +44,7 @@ const profiles = {
   'consumer-invoke-async-iteration': ['40', 'async-iteration', 87],
   'consumer-invoke-async-generators': ['41', 'async-generators', 91],
   'consumer-invoke-assignment-patterns': ['42', 'assignment-patterns', 95],
+  'consumer-invoke-large-byte-views': ['50', 'large-byte-views', 96],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -50,7 +54,9 @@ const format = `${baseFormat}+consumer-invoke-1`;
 const matchesReply = bytes =>
   scriptProfile === 'regexp43'
     ? bytes?.join(',') === '42,1,2,43'
-    : bytes?.[0] === replyByte;
+    : scriptProfile === 'large-byte-views'
+      ? bytes?.length === 1 && bytes[0] === replyByte
+      : bytes?.[0] === replyByte;
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );
@@ -84,20 +90,18 @@ const livePin = image => {
   return pin;
 };
 
-try {
-  assert(fixture.backend === 'sqlite', 'expected a native SQLite export');
+/** @param {Transfer} original */
+async function prepare(original) {
   const source = await open('consumer-source');
-  await runVm(module, source, {
-    command: 'consumerSeed',
-    profile: scriptProfile,
-  });
-  const browserExport = transferWire(await source.exportCheckpoint('pending'));
-  source.close();
+  try {
+    await runVm(module, source, {
+      command: 'consumerSeed',
+      profile: scriptProfile,
+    });
+  } finally {
+    source.close();
+  }
 
-  const original = decodeTransfer(
-    /** @type {WireTransfer} */ (fixture.nativeExport),
-  );
-  assert(original.head.formatVersion === format, 'expected ingress format');
   const unconfigured = await openIndexedStore({
     name: `${fixtureName}-consumer-unconfigured`,
     vat: lineage,
@@ -151,7 +155,12 @@ try {
           entry.head.formatVersion = baseFormat;
       },
       (/** @type {Transfer} */ image) => {
-        const other = baseFormat === '22' ? '21' : '22';
+        const other =
+          scriptProfile === 'large-byte-views'
+            ? '49'
+            : baseFormat === '22'
+              ? '21'
+              : '22';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -181,6 +190,21 @@ try {
     );
   } finally {
     target.close();
+  }
+}
+
+/** @param {Transfer} original */
+async function transfer(original) {
+  const source = await open('consumer-source');
+  let browserExport;
+  try {
+    browserExport = transferWire(await source.exportCheckpoint('pending'));
+    if (scriptProfile === 'large-byte-views') {
+      checkLargeByteViewsPoints(browserExport, format);
+      checkLargeByteViewsPoints(fixture.nativeExport, format);
+    }
+  } finally {
+    source.close();
   }
 
   const reopened = await open('consumer-target');
@@ -233,12 +257,22 @@ try {
   } finally {
     handoff.close();
   }
+  return { browserExport, sqliteToBrowser: reply };
+}
+
+try {
+  assert(fixture.backend === 'sqlite', 'expected a native SQLite export');
+  const original = decodeTransfer(
+    /** @type {WireTransfer} */ (fixture.nativeExport),
+  );
+  assert(original.head.formatVersion === format, 'expected ingress format');
+  if (scriptProfile !== 'large-byte-views' || phase === 'consumer-seed') {
+    await prepare(original);
+  }
+  const evidence = phase === 'consumer-seed' ? {} : await transfer(original);
   await fetch('/report', {
     method: 'POST',
-    body: JSON.stringify({
-      ok: true,
-      evidence: { browserExport, sqliteToBrowser: reply },
-    }),
+    body: JSON.stringify({ ok: true, evidence }),
   });
 } catch (error) {
   await fetch('/report', {

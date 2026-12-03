@@ -185,6 +185,7 @@ const expectedOutputs = {
   bindings: [[13], [8, 14, 15, 16, 20, 22], [17, 21]],
   iterators: [[27], [8, 28, 29, 32, 33, 30], [31]],
   binary: [[41], [8, 42], [43]],
+  'large-byte-views': [[96], [8, 97], [98]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -246,6 +247,7 @@ const profiles = [
   'async-iteration',
   'async-generators',
   'assignment-patterns',
+  'large-byte-views',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -274,6 +276,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-async-iteration', 'async-iteration'],
   ['consumer-invoke-async-generators', 'async-generators'],
   ['consumer-invoke-assignment-patterns', 'assignment-patterns'],
+  ['consumer-invoke-large-byte-views', 'large-byte-views'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -295,6 +298,7 @@ const sqliteScriptProfiles = new Set([
   'async-iteration',
   'async-generators',
   'assignment-patterns',
+  'large-byte-views',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -371,11 +375,15 @@ const fixtures = new Map(
         'async-iteration',
         'async-generators',
         'assignment-patterns',
+        'large-byte-views',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
     });
-    const exported = native({ command: 'nativeExport', profile });
+    const exported =
+      profile === 'large-byte-views'
+        ? sqlite('scriptSqliteExport', profile)
+        : native({ command: 'nativeExport', profile });
     if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
       throw Error(
         `native export did not produce the ${profile} seed observation`,
@@ -434,6 +442,7 @@ const modules = await loadFixtureModules([
   'vm.test.mjs',
   'consumer-transfer.test.mjs',
   'transfer-fixture.mjs',
+  'large-byte-views-checkpoint.mjs',
   'for-in-checkpoint.mjs',
   'spread-checkpoint.mjs',
   'object-literal-checkpoint.mjs',
@@ -501,7 +510,9 @@ try {
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
     for (const phase of consumerProfiles.has(executionProfile)
-      ? ['transfer']
+      ? executionProfile === 'consumer-invoke-large-byte-views'
+        ? ['consumer-seed', 'transfer']
+        : ['transfer']
       : [
             'protected',
             'patterns',
@@ -538,6 +549,7 @@ try {
             'async-iteration',
             'async-generators',
             'assignment-patterns',
+            'large-byte-views',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {
@@ -619,14 +631,20 @@ try {
       if (phase === 'seed') {
         const useRetry = executionProfile !== 'async';
         const expected = useRetry ? fixture.retry : fixture.control;
-        const result = native({
-          command: 'nativeImport',
-          profile: executionProfile,
+        const options = {
           shortBudget: useRetry
             ? fixture.retry.resume.exhausted.initial
             : undefined,
           transfer: browserExport,
-        });
+        };
+        const importedIntoSqlite = executionProfile === 'large-byte-views';
+        const result = importedIntoSqlite
+          ? sqlite('scriptSqliteImport', executionProfile, options)
+          : native({
+              command: 'nativeImport',
+              profile: executionProfile,
+              ...options,
+            });
         if (
           JSON.stringify(result.resume) !== JSON.stringify(expected.resume) ||
           JSON.stringify(result.verify) !== JSON.stringify(expected.verify)
@@ -644,7 +662,7 @@ try {
         console.log(
           JSON.stringify({
             profile: executionProfile,
-            phase: 'browserToNative',
+            phase: importedIntoSqlite ? 'browserToSqlite' : 'browserToNative',
             result,
             rejected,
           }),
