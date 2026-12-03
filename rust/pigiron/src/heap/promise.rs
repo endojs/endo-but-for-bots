@@ -22,6 +22,8 @@ const MAX_JOB_BYTES: usize = 1 + 8 + (1 + 8) + MAX_THEN_ACTION_BYTES + (1 + 8);
 const QUEUE_BYTES: usize = 16;
 pub(crate) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
 pub(super) const VALUE_PREFIX: &[u8] = b"script-promise-value/";
+pub(super) const RESOLVER_PREFIX: &[u8] = b"script-resolver/";
+pub(super) const CAPABILITY_PREFIX: &[u8] = b"script-promise-capability/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResolverKind {
@@ -43,6 +45,61 @@ pub(crate) struct IntrinsicCapability {
     pub promise: PromiseId,
     pub resolve: ObjectId,
     pub reject: ObjectId,
+}
+
+impl IntrinsicCapability {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+        if record.len() != 24 {
+            return Err(corrupt("invalid Promise capability length"));
+        }
+        let promise = PromiseId(nonzero_word(&record[..8])?);
+        let resolve = ObjectId::read(&record[8..16])?;
+        let reject = ObjectId::read(&record[16..])?;
+        if resolve == reject {
+            return Err(corrupt("Promise capability repeats a resolver"));
+        }
+        Ok(Self {
+            promise,
+            resolve,
+            reject,
+        })
+    }
+
+    pub(super) fn matches(self, resolve: ResolverSlots, reject: ResolverSlots) -> bool {
+        resolve.promise == self.promise
+            && reject.promise == self.promise
+            && resolve.kind == ResolverKind::Resolve
+            && reject.kind == ResolverKind::Reject
+            && resolve.gate == reject.gate
+            && resolve.home == reject.home
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CapabilityFields {
+    Intrinsic(IntrinsicCapability),
+    Generic {
+        result: ValueId,
+        resolve: CallableId,
+        reject: CallableId,
+    },
+}
+
+impl CapabilityFields {
+    pub(super) fn decode(record: &[u8], generic_allowed: bool) -> Result<Self, StoreError> {
+        if generic_allowed && record.len() == 25 {
+            if record[0] != 1 {
+                return Err(corrupt("invalid generic Promise capability tag"));
+            }
+            Ok(Self::Generic {
+                result: ValueId(nonzero_word(&record[1..9])?),
+                resolve: CallableId(nonzero_word(&record[9..17])?),
+                reject: CallableId(nonzero_word(&record[17..25])?),
+            })
+        } else {
+            IntrinsicCapability::decode(record).map(Self::Intrinsic)
+        }
+    }
 }
 
 pub(crate) enum ReactionCapability {
@@ -85,7 +142,7 @@ impl ResolverSlots {
         record
     }
 
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         if record.len() != 25 {
             return Err(corrupt("invalid resolver record length"));
         }
@@ -356,26 +413,28 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<ReactionCapability, StoreError> {
         let generic_allowed = self.script_profile().has_promise_methods();
         let record = self.read_capability_record(id)?;
-        if generic_allowed && record.len() == 25 {
-            if record[0] != 1 {
-                return Err(corrupt("invalid generic Promise capability tag"));
+        match CapabilityFields::decode(&record, generic_allowed)? {
+            CapabilityFields::Generic {
+                result,
+                resolve,
+                reject,
+            } => {
+                if !matches!(
+                    self.promise_value(result)?,
+                    Value::Object(_) | Value::Native(_)
+                ) {
+                    return Err(corrupt("invalid generic Promise capability result"));
+                }
+                Ok(ReactionCapability::Generic {
+                    resolve: self.promise_callable(resolve)?,
+                    reject: self.promise_callable(reject)?,
+                })
             }
-            let result = ValueId(nonzero_word(&record[1..9])?);
-            let resolve = CallableId(nonzero_word(&record[9..17])?);
-            let reject = CallableId(nonzero_word(&record[17..25])?);
-            if !matches!(
-                self.promise_value(result)?,
-                Value::Object(_) | Value::Native(_)
-            ) {
-                return Err(corrupt("invalid generic Promise capability result"));
+            CapabilityFields::Intrinsic(capability) => {
+                self.check_capability_pair(capability)?;
+                Ok(ReactionCapability::Intrinsic(capability))
             }
-            return Ok(ReactionCapability::Generic {
-                resolve: self.promise_callable(resolve)?,
-                reject: self.promise_callable(reject)?,
-            });
         }
-        self.decode_capability_pair(&record)
-            .map(|(capability, _)| ReactionCapability::Intrinsic(capability))
     }
 
     #[cfg(test)]
@@ -388,7 +447,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: CapabilityId,
     ) -> Result<(IntrinsicCapability, ResolverSlots), StoreError> {
         let record = self.read_capability_record(id)?;
-        self.decode_capability_pair(&record)
+        let capability = IntrinsicCapability::decode(&record)?;
+        Ok((capability, self.check_capability_pair(capability)?))
     }
 
     fn read_capability_record(&mut self, id: CapabilityId) -> Result<Vec<u8>, StoreError> {
@@ -401,43 +461,21 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.required_promise_record(capability_key(id), max)
     }
 
-    fn decode_capability_pair(
+    fn check_capability_pair(
         &mut self,
-        record: &[u8],
-    ) -> Result<(IntrinsicCapability, ResolverSlots), StoreError> {
-        if record.len() != 24 {
-            return Err(corrupt("invalid Promise capability length"));
-        }
-        let promise = PromiseId(nonzero_word(&record[..8])?);
-        let resolve = ObjectId::read(&record[8..16])?;
-        let reject = ObjectId::read(&record[16..])?;
-        if resolve == reject {
-            return Err(corrupt("Promise capability repeats a resolver"));
-        }
-        self.check_promise_kind(promise)?;
+        capability: IntrinsicCapability,
+    ) -> Result<ResolverSlots, StoreError> {
+        self.check_promise_kind(capability.promise)?;
         let resolve_slots = self
-            .resolver_slots(resolve)?
+            .resolver_slots(capability.resolve)?
             .ok_or_else(|| corrupt("missing resolve function slots"))?;
         let reject_slots = self
-            .resolver_slots(reject)?
+            .resolver_slots(capability.reject)?
             .ok_or_else(|| corrupt("missing reject function slots"))?;
-        if resolve_slots.promise != promise
-            || reject_slots.promise != promise
-            || resolve_slots.kind != ResolverKind::Resolve
-            || reject_slots.kind != ResolverKind::Reject
-            || resolve_slots.gate != reject_slots.gate
-            || resolve_slots.home != reject_slots.home
-        {
+        if !capability.matches(resolve_slots, reject_slots) {
             return Err(corrupt("mismatched Promise capability resolvers"));
         }
-        Ok((
-            IntrinsicCapability {
-                promise,
-                resolve,
-                reject,
-            },
-            resolve_slots,
-        ))
+        Ok(resolve_slots)
     }
 
     pub(crate) fn open_promise_capability(
@@ -704,14 +742,14 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-fn require_nonzero(identity: u64) -> Result<u64, StoreError> {
+pub(super) fn require_nonzero(identity: u64) -> Result<u64, StoreError> {
     if identity == 0 {
         return Err(corrupt("zero Promise reference identity"));
     }
     Ok(identity)
 }
 
-fn nonzero_word(bytes: &[u8]) -> Result<u64, StoreError> {
+pub(super) fn nonzero_word(bytes: &[u8]) -> Result<u64, StoreError> {
     require_nonzero(u64_record(bytes)?)
 }
 
@@ -738,7 +776,7 @@ fn script_point(prefix: &[u8], identity: [u8; 8]) -> PointKey {
 }
 
 pub(super) fn resolver_key(function: ObjectId) -> PointKey {
-    script_point(b"script-resolver/", function.to_bytes())
+    script_point(RESOLVER_PREFIX, function.to_bytes())
 }
 
 fn allocation_key() -> PointKey {
@@ -749,7 +787,7 @@ fn allocation_key() -> PointKey {
 }
 
 fn capability_key(id: CapabilityId) -> PointKey {
-    script_point(b"script-promise-capability/", id.0.to_be_bytes())
+    script_point(CAPABILITY_PREFIX, id.0.to_be_bytes())
 }
 
 pub(crate) fn value_key(id: ValueId) -> PointKey {
