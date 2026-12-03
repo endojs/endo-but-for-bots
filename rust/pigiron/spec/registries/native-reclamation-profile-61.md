@@ -74,6 +74,8 @@ Expand each row to exact typed key patterns and all admitted record tags before 
 semantic coverage. Use current runtime writer and decoder pairs, then audit the transfer
 validators as a second inventory of reserved families.
 The abbreviated writer paths are relative to the Rust package's `src/` directory.
+The [Heap and Allocation point census](native-reclamation-heap-61.md) resolves
+those two namespaces to typed keys and record tags.
 
 | Namespace and durable families | Current writers and codec entry points | What the collector must discharge |
 | --- | --- | --- |
