@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: closed
 prefix: REPROFILE
-depends: [regexp-case-data, regexp-frontend, regexp-matcher, assignment-patterns, intrinsic-manifest-v17]
+depends: [regexp-case-data, regexp-frontend, regexp-matcher, assignment-patterns, intrinsic-manifest-v18]
 sources: [upstream:ecma262-regexp-literal, upstream:ecma262-regexp-literal-lex, upstream:ecma262-regexp-construction, upstream:ecma262-regexp-execution]
 ---
 

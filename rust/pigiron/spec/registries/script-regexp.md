@@ -2,7 +2,7 @@
 id: script-regexp
 kind: registry
 target: rust
-depends: [regexp-profile, regexp-frontend, regexp-matcher, regexp-case-data, script-assignment-patterns-tuple, intrinsic-manifest-v17, heap-point-records, native-reclamation-roots, fuel]
+depends: [regexp-profile, regexp-frontend, regexp-matcher, regexp-case-data, script-assignment-patterns-tuple, intrinsic-manifest-v18, heap-point-records, native-reclamation-roots, fuel]
 affects: [REPROFILE-LITERAL-1, REPROFILE-OBJECT-1, REPROFILE-STATE-1, REPROFILE-WIRE-1, REPROFILE-REALM-1, REPROFILE-QUAL-1, AOT-FORMAT-1, AOT-VERIFY-1, AOT-RESTART-1, HEAP-RECORDS-1, HEAP-ROOTS-1, METER-SCHEDULE-1]
 ---
 
@@ -143,8 +143,8 @@ method, iterator or RegExp.escape implementation.
 The `unicodeSets` getter and generic flags getter expose their public algorithms
 within this profile's pattern subset. The [protocol](../nodes/regexp-protocols.md)
 and [pattern](../nodes/regexp-pattern-extensions.md) nodes retain their release obligations.
-A standalone v18 manifest definition, generated leaf and independent identity,
-shape, descriptor, query and realm-boot qualification are still required.
+The [v18 manifest](../nodes/intrinsic-manifest-v18.md) defines identity, shape,
+descriptor and query requirements. Native guest integration must qualify realm bootstrap.
 
 ## Construction and public methods
 
