@@ -18,6 +18,10 @@ use pigiron::{
 };
 use rusqlite::{params, Connection};
 
+#[cfg(feature = "conformance-cli")]
+#[path = "support/inventory_fixture.rs"]
+mod inventory_fixture;
+
 const FULL: InventoryBudget = InventoryBudget {
     record_operations: 4,
     logical_bytes: u64::MAX,
@@ -442,4 +446,297 @@ fn native_inventory_restarts_after_process_loses_cursor() {
         "{}",
         String::from_utf8_lossy(&child.stdout)
     );
+}
+
+#[cfg(feature = "conformance-cli")]
+#[test]
+fn locator_fixture_observes_only_the_committed_revision() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let mut writer = Connection::open(&path).unwrap();
+    writer
+        .execute_batch(&inventory_fixture::schema(true))
+        .unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA journal_mode=WAL;
+             UPDATE pigiron_meta SET version='16', revision='r1';
+             INSERT INTO pigiron_record (space, key, value)
+             VALUES (0, x'01', x'11'), (0, x'03', x'33');",
+        )
+        .unwrap();
+    let reader = SqliteStore::open_inventory_locator_fixture(&path).unwrap();
+    let head = reader.snapshot().unwrap().unwrap();
+    let (first, value) = point(reader.inventory_next(&head, None, FULL));
+    assert_eq!(value, [0x11]);
+    assert_eq!(first.key().unwrap().key, [1]);
+    let amend = "DELETE FROM pigiron_record WHERE space=0 AND key=x'03';
+                 INSERT INTO pigiron_record (space, key, value) VALUES (0, x'02', x'22');
+                 UPDATE pigiron_meta SET revision='r2';";
+    let tx = writer.transaction().unwrap();
+    tx.execute_batch(amend).unwrap();
+    let (third, value) = point(reader.inventory_next(&head, Some(&first), FULL));
+    assert_eq!(third.key().unwrap().key, [3]);
+    assert_eq!(value, [0x33]);
+    tx.rollback().unwrap();
+    drop(reader);
+
+    let reopened = SqliteStore::open_inventory_locator_fixture(&path).unwrap();
+    let (third_again, value) = point(reopened.inventory_next(&head, Some(&first), FULL));
+    assert_eq!(third_again.key(), third.key());
+    assert_eq!(value, [0x33]);
+    let tx = writer.transaction().unwrap();
+    tx.execute_batch(amend).unwrap();
+    tx.commit().unwrap();
+    let current = reopened.snapshot().unwrap().unwrap();
+    for stale in [&head, &current] {
+        let result = reopened.inventory_next(stale, Some(&first), FULL);
+        assert!(matches!(result.progress, Err(err) if err.kind == StoreErrorKind::Stale));
+        assert_eq!(result.work.record_operations, 2);
+    }
+    let (first_new, _) = point(reopened.inventory_next(&current, None, FULL));
+    let (second, value) = point(reopened.inventory_next(&current, Some(&first_new), FULL));
+    assert_eq!(second.key().unwrap().key, [2]);
+    assert_eq!(value, [0x22]);
+    let end = reopened.inventory_next(&current, Some(&second), FULL);
+    assert!(matches!(
+        end.progress,
+        Ok(InventoryProgress::RangeBoundary(_))
+    ));
+    // The empty locator seek performs no rowid fetch.
+    assert_eq!(end.work.record_operations, 3);
+}
+
+#[cfg(feature = "conformance-cli")]
+#[test]
+fn locator_experiment_requires_the_existing_private_layout_and_plain_tuple() {
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    assert!(SqliteStore::open_inventory_locator_fixture(&path).is_err());
+    assert!(!path.exists());
+    let connection = Connection::open(&path).unwrap();
+    connection
+        .execute_batch(&inventory_fixture::schema(true))
+        .unwrap();
+    assert!(SqliteStore::open_inventory_locator_fixture(&path).is_err());
+    connection
+        .execute_batch("UPDATE pigiron_meta SET version='15', revision='r1'")
+        .unwrap();
+    assert!(SqliteStore::open_inventory_locator_fixture(&path).is_err());
+    connection
+        .execute_batch("UPDATE pigiron_meta SET version='16'")
+        .unwrap();
+    assert!(SqliteStore::open_inventory_locator_fixture(&path).is_ok());
+    assert!(SqliteStore::open(&path).is_err());
+
+    let historical = Fixture::new();
+    drop(historical.create(Some(include_str!("support/sqlite-shared.sql"))));
+    assert!(SqliteStore::open_inventory_locator_fixture(historical.path()).is_err());
+    assert!(SqliteStore::open(historical.path()).is_ok());
+}
+
+#[cfg(feature = "conformance-cli")]
+mod storage_order {
+    use super::*;
+    use pigiron::sqlite::{RowidInventoryProgress, SqliteInventoryLocatorFixture};
+
+    fn create(fixture: &Fixture) -> (Connection, SqliteInventoryLocatorFixture) {
+        let path = fixture.path();
+        let writer = Connection::open(&path).unwrap();
+        writer
+            .execute_batch(&inventory_fixture::schema(true))
+            .unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode=WAL;
+                 UPDATE pigiron_meta SET version='16', revision='r1', consumer=x'aabb';",
+            )
+            .unwrap();
+        let reader = SqliteStore::open_inventory_locator_fixture(path).unwrap();
+        (writer, reader)
+    }
+
+    #[test]
+    fn signed_rowid_traversal_matches_key_order_inventory() {
+        let fixture = Fixture::new();
+        let (writer, reader) = create(&fixture);
+        let large = vec![0x84; 512];
+        let rows = [
+            (i64::MIN, Space::Root, &b""[..], &b""[..]),
+            (-1, Space::Heap, &b"same"[..], large.as_slice()),
+            (0, Space::Root, &b"same"[..], &b"root"[..]),
+            (7, Space::Code, &b"z"[..], &b"code"[..]),
+            (i64::MAX, Space::Heap, &b""[..], &b"last"[..]),
+        ];
+        for index in [3, 4, 1, 0, 2] {
+            let (rowid, space, key, value) = rows[index];
+            writer
+                .execute(
+                    "INSERT INTO pigiron_record(rowid, space, key, value) VALUES(?1, ?2, ?3, ?4)",
+                    params![rowid, space as u8, key, value],
+                )
+                .unwrap();
+        }
+        let head = reader.snapshot().unwrap().unwrap();
+        let mut cursor = None;
+        let mut actual = Vec::new();
+        for (rowid, space, bytes, content) in rows {
+            let RowidInventoryProgress::Point {
+                cursor: next,
+                key,
+                value,
+            } = reader
+                .inventory_next_by_rowid(&head, cursor.as_ref(), FULL)
+                .progress
+                .unwrap()
+            else {
+                panic!("expected the next point in signed rowid order");
+            };
+            assert_eq!(key.space, space);
+            assert_eq!(key.key, bytes);
+            assert_eq!(value, content);
+            actual.push((key, value));
+            cursor = Some(next);
+            if rowid == i64::MIN {
+                writer.execute_batch("VACUUM").unwrap();
+                assert_eq!(reader.snapshot().unwrap().unwrap(), head);
+            }
+        }
+        for _ in 0..2 {
+            let end = reader.inventory_next_by_rowid(&head, cursor.as_ref(), FULL);
+            assert!(matches!(
+                end.progress,
+                Ok(RowidInventoryProgress::Exhausted)
+            ));
+        }
+
+        let mut by_key = Vec::new();
+        let mut cursor = None;
+        // The five points and the five namespace endings exhaust this shared layout.
+        for _ in 0..10 {
+            match reader
+                .inventory_next(&head, cursor.as_ref(), FULL)
+                .progress
+                .unwrap()
+            {
+                InventoryProgress::Point {
+                    cursor: next,
+                    value,
+                } => {
+                    by_key.push((next.key().unwrap().clone(), value));
+                    cursor = Some(next);
+                }
+                InventoryProgress::RangeBoundary(next) => cursor = Some(next),
+                InventoryProgress::Exhausted => {
+                    actual.sort();
+                    assert_eq!(actual, by_key);
+                    assert_eq!(reader.snapshot().unwrap().unwrap(), head);
+                    return;
+                }
+                InventoryProgress::Deferred => panic!("unexpected key-order deferral"),
+            }
+        }
+        panic!("key-order inventory did not exhaust");
+    }
+
+    #[test]
+    fn storage_order_cursor_reuses_committed_revision_after_short_grants_and_rollback() {
+        let fixture = Fixture::new();
+        let (mut writer, reader) = create(&fixture);
+        writer
+            .execute_batch(
+                "INSERT INTO pigiron_record(rowid, space, key, value)
+                 VALUES (-1, 0, x'01', x'fa'), (5, 1, x'02', zeroblob(512));",
+            )
+            .unwrap();
+        let head = reader.snapshot().unwrap().unwrap();
+        let RowidInventoryProgress::Point { cursor, key, value } = reader
+            .inventory_next_by_rowid(&head, None, FULL)
+            .progress
+            .unwrap()
+        else {
+            panic!("expected first point");
+        };
+        assert_eq!(key.key, [1]);
+        assert_eq!(value, [0xfa]);
+
+        for budget in [
+            InventoryBudget {
+                record_operations: 0,
+                logical_bytes: 256,
+            },
+            InventoryBudget {
+                record_operations: 4,
+                logical_bytes: 0,
+            },
+        ] {
+            let reply = reader.inventory_next_by_rowid(&head, Some(&cursor), budget);
+            assert!(matches!(
+                reply.progress,
+                Ok(RowidInventoryProgress::Deferred)
+            ));
+            assert_eq!(reply.work, InventoryWork::default());
+        }
+        let short = InventoryBudget {
+            record_operations: 4,
+            logical_bytes: 256,
+        };
+        for _ in 0..2 {
+            let reply = reader.inventory_next_by_rowid(&head, Some(&cursor), short);
+            assert!(matches!(
+                reply.progress,
+                Ok(RowidInventoryProgress::Deferred)
+            ));
+            assert!(reply.work.record_operations <= short.record_operations);
+            assert!(reply.work.logical_bytes <= short.logical_bytes);
+        }
+        let other_fixture = Fixture::new();
+        let (_other_writer, other_reader) = create(&other_fixture);
+        assert_eq!(other_reader.snapshot().unwrap().unwrap(), head);
+        let foreign = other_reader.inventory_next_by_rowid(&head, Some(&cursor), FULL);
+        assert!(matches!(foreign.progress, Err(err) if err.kind == StoreErrorKind::Stale));
+
+        let clear = "DELETE FROM pigiron_record;
+                     UPDATE pigiron_meta SET revision='r2';";
+        let tx = writer.transaction().unwrap();
+        tx.execute_batch(clear).unwrap();
+        let during_write = reader.inventory_next_by_rowid(&head, Some(&cursor), FULL);
+        assert!(matches!(
+            during_write.progress,
+            Ok(RowidInventoryProgress::Point { key, value, .. })
+                if key.key == [2] && value == vec![0; 512]
+        ));
+        tx.rollback().unwrap();
+        drop(reader);
+        let reader = SqliteStore::open_inventory_locator_fixture(fixture.path()).unwrap();
+
+        let wrong_consumer = Head {
+            consumer: vec![0xaa, 0xbc],
+            ..head.clone()
+        };
+        for resume in [None, Some(&cursor)] {
+            let reply = reader.inventory_next_by_rowid(&wrong_consumer, resume, FULL);
+            assert!(matches!(reply.progress, Err(err) if err.kind == StoreErrorKind::Stale));
+        }
+        let after_rollback = reader.inventory_next_by_rowid(&head, Some(&cursor), FULL);
+        assert!(matches!(
+            after_rollback.progress,
+            Ok(RowidInventoryProgress::Point { key, value, .. })
+                if key.key == [2] && value == vec![0; 512]
+        ));
+
+        let tx = writer.transaction().unwrap();
+        tx.execute_batch(clear).unwrap();
+        tx.commit().unwrap();
+        let empty = reader.snapshot().unwrap().unwrap();
+        assert_eq!(empty.revision, "r2");
+        for stale in [&head, &empty] {
+            let reply = reader.inventory_next_by_rowid(stale, Some(&cursor), FULL);
+            assert!(matches!(reply.progress, Err(err) if err.kind == StoreErrorKind::Stale));
+        }
+        assert!(matches!(
+            reader.inventory_next_by_rowid(&empty, None, FULL).progress,
+            Ok(RowidInventoryProgress::Exhausted)
+        ));
+    }
 }

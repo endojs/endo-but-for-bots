@@ -1,6 +1,9 @@
 //! Bounded inventory of authoritative native checkpoint points.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rusqlite::{params, Connection, OptionalExtension, Statement, StatementStatus};
 
@@ -8,6 +11,11 @@ use super::{
     database_error, incompatible_format, problem, Head, Layout, PointKey, PointTable, Space,
     SqliteStore, StoreError, StoreErrorKind, OBJECT_METHODS_FORMAT,
 };
+
+#[cfg(feature = "conformance-cli")]
+mod rowid;
+#[cfg(feature = "conformance-cli")]
+pub use rowid::{RowidInventoryCursor, RowidInventoryProgress, RowidInventoryStep};
 
 /// The two independent limits on a single inventory step.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -60,6 +68,30 @@ pub struct InventoryStep {
     pub work: InventoryWork,
 }
 
+/// Read-only handle for the private format 16 rowid inventory fixture.
+#[cfg(feature = "conformance-cli")]
+pub struct SqliteInventoryLocatorFixture(pub(super) SqliteStore);
+
+#[cfg(feature = "conformance-cli")]
+impl SqliteInventoryLocatorFixture {
+    /// Read the committed head for this fixture.
+    pub fn snapshot(&self) -> Result<Option<Head>, StoreError> {
+        self.0.snapshot()
+    }
+
+    /// Read the next point using the fixture's key index and rowid table.
+    /// The same grant as for ordinary inventory suffices with eight more
+    /// logical bytes for the possible rowid lookup.
+    pub fn inventory_next(
+        &self,
+        expected: &Head,
+        cursor: Option<&InventoryCursor>,
+        budget: InventoryBudget,
+    ) -> InventoryStep {
+        self.0.inventory_next(expected, cursor, budget)
+    }
+}
+
 struct Meter {
     budget: InventoryBudget,
     work: InventoryWork,
@@ -102,6 +134,7 @@ impl Meter {
     }
 }
 
+const HEAD_LENGTH_BYTES: u64 = 32;
 const HEAD_LENGTH: &str = "SELECT octet_length(version),
     coalesce(octet_length(revision), 0), octet_length(frontier), length(consumer)
     FROM pigiron_meta WHERE id = 1";
@@ -139,6 +172,20 @@ fn seek_query(table: PointTable, has_lower_bound: bool) -> &'static str {
     }
 }
 
+fn locator_query(has_lower_bound: bool) -> &'static str {
+    if has_lower_bound {
+        point_query!(
+            "pigiron_record INDEXED BY sqlite_autoindex_pigiron_record_1",
+            " WHERE space = ?2 AND key > ?3"
+        )
+    } else {
+        point_query!(
+            "pigiron_record INDEXED BY sqlite_autoindex_pigiron_record_1",
+            " WHERE space = ?2"
+        )
+    }
+}
+
 fn next_record_space(space: Space) -> Option<Space> {
     match space {
         Space::Root => Some(Space::Heap),
@@ -168,7 +215,7 @@ impl SqliteStore {
             budget,
             work: InventoryWork::default(),
         };
-        let progress = if !meter.reserve_probe(32) {
+        let progress = if !meter.reserve_probe(HEAD_LENGTH_BYTES) {
             Ok(InventoryProgress::Deferred)
         } else {
             self.read_transaction(|transaction| {
@@ -181,13 +228,13 @@ impl SqliteStore {
         }
     }
 
-    fn inventory_in_snapshot(
+    fn inventory_head(
         &self,
         transaction: &Connection,
         expected: &Head,
-        cursor: Option<&InventoryCursor>,
+        cursor: Option<(&Path, &str)>,
         meter: &mut Meter,
-    ) -> Result<InventoryProgress, StoreError> {
+    ) -> Result<Option<Head>, StoreError> {
         let (version, revision, frontier, consumer): (u64, u64, u64, u64) =
             meter.query(transaction, HEAD_LENGTH, |statement| {
                 statement.query_row([], |row| {
@@ -198,7 +245,7 @@ impl SqliteStore {
         // UTF-16 storage, where UTF-8 conversion can expand up to 3/2 times.
         let maximum_head_bytes = 2 * (version + revision + frontier) + consumer;
         if meter.remaining_bytes() < maximum_head_bytes || !meter.reserve_probe(0) {
-            return Ok(InventoryProgress::Deferred);
+            return Ok(None);
         }
         let head = meter.query(transaction, super::READ_HEAD, |statement| {
             statement.query_row([], super::head_row)
@@ -213,8 +260,8 @@ impl SqliteStore {
                 "snapshot revision is no longer current",
             ));
         };
-        if let Some(cursor) = cursor {
-            if *cursor.path != self.path || cursor.revision != observed.revision {
+        if let Some((path, revision)) = cursor {
+            if path != self.path || revision != observed.revision {
                 return Err(problem(
                     StoreErrorKind::Stale,
                     "inventory cursor belongs to a different database path or revision",
@@ -224,6 +271,20 @@ impl SqliteStore {
         if observed.format_version != OBJECT_METHODS_FORMAT {
             return Err(incompatible_format());
         }
+        Ok(Some(observed))
+    }
+
+    fn inventory_in_snapshot(
+        &self,
+        transaction: &Connection,
+        expected: &Head,
+        cursor: Option<&InventoryCursor>,
+        meter: &mut Meter,
+    ) -> Result<InventoryProgress, StoreError> {
+        let checkpoint = cursor.map(|cursor| (cursor.path.as_path(), cursor.revision.as_str()));
+        let Some(observed) = self.inventory_head(transaction, expected, checkpoint, meter)? else {
+            return Ok(InventoryProgress::Deferred);
+        };
         if matches!(self.layout, Layout::PackedSet) {
             if !meter.reserve_probe(1) {
                 return Ok(InventoryProgress::Deferred);
@@ -240,11 +301,27 @@ impl SqliteStore {
         let space = cursor.map_or(Space::Root, |cursor| cursor.space);
         let after = cursor.and_then(InventoryCursor::key);
         let bound_bytes = 1 + after.map_or(0, |key| key.key.len() as u64);
+        // The fixture's primary-key index gets the successor's rowid without
+        // comparing value payloads. SQLite then reads the table row by rowid
+        // to get the encoded value length. Reserve one lookup and its native
+        // eight-byte argument before running the statement, even when the
+        // range might be empty.
+        let rowid_bytes = if self.inventory_locator_fixture { 8 } else { 0 };
+        if self.inventory_locator_fixture
+            && (meter.budget.record_operations - meter.work.record_operations < 2
+                || meter.remaining_bytes() < 16 + bound_bytes + rowid_bytes)
+        {
+            return Ok(InventoryProgress::Deferred);
+        }
         if !meter.reserve_probe(16 + bound_bytes) {
             return Ok(InventoryProgress::Deferred);
         }
-        let sql = seek_query(table, after.is_some());
-        let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
+        let sql = if self.inventory_locator_fixture {
+            locator_query(after.is_some())
+        } else {
+            seek_query(table, after.is_some())
+        };
+        let remaining = i64::try_from(meter.remaining_bytes() - rowid_bytes).unwrap_or(i64::MAX);
         let mut point_bytes = 0;
         let record = meter.query(transaction, sql, |statement| {
             let mut row = |row: &rusqlite::Row<'_>| {
@@ -264,6 +341,10 @@ impl SqliteStore {
                     .optional(),
             }
         });
+        if self.inventory_locator_fixture && !matches!(record, Ok(None)) {
+            meter.work.record_operations += 1;
+            meter.work.logical_bytes += rowid_bytes;
+        }
         meter.work.logical_bytes += point_bytes;
 
         let next_cursor = |table, space, after| InventoryCursor {
@@ -302,6 +383,34 @@ impl SqliteStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locator_continuation_seeks_key_before_reading_rowid() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(super::super::INVENTORY_FIXTURE_RECORDS)
+            .unwrap();
+        let sql = format!("EXPLAIN {}", locator_query(true));
+        let mut statement = connection.prepare(&sql).unwrap();
+        let opcodes = statement
+            .query_map(params![256, Space::Heap as u8, b"cursor"], |row| {
+                Ok((row.get::<_, String>(1)?, row.get::<_, Option<String>>(5)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        let position = |name, fields: Option<&str>| {
+            opcodes.iter().position(|(opcode, operand)| {
+                opcode == name && fields.is_none_or(|fields| operand.as_deref() == Some(fields))
+            })
+        };
+        let key_seek = position("SeekGT", Some("2")).expect("two-column locator seek");
+        let rowid_seek = position("DeferredSeek", None).expect("rowid table seek");
+        assert!(key_seek < rowid_seek, "{opcodes:?}");
+        for opcode in ["NotFound", "Rewind", "Sort", "OpenAutoindex", "SorterOpen"] {
+            assert!(position(opcode, None).is_none(), "{opcodes:?}");
+        }
+    }
 
     #[test]
     fn inventory_continuation_uses_both_columns_of_primary_key() {

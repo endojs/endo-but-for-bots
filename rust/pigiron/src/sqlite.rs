@@ -70,6 +70,10 @@ mod transfer;
 pub use inventory::{
     InventoryBudget, InventoryCursor, InventoryProgress, InventoryStep, InventoryWork,
 };
+#[cfg(feature = "conformance-cli")]
+pub use inventory::{
+    RowidInventoryCursor, RowidInventoryProgress, RowidInventoryStep, SqliteInventoryLocatorFixture,
+};
 
 const APPLICATION: i64 = 0x50494749; // PIGI
 const SHARED_LAYOUT: i64 = 0;
@@ -90,6 +94,13 @@ const RECORDS: &str = "CREATE TABLE pigiron_record (
     value BLOB NOT NULL,
     PRIMARY KEY (space, key)
 ) STRICT, WITHOUT ROWID";
+const INVENTORY_FIXTURE_RECORDS: &str = "CREATE TABLE pigiron_record (
+    inventory_id INTEGER PRIMARY KEY,
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    UNIQUE (space, key)
+) STRICT";
 // SQLite records the exact DDL in its schema. Keep the version 1 spelling stable.
 macro_rules! split_tables {
     ($families:literal) => {
@@ -208,8 +219,11 @@ impl Layout {
         }
     }
 
-    fn check(connection: &Connection) -> Result<Self, StoreError> {
+    fn check(connection: &Connection, inventory_locator_fixture: bool) -> Result<Self, StoreError> {
         let physical = physical_version(connection)?;
+        if inventory_locator_fixture && physical != SHARED_LAYOUT {
+            return Err(incompatible_format());
+        }
         if physical <= MAP_AND_SET_LAYOUT {
             let mixed: bool = connection
                 .query_row(
@@ -228,7 +242,12 @@ impl Layout {
         }
         match physical {
             SHARED_LAYOUT => {
-                check_schema(connection, "pigiron_record", RECORDS)?;
+                let shared_records = if inventory_locator_fixture {
+                    INVENTORY_FIXTURE_RECORDS
+                } else {
+                    RECORDS
+                };
+                check_schema(connection, "pigiron_record", shared_records)?;
                 let mixed: bool = connection
                     .query_row(
                         "SELECT EXISTS(SELECT 1 FROM sqlite_schema
@@ -312,6 +331,7 @@ pub struct SqliteStore {
     path: PathBuf,
     reader: Connection,
     layout: Layout,
+    inventory_locator_fixture: bool,
     work: Cell<SqliteWork>,
     regexp_schema_work: Cell<SqliteRegexpSchemaWork>,
 }
@@ -615,10 +635,32 @@ impl SqliteStore {
             }
             connection.execute_batch("COMMIT").map_err(database_error)?;
         }
+        Self::validate_open(path, connection, false)
+    }
+
+    /// Open an already provisioned shared-layout rowid fixture for native inventory
+    /// measurements. The point table has an explicit rowid alias and a unique
+    /// index over the shared point key.
+    #[cfg(feature = "conformance-cli")]
+    pub fn open_inventory_locator_fixture(
+        path: impl AsRef<Path>,
+    ) -> Result<SqliteInventoryLocatorFixture, StoreError> {
+        let path = std::path::absolute(path)
+            .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
+        let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self::validate_open(path, connection, true).map(SqliteInventoryLocatorFixture)
+    }
+
+    fn validate_open(
+        path: PathBuf,
+        connection: Connection,
+        inventory_locator_fixture: bool,
+    ) -> Result<Self, StoreError> {
         let mut store = Self {
             path,
             reader: connection,
             layout: Layout::Shared,
+            inventory_locator_fixture,
             work: Cell::default(),
             regexp_schema_work: Cell::default(),
         };
@@ -632,6 +674,13 @@ impl SqliteStore {
             check_format(transaction)?;
             check_schema(transaction, "pigiron_meta", META)?;
             let head = store.read_head(transaction)?;
+            if store.inventory_locator_fixture
+                && head
+                    .as_ref()
+                    .is_none_or(|head| head.format_version != OBJECT_METHODS_FORMAT)
+            {
+                return Err(incompatible_format());
+            }
             if head
                 .as_ref()
                 .is_some_and(|head| transfer::supports_format(&head.format_version))
@@ -639,7 +688,7 @@ impl SqliteStore {
                 transfer::check_history_schema(transaction)?;
             }
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
-            let layout = Layout::check(transaction)?;
+            let layout = Layout::check(transaction, inventory_locator_fixture)?;
             Ok(layout)
         })?;
         Ok(store)
