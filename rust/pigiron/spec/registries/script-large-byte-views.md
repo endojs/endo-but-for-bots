@@ -50,8 +50,12 @@ Indexed access, incremental iteration and hardening do not need that snapshot.
   view on the same size buffer and a small view on a smaller buffer.
   Check fuel, backing-page reads and writes, ordinary descriptors, identity and
   alias visibility both warm and after fresh-process SQLite reopen.
-  Validate that a transferred checkpoint resumes with its original byte range,
-  alias identity and observable contents.
+- For each exact profile 50 tuple, transfer a native SQLite checkpoint with all
+  25,600 backing pages present to a fresh SQLite store through the typed logical
+  checkpoint API. Repeat with the same 100 MiB range and three populated pages.
+  Reopen the destination and verify its committed head, retained output, every
+  backing page's presence and contents, and guest byte range and alias behavior.
+  The native handoff uses the typed object directly, without JSON serialization.
 
 ## Native observations
 
@@ -63,6 +67,27 @@ Both base and consumer checkpoints reopened in fresh processes after typed trans
 The sparse transfer fixture occupied 131,072 and 135,168 database bytes respectively.
 The [hardening observations](native-uint8array-hardening.md) separate populating
 100 MiB of store pages from hardening its ordinary descriptor graph.
+
+The [native typed handoff test](../../tests/large_byte_views.rs) passed under
+`50` and `50+consumer-invoke-1` on Darwin arm64 with Rust 1.91.1.
+The reopened destination held all 25,600 dense backing pages (104,857,600 bytes)
+and exactly three sparse backing pages (12,288 bytes) in each tuple.
+Each populated page held a marker byte followed by zero-filled bytes.
+The test checked every payload byte and confirmed the one-byte retained output
+and original head survived adoption. Guest execution confirmed the full range
+and wrote the last byte through the overlapping alias, reporting the change in
+a three-byte reply. The resume consumed 135 dense and 130 sparse credits in
+both tuples.
+One unoptimized, standalone invocation of the four cases completed in 15.33 s
+and peaked at 138,231,808 resident bytes, as reported by Darwin `wait4`.
+That process measurement includes guest setup, database publication, export,
+import, reopen and verification.
+
+```sh
+cargo test --locked -p pigiron --features native-sqlite,conformance-cli,browser-cli \
+  --test large_byte_views native_sqlite_typed_transfer_preserves_dense_and_sparse_large_views \
+  -- --exact --ignored --nocapture
+```
 
 A release build for `wasm32-wasip1` also ran the
 [100 MiB sparse guest regression](../../tests/binary_views.rs) using
