@@ -1,0 +1,14 @@
+mutation	test target	verdict
+baseline	checks	4 passed
+baseline	adv-exact-query	1 passed
+trim-identity	checks	4 passed: survived
+trim-identity	adv-exact-query	specgraph assertion: killed
+strip-property-bom	checks	4 passed: survived
+strip-property-bom	adv-exact-query	specgraph assertion: killed
+swap-generator-key-order	checks	specgraph assertion: killed
+permit-native-construction	checks	specgraph assertion: killed
+lose-inert-construct-contract	checks	specgraph assertion: killed
+drop-async-generator-function-alias	checks	specgraph assertion: killed
+baseline	adv-exact-case	1 passed
+case-fold-property-query	checks with first port	5 passed: survived
+case-fold-property-query	adv-exact-case	specgraph assertion: killed

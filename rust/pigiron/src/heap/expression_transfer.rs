@@ -25,6 +25,8 @@ use crate::{
 };
 
 const SLOT: &[u8] = b"script-async-spread/";
+const ASYNC_GENERATOR_SPREAD: &[u8] = b"script-async-generator-spread/";
+const ASYNC_GENERATOR_LITERAL: &[u8] = b"script-async-generator-object-literal/";
 
 pub(super) struct ExpressionTransfer<'a> {
     points: &'a BTreeMap<PointKey, Vec<u8>>,
@@ -44,8 +46,17 @@ impl<'a> ExpressionTransfer<'a> {
         let mut last = 0;
         let mut private_points = 0;
         for (key, data) in points {
+            if !profile.supports_async_generators()
+                && (key.key.starts_with(ASYNC_GENERATOR_SPREAD)
+                    || key.key.starts_with(ASYNC_GENERATOR_LITERAL))
+            {
+                return Err(corrupt(
+                    "unavailable async generator expression point in transfer",
+                ));
+            }
             if key.key.starts_with(b"script-async-object-literal/")
                 || key.key.starts_with(b"script-generator-object-literal/")
+                || key.key.starts_with(ASYNC_GENERATOR_LITERAL)
                 || key.key.starts_with(b"script-object-literal-owner/")
             {
                 if key.space != Space::Execution || !profile.has_object_rest_spread() {
@@ -66,6 +77,7 @@ impl<'a> ExpressionTransfer<'a> {
                 SPREAD_ENTRY_PREFIX,
                 SLOT,
                 b"script-generator-spread/",
+                ASYNC_GENERATOR_SPREAD,
             ]
             .iter()
             .any(|prefix| key.key.starts_with(prefix))
@@ -225,6 +237,10 @@ impl<'a> ExpressionTransfer<'a> {
                 || h.owner
                     != (match id {
                         SuspensionId::Async(frame) => SpreadOwner::Suspended {
+                            frame: frame.0,
+                            slot,
+                        },
+                        SuspensionId::AsyncGenerator(frame) => SpreadOwner::AsyncGenerator {
                             frame: frame.0,
                             slot,
                         },

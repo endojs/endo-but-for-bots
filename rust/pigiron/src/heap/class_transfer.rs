@@ -13,6 +13,7 @@ use pigiron_promise_codec as codec;
 use pigiron_promise_jobs::{ContinuationId, JobKind, PromiseId, ReactionAction};
 
 use super::{
+    async_generators::FrameHeader as AsyncGeneratorFrameHeader,
     classes::{
         class_builder_key, class_builder_owner_key, class_constructor_key, decode_class_field_key,
         ClassBuilder, ClassBuilderOwner, ClassConstructor, ClassLifecycle, ClassMember,
@@ -31,7 +32,7 @@ use super::{
     object_key, u64_record, ObjectId,
 };
 use crate::{
-    compiler::{ScriptProfile, ScriptProgram},
+    compiler::{AsyncGeneratorMode, ScriptProfile, ScriptProgram},
     store::{PointKey, Space, StoreError, StoreGroup},
     vm::{class_transfer::validate_class_async_frame, closure_key},
 };
@@ -41,6 +42,7 @@ const ASYNC_FRAME: &[u8] = b"script-async-frame/";
 const ASYNC_ROOT: &[u8] = b"script-async/";
 const ASYNC_LOOP: &[u8] = b"script-async-for-of/";
 const GENERATOR_FRAME: &[u8] = b"script-generator-frame/";
+pub(super) const ASYNC_GENERATOR_FRAME: &[u8] = b"script-async-generator-frame/";
 
 #[derive(Clone, Copy)]
 enum ClassPoint {
@@ -115,10 +117,11 @@ fn frame_slot_offset(
     async_frontier: u64,
     object_frontier: u64,
 ) -> Result<u32, StoreError> {
-    let (prefix, frontier) = if owner.kind == 0 {
-        (ASYNC_FRAME, async_frontier)
-    } else {
-        (GENERATOR_FRAME, object_frontier)
+    let (prefix, frontier) = match owner.kind {
+        0 => (ASYNC_FRAME, async_frontier),
+        1 => (GENERATOR_FRAME, object_frontier),
+        2 => (ASYNC_GENERATOR_FRAME, async_frontier),
+        _ => return Err(corrupt("invalid transferred class frame kind")),
     };
     if owner.id > frontier {
         return Err(corrupt("class frame identity exceeds allocation frontier"));
@@ -130,12 +133,20 @@ fn frame_slot_offset(
             key: [prefix, &owner.id.to_be_bytes()].concat(),
         },
     )?;
-    let (count, offset) = if owner.kind == 0 {
-        let header = SuspendedHeader::decode(frame, true)?;
-        (header.class_count, header.await_offset)
-    } else {
-        let header = GeneratorHeader::decode(frame, true)?;
-        (header.class_count, header.offset)
+    let (count, offset) = match owner.kind {
+        0 => {
+            let header = SuspendedHeader::decode(frame, true)?;
+            (header.class_count, header.await_offset)
+        }
+        1 => {
+            let header = GeneratorHeader::decode(frame, true)?;
+            (header.class_count, header.offset)
+        }
+        2 => {
+            let header = AsyncGeneratorFrameHeader::decode(frame)?.layout;
+            (header.class_count, header.offset)
+        }
+        _ => unreachable!("class frame kind was checked"),
     };
     if count.is_none_or(|count| owner.slot >= count) {
         return Err(corrupt("class builder slot exceeds transferred frame"));
@@ -230,9 +241,40 @@ pub(crate) fn validate_transfer(
     let mut elements = ElementRecords::default();
     let mut async_use = BTreeSet::new();
     let mut async_frames = BTreeSet::new();
+    let mut continuation_ids = BTreeSet::new();
     let mut async_results = BTreeSet::new();
 
     for (key, bytes) in points {
+        if let Some(suffix) = key.key.strip_prefix(ASYNC_GENERATOR_FRAME) {
+            let id = u64_record(suffix)?;
+            if !profile.supports_async_generators()
+                || key.space != Space::Execution
+                || id == 0
+                || id > async_frontier
+                || !continuation_ids.insert(id)
+            {
+                return Err(corrupt(
+                    "invalid transferred async generator frame identity",
+                ));
+            }
+            let header = AsyncGeneratorFrameHeader::decode(bytes)?;
+            // Only promise-driven modes have an owning Resume branch. Entry
+            // and request-wait frames remain owned by the generator object.
+            let awaits_resume = !matches!(
+                header.mode,
+                AsyncGeneratorMode::Entry
+                    | AsyncGeneratorMode::PlainRequest
+                    | AsyncGeneratorMode::DelegatedRequest
+            );
+            if awaits_resume != (header.head != 0) {
+                return Err(corrupt(
+                    "async generator transfer mode disagrees with frame head",
+                ));
+            }
+            if awaits_resume {
+                async_frames.insert(id);
+            }
+        }
         if let Some(suffix) = key.key.strip_prefix(ASYNC_CLOSE_PREFIX) {
             let id = u64_record(suffix)?;
             if !profile.supports_async_iteration()
@@ -423,6 +465,9 @@ pub(crate) fn validate_transfer(
                 }
                 let header = SuspendedHeader::decode(bytes, true)?;
                 if profile.supports_async_iteration() {
+                    if profile.supports_async_generators() && !continuation_ids.insert(id) {
+                        return Err(corrupt("duplicate continuation identity in transfer"));
+                    }
                     async_frames.insert(id);
                     if !async_results.insert(header.result.0) {
                         return Err(corrupt(

@@ -11,7 +11,11 @@ use std::{cell::Cell as SlotCell, rc::Rc};
 
 fn builder_owner(id: SuspensionId, slot: u32) -> ClassBuilderOwner {
     ClassBuilderOwner {
-        kind: u8::from(id.is_generator()),
+        kind: match id {
+            SuspensionId::Async(_) => 0,
+            SuspensionId::Generator(_) => 1,
+            SuspensionId::AsyncGenerator(_) => 2,
+        },
         id: id.word(),
         slot,
     }

@@ -1,0 +1,9 @@
+mutate intrinsic-manifest-v17: classified v17-own-string-nul-identity-length as gap, v17-bare-iterator-identity as gap; wrote gen/intrinsic-manifest-v17/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 47 extras
+  run: 47 (invalid 3, killed 42, timeout 0, survived 2); not run: 0
+  mutation score: 42 of 44 = 95.5% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (2):
+  gap (2):
+    v17-bare-iterator-identity  src/lib.rs:255  extra  index(name).map(|i| objects()[i]) → let name = if name == "AsyncIterator" { "AsyncIterator.prot…  — INTRINSIC-V17-ID-1 and exact UTF-8 lookup admit only the eight new canonical IDs. AsyncIterator is not a canonical ID and may not alias its prototype.
+    v17-own-string-nul-identity-length  src/lib.rs:316  extra  object(id).own.iter().find( → let key = if id.name() == "AsyncIterator.prototype[@@asyncI…  — INTRINSIC-V17-SHAPE-1 and the exact UTF-16 contract require rejecting length followed by U+0000 as an own string key on AsyncIterator.prototype[@@asyncIterator].
+verdict: 2 gap — classify every survivor (mutate intrinsic-manifest-v17 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v17 --materialize <mutant> <dir>) and record a check-gap hole

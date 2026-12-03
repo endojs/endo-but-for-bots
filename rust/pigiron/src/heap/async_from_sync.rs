@@ -214,6 +214,8 @@ impl<G: StoreGroup> Heap<'_, G> {
 mod transfer;
 #[cfg(feature = "browser-cli")]
 pub(crate) use transfer::validate_transfer;
+#[cfg(feature = "browser-cli")]
+pub(super) use transfer::check_guest_alias;
 
 #[cfg(test)]
 mod tests {

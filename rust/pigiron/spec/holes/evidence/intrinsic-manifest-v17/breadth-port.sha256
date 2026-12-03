@@ -1,0 +1,9 @@
+fc9b17b9b5b5e1ccc050db2c92fefbea33a4510cb29ed729b2c5e8c6bb4b087a  spec/holes/evidence/intrinsic-manifest-v17/adv-exact-nul.rs
+fc9b17b9b5b5e1ccc050db2c92fefbea33a4510cb29ed729b2c5e8c6bb4b087a  gen/intrinsic-manifest-v17/check/adv-exact-nul.rs
+9e60743c25a6e91beb3907b0b6854a3a2288bdf6a78a4fa4519e03f94dda4620  spec/holes/evidence/intrinsic-manifest-v17/adv-absent-constructor-identities.rs
+9e60743c25a6e91beb3907b0b6854a3a2288bdf6a78a4fa4519e03f94dda4620  gen/intrinsic-manifest-v17/check/adv-absent-constructor-identities.rs
+89db95ed8a4df585dad6b90447602c0cd22a4ac9c9e0003162efa87eff76d2ac  spec/holes/evidence/intrinsic-manifest-v17/semantic-outcomes-before-port.json
+d3bcc93a2c5e716291e6232d4f9c449175bd843f75466391fb9bc91bfe2e6659  spec/holes/evidence/intrinsic-manifest-v17/semantic-mutants-breadth.json
+83287d56963a2485793135f2842f8591097a8d803b1f4de9a318a1abf2e0e0de  spec/holes/evidence/intrinsic-manifest-v17/semantic-mutants-valid.json
+2d2c6baa25c00acf97ab97177a39536f67836b64543fc26e7100f423fce3a94c  spec/holes/evidence/intrinsic-manifest-v17/semantic-mutants.json
+88ee356826c5bc8bdda8e207bc1c8bcec341111158d06b192ad523a993db27bb  spec/holes/evidence/intrinsic-manifest-v17/semantic-outcomes-after-port.json

@@ -268,11 +268,19 @@ impl<G: StoreGroup> Vm<'_, G> {
             if entry.is_generator {
                 self.heap
                     .define_function_metadata_length_first(id, name, arity)?;
-                let parent = self.realm_intrinsic("GeneratorFunction.prototype");
+                let parent = self.realm_intrinsic(if entry.is_async {
+                    "AsyncGeneratorFunction.prototype"
+                } else {
+                    "GeneratorFunction.prototype"
+                });
                 self.heap.set_prototype_override(id, &parent)?;
                 self.charge(1)?;
                 let prototype = self.heap.allocate(ObjectKind::Ordinary)?;
-                let parent = self.realm_intrinsic("Generator.prototype");
+                let parent = self.realm_intrinsic(if entry.is_async {
+                    "AsyncGenerator.prototype"
+                } else {
+                    "Generator.prototype"
+                });
                 self.heap.set_prototype_override(prototype, &parent)?;
                 self.charge(1)?;
                 if !self.heap.define_data_property(
@@ -807,7 +815,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             context.method_home,
             captured_receiver.as_ref(),
         )?;
-        let asynchronous = if function.is_async {
+        let asynchronous = if function.is_async && !function.is_generator {
             Some(self.start_async(id, closure.function, closure.compartment)?)
         } else {
             None

@@ -8,7 +8,7 @@ use crate::heap::{ObjectId, Value};
 use crate::store::StoreGroup;
 use crate::vm::iterators::IteratorRecord;
 use crate::vm::patterns::{BindingBase, LivePattern, LiveReference};
-use crate::vm::{invalid_code, scoped_key, Vm, VmResult};
+use crate::vm::{invalid_code, lexical_key, scoped_key, Vm, VmResult};
 
 pub(super) fn check_operands(site: &AwaitSite, operands: &[Value]) -> VmResult<()> {
     super::super::template_literals::check_string_operands(site, operands)?;
@@ -34,8 +34,9 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn capture_patterns(
         &mut self,
         site: &AwaitSite,
-        generator: bool,
+        id: SuspensionId,
     ) -> VmResult<(Vec<SuspendedPattern>, Vec<SuspendedReference>)> {
+        let generator = id.is_generator();
         check_operands(site, &self.frame.operands)?;
         if self.frame.patterns.len() != site.active_patterns.len()
             || self.frame.references.len() != site.binding_references.len()
@@ -103,6 +104,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 BindingBase::Global => ReferenceBase::Global,
                 BindingBase::Unresolvable => ReferenceBase::Unresolvable,
+                BindingBase::ScriptLexical if matches!(id, SuspensionId::AsyncGenerator(_)) => {
+                    ReferenceBase::ScriptLexical
+                }
                 BindingBase::ScriptLexical => {
                     return Err(invalid_code("Script lexical reference in async activation"))
                 }
@@ -172,6 +176,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         id: SuspensionId,
         prefix: usize,
+        compartment: u64,
         site: &AwaitSite,
         scopes: &[Option<ObjectId>],
         ops: &[Op],
@@ -198,6 +203,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 explicit_scope,
                 scopes,
                 id.is_generator(),
+                compartment,
             )?;
             references.push(LiveReference {
                 resolve: layout.resolve,
@@ -207,6 +213,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(references)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn validate_reference(
         &mut self,
         base: ReferenceBase,
@@ -215,6 +222,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         explicit_scope: Option<ObjectId>,
         scopes: &[Option<ObjectId>],
         generator: bool,
+        compartment: u64,
     ) -> VmResult<BindingBase> {
         if !generator && matches!(base, ReferenceBase::Scope(_)) {
             self.charge(1)?;
@@ -248,6 +256,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         match base {
             ReferenceBase::Global => Ok(BindingBase::Global),
             ReferenceBase::Unresolvable => Ok(BindingBase::Unresolvable),
+            ReferenceBase::ScriptLexical => {
+                self.charge(1)?;
+                if self.read_cell(lexical_key(compartment, name))?.is_some() {
+                    Ok(BindingBase::ScriptLexical)
+                } else {
+                    Err(invalid_code("selected Script lexical cell is absent"))
+                }
+            }
             ReferenceBase::Scope(_) => Err(invalid_code("selected binding cell is absent")),
         }
     }

@@ -1,0 +1,669 @@
+{
+  "implHash": "22c86f2182a6c5f2cd762b541242ea2e2fda3386edf576cf21a9e67f1500f249",
+  "checkHash": "00ae746fdefd01aa960e35977fafdcc898d9510656443132657f8cf82a678c9d",
+  "baselineMs": 10246,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "v17-profile-v16",
+      "file": "src/lib.rs",
+      "line": 8,
+      "op": "extra",
+      "original": "PROFILE: &str = \"locked-realm-bootstrap-v17\"",
+      "replacement": "PROFILE: &str = \"locked-realm-bootstrap-v16\"",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_enumeration_is_the_exact_byte_sorted_merge"
+      ],
+      "class": null,
+      "note": "Retain the preceding profile label after copying the table."
+    },
+    {
+      "id": "v17-use-source-generator-id",
+      "file": "src/lib.rs",
+      "line": 120,
+      "op": "extra",
+      "original": "Self::AsyncGeneratorPrototype => \"AsyncGenerator.prototype\"",
+      "replacement": "Self::AsyncGeneratorPrototype => \"%AsyncGeneratorPrototype%\"",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Use source notation as the canonical API identifier."
+    },
+    {
+      "id": "v17-iterator-wrong-proto",
+      "file": "src/lib.rs",
+      "line": 152,
+      "op": "extra",
+      "original": "predecessor(\"Object.prototype\"),",
+      "replacement": "predecessor(\"Function.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Treat the async iterator prototype as a function object."
+    },
+    {
+      "id": "v17-iterator-wrong-symbol",
+      "file": "src/lib.rs",
+      "line": 156,
+      "op": "extra",
+      "original": "                    registered_symbol(\"asyncIterator\"),\n                    AsyncIteratorIdentity.value(),",
+      "replacement": "                    registered_symbol(\"iterator\"),\n                    AsyncIteratorIdentity.value(),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Use the synchronous protocol symbol on the async iterator prototype."
+    },
+    {
+      "id": "v17-iterator-wrong-symbol-target",
+      "file": "src/lib.rs",
+      "line": 156,
+      "op": "extra",
+      "original": "                    registered_symbol(\"asyncIterator\"),\n                    AsyncIteratorIdentity.value(),",
+      "replacement": "                    registered_symbol(\"asyncIterator\"),\n                    AsyncGeneratorNext.value(),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Point the protocol symbol at the next method instead of the identity method."
+    },
+    {
+      "id": "v17-iterator-identity-object-prototype",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "                predecessor(\"Function.prototype\"),\n                Native,\n                Absent,\n                vec![length(0.0),",
+      "replacement": "                predecessor(\"Object.prototype\"),\n                Native,\n                Absent,\n                vec![length(0.0),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Give the symbol identity method the ordinary object prototype."
+    },
+    {
+      "id": "v17-iterator-identity-not-callable",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": "                Native,\n                Absent,\n                vec![length(0.0), name(\"[Symbol.asyncIterator]\")],",
+      "replacement": "                Absent,\n                Absent,\n                vec![length(0.0), name(\"[Symbol.asyncIterator]\")],",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Treat the symbol identity method as a passive object rather than a native callable."
+    },
+    {
+      "id": "v17-iterator-wrong-arity",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "vec![length(0.0), name(\"[Symbol.asyncIterator]\")]",
+      "replacement": "vec![length(1.0), name(\"[Symbol.asyncIterator]\")]",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Count the receiver in the identity method length."
+    },
+    {
+      "id": "v17-iterator-wrong-display-name",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "vec![length(0.0), name(\"[Symbol.asyncIterator]\")]",
+      "replacement": "vec![length(0.0), name(\"asyncIterator\")]",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Omit the Symbol bracket notation from the function name."
+    },
+    {
+      "id": "v17-generator-wrong-proto",
+      "file": "src/lib.rs",
+      "line": 166,
+      "op": "extra",
+      "original": "AsyncGeneratorPrototype => (\n                AsyncIteratorPrototype.id(),",
+      "replacement": "AsyncGeneratorPrototype => (\n                predecessor(\"Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Skip the async iterator prototype in the generator chain."
+    },
+    {
+      "id": "v17-generator-wrong-constructor",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "data(\"constructor\", AsyncGeneratorFunctionPrototype.value())",
+      "replacement": "data(\"constructor\", InertAsyncGeneratorFunction.value())",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Point directly to the inert constructor instead of through its prototype."
+    },
+    {
+      "id": "swap-generator-key-order",
+      "file": "src/lib.rs",
+      "line": 172,
+      "op": "extra",
+      "original": "                    data(\"next\", AsyncGeneratorNext.value()),\n                    data(\"return\", AsyncGeneratorReturn.value()),",
+      "replacement": "                    data(\"return\", AsyncGeneratorReturn.value()),\n                    data(\"next\", AsyncGeneratorNext.value()),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "v17-generator-next-is-return",
+      "file": "src/lib.rs",
+      "line": 172,
+      "op": "extra",
+      "original": "data(\"next\", AsyncGeneratorNext.value())",
+      "replacement": "data(\"next\", AsyncGeneratorReturn.value())",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Bind next to the adjacent return method."
+    },
+    {
+      "id": "v17-generator-return-is-throw",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "data(\"return\", AsyncGeneratorReturn.value())",
+      "replacement": "data(\"return\", AsyncGeneratorThrow.value())",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Bind return to the adjacent throw method."
+    },
+    {
+      "id": "v17-generator-omit-throw",
+      "file": "src/lib.rs",
+      "line": 174,
+      "op": "extra",
+      "original": "                    data(\"throw\", AsyncGeneratorThrow.value()),\n",
+      "replacement": "",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Omit the last named method while preserving the tag."
+    },
+    {
+      "id": "v17-generator-add-own-prototype",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "extra",
+      "original": "                    tag(\"AsyncGenerator\"),",
+      "replacement": "                    data(\"prototype\", AsyncIteratorPrototype.value()),\n                    tag(\"AsyncGenerator\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Add a constructor-style prototype property to the ordinary generator prototype."
+    },
+    {
+      "id": "v17-generator-wrong-tag",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "extra",
+      "original": "tag(\"AsyncGenerator\"),",
+      "replacement": "tag(\"Generator\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Reuse the synchronous generator tag."
+    },
+    {
+      "id": "v17-return-wrong-display-name",
+      "file": "src/lib.rs",
+      "line": 181,
+      "op": "extra",
+      "original": "AsyncGeneratorReturn => \"return\",",
+      "replacement": "AsyncGeneratorReturn => \"next\",",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Reuse the next function's display name for return."
+    },
+    {
+      "id": "permit-native-construction",
+      "file": "src/lib.rs",
+      "line": 186,
+      "op": "extra",
+      "original": "                    Native,\n                    Absent,",
+      "replacement": "                    Native,\n                    Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "v17-methods-swap-key-order",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "vec![length(1.0), name(method)]",
+      "replacement": "vec![name(method), length(1.0)]",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Publish function metadata in name-first order."
+    },
+    {
+      "id": "v17-methods-wrong-arity",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "vec![length(1.0), name(method)]",
+      "replacement": "vec![length(0.0), name(method)]",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Treat optional method arguments as absent from the length."
+    },
+    {
+      "id": "v17-function-proto-wrong-constructor",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "data(\"constructor\", InertAsyncGeneratorFunction.value())",
+      "replacement": "data(\"constructor\", Value::Object(predecessor(\"InertFunction\")))",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Bind the generator function prototype to the base inert function."
+    },
+    {
+      "id": "drop-async-generator-function-alias",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "data(\"prototype\", AsyncGeneratorPrototype.value())",
+      "replacement": "data(\"prototype\", AsyncIteratorPrototype.value())",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "v17-function-proto-wrong-tag",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "tag(\"AsyncGeneratorFunction\"),",
+      "replacement": "tag(\"AsyncFunction\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Reuse the async nongenerator function tag."
+    },
+    {
+      "id": "v17-inert-wrong-proto",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "                predecessor(\"InertFunction\"),\n                ThrowTypeError,",
+      "replacement": "                predecessor(\"Function.prototype\"),\n                ThrowTypeError,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Use the ordinary function prototype for the inert constructor."
+    },
+    {
+      "id": "lose-inert-construct-contract",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "                ThrowTypeError,\n                ThrowTypeError,",
+      "replacement": "                ThrowTypeError,\n                Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "v17-inert-call-native",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "                ThrowTypeError,\n                ThrowTypeError,\n                vec![",
+      "replacement": "                Native,\n                ThrowTypeError,\n                vec![",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Handle invocation as an ordinary native call while preserving the inert construct role."
+    },
+    {
+      "id": "v17-inert-wrong-arity",
+      "file": "src/lib.rs",
+      "line": 206,
+      "op": "extra",
+      "original": "                    length(1.0),\n                    name(\"AsyncGeneratorFunction\"),",
+      "replacement": "                    length(0.0),\n                    name(\"AsyncGeneratorFunction\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Omit the length of the inert function constructor."
+    },
+    {
+      "id": "v17-added-extensible",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "            extensible: false,",
+      "replacement": "            extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Use ordinary extensibility for new manifest entries."
+    },
+    {
+      "id": "v17-added-enumerable",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "        enumerable: false,",
+      "replacement": "        enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Confuse the data helper's enumerable default with an ordinary assignment."
+    },
+    {
+      "id": "v17-added-configurable",
+      "file": "src/lib.rs",
+      "line": 226,
+      "op": "extra",
+      "original": "        configurable: false,",
+      "replacement": "        configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Keep the default configurable bit used for native metadata before provisioning."
+    },
+    {
+      "id": "v17-added-writable",
+      "file": "src/lib.rs",
+      "line": 229,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Leave the new object data properties writable."
+    },
+    {
+      "id": "v17-miss-iterator-identity",
+      "file": "src/lib.rs",
+      "line": 242,
+      "op": "extra",
+      "original": ".chain(Added::ALL.map(Added::id))",
+      "replacement": ".chain(Added::ALL.into_iter().filter(|item| !matches!(item, Added::AsyncIteratorIdentity)).map(Added::id))",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Filter out the symbol method when merging identities."
+    },
+    {
+      "id": "v17-reverse-enumeration",
+      "file": "src/lib.rs",
+      "line": 245,
+      "op": "extra",
+      "original": "        ids\n",
+      "replacement": "        ids.reverse();\n        ids\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Export the sorted identity inventory in descending order."
+    },
+    {
+      "id": "trim-identity",
+      "file": "src/lib.rs",
+      "line": 250,
+      "op": "extra",
+      "original": "objects().binary_search_by_key(&name, |id| id.name()).ok()",
+      "replacement": "objects().binary_search_by_key(&name.trim(), |id| id.name()).ok()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query::identity_and_property_queries_preserve_boundary_code_units"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "v17-case-fold-identity-query",
+      "file": "src/lib.rs",
+      "line": 250,
+      "op": "extra",
+      "original": "objects().binary_search_by_key(&name, |id| id.name()).ok()",
+      "replacement": "objects().iter().position(|id| id.name().eq_ignore_ascii_case(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "Use case-insensitive lookup for canonical identities."
+    },
+    {
+      "id": "v17-nul-suffix-identity-query",
+      "file": "src/lib.rs",
+      "line": 250,
+      "op": "extra",
+      "original": "objects().binary_search_by_key(&name, |id| id.name()).ok()",
+      "replacement": "objects().binary_search_by_key(&name.trim_end_matches('\\0'), |id| id.name()).ok()",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "Treat a trailing terminator as outside the identity string."
+    },
+    {
+      "id": "v17-bare-iterator-identity",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    let name = if name == \"AsyncIterator\" { \"AsyncIterator.prototype\" } else { name };\n    index(name).map(|i| objects()[i])",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V17-ID-1 and exact UTF-8 lookup admit only the eight new canonical IDs. AsyncIterator is not a canonical ID and may not alias its prototype."
+    },
+    {
+      "id": "v17-lift-drop-accessor-setter",
+      "file": "src/lib.rs",
+      "line": 280,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v16),",
+      "replacement": "set: set.and(None),",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "Lift an accessor's getter but discard its setter."
+    },
+    {
+      "id": "v17-lift-reverse-own-keys",
+      "file": "src/lib.rs",
+      "line": 289,
+      "op": "extra",
+      "original": "shape.own.iter().map(lift_property).collect()",
+      "replacement": "shape.own.iter().rev().map(lift_property).collect()",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "Reverse the predecessor property iteration during collection."
+    },
+    {
+      "id": "v17-lift-prototype-absent",
+      "file": "src/lib.rs",
+      "line": 291,
+      "op": "extra",
+      "original": "prototype: shape.prototype.map(Id::from_v16),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "predecessor_objects_and_edges_lift_in_full"
+      ],
+      "class": null,
+      "note": "Lose inherited prototype edges when reconstructing predecessor objects."
+    },
+    {
+      "id": "strip-property-bom",
+      "file": "src/lib.rs",
+      "line": 316,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find(",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-query::identity_and_property_queries_preserve_boundary_code_units"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "v17-own-string-inherited",
+      "file": "src/lib.rs",
+      "line": 316,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    let shape = object(id);\n    shape.own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| shape.prototype.and_then(|prototype| own_string(prototype, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Implement ordinary string lookup instead of inspecting only own descriptors."
+    },
+    {
+      "id": "v17-own-string-nul-identity-length",
+      "file": "src/lib.rs",
+      "line": 316,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let key = if id.name() == \"AsyncIterator.prototype[@@asyncIterator]\" {\n        key.strip_suffix(&[0]).unwrap_or(key)\n    } else {\n        key\n    };\n    object(id).own.iter().find(",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-V17-SHAPE-1 and the exact UTF-16 contract require rejecting length followed by U+0000 as an own string key on AsyncIterator.prototype[@@asyncIterator]."
+    },
+    {
+      "id": "case-fold-property-query",
+      "file": "src/lib.rs",
+      "line": 317,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.to_ascii_lowercase().encode_utf16().eq(key.iter().map(|unit| match unit { 0x41..=0x5a => unit + 0x20, _ => *unit }))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-case::method_name_property_is_case_sensitive"
+      ],
+      "class": null,
+      "note": "An ASCII-normalized property lookup conflates name and Name."
+    },
+    {
+      "id": "v17-own-symbol-inherited",
+      "file": "src/lib.rs",
+      "line": 323,
+      "op": "extra",
+      "original": "    object(id)\n        .own\n        .iter()\n        .find(|own| own.key == Key::Symbol(key))",
+      "replacement": "    let shape = object(id);\n    shape.own.iter()\n        .find(|own| own.key == Key::Symbol(key))\n        .or_else(|| shape.prototype.and_then(|prototype| own_symbol(prototype, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "added_intrinsics_have_exact_edges_and_roles"
+      ],
+      "class": null,
+      "note": "Apply prototype traversal to an own-symbol lookup."
+    },
+    {
+      "id": "v17-lift-drop-globals",
+      "file": "src/lib.rs",
+      "line": 338,
+      "op": "extra",
+      "original": "v16::initial_globals()\n            .iter()",
+      "replacement": "v16::initial_globals()\n            .iter()\n            .skip(1)",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_globals_and_protected_names_are_inherited"
+      ],
+      "class": null,
+      "note": "Omit the first inherited global recipe while copying the remaining entries."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

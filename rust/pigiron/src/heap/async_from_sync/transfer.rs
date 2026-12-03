@@ -254,6 +254,12 @@ impl<G: StoreGroup> HandlerUses<'_, '_, G> {
         let Some(id) = handler_id(profile, callable) else {
             return Ok(None);
         };
+        if profile.supports_async_generators()
+            && self.heap.private_handler_tag(id)?
+                == Some(crate::heap::async_generators::HANDLER_TAG)
+        {
+            return Ok(None);
+        }
         if !self.captures.contains(&id) || !self.remaining.remove(&id) {
             return Err(corrupt("missing or multiply used async-from-sync handler"));
         }
@@ -274,7 +280,7 @@ impl<G: StoreGroup> HandlerUses<'_, '_, G> {
     }
 }
 
-fn check_guest_alias(
+pub(in crate::heap) fn check_guest_alias(
     key: &PointKey,
     record: &[u8],
     profile: ScriptProfile,

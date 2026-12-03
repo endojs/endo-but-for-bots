@@ -20,7 +20,7 @@ const MAX_THEN_ACTION_BYTES: usize = 1 + (1 + 8) + 8;
 const MAX_REACTION_BYTES: usize = 2 * (8 + MAX_THEN_ACTION_BYTES);
 const MAX_JOB_BYTES: usize = 1 + 8 + (1 + 8) + MAX_THEN_ACTION_BYTES + (1 + 8);
 const QUEUE_BYTES: usize = 16;
-pub(super) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
+pub(crate) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
 pub(super) const VALUE_PREFIX: &[u8] = b"script-promise-value/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -445,10 +445,18 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: CapabilityId,
         home: CompartmentId,
     ) -> Result<IntrinsicCapability, StoreError> {
-        let (capability, resolve) = self.capability_pair(id)?;
-        if resolve.home != home {
+        let (capability, actual_home) = self.open_async_generator_capability(id)?;
+        if actual_home != home {
             return Err(corrupt("wrong home for async result capability"));
         }
+        Ok(capability)
+    }
+
+    pub(crate) fn open_async_generator_capability(
+        &mut self,
+        id: CapabilityId,
+    ) -> Result<(IntrinsicCapability, CompartmentId), StoreError> {
+        let (capability, resolve) = self.capability_pair(id)?;
         let gate = self.promise_record(
             execution(codec::resolver_gate_key(resolve.gate)),
             1,
@@ -462,7 +470,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         {
             return Err(corrupt("async result capability is no longer open"));
         }
-        Ok(capability)
+        Ok((capability, resolve.home))
     }
 
     pub(crate) fn delete_promise_capability_change(id: CapabilityId) -> Change {

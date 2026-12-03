@@ -8,7 +8,8 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
         ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
-        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
         BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -34,13 +35,14 @@ use pigiron::{
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
         create_arguments_object_compartment, create_array_methods_compartment,
-        create_async_compartment, create_async_iteration_compartment,
-        create_base_classes_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_bitwise_compartment,
-        create_bound_functions_compartment, create_boxed_scalars_compartment,
-        create_coalescing_compartment, create_derived_classes_compartment,
-        create_durable_set_compartment, create_exact_math_compartment,
-        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
+        create_async_compartment, create_async_generators_compartment,
+        create_async_iteration_compartment, create_base_classes_compartment,
+        create_binding_pattern_compartment, create_bindings_compartment,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_boxed_scalars_compartment, create_coalescing_compartment,
+        create_derived_classes_compartment, create_durable_set_compartment,
+        create_exact_math_compartment, create_exception_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_new_target_compartment,
@@ -408,6 +410,30 @@ const AGGREGATE_ERROR: Fixture = Fixture {
         out(caught === error && caught instanceof AggregateError && list[1] === member
             && caught.cause.back === caught && list.length === 2 ? 38 : 99);
     ",
+};
+
+const ASYNC_GENERATORS: Fixture = Fixture {
+    profile: ScriptProfile::AsyncGenerators,
+    format: ASYNC_GENERATORS_FORMAT,
+    setup: "
+        let finish, yielded, completed;
+        const gate = new Promise(resolve => { finish = resolve; });
+        async function* run() {
+            yield await gate;
+            return 43;
+        }
+        const iterator = run();
+        iterator.next().then(result => {
+            yielded = !result.done && result.value === 42;
+        });
+        iterator.next().then(result => {
+            completed = result.done && result.value === 43;
+            out(yielded && completed ? 89 : 99);
+        });
+        out(yielded === undefined && completed === undefined ? 88 : 99);
+    ",
+    settle: "finish(42);",
+    verify: "out(yielded && completed ? 90 : 99);",
 };
 
 const ASYNC_ITERATION: Fixture = Fixture {
@@ -909,6 +935,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::AsyncIteration => {
             create_async_iteration_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::AsyncGenerators => {
+            create_async_generators_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::DerivedClasses => {
             create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1171,6 +1200,25 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_ASYNC_GENERATORS_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        async function* run() {
+            yield await gate;
+            return 43;
+        }
+        const iterator = run();
+        let yielded;
+        iterator.next().then(result => {
+            yielded = !result.done && result.value === 42;
+        });
+        iterator.next().then(result => {
+            emit(new Uint8Array([yielded && result.done && result.value === 43 ? 91 : 99]));
+        });
+    }
+";
+
 const CONSUMER_ASYNC_ITERATION_SETUP: &str = "
     var reply;
     {
@@ -1377,6 +1425,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_ASYNC_ITERATION_SETUP,
             ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_async_iteration_compartment,
+        ),
+        ScriptProfile::AsyncGenerators => (
+            CONSUMER_ASYNC_GENERATORS_SETUP,
+            ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_async_generators_compartment,
         ),
         ScriptProfile::DerivedClasses => (
             CONSUMER_DERIVED_CLASSES_SETUP,
@@ -1589,6 +1642,7 @@ fn main() {
         Some("private-class-elements") => &PRIVATE_CLASS_ELEMENTS,
         Some("optional-chains-and-logical-assignment") => &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
         Some("async-iteration") => &ASYNC_ITERATION,
+        Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
@@ -1614,6 +1668,7 @@ fn main() {
         | ScriptProfile::PrivateClassElements
         | ScriptProfile::OptionalChainsAndLogicalAssignment
         | ScriptProfile::AsyncIteration
+        | ScriptProfile::AsyncGenerators
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1685,6 +1740,7 @@ fn main() {
                             | ScriptProfile::PrivateClassElements
                             | ScriptProfile::OptionalChainsAndLogicalAssignment
                             | ScriptProfile::AsyncIteration
+                            | ScriptProfile::AsyncGenerators
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1834,6 +1890,192 @@ mod native_checkpoint_tests {
             &[&[&[84]], &[&[8], &[85]], &[&[86]]],
         );
     }
+    #[test]
+    fn async_generators_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &ASYNC_GENERATORS,
+            "async-generators",
+            &[&[&[88]], &[&[8], &[89]], &[&[90]]],
+        );
+    }
+
+    #[test]
+    fn async_generators_reopen_parked_class_and_expression_builders() {
+        let fixture = Fixture {
+            profile: ScriptProfile::AsyncGenerators,
+            format: ASYNC_GENERATORS_FORMAT,
+            setup: "
+                let finish, classResult, expressionResult, ordinaryResult;
+                const gate = new Promise(resolve => { finish = resolve; });
+                async function ordinary() { ordinaryResult = await gate; }
+                ordinary();
+                async function* buildClass() {
+                    class Checked {
+                        first() { return 2; }
+                        [await gate]() { return 40; }
+                    }
+                    const instance = new Checked();
+                    return instance.first() + instance.ready();
+                }
+                async function* buildExpression() {
+                    const add = (a, b) => a + b;
+                    return add(...[2], {...{first: 40}, [await gate]: 0}.first);
+                }
+                buildClass().next().then(result => {
+                    classResult = result.done && result.value === 42;
+                    out(classResult ? 95 : 99);
+                });
+                buildExpression().next().then(result => {
+                    expressionResult = result.done && result.value === 42;
+                    out(expressionResult ? 96 : 99);
+                });
+                out(classResult === undefined && expressionResult === undefined ? 94 : 99);
+            ",
+            settle: "finish('ready');",
+            verify: "out(classResult && expressionResult && ordinaryResult === 'ready' ? 97 : 99);",
+        };
+        let image = check_restart(
+            &fixture,
+            "async-generator-parked-builders",
+            &[&[&[94]], &[&[8], &[95], &[96]], &[&[97]]],
+        );
+        assert_checkpoint_point(&image, b"script-async-frame/", |_| true);
+        assert_checkpoint_point(&image, b"script-class-builder/\x02", |_| true);
+        assert_checkpoint_point(&image, b"script-async-generator-object-literal/", |_| true);
+        assert_checkpoint_point(&image, b"script-async-generator-spread/", |_| true);
+        assert_checkpoint_point(&image, b"script-spread-builder/", |data| {
+            data.get(5) == Some(&3)
+        });
+    }
+
+    #[test]
+    fn async_generators_reopen_parked_for_in_during_async_close() {
+        let fixture = Fixture {
+            profile: ScriptProfile::AsyncGenerators,
+            format: ASYNC_GENERATORS_FORMAT,
+            setup: "
+                let finish, result, closeCount = 0;
+                const gate = new Promise(resolve => { finish = resolve; });
+                const iterable = {
+                    [Symbol.asyncIterator]() { return this; },
+                    next() { return {done: false, value: 1}; },
+                    return() { closeCount++; return gate; }
+                };
+                async function* run() {
+                    for (const key in {ready: 1}) {
+                        for await (const value of iterable) { break; }
+                        return key;
+                    }
+                }
+                run().next().then(value => {
+                    result = value.done && value.value === 'ready' && closeCount === 1;
+                    out(result ? 96 : 99);
+                });
+                out(result === undefined ? 95 : 99);
+            ",
+            settle: "finish({done: true});",
+            verify: "out(result ? 97 : 99);",
+        };
+        let image = check_restart(
+            &fixture,
+            "async-generator-parked-for-in",
+            &[&[&[95]], &[&[8], &[96]], &[&[97]]],
+        );
+        assert_checkpoint_point(&image, b"script-async-generator-close/", |_| true);
+        assert_checkpoint_point(&image, b"script-async-generator-frame/", |data| {
+            data.get(16) == Some(&(pigiron::compiler::AsyncGeneratorMode::LoopClose as u8))
+        });
+        assert_checkpoint_point(&image, b"script-for-in-cursor/", |data| {
+            data.get(4) == Some(&3)
+        });
+    }
+
+    #[test]
+    fn async_generators_reopen_draining_queue_and_reject_invalid_callbacks() {
+        let fixture = Fixture {
+            profile: ScriptProfile::AsyncGenerators,
+            format: ASYNC_GENERATORS_FORMAT,
+            setup: "
+                let finish, returned, completed;
+                const gate = new Promise(resolve => { finish = resolve; });
+                async function* run() { out(99); }
+                const iterator = run();
+                iterator.return(gate).then(result => {
+                    returned = result.done && result.value === 42;
+                });
+                iterator.next().then(result => {
+                    completed = result.done && result.value === undefined;
+                    out(returned && completed ? 93 : 99);
+                });
+                out(returned === undefined && completed === undefined ? 92 : 99);
+            ",
+            settle: "finish(42);",
+            verify: "out(returned && completed ? 94 : 99);",
+        };
+        let lineage = "async-generator-drain";
+        check_restart(&fixture, lineage, &[&[&[92]], &[&[8], &[93]], &[&[94]]]);
+
+        let store = MemoryStore::new();
+        seed(&store, &fixture, None);
+        let image = store.export_checkpoint(lineage).unwrap().to_json();
+        let handler_prefix = b"script-async-generator-handler/";
+        let handler_index = image["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|point| {
+                point[0][0] == 3
+                    && serde_json::from_value::<Vec<u8>>(point[0][1].clone())
+                        .unwrap()
+                        .starts_with(handler_prefix)
+            })
+            .expect("draining Return has a pending handler");
+        let mut mismatched = image.clone();
+        let role = &mut mismatched["points"][handler_index][1][0];
+        *role = json!(1 - role.as_u64().unwrap());
+        let err = LogicalCheckpoint::from_json(&mismatched, lineage)
+            .err()
+            .expect("mismatched callback must fail transfer");
+        assert_eq!(err.kind, StoreErrorKind::Corrupt);
+        assert!(err.diagnostic.contains("callback backlink"), "{err:?}");
+
+        let mut aliased = image;
+        let point = &aliased["points"][handler_index];
+        let key = serde_json::from_value::<Vec<u8>>(point[0][1].clone()).unwrap();
+        let object = key.strip_prefix(handler_prefix).unwrap();
+        let mut value = vec![6];
+        value.extend_from_slice(object);
+        aliased["points"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!([[0, b"heap:private-handler-alias"], value]));
+        let err = LogicalCheckpoint::from_json(&aliased, lineage)
+            .err()
+            .expect("private guest alias must fail transfer");
+        assert_eq!(err.kind, StoreErrorKind::Corrupt);
+        assert!(err.diagnostic.contains("aliased"), "{err:?}");
+    }
+
+    #[test]
+    fn async_generators_reopen_retained_consumer_checkpoint() {
+        let store = MemoryStore::new();
+        consumer_seed(&store, ScriptProfile::AsyncGenerators);
+        let image = store
+            .export_checkpoint(CONSUMER_LINEAGE_HEX)
+            .unwrap()
+            .to_json();
+        let expected = consumer_reply(&store);
+        assert_eq!(
+            expected["state"]["formatVersion"],
+            ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        );
+        assert_eq!(expected["state"]["batches"][0][0]["payload"], json!([91]));
+
+        let image = LogicalCheckpoint::from_json(&image, CONSUMER_LINEAGE_HEX).unwrap();
+        let restored = MemoryStore::from_checkpoint(image);
+        assert_eq!(consumer_reply(&restored), expected);
+        assert_eq!(consumer_reply(&restored), json!({ "retired": true }));
+    }
 
     #[test]
     fn strict_arguments_reopen_pending_memory_and_sqlite_checkpoints() {
@@ -1945,7 +2187,22 @@ mod native_checkpoint_tests {
         );
     }
 
-    fn check_restart(fixture: &Fixture, lineage: &str, expected_batches: &[&[&[u8]]]) {
+    fn assert_checkpoint_point(image: &Value, prefix: &[u8], check: impl Fn(&[u8]) -> bool) {
+        assert!(
+            image["points"].as_array().unwrap().iter().any(|point| {
+                let key = serde_json::from_value::<Vec<u8>>(point[0][1].clone()).unwrap();
+                if point[0][0] != 3 || !key.starts_with(prefix) {
+                    return false;
+                }
+                let data = serde_json::from_value::<Vec<u8>>(point[1].clone()).unwrap();
+                check(&data)
+            }),
+            "missing checkpoint point {}",
+            String::from_utf8_lossy(prefix)
+        );
+    }
+
+    fn check_restart(fixture: &Fixture, lineage: &str, expected_batches: &[&[&[u8]]]) -> Value {
         struct DatabaseDirectory(PathBuf);
         impl Drop for DatabaseDirectory {
             fn drop(&mut self) {
@@ -2005,6 +2262,7 @@ mod native_checkpoint_tests {
             &resumed,
             &verified,
         );
+        image
     }
 
     fn check_cold(fixture: &Fixture, store: &impl Store, resumed: &Value, verified: &Value) {

@@ -312,7 +312,13 @@ impl Parser {
             Ok(name)
         } else {
             Err(match origin {
-                BindingOrigin::Ordinary if self.reserved_yield_identifier(&name) => GeneratorSyntax,
+                BindingOrigin::Ordinary
+                    if self.reserved_yield_identifier(&name)
+                        || self.in_async_generator()
+                            && (name == "await" || self.formal_await_forbidden) =>
+                {
+                    GeneratorSyntax
+                }
                 BindingOrigin::Ordinary => Syntax,
                 BindingOrigin::Arrow => ArrowSyntax,
                 BindingOrigin::Method => ObjectMethodSyntax,
@@ -523,7 +529,7 @@ impl Parser {
                 ArrowSyntax
             } else if method.is_some() {
                 ObjectMethodSyntax
-            } else if flavor == FunctionFlavor::Generator {
+            } else if flavor.is_generator() {
                 GeneratorSyntax
             } else {
                 Syntax

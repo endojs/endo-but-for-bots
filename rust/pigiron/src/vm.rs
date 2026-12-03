@@ -3,6 +3,9 @@
 mod array_methods;
 mod async_from_sync;
 mod async_functions;
+mod async_generators;
+#[cfg(feature = "browser-cli")]
+pub(crate) use async_generators::validate_async_generator_frame;
 mod bindings;
 mod bound_functions;
 #[cfg(feature = "browser-cli")]
@@ -23,8 +26,9 @@ mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
-    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
-    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
+    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE,
+    ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE, BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE,
+    BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
     DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
     GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
@@ -513,6 +517,20 @@ pub fn create_async_iteration_compartment(
         compartment,
         endowments,
         ScriptProfile::AsyncIteration,
+    )
+}
+
+/// Provision a compartment with async generators.
+pub fn create_async_generators_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::AsyncGenerators,
     )
 }
 
@@ -1978,6 +1996,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .take()
                     .ok_or_else(|| invalid_code("missing formal argument cursor"))?;
                 return Ok(Instruction::Next);
+            }
+            Op::AsyncGeneratorStart => return self.async_generator_start(program, index),
+            Op::AsyncGeneratorYield | Op::AsyncGeneratorDelegate | Op::AsyncGeneratorReturn => {
+                let value = self.pop()?;
+                return self.async_generator_instruction(program, index, op, value);
             }
             Op::GeneratorStart => return self.generator_start(program, index),
             Op::Yield => {

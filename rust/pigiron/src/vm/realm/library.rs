@@ -47,7 +47,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             ),
             "Compartment.prototype.evaluate" => self.evaluate_compartment(receiver, args),
             "Compartment.prototype.get globalThis" => self.compartment_global_this(receiver),
-            "Function.prototype" | "lockdown" => Ok(Value::Undefined),
+            "Function.prototype" => Ok(Value::Undefined),
+            "lockdown" => {
+                if self.profile.supports_async_generators() && !args.is_empty() {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                Ok(Value::Undefined)
+            }
             "Function.prototype.call" => {
                 self.call(input, receiver, args.get(1..).unwrap_or_default())
             }
@@ -117,6 +123,21 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Set.prototype.union" => self.compose_set(receiver, input, SetComposition::Union),
             "SetIteratorPrototype.next" => self.set_iterator_next(receiver),
+            "AsyncGenerator.prototype.next" => self.async_generator_request(
+                receiver,
+                args,
+                crate::heap::async_generators::Kind::Normal,
+            ),
+            "AsyncGenerator.prototype.return" => self.async_generator_request(
+                receiver,
+                args,
+                crate::heap::async_generators::Kind::Return,
+            ),
+            "AsyncGenerator.prototype.throw" => self.async_generator_request(
+                receiver,
+                args,
+                crate::heap::async_generators::Kind::Throw,
+            ),
             "Generator.prototype.next" => {
                 self.generator_resume(receiver, args, GeneratorMethod::Next)
             }
@@ -166,7 +187,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.create_uint8_array_iterator(receiver, ArrayIterationKind::Entry)
             }
             "ArrayIteratorPrototype.next" => self.array_iterator_next(receiver),
-            "Iterator.prototype[@@iterator]" => self.copy_library_value(receiver),
+            "Iterator.prototype[@@iterator]" | "AsyncIterator.prototype[@@asyncIterator]" => {
+                self.copy_library_value(receiver)
+            }
             "Iterator.prototype.get constructor" => Ok(self.realm_intrinsic("Iterator")),
             "Iterator.prototype.get [@@toStringTag]" => Ok(Value::from("Iterator")),
             "Iterator.prototype.set constructor" => self.set_iterator_prototype_property(

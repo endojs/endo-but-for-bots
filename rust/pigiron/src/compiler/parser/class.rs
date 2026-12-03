@@ -236,10 +236,12 @@ impl Parser {
                 explicit_constructor = true;
             }
             let flavor = if async_generator {
-                if !matches!(key, ClassKey::Private(_)) {
-                    return Err(Unsupported);
+                if !self.profile.supports_async_generators() {
+                    if !matches!(key, ClassKey::Private(_)) {
+                        return Err(Unsupported);
+                    }
+                    self.unsupported_pattern = true;
                 }
-                self.unsupported_pattern = true;
                 FunctionFlavor::AsyncGenerator
             } else {
                 flavor
@@ -419,7 +421,20 @@ impl Parser {
                 unreachable!()
             };
             self.ops[body] = Op::InstantiateBody(mem::take(bindings), Vec::new(), Vec::new());
-            let mut expression = self.expression_with_in(2)?;
+            // Class field initializers have their own [-Yield, -Await] grammar.
+            let enclosing_yield = self.yield_allowed;
+            let enclosing_await = self.await_allowed;
+            let enclosing_async_generator = self.in_async_generator();
+            if enclosing_async_generator {
+                self.yield_allowed = false;
+                self.await_allowed = false;
+            }
+            let expression = self.expression_with_in(2);
+            let mut expression = if enclosing_async_generator {
+                expression.map_err(class_error)?
+            } else {
+                expression?
+            };
             match &mut expression.form {
                 Form::Literal(Op::MakeFunction(function))
                     if !self.functions[(*function - 1) as usize].has_self_binding =>
@@ -430,6 +445,8 @@ impl Parser {
                 _ => {}
             }
             self.lower(expression);
+            self.yield_allowed = enclosing_yield;
+            self.await_allowed = enclosing_await;
             self.leave_scope(false);
             self.unsupported_field_suspension |= self.ops.iter().any(class_element_suspends);
         }

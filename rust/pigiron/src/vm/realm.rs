@@ -180,7 +180,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let default = self.default_binding_prototype(*id)?;
                 if self.profile.supports_generators()
                     && (default == self.realm_intrinsic("Generator.prototype")
-                        || default == self.realm_intrinsic("GeneratorFunction.prototype"))
+                        || default == self.realm_intrinsic("GeneratorFunction.prototype")
+                        || (self.profile.supports_async_generators()
+                            && default == self.realm_intrinsic("AsyncGenerator.prototype")))
                 {
                     return Err(invalid_code("missing explicit generator prototype"));
                 }
@@ -204,6 +206,12 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn default_binding_prototype(&mut self, id: ObjectId) -> VmResult<Value> {
         Ok(match self.checked_kind(id)? {
+            ObjectKind::Ordinary
+                if self.profile.supports_async_generators()
+                    && self.heap.is_async_generator(id)? =>
+            {
+                self.realm_intrinsic("AsyncGenerator.prototype")
+            }
             ObjectKind::Ordinary if self.heap.compartment_receiver(id)?.is_some() => {
                 self.realm_intrinsic("Compartment.prototype")
             }
@@ -271,7 +279,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             let default = self.default_binding_prototype(id)?;
             let requires_explicit = self.profile.supports_generators()
                 && (default == self.realm_intrinsic("Generator.prototype")
-                    || default == self.realm_intrinsic("GeneratorFunction.prototype"));
+                    || default == self.realm_intrinsic("GeneratorFunction.prototype")
+                    || (self.profile.supports_async_generators()
+                        && default == self.realm_intrinsic("AsyncGenerator.prototype")));
             if !requires_explicit && default == *prototype {
                 if self.heap.prototype_override(id)?.is_some() {
                     self.heap.clear_prototype_override(id)?;

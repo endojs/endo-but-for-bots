@@ -82,7 +82,8 @@ const isConsumerFormat = value =>
   value === '37+consumer-invoke-1' ||
   value === '38+consumer-invoke-1' ||
   value === '39+consumer-invoke-1' ||
-  value === '40+consumer-invoke-1';
+  value === '40+consumer-invoke-1' ||
+  value === '41+consumer-invoke-1';
 const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
 
 /** @param {string} value */
@@ -131,6 +132,7 @@ const supported = value =>
   value === '38' ||
   value === '39' ||
   value === '40' ||
+  value === '41' ||
   isConsumerFormat(value);
 
 /** @param {unknown} value @returns {value is Head} */

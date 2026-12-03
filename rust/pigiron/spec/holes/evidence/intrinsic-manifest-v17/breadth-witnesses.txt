@@ -1,0 +1,47 @@
+Standalone witness runs on separate pristine and graph-materialized copies.
+The scratch manifests each add an empty workspace and register one check.
+No Cargo features were enabled. CARGO_TARGET_DIR was outside gen.
+Command: gtimeout --kill-after=5 60 cargo +1.91.1 test --frozen --manifest-path <copy>/gen/intrinsic-manifest-v17/Cargo.toml --test <witness>
+
+rustc 1.91.1 (ed61e7d7e 2025-11-07)
+binary: rustc
+commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb
+commit-date: 2025-11-07
+release: 1.91.1
+LLVM version: 21.1.2
+
+SHA-256 of reference and copied inputs:
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  gen/intrinsic-manifest-v17/Cargo.lock
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  /private/tmp/pigiron-v17-breadth.DotxWP6Y/b-nul/gen/intrinsic-manifest-v17/Cargo.lock
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  /private/tmp/pigiron-v17-breadth.DotxWP6Y/m-nul/gen/intrinsic-manifest-v17/Cargo.lock
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  /private/tmp/pigiron-v17-breadth.DotxWP6Y/b-constructors/gen/intrinsic-manifest-v17/Cargo.lock
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  /private/tmp/pigiron-v17-breadth.DotxWP6Y/m-constructors/gen/intrinsic-manifest-v17/Cargo.lock
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  gen/intrinsic-manifest-v16/src/lib.rs
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/b-nul/gen/intrinsic-manifest-v16/src/lib.rs
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/m-nul/gen/intrinsic-manifest-v16/src/lib.rs
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/b-constructors/gen/intrinsic-manifest-v16/src/lib.rs
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/m-constructors/gen/intrinsic-manifest-v16/src/lib.rs
+b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7  gen/intrinsic-manifest-v16/Cargo.lock
+b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/b-nul/gen/intrinsic-manifest-v16/Cargo.lock
+b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/m-nul/gen/intrinsic-manifest-v16/Cargo.lock
+b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/b-constructors/gen/intrinsic-manifest-v16/Cargo.lock
+b2b89dd83f28b4203c970799d9848f47f937c03f959ad406ccf3b4bc2f7c25f7  /private/tmp/pigiron-v17-breadth.DotxWP6Y/m-constructors/gen/intrinsic-manifest-v16/Cargo.lock
+
+Graph provenance: this predecessor review lock was verified by the graph runner and is not included by graph materialization.
+c442826740439ecde7399b101a0212d5da336bc778e36784ac227289c14b9326  gen/intrinsic-manifest-v16/lock.json
+
+Standalone outcomes:
+b-nul
+test trailing_nul_is_part_of_each_identity_and_own_string_query ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+m-nul
+test trailing_nul_is_part_of_each_identity_and_own_string_query ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+b-constructors
+test async_iteration_has_no_bare_constructor_identity ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+m-constructors
+test async_iteration_has_no_bare_constructor_identity ... FAILED
+Error: "specgraph assertion"
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

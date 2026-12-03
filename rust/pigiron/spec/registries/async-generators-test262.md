@@ -58,3 +58,110 @@ supplementary Wasm parity, which has a separate target and report.
 
 Derive native expectations directly from pinned ECMA-262 and predecessor contracts,
 separately from implementation, with complete runnable reproduction and evidence.
+
+## Native Test262 qualification result
+
+### Official runs
+
+The native runs used the pinned Test262 corpus and selector policy above.
+The qualification runner was frozen with the exact engine source and its JavaScript
+dependencies before building the candidate adapter offline.
+The original harness and strict Script were sent to both the pristine profile 40
+adapter and the candidate.
+The own-method diagnostic and selected twins ran separately.
+
+| Official scope | Profile | Passed | Harness error | Unimplemented | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4,391 successor cases | 40 | 155 | 0 | 4,236 | 0 |
+| 4,391 successor cases | 41 | 544 | 3,846 | 1 | 0 |
+| 78 supplemental cases | 40 | 0 | 1 | 77 | 0 |
+| 78 supplemental cases | 41 | 0 | 76 | 2 | 0 |
+
+All 544 profile 41 passes in the successor shard were parse negatives.
+For each, the adapter reported parse-phase `SyntaxError` before running a harness
+Script.
+The 155 earlier parse passes remained passing.
+The 3,846 admitted evaluation cases reached the original assignment to
+`Test262Error.prototype.toString` in `sta.js` and encountered the inherited
+locked-method runtime `TypeError` during harness evaluation.
+The one remaining unsupported case contains a BigInt receiver literal.
+In the audit, 75 more cases reached the same harness assignment, one retained the
+same harness error, and two stayed unimplemented due to inherited literal syntax.
+
+| Official full strict scope | Passed | Harness error | Unimplemented | Failed | Excluded | Unclassified |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Profile 40 | 1,888 | 27,486 | 8,761 | 2 | 11,511 | 614 |
+| Profile 41 | 2,277 | 31,407 | 4,451 | 2 | 11,511 | 614 |
+| Profile 40 on the candidate build | 1,888 | 27,486 | 8,761 | 2 | 11,511 | 614 |
+
+Each full report contains 103,719 exact IDs, including 50,262 strict IDs.
+The pristine and retained profile 40 runs reproduce every case row from the
+frozen profile 40 report, including adapter replies and metadata.
+Exactly 4,310 full-run rows changed, including 389 new parse passes and 3,921 newly
+reached original harness errors.
+All are identified in the two reviewed inventories.
+The inherited controls, previous-profile subset, excluded and unclassified rows
+have no changes.
+Both official shards reproduce their corresponding full-run rows.
+
+### Diagnostic runs
+
+The own-method diagnostic changes only the inherited `sta.js` assignment to
+define an own property with the same function body and descriptor.
+The official body and other requested harness Scripts are unchanged.
+357 diagnostic outcomes are blocked by `propertyHelper.js`, whose helper bindings
+read the unavailable global `Function`.
+The diagnostic attribution ledger records individual policy and inherited-feature
+dependencies, including attempted mutation of frozen Array, Number and async
+iterator prototypes, dynamic function construction, Proxy and source reflection.
+
+| Own-method diagnostic | Profile | Passed | Harness error | Unimplemented | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4,391 successor cases | 40 | 155 | 0 | 4,236 | 0 |
+| 4,391 successor cases | 41 | 4,010 | 304 | 11 | 66 |
+| 78 supplemental cases | 40 | 0 | 0 | 77 | 1 |
+| 78 supplemental cases | 41 | 18 | 53 | 2 | 5 |
+
+Five scoped twins additionally isolate the inherited obstacles.
+They check async-iterator receivers other than the unsupported BigInt case,
+private method reflection and invocation, direct and bound nonconstructibility
+with the prototype getter tripwire, primitive delegation rejection and
+completion, and both name descriptors.
+The archived ledger identifies each original ID, records exactly which
+assertions the twin retains, and contains the complete input and native and Node
+replies.
+The complete original lexical-assignment body also runs with the own-method
+diagnostic for a direct comparison against Node.
+
+### Reproduction and evidence
+
+The native evidence directory is `/private/tmp/pigiron-async41-qual/frozen`.
+It contains the frozen source, dependency and engine input manifests, build
+metadata, runner reports, exact per-ID TSV results and attributions, diagnostic
+inputs, and SHA-256 checksums.
+The verification scripts compare all full-run rows before reporting the
+inventory results.
+
+```sh
+/private/tmp/pigiron-async41-qual/release.sh /absolute/path/to/pigiron-stage /absolute/path/to/new-evidence
+```
+
+| Input | SHA-256 |
+| --- | --- |
+| Pinned Test262 corpus tree | `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0` |
+| Review policy and runner | `960842806b1d5a677cfbb0d261dda31b95eed9c9adec754d9436f2cee59263f8` |
+| Pristine profile 40 adapter | `1e1ff69ddd45401f0c1ad5bfef891284dc55547814a33141dac1a81073f714b4` |
+| Candidate native adapter | `36c3c6a089a18bb3af82f20eb745e3638cc63e56d01c2ce7866c4253629f3241` |
+
+
+## Native restart and queue costs
+
+The native SQLite test settles the same selected generator with one and 256 unrelated
+pending generators in the store. Both runs consumed 605 credits, read 1,511 logical
+points (56,884 bytes) and wrote 448 logical points. Before publication SQLite returned
+1,178 records (58,407 bytes), executed 41,340 VM steps and reported zero full-scan steps.
+A 604-credit attempt left every point of the parked checkpoint unchanged.
+A fresh process produced the same final points and five ordered outputs as the uninterrupted
+execution, which kept setup and settlement in one staging group.
+The frozen profile 40 store reopened through the same native binary with 148 credits and
+retained its original point digest and output bytes.

@@ -462,6 +462,40 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .await_site_at_offset(header.function as usize, header.await_offset)
                 .ok_or_else(|| invalid_code("invalid private builder await site"))?;
             (SuspensionId::Async(id), header.into(), site)
+        } else if owner.kind == 2 {
+            if !self.profile.supports_async_generators() {
+                return Err(invalid_code(
+                    "private builder requires async generator profile",
+                ));
+            }
+            let id = ContinuationId(owner.id);
+            let frame = self
+                .asyncgen_frame_header(id)?
+                .ok_or_else(|| invalid_code("missing private builder async generator frame"))?;
+            self.check_class_point_owner(frame.generator)?;
+            let generator = self.asyncgen_header(frame.generator)?;
+            generator.validate_committed()?;
+            if generator.activation != id
+                || generator.home != frame.layout.home
+                || !self.heap.is_async_generator(frame.generator)?
+                || self.heap.has_continuation_frame(id)?
+                || !matches!(
+                    generator.state,
+                    crate::heap::async_generators::State::SuspendedYield
+                        | crate::heap::async_generators::State::Executing
+                )
+                || (generator.state == crate::heap::async_generators::State::Executing
+                    && generator.head != frame.head)
+            {
+                return Err(invalid_code(
+                    "invalid private builder async generator owner",
+                ));
+            }
+            let (site, _) = self.asyncgen_frame_site(id, frame, program)?;
+            let header = frame
+                .layout
+                .layout(site.operand_count, site.saved_completion_count)?;
+            (SuspensionId::AsyncGenerator(id), header, site)
         } else {
             let id = ObjectId::read(&owner.id.to_be_bytes())?;
             self.check_class_point_owner(id)?;
@@ -509,7 +543,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || callee.global != header.global
             || program.private_capture_count(callee.function) != Some(callee.scopes.len())
             || function.is_generator != id.is_generator()
-            || function.is_async == id.is_generator()
+            || function.is_async == matches!(id, SuspensionId::Generator(_))
             || header.scope_count as usize != scope_prefix + site.scope_entries.len()
         {
             return Err(invalid_code("saved private builder callee mismatch"));

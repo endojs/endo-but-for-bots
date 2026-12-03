@@ -1,0 +1,282 @@
+[
+  {
+    "id": "v17-profile-v16",
+    "file": "src/lib.rs",
+    "find": "PROFILE: &str = \"locked-realm-bootstrap-v17\"",
+    "replace": "PROFILE: &str = \"locked-realm-bootstrap-v16\"",
+    "note": "Retain the preceding profile label after copying the table."
+  },
+  {
+    "id": "v17-use-source-generator-id",
+    "file": "src/lib.rs",
+    "find": "Self::AsyncGeneratorPrototype => \"AsyncGenerator.prototype\"",
+    "replace": "Self::AsyncGeneratorPrototype => \"%AsyncGeneratorPrototype%\"",
+    "note": "Use source notation as the canonical API identifier."
+  },
+  {
+    "id": "v17-miss-iterator-identity",
+    "file": "src/lib.rs",
+    "find": ".chain(Added::ALL.map(Added::id))",
+    "replace": ".chain(Added::ALL.into_iter().filter(|item| !matches!(item, Added::AsyncIteratorIdentity)).map(Added::id))",
+    "note": "Filter out the symbol method when merging identities."
+  },
+  {
+    "id": "v17-reverse-enumeration",
+    "file": "src/lib.rs",
+    "find": "        ids\n",
+    "replace": "        ids.reverse();\n        ids\n",
+    "note": "Export the sorted identity inventory in descending order."
+  },
+  {
+    "id": "v17-case-fold-identity-query",
+    "file": "src/lib.rs",
+    "find": "objects().binary_search_by_key(&name, |id| id.name()).ok()",
+    "replace": "objects().iter().position(|id| id.name().eq_ignore_ascii_case(name))",
+    "note": "Use case-insensitive lookup for canonical identities."
+  },
+  {
+    "id": "v17-nul-suffix-identity-query",
+    "file": "src/lib.rs",
+    "find": "objects().binary_search_by_key(&name, |id| id.name()).ok()",
+    "replace": "objects().binary_search_by_key(&name.trim_end_matches('\\0'), |id| id.name()).ok()",
+    "note": "Treat a trailing terminator as outside the identity string."
+  },
+  {
+    "id": "v17-iterator-wrong-proto",
+    "file": "src/lib.rs",
+    "find": "predecessor(\"Object.prototype\"),",
+    "replace": "predecessor(\"Function.prototype\"),",
+    "note": "Treat the async iterator prototype as a function object."
+  },
+  {
+    "id": "v17-iterator-wrong-symbol",
+    "file": "src/lib.rs",
+    "find": "                    registered_symbol(\"asyncIterator\"),\n                    AsyncIteratorIdentity.value(),",
+    "replace": "                    registered_symbol(\"iterator\"),\n                    AsyncIteratorIdentity.value(),",
+    "note": "Use the synchronous protocol symbol on the async iterator prototype."
+  },
+  {
+    "id": "v17-iterator-wrong-symbol-target",
+    "file": "src/lib.rs",
+    "find": "                    registered_symbol(\"asyncIterator\"),\n                    AsyncIteratorIdentity.value(),",
+    "replace": "                    registered_symbol(\"asyncIterator\"),\n                    AsyncGeneratorNext.value(),",
+    "note": "Point the protocol symbol at the next method instead of the identity method."
+  },
+  {
+    "id": "v17-iterator-wrong-arity",
+    "file": "src/lib.rs",
+    "find": "vec![length(0.0), name(\"[Symbol.asyncIterator]\")]",
+    "replace": "vec![length(1.0), name(\"[Symbol.asyncIterator]\")]",
+    "note": "Count the receiver in the identity method length."
+  },
+  {
+    "id": "v17-iterator-wrong-display-name",
+    "file": "src/lib.rs",
+    "find": "vec![length(0.0), name(\"[Symbol.asyncIterator]\")]",
+    "replace": "vec![length(0.0), name(\"asyncIterator\")]",
+    "note": "Omit the Symbol bracket notation from the function name."
+  },
+  {
+    "id": "v17-generator-wrong-proto",
+    "file": "src/lib.rs",
+    "find": "AsyncGeneratorPrototype => (\n                AsyncIteratorPrototype.id(),",
+    "replace": "AsyncGeneratorPrototype => (\n                predecessor(\"Object.prototype\"),",
+    "note": "Skip the async iterator prototype in the generator chain."
+  },
+  {
+    "id": "v17-generator-wrong-constructor",
+    "file": "src/lib.rs",
+    "find": "data(\"constructor\", AsyncGeneratorFunctionPrototype.value())",
+    "replace": "data(\"constructor\", InertAsyncGeneratorFunction.value())",
+    "note": "Point directly to the inert constructor instead of through its prototype."
+  },
+  {
+    "id": "v17-generator-next-is-return",
+    "file": "src/lib.rs",
+    "find": "data(\"next\", AsyncGeneratorNext.value())",
+    "replace": "data(\"next\", AsyncGeneratorReturn.value())",
+    "note": "Bind next to the adjacent return method."
+  },
+  {
+    "id": "v17-generator-return-is-throw",
+    "file": "src/lib.rs",
+    "find": "data(\"return\", AsyncGeneratorReturn.value())",
+    "replace": "data(\"return\", AsyncGeneratorThrow.value())",
+    "note": "Bind return to the adjacent throw method."
+  },
+  {
+    "id": "v17-generator-omit-throw",
+    "file": "src/lib.rs",
+    "find": "                    data(\"throw\", AsyncGeneratorThrow.value()),\n",
+    "replace": "",
+    "note": "Omit the last named method while preserving the tag."
+  },
+  {
+    "id": "v17-generator-wrong-tag",
+    "file": "src/lib.rs",
+    "find": "tag(\"AsyncGenerator\"),",
+    "replace": "tag(\"Generator\"),",
+    "note": "Reuse the synchronous generator tag."
+  },
+  {
+    "id": "v17-return-wrong-display-name",
+    "file": "src/lib.rs",
+    "find": "AsyncGeneratorReturn => \"return\",",
+    "replace": "AsyncGeneratorReturn => \"next\",",
+    "note": "Reuse the next function's display name for return."
+  },
+  {
+    "id": "v17-methods-wrong-arity",
+    "file": "src/lib.rs",
+    "find": "vec![length(1.0), name(method)]",
+    "replace": "vec![length(0.0), name(method)]",
+    "note": "Treat optional method arguments as absent from the length."
+  },
+  {
+    "id": "v17-methods-swap-key-order",
+    "file": "src/lib.rs",
+    "find": "vec![length(1.0), name(method)]",
+    "replace": "vec![name(method), length(1.0)]",
+    "note": "Publish function metadata in name-first order."
+  },
+  {
+    "id": "v17-function-proto-wrong-tag",
+    "file": "src/lib.rs",
+    "find": "tag(\"AsyncGeneratorFunction\"),",
+    "replace": "tag(\"AsyncFunction\"),",
+    "note": "Reuse the async nongenerator function tag."
+  },
+  {
+    "id": "v17-function-proto-wrong-constructor",
+    "file": "src/lib.rs",
+    "find": "data(\"constructor\", InertAsyncGeneratorFunction.value())",
+    "replace": "data(\"constructor\", Value::Object(predecessor(\"InertFunction\")))",
+    "note": "Bind the generator function prototype to the base inert function."
+  },
+  {
+    "id": "v17-inert-wrong-proto",
+    "file": "src/lib.rs",
+    "find": "                predecessor(\"InertFunction\"),\n                ThrowTypeError,",
+    "replace": "                predecessor(\"Function.prototype\"),\n                ThrowTypeError,",
+    "note": "Use the ordinary function prototype for the inert constructor."
+  },
+  {
+    "id": "v17-inert-wrong-arity",
+    "file": "src/lib.rs",
+    "find": "                    length(1.0),\n                    name(\"AsyncGeneratorFunction\"),",
+    "replace": "                    length(0.0),\n                    name(\"AsyncGeneratorFunction\"),",
+    "note": "Omit the length of the inert function constructor."
+  },
+  {
+    "id": "v17-added-extensible",
+    "file": "src/lib.rs",
+    "find": "            extensible: false,",
+    "replace": "            extensible: true,",
+    "note": "Use ordinary extensibility for new manifest entries."
+  },
+  {
+    "id": "v17-added-enumerable",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,",
+    "replace": "        enumerable: true,",
+    "note": "Confuse the data helper's enumerable default with an ordinary assignment."
+  },
+  {
+    "id": "v17-added-configurable",
+    "file": "src/lib.rs",
+    "find": "        configurable: false,",
+    "replace": "        configurable: true,",
+    "note": "Keep the default configurable bit used for native metadata before provisioning."
+  },
+  {
+    "id": "v17-added-writable",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Leave the new object data properties writable."
+  },
+  {
+    "id": "v17-lift-reverse-own-keys",
+    "file": "src/lib.rs",
+    "find": "shape.own.iter().map(lift_property).collect()",
+    "replace": "shape.own.iter().rev().map(lift_property).collect()",
+    "note": "Reverse the predecessor property iteration during collection."
+  },
+  {
+    "id": "v17-lift-drop-accessor-setter",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v16),",
+    "replace": "set: set.and(None),",
+    "note": "Lift an accessor's getter but discard its setter."
+  },
+  {
+    "id": "v17-lift-drop-globals",
+    "file": "src/lib.rs",
+    "find": "v16::initial_globals()\n            .iter()",
+    "replace": "v16::initial_globals()\n            .iter()\n            .skip(1)",
+    "note": "Omit the first inherited global recipe while copying the remaining entries."
+  },
+  {
+    "id": "v17-own-string-inherited",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    let shape = object(id);\n    shape.own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| shape.prototype.and_then(|prototype| own_string(prototype, key)))",
+    "note": "Implement ordinary string lookup instead of inspecting only own descriptors."
+  },
+  {
+    "id": "v17-own-string-nul-identity-length",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    let key = if id.name() == \"AsyncIterator.prototype[@@asyncIterator]\" {\n        key.strip_suffix(&[0]).unwrap_or(key)\n    } else {\n        key\n    };\n    object(id).own.iter().find(",
+    "note": "Use the symbol method's metadata query path to interpret a trailing NUL as a terminator."
+  },
+  {
+    "id": "v17-iterator-identity-not-callable",
+    "file": "src/lib.rs",
+    "find": "                Native,\n                Absent,\n                vec![length(0.0), name(\"[Symbol.asyncIterator]\")],",
+    "replace": "                Absent,\n                Absent,\n                vec![length(0.0), name(\"[Symbol.asyncIterator]\")],",
+    "note": "Treat the symbol identity method as a passive object rather than a native callable."
+  },
+  {
+    "id": "v17-iterator-identity-object-prototype",
+    "file": "src/lib.rs",
+    "find": "                predecessor(\"Function.prototype\"),\n                Native,\n                Absent,\n                vec![length(0.0),",
+    "replace": "                predecessor(\"Object.prototype\"),\n                Native,\n                Absent,\n                vec![length(0.0),",
+    "note": "Give the symbol identity method the ordinary object prototype."
+  },
+  {
+    "id": "v17-inert-call-native",
+    "file": "src/lib.rs",
+    "find": "                ThrowTypeError,\n                ThrowTypeError,\n                vec![",
+    "replace": "                Native,\n                ThrowTypeError,\n                vec![",
+    "note": "Handle invocation as an ordinary native call while preserving the inert construct role."
+  },
+  {
+    "id": "v17-generator-add-own-prototype",
+    "file": "src/lib.rs",
+    "find": "                    tag(\"AsyncGenerator\"),",
+    "replace": "                    data(\"prototype\", AsyncIteratorPrototype.value()),\n                    tag(\"AsyncGenerator\"),",
+    "note": "Add a constructor-style prototype property to the ordinary generator prototype."
+  },
+  {
+    "id": "v17-lift-prototype-absent",
+    "file": "src/lib.rs",
+    "find": "prototype: shape.prototype.map(Id::from_v16),",
+    "replace": "prototype: None,",
+    "note": "Lose inherited prototype edges when reconstructing predecessor objects."
+  },
+  {
+    "id": "v17-own-symbol-inherited",
+    "file": "src/lib.rs",
+    "find": "    object(id)\n        .own\n        .iter()\n        .find(|own| own.key == Key::Symbol(key))",
+    "replace": "    let shape = object(id);\n    shape.own.iter()\n        .find(|own| own.key == Key::Symbol(key))\n        .or_else(|| shape.prototype.and_then(|prototype| own_symbol(prototype, key)))",
+    "note": "Apply prototype traversal to an own-symbol lookup."
+  },
+  {
+    "id": "v17-bare-iterator-identity",
+    "file": "src/lib.rs",
+    "find": "    index(name).map(|i| objects()[i])",
+    "replace": "    let name = if name == \"AsyncIterator\" { \"AsyncIterator.prototype\" } else { name };\n    index(name).map(|i| objects()[i])",
+    "note": "Treat the internal async iterator prototype as discoverable at a bare constructor name."
+  }
+]

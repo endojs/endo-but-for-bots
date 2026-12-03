@@ -26,7 +26,8 @@ pub(super) struct Activation {
     pub(super) callee: ObjectId,
     pub(super) function: u32,
     pub(super) object: Option<ObjectId>,
-    suspended: bool,
+    pub(super) suspended: bool,
+    pub(super) async_head: Option<u64>,
 }
 
 impl Activation {
@@ -36,6 +37,7 @@ impl Activation {
             function,
             object: None,
             suspended: false,
+            async_head: None,
         }
     }
 }
@@ -380,6 +382,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             function: header.function,
             object: Some(object),
             suspended: false,
+            async_head: None,
         });
         let mut changes = layout.consume_generator(object, delegated);
         changes.extend(ownership);

@@ -51,6 +51,7 @@ pub(super) fn leaves_private_expression(op: &Op) -> bool {
             | ReturnFunction
             | ReturnScript
             | GeneratorStart
+            | AsyncGeneratorStart
             | Throw
             | FormalValue
             | FormalRest

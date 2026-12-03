@@ -342,6 +342,18 @@ pub(super) fn encode_code(
             ForAwaitAcquire(_) => 0x85,
             ForAwaitStep => 0x86,
             ForAwaitRepeat => 0x87,
+            AsyncGeneratorStart
+            | AsyncGeneratorYield
+            | AsyncGeneratorDelegate
+            | AsyncGeneratorReturn
+                if !profile.supports_async_generators() =>
+            {
+                return Err(WireError::Incompatible);
+            }
+            AsyncGeneratorStart => 0x88,
+            AsyncGeneratorYield => 0x89,
+            AsyncGeneratorDelegate => 0x8a,
+            AsyncGeneratorReturn => 0x8b,
             LoadNewTarget => 0x75,
             DerivedClassBegin { .. } => 0x76,
             DerivedClassHeritage => 0x77,
@@ -1101,6 +1113,10 @@ pub(super) fn decode_code(
             0x85 if profile.supports_async_iteration() => Op::ForAwaitAcquire(r.u32()?),
             0x86 if profile.supports_async_iteration() => Op::ForAwaitStep,
             0x87 if profile.supports_async_iteration() => Op::ForAwaitRepeat,
+            0x88 if profile.supports_async_generators() => Op::AsyncGeneratorStart,
+            0x89 if profile.supports_async_generators() => Op::AsyncGeneratorYield,
+            0x8a if profile.supports_async_generators() => Op::AsyncGeneratorDelegate,
+            0x8b if profile.supports_async_generators() => Op::AsyncGeneratorReturn,
             0x32..=0x84 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };

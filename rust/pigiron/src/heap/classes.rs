@@ -206,7 +206,7 @@ impl ClassBuilderOwner {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
-        if bytes.len() != Self::WIDTH || bytes[0] > 1 {
+        if bytes.len() != Self::WIDTH || bytes[0] > 2 {
             return Err(corrupt("invalid class builder owner record"));
         }
         let id = u64::from_be_bytes(bytes[1..9].try_into().unwrap());
@@ -290,7 +290,7 @@ mod tests {
         assert!(ClassMember::decode(&[0; 12]).is_err());
         assert!(ClassBuilderOwner::decode(&[0; 13]).is_err());
         let mut bad_kind = reverse.clone();
-        bad_kind[0] = 2;
+        bad_kind[0] = 3;
         assert!(ClassBuilderOwner::decode(&bad_kind).is_err());
         let mut bad_slot = reverse;
         bad_slot[11] = 1;

@@ -93,11 +93,16 @@ fn for_in_owner(id: SuspensionId, slot: u32) -> ForInOwner {
     match id {
         SuspensionId::Async(id) => ForInOwner::Suspended(id, slot),
         SuspensionId::Generator(id) => ForInOwner::Generator(id, slot),
+        SuspensionId::AsyncGenerator(id) => ForInOwner::AsyncGenerator(id, slot),
     }
 }
 
 fn spread_owner(id: SuspensionId, slot: u32) -> SpreadOwner {
     match id {
+        SuspensionId::AsyncGenerator(_) => SpreadOwner::AsyncGenerator {
+            frame: id.word(),
+            slot,
+        },
         SuspensionId::Async(_) => SpreadOwner::Suspended {
             frame: id.word(),
             slot,
@@ -176,6 +181,24 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn suspend_async(&mut self, op_index: usize, operand: &Value) -> VmResult<()> {
+        if let Some(active) = self
+            .frame
+            .generator_activation
+            .filter(|active| active.async_head.is_some())
+        {
+            let awaited = self.await_promise(operand, CompartmentId(self.frame.compartment))?;
+            return self.async_generator_suspend_inherited(
+                awaited,
+                |program| {
+                    program.async_generator_site(
+                        active.function as usize,
+                        op_index,
+                        crate::compiler::AsyncGeneratorMode::BodyAwait,
+                    )
+                },
+                None,
+            );
+        }
         let activation = self
             .frame
             .async_activation
@@ -196,6 +219,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         select: impl FnOnce(&ScriptProgram) -> Option<AwaitSite>,
         close: Option<PendingCompletion>,
     ) -> VmResult<()> {
+        if self
+            .frame
+            .generator_activation
+            .is_some_and(|active| active.async_head.is_some())
+        {
+            return self.async_generator_suspend_inherited(awaited, select, close);
+        }
         let activation = self
             .frame
             .async_activation
@@ -306,7 +336,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.capture_activation_inner(id, site, header, false)
     }
 
-    fn capture_activation_inner(
+    pub(super) fn capture_activation_inner(
         &mut self,
         id: SuspensionId,
         site: &AwaitSite,
@@ -391,7 +421,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let pattern_state = if id.is_generator() {
             None
         } else {
-            Some(self.capture_patterns(site, false)?)
+            Some(self.capture_patterns(site, id)?)
         };
         let mut loops = Vec::with_capacity(header.loop_count as usize);
         let mut for_in = Vec::with_capacity(header.for_in_count as usize);
@@ -426,7 +456,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let (patterns, references) = match pattern_state {
             Some(state) => state,
-            None => self.capture_patterns(site, true)?,
+            None => self.capture_patterns(site, id)?,
         };
         let mut spreads = Vec::with_capacity(site.active_spreads.len());
         let mut seen = BTreeSet::new();
@@ -702,6 +732,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "Resume requires an empty async dispatcher stack",
             ));
         }
+        if self.profile.supports_async_generators()
+            && self.dispatch_async_generator_resume(queue, index, id, job, completion)?
+        {
+            return Ok(());
+        }
         self.charge(1)?;
         let header = self.heap.continuation_header(id)?;
         let resume =
@@ -811,8 +846,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             .functions()
             .get((header.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing suspension function"))?;
+        let expected_kind = match id {
+            SuspensionId::Async(_) => (true, false),
+            SuspensionId::Generator(_) => (false, true),
+            SuspensionId::AsyncGenerator(_) => (true, true),
+        };
+        if (function.is_async, function.is_generator) != expected_kind {
+            return Err(invalid_code("continuation Code has wrong callable kind"));
+        }
         let generator = id.is_generator();
-        let step = !generator
+        let step = !matches!(id, SuspensionId::Generator(_))
             && header.offset & ASYNC_CLOSE_BIT == 0
             && matches!(function.ops.get(site.op_index), Some(Op::ForAwaitStep));
         self.check_guest_function_kind(header.callee, function)?;
@@ -1084,7 +1127,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             ));
         }
         if (step && saved.is_none())
-            || (header.offset & ASYNC_CLOSE_BIT != 0 && !generator && saved.is_some())
+            || (header.offset & ASYNC_CLOSE_BIT != 0
+                && !matches!(id, SuspensionId::Generator(_))
+                && saved.is_some())
         {
             return Err(invalid_code("invalid async iterator current completion"));
         }
@@ -1162,7 +1207,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         } else {
             Some((
                 self.restore_patterns(id, scope_prefix, &site)?,
-                self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?,
+                self.restore_references(
+                    id,
+                    scope_prefix,
+                    header.home.0,
+                    &site,
+                    &scopes,
+                    &function.ops,
+                )?,
             ))
         };
         let mut cursors = Vec::with_capacity(for_in_layouts.len());
@@ -1214,7 +1266,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             Some(state) => state,
             None => (
                 self.restore_patterns(id, scope_prefix, &site)?,
-                self.restore_references(id, scope_prefix, &site, &scopes, &function.ops)?,
+                self.restore_references(
+                    id,
+                    scope_prefix,
+                    header.home.0,
+                    &site,
+                    &scopes,
+                    &function.ops,
+                )?,
             ),
         };
         let spreads = self.restore_spreads(id, &site.active_spreads, &mut ownership)?;

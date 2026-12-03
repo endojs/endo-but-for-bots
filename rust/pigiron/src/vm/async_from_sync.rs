@@ -26,8 +26,6 @@ use super::{
 enum Method {
     Next,
     Return,
-    // Reserved for the async delegation path.
-    #[allow(dead_code)]
     Throw,
 }
 
@@ -46,6 +44,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         arg: Option<&Value>,
     ) -> VmResult<Value> {
         self.async_from_sync_call(record, arg, Method::Return)
+    }
+
+    pub(super) fn async_from_sync_throw(
+        &mut self,
+        record: &IteratorRecord,
+        arg: &Value,
+    ) -> VmResult<Value> {
+        self.async_from_sync_call(record, Some(arg), Method::Throw)
     }
 
     fn async_from_sync_call(

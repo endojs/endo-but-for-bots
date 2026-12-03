@@ -1,0 +1,45 @@
+[
+  {
+    "id": "trim-identity",
+    "file": "src/lib.rs",
+    "find": "objects().binary_search_by_key(&name, |id| id.name()).ok()",
+    "replace": "objects().binary_search_by_key(&name.trim(), |id| id.name()).ok()"
+  },
+  {
+    "id": "strip-property-bom",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find("
+  },
+  {
+    "id": "swap-generator-key-order",
+    "file": "src/lib.rs",
+    "find": "                    data(\"next\", AsyncGeneratorNext.value()),\n                    data(\"return\", AsyncGeneratorReturn.value()),",
+    "replace": "                    data(\"return\", AsyncGeneratorReturn.value()),\n                    data(\"next\", AsyncGeneratorNext.value()),"
+  },
+  {
+    "id": "permit-native-construction",
+    "file": "src/lib.rs",
+    "find": "                    Native,\n                    Absent,",
+    "replace": "                    Native,\n                    Native,"
+  },
+  {
+    "id": "lose-inert-construct-contract",
+    "file": "src/lib.rs",
+    "find": "                ThrowTypeError,\n                ThrowTypeError,",
+    "replace": "                ThrowTypeError,\n                Absent,"
+  },
+  {
+    "id": "drop-async-generator-function-alias",
+    "file": "src/lib.rs",
+    "find": "data(\"prototype\", AsyncGeneratorPrototype.value())",
+    "replace": "data(\"prototype\", AsyncIteratorPrototype.value())"
+  },
+  {
+    "id": "case-fold-property-query",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.to_ascii_lowercase().encode_utf16().eq(key.iter().map(|unit| match unit { 0x41..=0x5a => unit + 0x20, _ => *unit }))",
+    "note": "An ASCII-normalized property lookup conflates name and Name."
+  }
+]

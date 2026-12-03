@@ -55,6 +55,56 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name */
 const developmentShard = name => {
+  const asyncGeneratorInventories = {
+    'async-generators-development': {
+      file: 'async-iteration-test262-cases.tsv',
+      family: 'successor',
+      count: 4391,
+      tableDigest:
+        '0ce44b5d802fe86a6bdf82c53ff054e01dc1afcd00b2835c8a002be4dc7a8d39',
+      idsDigest:
+        'b0c6a1657ede49731f99c6b3a496a12d23ec861753c585fbc48cf2e269da4b9d',
+    },
+    'async-generators-audit': {
+      file: 'async-generators-test262-audit.tsv',
+      family: undefined,
+      count: 78,
+      tableDigest:
+        '5a97b1f556e28ca6571c1bb14261ab37654884f5811cca860357a75a6dd3f32d',
+      idsDigest:
+        'c66bfe840d883a6ed1bdac1b1297ed3bd6e5c44962ee0a7078ceb2c79bb5ae09',
+    },
+  };
+  if (
+    name === 'async-generators-development' ||
+    name === 'async-generators-audit'
+  ) {
+    const { file, family, count, tableDigest, idsDigest } =
+      asyncGeneratorInventories[name];
+    const source = readFileSync(
+      new URL(`../spec/registries/${file}`, import.meta.url),
+      'utf8',
+    );
+    if (sha256().update(source).digest('hex') !== tableDigest) {
+      throw Error(`${name} differs from its reviewed case table`);
+    }
+    const ids = source
+      .trimEnd()
+      .split('\n')
+      .slice(1)
+      .map(line => line.split('\t'))
+      .filter(fields => family === undefined || fields[1] === family)
+      .map(fields => fields[0]);
+    if (
+      ids.length !== count ||
+      sha256()
+        .update(`${ids.join('\n')}\n`)
+        .digest('hex') !== idsDigest
+    ) {
+      throw Error(`${name} differs from its reviewed case inventory`);
+    }
+    return ids;
+  }
   const inventories = new Map([
     [
       'base-classes-development',
@@ -655,6 +705,7 @@ const main = async () => {
     '38',
     '39',
     '40',
+    '41',
   ];
   const { values } = parseArgs({
     options: {

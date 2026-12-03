@@ -68,6 +68,7 @@ pub(crate) const ASYNC_CLOSE_PREFIX: &[u8] = b"script-async-iterator-close/";
 pub(crate) enum SuspensionId {
     Async(ContinuationId),
     Generator(ObjectId),
+    AsyncGenerator(ContinuationId),
 }
 
 impl From<ContinuationId> for SuspensionId {
@@ -79,17 +80,20 @@ impl From<ContinuationId> for SuspensionId {
 impl SuspensionId {
     pub(crate) fn word(self) -> u64 {
         match self {
-            Self::Async(id) => id.0,
+            Self::Async(id) | Self::AsyncGenerator(id) => id.0,
             Self::Generator(id) => u64::from_be_bytes(id.to_bytes()),
         }
     }
 
     pub(crate) fn is_generator(self) -> bool {
-        matches!(self, Self::Generator(_))
+        matches!(self, Self::Generator(_) | Self::AsyncGenerator(_))
     }
 
     pub(crate) fn literal_owner(self, slot: u32) -> Vec<u8> {
         match self {
+            Self::AsyncGenerator(id) => {
+                [b"\x02".as_slice(), &id.0.to_be_bytes(), &slot.to_be_bytes()].concat()
+            }
             Self::Async(frame) => ObjectLiteralOwner { frame, slot }.encode(),
             Self::Generator(id) => {
                 [b"\x01".as_slice(), &id.to_bytes(), &slot.to_be_bytes()].concat()
@@ -200,7 +204,7 @@ impl GeneratorHeader {
         })
     }
 
-    fn encode(header: FrameLayout) -> Vec<u8> {
+    pub(super) fn encode(header: FrameLayout) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(GENERATOR_HEADER_BYTES);
         bytes.extend(header.artifact);
         bytes.extend(header.function.to_be_bytes());
@@ -376,6 +380,7 @@ pub(crate) enum ReferenceBase {
     Scope(ObjectId),
     Global,
     Unresolvable,
+    ScriptLexical,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -508,14 +513,18 @@ impl FrameLayout {
     }
 
     pub(crate) fn consume_generator(self, id: ObjectId, delegate: bool) -> Vec<Change> {
-        let mut changes = vec![Change::Delete(generator_key(b"frame/", id, None))];
+        self.consume_generator_slots(SuspensionId::Generator(id), delegate)
+    }
+
+    pub(crate) fn consume_generator_slots(self, id: SuspensionId, delegate: bool) -> Vec<Change> {
+        let mut changes = vec![Change::Delete(generator_point(b"frame/", id, None))];
         for (table, count) in GENERATOR_TABLES.into_iter().zip(self.slot_counts()) {
             changes.extend(
-                (0..count).map(|slot| Change::Delete(generator_key(table, id, Some(slot)))),
+                (0..count).map(|slot| Change::Delete(generator_point(table, id, Some(slot)))),
             );
         }
         if delegate {
-            changes.push(Change::Delete(generator_key(b"delegate/", id, None)));
+            changes.push(Change::Delete(generator_point(b"delegate/", id, None)));
         }
         changes
     }
@@ -777,6 +786,21 @@ impl Suspended<FrameLayout> {
         self.frame_changes(id.into(), self.header, header)
     }
 
+    pub(crate) fn async_generator_changes(
+        &self,
+        id: ContinuationId,
+        generator: ObjectId,
+        head: u64,
+        mode: crate::compiler::AsyncGeneratorMode,
+    ) -> Result<Vec<Change>, StoreError> {
+        let bytes =
+            super::async_generators::FrameHeader::encode(generator, head, mode, self.header);
+        super::async_generators::FrameHeader::decode(&bytes)?
+            .layout
+            .layout(self.operands.len(), self.saved_completions.len())?;
+        self.frame_changes(SuspensionId::AsyncGenerator(id), self.header, bytes)
+    }
+
     pub(crate) fn generator_changes(&self, id: ObjectId) -> Result<Vec<Change>, StoreError> {
         let header = GeneratorHeader::encode(self.header);
         GeneratorHeader::decode(&header, self.header.class_count.is_some())?
@@ -819,9 +843,7 @@ impl<H> Suspended<H> {
                 Change::Put(frame_key(id), header),
                 value_change(id.into(), 0, &self.receiver, false)?,
             ],
-            SuspensionId::Generator(id) => {
-                vec![Change::Put(generator_key(b"frame/", id, None), header)]
-            }
+            id => vec![Change::Put(generator_point(b"frame/", id, None), header)],
         };
         for (index, scope) in (0..).zip(&self.scopes) {
             let record = match scope {
@@ -878,6 +900,7 @@ impl<H> Suspended<H> {
                 }
                 ReferenceBase::Global => bytes.push(1),
                 ReferenceBase::Unresolvable => bytes.push(2),
+                ReferenceBase::ScriptLexical => bytes.push(3),
             }
             changes.push(Change::Put(reference_key(id, index), bytes));
         }
@@ -962,6 +985,14 @@ impl<G: StoreGroup> Heap<'_, G> {
             == Some(id.literal_owner(slot)))
     }
 
+    pub(crate) fn has_continuation_frame(
+        &mut self,
+        id: ContinuationId,
+    ) -> Result<bool, StoreError> {
+        Ok(self.group.read_bounded(&frame_key(id), 256)?.is_some()
+            || self.group.read_bounded(&root_key(id), 1)?.is_some())
+    }
+
     pub(crate) fn continuation_header(
         &mut self,
         id: ContinuationId,
@@ -1029,8 +1060,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         id: impl Into<SuspensionId>,
     ) -> Result<Value, StoreError> {
+        let id = id.into();
         let bytes = self.required_frame_record(value_key(id, 0), MAX_VALUE_BYTES)?;
-        self.required_frame_value(&bytes)
+        self.suspension_value(id, &bytes)
     }
 
     pub(crate) fn continuation_operand(
@@ -1041,8 +1073,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         if index >= MAX_OPERANDS {
             return Err(corrupt("invalid async frame operand index"));
         }
+        let id = id.into();
         let bytes = self.required_frame_record(operand_key(id, index), MAX_VALUE_BYTES)?;
-        self.required_frame_value(&bytes)
+        self.suspension_value(id, &bytes)
     }
 
     pub(crate) fn continuation_completion(
@@ -1073,12 +1106,13 @@ impl<G: StoreGroup> Heap<'_, G> {
         if index >= MAX_PENDING {
             return Err(corrupt("invalid async pending completion index"));
         }
+        let id = id.into();
         let record = self.required_frame_record(
             pending_key(id, index),
             PENDING_PREFIX_BYTES + 1 + MAX_VALUE_BYTES,
         )?;
         let (region, kind) = pending_selector(&record)?;
-        let value = self.decode_optional_frame_value(&record[PENDING_PREFIX_BYTES..])?;
+        let value = self.decode_optional_frame_value(id, &record[PENDING_PREFIX_BYTES..])?;
         let pending = PendingCompletion {
             region,
             kind,
@@ -1123,7 +1157,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         if !self.script_profile().has_iterators()
             || index >= MAX_FOR_OF_LOOPS
             || (async_loop
-                && (id.is_generator() || !self.script_profile().supports_async_iteration()))
+                && (matches!(id, SuspensionId::Generator(_))
+                    || !self.script_profile().supports_async_iteration()))
         {
             return Err(corrupt("invalid async for-of slot"));
         }
@@ -1180,7 +1215,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(slot)
     }
 
-    fn decode_open_iterator(
+    pub(crate) fn decode_open_iterator(
         record: Vec<u8>,
         acquire_offset: u32,
         allow_adaptor: bool,
@@ -1238,6 +1273,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         if !self.script_profile().has_patterns() || index >= MAX_PENDING {
             return Err(corrupt("invalid async binding reference slot"));
         }
+        let id = id.into();
         let record = self.required_frame_record(reference_key(id, index), 13)?;
         if record.get(..4) != Some(offset.to_be_bytes().as_slice()) {
             return Err(corrupt("invalid binding reference offset"));
@@ -1246,6 +1282,9 @@ impl<G: StoreGroup> Heap<'_, G> {
             [0, bytes @ ..] => ObjectId::read(bytes).map(ReferenceBase::Scope),
             [1] => Ok(ReferenceBase::Global),
             [2] => Ok(ReferenceBase::Unresolvable),
+            [3] if matches!(id, SuspensionId::AsyncGenerator(_)) => {
+                Ok(ReferenceBase::ScriptLexical)
+            }
             _ => Err(corrupt("invalid binding reference record")),
         }
     }
@@ -1379,14 +1418,27 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: impl Into<SuspensionId>,
         index: u32,
     ) -> Result<Option<Value>, StoreError> {
+        let id = id.into();
         let record = self.required_frame_record(value_key(id, index), 1 + MAX_VALUE_BYTES)?;
-        self.decode_optional_frame_value(&record)
+        self.decode_optional_frame_value(id, &record)
     }
 
-    fn decode_optional_frame_value(&mut self, record: &[u8]) -> Result<Option<Value>, StoreError> {
+    fn suspension_value(&mut self, id: SuspensionId, record: &[u8]) -> Result<Value, StoreError> {
+        if matches!(id, SuspensionId::AsyncGenerator(_)) {
+            self.canonical_frame_value(record)
+        } else {
+            self.required_frame_value(record)
+        }
+    }
+
+    fn decode_optional_frame_value(
+        &mut self,
+        id: SuspensionId,
+        record: &[u8],
+    ) -> Result<Option<Value>, StoreError> {
         match record {
             [0] => Ok(None),
-            [1, bytes @ ..] => Ok(Some(self.required_frame_value(bytes)?)),
+            [1, bytes @ ..] => Ok(Some(self.suspension_value(id, bytes)?)),
             _ => Err(corrupt("invalid async optional frame value")),
         }
     }
@@ -1518,7 +1570,7 @@ impl PendingCompletion {
 }
 
 impl SuspendedLoop {
-    fn encode(&self) -> Result<Vec<u8>, StoreError> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, StoreError> {
         if !matches!(self.iterator, Value::Object(_) | Value::Native(_)) {
             return Err(corrupt("async for-of iterator is not an object"));
         }
@@ -1622,12 +1674,28 @@ fn frame_key(id: ContinuationId) -> PointKey {
     frame_point(Space::Execution, b"script-async-frame/", id)
 }
 
+fn generator_point(suffix: &[u8], id: SuspensionId, slot: Option<u32>) -> PointKey {
+    match id {
+        SuspensionId::Generator(id) => generator_key(suffix, id, slot),
+        SuspensionId::AsyncGenerator(id) => {
+            let table = [b"-".as_slice(), suffix].concat();
+            let bytes = slot.map(u32::to_be_bytes);
+            super::async_generators::key(
+                &table,
+                id.0,
+                bytes.as_ref().map_or(&[], |slot| slot.as_slice()),
+            )
+        }
+        SuspensionId::Async(_) => unreachable!("ordinary async generator table"),
+    }
+}
+
 fn suspension_slot(suffix: &[u8], id: SuspensionId, slot: u32) -> PointKey {
     match id {
         SuspensionId::Async(id) => {
             slot_point(&[b"script-async-".as_slice(), suffix].concat(), id, slot)
         }
-        SuspensionId::Generator(id) => generator_key(suffix, id, Some(slot)),
+        id => generator_point(suffix, id, Some(slot)),
     }
 }
 

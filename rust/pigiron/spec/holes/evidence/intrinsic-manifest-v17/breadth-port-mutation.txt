@@ -1,0 +1,53 @@
+mutate intrinsic-manifest-v17: baseline run of the unmodified suite
+mutate intrinsic-manifest-v17: baseline with 4 copies at once
+  [1/44] strip-property-bom  src/lib.rs:316  extra: killed
+  [2/44] swap-generator-key-order  src/lib.rs:172  extra: killed
+  [3/44] permit-native-construction  src/lib.rs:186  extra: killed
+  [4/44] trim-identity  src/lib.rs:250  extra: killed
+  [5/44] lose-inert-construct-contract  src/lib.rs:203  extra: killed
+  [6/44] drop-async-generator-function-alias  src/lib.rs:197  extra: killed
+  [7/44] case-fold-property-query  src/lib.rs:317  extra: killed
+  [8/44] v17-profile-v16  src/lib.rs:8  extra: killed
+  [9/44] v17-case-fold-identity-query  src/lib.rs:250  extra: killed
+  [10/44] v17-nul-suffix-identity-query  src/lib.rs:250  extra: killed
+  [11/44] v17-iterator-wrong-proto  src/lib.rs:152  extra: killed
+  [12/44] v17-iterator-wrong-symbol  src/lib.rs:156  extra: killed
+  [13/44] v17-iterator-wrong-symbol-target  src/lib.rs:156  extra: killed
+  [14/44] v17-iterator-wrong-arity  src/lib.rs:164  extra: killed
+  [15/44] v17-iterator-wrong-display-name  src/lib.rs:164  extra: killed
+  [16/44] v17-generator-wrong-proto  src/lib.rs:166  extra: killed
+  [17/44] v17-generator-wrong-constructor  src/lib.rs:171  extra: killed
+  [18/44] v17-generator-next-is-return  src/lib.rs:172  extra: killed
+  [19/44] v17-generator-return-is-throw  src/lib.rs:173  extra: killed
+  [20/44] v17-generator-omit-throw  src/lib.rs:174  extra: killed
+  [21/44] v17-generator-wrong-tag  src/lib.rs:175  extra: killed
+  [22/44] v17-return-wrong-display-name  src/lib.rs:181  extra: killed
+  [23/44] v17-methods-wrong-arity  src/lib.rs:188  extra: killed
+  [24/44] v17-methods-swap-key-order  src/lib.rs:188  extra: killed
+  [25/44] v17-function-proto-wrong-tag  src/lib.rs:198  extra: killed
+  [26/44] v17-function-proto-wrong-constructor  src/lib.rs:196  extra: killed
+  [27/44] v17-inert-wrong-proto  src/lib.rs:202  extra: killed
+  [28/44] v17-inert-wrong-arity  src/lib.rs:206  extra: killed
+  [29/44] v17-added-extensible  src/lib.rs:216  extra: killed
+  [30/44] v17-added-enumerable  src/lib.rs:225  extra: killed
+  [31/44] v17-added-configurable  src/lib.rs:226  extra: killed
+  [32/44] v17-added-writable  src/lib.rs:229  extra: killed
+  [33/44] v17-lift-reverse-own-keys  src/lib.rs:289  extra: killed
+  [34/44] v17-lift-drop-accessor-setter  src/lib.rs:280  extra: killed
+  [35/44] v17-lift-drop-globals  src/lib.rs:338  extra: killed
+  [36/44] v17-own-string-inherited  src/lib.rs:316  extra: killed
+  [37/44] v17-own-string-nul-identity-length  src/lib.rs:316  extra: killed
+  [38/44] v17-iterator-identity-not-callable  src/lib.rs:162  extra: killed
+  [39/44] v17-iterator-identity-object-prototype  src/lib.rs:161  extra: killed
+  [40/44] v17-inert-call-native  src/lib.rs:203  extra: killed
+  [41/44] v17-generator-add-own-prototype  src/lib.rs:175  extra: killed
+  [42/44] v17-lift-prototype-absent  src/lib.rs:291  extra: killed
+  [43/44] v17-own-symbol-inherited  src/lib.rs:323  extra: killed
+  [44/44] v17-bare-iterator-identity  src/lib.rs:255  extra: killed
+mutate intrinsic-manifest-v17: ran 44 mutants with 4 jobs (baseline 11.7 s; timeout 47 s)
+  discarded 47 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 44 extras
+  run: 44 (invalid 0, killed 44, timeout 0, survived 0); not run: 0
+  mutation score: 44 of 44 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/intrinsic-manifest-v17/mutation.json
+verdict: no unclassified survivor and no gap

@@ -61,6 +61,7 @@ pub enum ScriptProfile {
     PrivateClassElements = 38,
     OptionalChainsAndLogicalAssignment = 39,
     AsyncIteration = 40,
+    AsyncGenerators = 41,
 }
 
 impl ScriptProfile {
@@ -106,6 +107,7 @@ impl ScriptProfile {
             38 => Self::PrivateClassElements,
             39 => Self::OptionalChainsAndLogicalAssignment,
             40 => Self::AsyncIteration,
+            41 => Self::AsyncGenerators,
             _ => return None,
         })
     }
@@ -264,8 +266,14 @@ impl ScriptProfile {
         self.includes(Self::AsyncIteration)
     }
 
+    pub const fn supports_async_generators(self) -> bool {
+        self.includes(Self::AsyncGenerators)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_reflect_call() {
+        if self.supports_async_generators() {
+            crate::realm_manifest::RealmManifest::V17
+        } else if self.supports_reflect_call() {
             crate::realm_manifest::RealmManifest::V16
         } else if self.supports_uint8array_iteration() {
             crate::realm_manifest::RealmManifest::V15
@@ -342,6 +350,7 @@ impl ScriptProfile {
             Self::PrivateClassElements => "pigiron-script-work-38",
             Self::OptionalChainsAndLogicalAssignment => "pigiron-script-work-39",
             Self::AsyncIteration => "pigiron-script-work-40",
+            Self::AsyncGenerators => "pigiron-script-work-41",
         }
     }
 }
@@ -534,6 +543,75 @@ pub enum ClassName {
     Computed,
 }
 
+/// Codec selector for a private async-generator frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum AsyncGeneratorMode {
+    Entry = 0x00,
+    PlainValue = 0x01,
+    PlainRequest = 0x02,
+    PlainReturn = 0x03,
+    DelegatedNext = 0x04,
+    DelegatedThrow = 0x05,
+    DelegatedReturn = 0x06,
+    DelegatedRequest = 0x07,
+    DelegatedUnwrap = 0x08,
+    DelegatedAbsentReturn = 0x09,
+    DelegatedMissingThrowClose = 0x0a,
+    BodyReturn = 0x0b,
+    BodyAwait = 0x0c,
+    LoopStep = 0x0d,
+    LoopClose = 0x0e,
+}
+
+impl TryFrom<u8> for AsyncGeneratorMode {
+    type Error = ();
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0x00 => Ok(Self::Entry),
+            0x01 => Ok(Self::PlainValue),
+            0x02 => Ok(Self::PlainRequest),
+            0x03 => Ok(Self::PlainReturn),
+            0x04 => Ok(Self::DelegatedNext),
+            0x05 => Ok(Self::DelegatedThrow),
+            0x06 => Ok(Self::DelegatedReturn),
+            0x07 => Ok(Self::DelegatedRequest),
+            0x08 => Ok(Self::DelegatedUnwrap),
+            0x09 => Ok(Self::DelegatedAbsentReturn),
+            0x0a => Ok(Self::DelegatedMissingThrowClose),
+            0x0b => Ok(Self::BodyReturn),
+            0x0c => Ok(Self::BodyAwait),
+            0x0d => Ok(Self::LoopStep),
+            0x0e => Ok(Self::LoopClose),
+            _ => Err(()),
+        }
+    }
+}
+
+impl AsyncGeneratorMode {
+    fn matches(self, op: &Op) -> bool {
+        match self {
+            Self::Entry => matches!(op, Op::AsyncGeneratorStart),
+            Self::PlainValue | Self::PlainRequest | Self::PlainReturn => {
+                matches!(op, Op::AsyncGeneratorYield)
+            }
+            Self::DelegatedNext
+            | Self::DelegatedThrow
+            | Self::DelegatedReturn
+            | Self::DelegatedRequest
+            | Self::DelegatedUnwrap
+            | Self::DelegatedAbsentReturn
+            | Self::DelegatedMissingThrowClose => matches!(op, Op::AsyncGeneratorDelegate),
+            Self::BodyReturn => matches!(op, Op::AsyncGeneratorReturn),
+            Self::BodyAwait => matches!(op, Op::Await),
+            Self::LoopStep => matches!(op, Op::ForAwaitStep),
+            // Close requires an additional verified acquire and unwind selector.
+            Self::LoopClose => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     TemplateToString,
@@ -591,6 +669,10 @@ pub enum Op {
     Throw,
     Await,
     GeneratorStart,
+    AsyncGeneratorStart,
+    AsyncGeneratorYield,
+    AsyncGeneratorDelegate,
+    AsyncGeneratorReturn,
     Yield,
     YieldDelegate,
     EnterTry(u32),
@@ -1261,10 +1343,41 @@ impl ScriptProgram {
         matches!(entry.ops.get(site.op_index), Some(Op::Await)).then_some(site)
     }
 
+    /// Find the proven site for an async generator's private suspension mode.
+    /// Use `for_await_close_site` for LoopClose, which also needs the acquire and
+    /// unwind selectors.
+    pub fn async_generator_site(
+        &self,
+        function: usize,
+        op_index: usize,
+        mode: AsyncGeneratorMode,
+    ) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_async || !entry.is_generator || !mode.matches(entry.ops.get(op_index)?) {
+            return None;
+        }
+        self.suspension_site(function, op_index)
+    }
+
+    /// Find the proven site for a private mode at a function-relative wire offset.
+    pub fn async_generator_site_at_offset(
+        &self,
+        function: usize,
+        byte_offset: u32,
+        mode: AsyncGeneratorMode,
+    ) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_async || !entry.is_generator {
+            return None;
+        }
+        let site = self.suspension_site_at_offset(function, byte_offset)?;
+        mode.matches(entry.ops.get(site.op_index)?).then_some(site)
+    }
+
     /// Find a verified generator suspension by its one-based function index and instruction index.
     pub fn generator_site(&self, function: usize, op_index: usize) -> Option<AwaitSite> {
         let entry = self.functions.get(function.checked_sub(1)?)?;
-        if !entry.is_generator {
+        if !entry.is_generator || entry.is_async {
             return None;
         }
         self.suspension_site(function, op_index)
@@ -1273,7 +1386,7 @@ impl ScriptProgram {
     /// Find a verified generator suspension by its function-relative wire offset.
     pub fn generator_site_at_offset(&self, function: usize, byte_offset: u32) -> Option<AwaitSite> {
         let entry = self.functions.get(function.checked_sub(1)?)?;
-        if !entry.is_generator {
+        if !entry.is_generator || entry.is_async {
             return None;
         }
         self.suspension_site_at_offset(function, byte_offset)

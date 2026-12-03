@@ -27,6 +27,7 @@ pub(crate) enum SpreadOwner {
     Active,
     Suspended { frame: u64, slot: u32 },
     Generator { frame: u64, slot: u32 },
+    AsyncGenerator { frame: u64, slot: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +54,7 @@ impl SpreadHeader {
             SpreadOwner::Active => (0, 0, 0),
             SpreadOwner::Suspended { frame, slot } => (1, frame, slot),
             SpreadOwner::Generator { frame, slot } => (2, frame, slot),
+            SpreadOwner::AsyncGenerator { frame, slot } => (3, frame, slot),
         };
         record.push(tag);
         record.extend(frame.to_be_bytes());
@@ -81,6 +83,7 @@ impl SpreadHeader {
             0 if frame == 0 && slot == 0 => SpreadOwner::Active,
             1 if frame != 0 && slot < 256 => SpreadOwner::Suspended { frame, slot },
             2 if frame != 0 && slot < 256 => SpreadOwner::Generator { frame, slot },
+            3 if frame != 0 && slot < 256 => SpreadOwner::AsyncGenerator { frame, slot },
             _ => return Err(corrupt("invalid spread owner")),
         };
         let next = u32_record(&record[18..22])?;

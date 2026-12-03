@@ -89,6 +89,8 @@ mod object_method_header_tests {
 }
 
 #[cfg(test)]
+mod async_generator_tests;
+#[cfg(test)]
 mod async_iteration_tests;
 #[cfg(test)]
 mod binding_pattern_tests;
@@ -142,12 +144,12 @@ use crate::compiler::{
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT,
-    ASYNC_ITERATION_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-    BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
-    DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
-    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
+    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT,
+    COALESCING_FORMAT, DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT,
+    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT,
+    NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT,
@@ -195,6 +197,7 @@ const PRIVATE_CLASS_ELEMENTS_HEADER: [u8; 12] = [2, 0, 38, 0, 1, 0, 0, 0, 0, 0, 
 const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_HEADER: [u8; 12] =
     [2, 0, 39, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_ITERATION_HEADER: [u8; 12] = [2, 0, 40, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -360,16 +363,30 @@ fn method_flags(method: Option<MethodKind>, inherits_home: bool) -> u16 {
     }
 }
 
+fn verify_generator_flags(profile: ScriptProfile, flags: u16) -> Result<(), WireError> {
+    if flags & GENERATOR_FLAG == 0 {
+        return Ok(());
+    }
+    let async_generator = flags & ASYNC_FLAG != 0;
+    if flags & (ARROW_FLAG | ACCESSOR_FLAGS | INHERITS_HOME_FLAG) != 0
+        || async_generator
+            && (!profile.supports_async_generators()
+                || flags
+                    & (EXPLICIT_CONSTRUCTOR_FLAG
+                        | DEFAULT_CONSTRUCTOR_FLAG
+                        | DERIVED_RECEIVER_FLAG)
+                    != 0)
+    {
+        return Err(WireError::Format);
+    }
+    Ok(())
+}
+
 fn decode_method_flags(
     flags: u16,
     syntactic_count: usize,
     has_rest: bool,
 ) -> Result<(Option<MethodKind>, bool), WireError> {
-    if flags & GENERATOR_FLAG != 0
-        && flags & (ASYNC_FLAG | ARROW_FLAG | ACCESSOR_FLAGS | INHERITS_HOME_FLAG) != 0
-    {
-        return Err(WireError::Format);
-    }
     let inherits_home = flags & INHERITS_HOME_FLAG != 0;
     let subtype = flags & ACCESSOR_FLAGS;
     let method = if flags & METHOD_FLAG != 0 {
@@ -487,6 +504,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
             ScriptProfile::OptionalChainsAndLogicalAssignment
         }
         ASYNC_ITERATION_FORMAT => ScriptProfile::AsyncIteration,
+        ASYNC_GENERATORS_FORMAT => ScriptProfile::AsyncGenerators,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -531,6 +549,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::AsyncIteration) => {
             group.enable_async_iteration_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::AsyncGenerators) => {
+            group.enable_async_generators_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -602,6 +623,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
             &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_HEADER
         }
         ScriptProfile::AsyncIteration => &ASYNC_ITERATION_HEADER,
+        ScriptProfile::AsyncGenerators => &ASYNC_GENERATORS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -746,13 +768,13 @@ pub fn compile_artifact_for_profile(
     })
 }
 
-fn valid_self_name(units: &[u16]) -> bool {
+fn valid_self_name(units: &[u16], is_async: bool) -> bool {
     use crate::syntax::{identifier_part, identifier_start};
     String::from_utf16(units).is_ok_and(|name| {
         let mut chars = name.chars();
         chars.next().is_some_and(identifier_start)
             && chars.all(identifier_part)
-            && strict_binding_name(&name, false)
+            && strict_binding_name(&name, is_async)
     })
 }
 
@@ -1063,7 +1085,9 @@ fn encode_with_proofs(
             validate_formals(layout)?;
         }
         if program.profile().has_bindings() {
-            if has_self_binding && (is_async || is_arrow || !valid_self_name(name)) {
+            if has_self_binding
+                && (is_async && !is_generator || is_arrow || !valid_self_name(name, is_async))
+            {
                 return Err(WireError::Format);
             }
             let body = body_index(ops, formals)?;
@@ -1228,6 +1252,7 @@ fn encode_with_proofs(
                     | (u16::from(layout.has_rest) * REST_FLAG)
             });
         let flags = flags | method_flags(method, inherits_home) | class_flag(class_role);
+        verify_generator_flags(program.profile(), flags)?;
         let (decoded_method, decoded_home) = decode_method_flags(
             flags,
             formals.map_or(params.len(), |layout| layout.fixed),
@@ -1416,6 +1441,7 @@ fn decode_artifact(
         if flags & !allowed_flags != 0 || flags != 0 && (id == 0 || !profile.has_async()) {
             return Err(WireError::Format);
         }
+        verify_generator_flags(profile, flags)?;
         let class_role =
             class_elements::decode_role(profile, id, private_role, flags, name_index, arity)?
                 .or(decode_class_flags(flags, name_index != 0)?);
@@ -1428,7 +1454,9 @@ fn decode_artifact(
         if captures_new_target && !is_arrow {
             return Err(WireError::Format);
         }
-        if has_self_binding && (is_async || is_arrow || !valid_self_name(&name)) {
+        if has_self_binding
+            && (is_async && !is_generator || is_arrow || !valid_self_name(&name, is_async))
+        {
             return Err(WireError::Format);
         }
         let (formals, parameter_count) = if flags & FORMALS_FLAG != 0 {

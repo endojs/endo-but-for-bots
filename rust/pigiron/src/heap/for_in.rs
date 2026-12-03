@@ -45,6 +45,7 @@ pub(crate) enum ForInOwner {
     Active,
     Suspended(ContinuationId, u32),
     Generator(ObjectId, u32),
+    AsyncGenerator(ContinuationId, u32),
 }
 
 #[derive(Debug)]
@@ -84,6 +85,11 @@ impl ForInCursor {
                 record.extend(id.0.to_be_bytes());
                 record.extend(slot.to_be_bytes());
             }
+            ForInOwner::AsyncGenerator(id, slot) => {
+                record.push(3);
+                record.extend(id.0.to_be_bytes());
+                record.extend(slot.to_be_bytes());
+            }
             ForInOwner::Generator(id, slot) => {
                 record.push(2);
                 record.extend(id.to_bytes());
@@ -118,7 +124,10 @@ impl ForInCursor {
         let acquire_offset = u32_record(&offset[..4])?;
         let (owner, body) = match offset[4] {
             0 => (ForInOwner::Active, body),
-            tag if tag == 1 || tag == 2 && profile.supports_generators() => {
+            tag if tag == 1
+                || tag == 2 && profile.supports_generators()
+                || tag == 3 && profile.supports_async_generators() =>
+            {
                 let (owner, body) = body
                     .split_at_checked(12)
                     .ok_or_else(|| corrupt("short for-in cursor owner"))?;
@@ -129,6 +138,8 @@ impl ForInCursor {
                 (
                     if tag == 1 {
                         ForInOwner::Suspended(ContinuationId(id), u32_record(&owner[8..])?)
+                    } else if tag == 3 {
+                        ForInOwner::AsyncGenerator(ContinuationId(id), u32_record(&owner[8..])?)
                     } else {
                         ForInOwner::Generator(
                             ObjectId::from_bytes(id.to_be_bytes()),
@@ -679,12 +690,16 @@ pub(crate) fn validate_transfer(
 ) -> Result<(), StoreError> {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::continuation::{
-        async_close_key, async_frame_site, for_in_key, GeneratorHeader, SuspendedForIn,
-        SuspendedHeader, SuspensionId,
+    use super::{
+        async_generators::{key as async_generator_key, FrameHeader as AsyncGeneratorFrameHeader},
+        class_transfer::ASYNC_GENERATOR_FRAME,
+        continuation::{
+            async_close_key, async_frame_site, for_in_key, GeneratorHeader, SuspendedForIn,
+            SuspendedHeader, SuspensionId, ASYNC_CLOSE_BIT,
+        },
     };
     use crate::{
-        compiler::{LoopKind, Phase, ScriptProgram},
+        compiler::{AsyncGeneratorMode, LoopKind, Phase, ScriptProgram},
         program_wire::load_for_profile,
     };
 
@@ -692,13 +707,15 @@ pub(crate) fn validate_transfer(
     const GENERATOR_FRAME: &[u8] = b"script-generator-frame/";
     const ROOT: &[u8] = b"script-async/";
     const SLOT: &[u8] = b"script-async-for-in/";
-    const FAMILIES: [&[u8]; 6] = [
+    const ASYNC_GENERATOR_SLOT: &[u8] = b"script-async-generator-for-in/";
+    const FAMILIES: [&[u8]; 7] = [
         CURSOR,
         SNAPSHOT,
         SEEN,
         VISIT,
         SLOT,
         b"script-generator-for-in/",
+        ASYNC_GENERATOR_SLOT,
     ];
 
     super::property::validate_enumerable_transfer(points, profile)?;
@@ -723,7 +740,10 @@ pub(crate) fn validate_transfer(
     let mut validated_points = 0;
     for (key, record) in points {
         if FAMILIES.iter().any(|prefix| key.key.starts_with(prefix)) {
-            if !enabled || key.space != Space::Execution {
+            if !enabled
+                || key.space != Space::Execution
+                || key.key.starts_with(ASYNC_GENERATOR_SLOT) && !profile.supports_async_generators()
+            {
                 return Err(corrupt("unavailable for-in point in transfer"));
             }
             private_points += 1;
@@ -731,8 +751,20 @@ pub(crate) fn validate_transfer(
         if key.space != Space::Execution {
             continue;
         }
-        let (owner, generator, async_header) =
-            if let Some(id) = key.key.strip_prefix(GENERATOR_FRAME) {
+        let (owner, generator, async_header, async_generator_mode) =
+            if let Some(id) = key.key.strip_prefix(ASYNC_GENERATOR_FRAME) {
+                let id = u64_record(id)?;
+                if !profile.supports_async_generators() || id == 0 {
+                    return Err(corrupt("unavailable async generator frame in transfer"));
+                }
+                let frame = AsyncGeneratorFrameHeader::decode(record)?;
+                (
+                    SuspensionId::AsyncGenerator(ContinuationId(id)),
+                    Some(frame.layout),
+                    None,
+                    Some(frame.mode),
+                )
+            } else if let Some(id) = key.key.strip_prefix(GENERATOR_FRAME) {
                 if !profile.supports_generators() {
                     return Err(corrupt("unavailable generator frame in transfer"));
                 }
@@ -742,6 +774,7 @@ pub(crate) fn validate_transfer(
                         record,
                         profile.supports_base_classes(),
                     )?),
+                    None,
                     None,
                 )
             } else if let Some(frame_key) = key.key.strip_prefix(FRAME) {
@@ -768,6 +801,7 @@ pub(crate) fn validate_transfer(
                         record,
                         profile.supports_base_classes(),
                     )?),
+                    None,
                 )
             } else {
                 continue;
@@ -795,14 +829,44 @@ pub(crate) fn validate_transfer(
                 entry.insert(program)
             }
         };
-        let site = if generator.is_some() {
-            program.generator_site_at_offset(function as usize, offset)
-        } else {
-            let SuspensionId::Async(id) = owner else {
-                unreachable!("selected async frame must have an async identity");
-            };
-            let close = points.get(&async_close_key(id)).map(Vec::as_slice);
-            Some(async_frame_site(program, profile, function as usize, offset, close)?.0)
+        let function = function as usize;
+        let site = match owner {
+            SuspensionId::Generator(_) => program.generator_site_at_offset(function, offset),
+            SuspensionId::Async(id) => {
+                let close = points.get(&async_close_key(id)).map(Vec::as_slice);
+                Some(async_frame_site(program, profile, function, offset, close)?.0)
+            }
+            SuspensionId::AsyncGenerator(id) => {
+                let mode = async_generator_mode.expect("async generator transfer mode");
+                let close = points
+                    .get(&async_generator_key(b"-close/", id.0, &[]))
+                    .map(Vec::as_slice);
+                if offset & ASYNC_CLOSE_BIT != 0
+                    || close.is_some() != (mode == AsyncGeneratorMode::LoopClose)
+                    || !function
+                        .checked_sub(1)
+                        .and_then(|i| program.functions().get(i))
+                        .is_some_and(|entry| entry.is_async && entry.is_generator)
+                {
+                    return Err(corrupt(
+                        "invalid async generator transfer mode or Code role",
+                    ));
+                }
+                if mode == AsyncGeneratorMode::LoopClose {
+                    Some(
+                        async_frame_site(
+                            program,
+                            profile,
+                            function,
+                            offset | ASYNC_CLOSE_BIT,
+                            close,
+                        )?
+                        .0,
+                    )
+                } else {
+                    program.async_generator_site_at_offset(function, offset, mode)
+                }
+            }
         }
         .ok_or_else(|| corrupt("missing verified suspension site in transfer"))?;
         let header = match (generator, async_header) {
@@ -860,6 +924,7 @@ pub(crate) fn validate_transfer(
             let expected_owner = match owner {
                 SuspensionId::Async(frame) => ForInOwner::Suspended(frame, slot),
                 SuspensionId::Generator(generator) => ForInOwner::Generator(generator, slot),
+                SuspensionId::AsyncGenerator(id) => ForInOwner::AsyncGenerator(id, slot),
             };
             if actual_owner != expected_owner || cursor.acquire_offset != link.acquire_offset {
                 return Err(corrupt("inconsistent for-in cursor owner in transfer"));

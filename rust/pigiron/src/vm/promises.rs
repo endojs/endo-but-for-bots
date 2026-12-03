@@ -72,6 +72,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             ) {
                 self.dispatch_resume(queue, index, job)
+            } else if self.profile.supports_async_generators()
+                && self.dispatch_async_generator_drain(queue, index, job)?
+            {
+                Ok(())
             } else {
                 let capture =
                     if let Some((capture, changes)) = self.take_sync_handler(index, job)? {
@@ -396,13 +400,21 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let write = queue
                     .enqueue(job)
                     .map_err(|_| Stop::Resource("promise-jobs"))?;
-                let owner = self.heap.transfer_continuation_owner(
-                    id,
-                    promise,
-                    index,
-                    reaction,
-                    write.index,
-                )?;
+                let async_generator = if self.profile.supports_async_generators() {
+                    self.move_async_generator_resume(id, promise, index, reaction, write.index)?
+                } else {
+                    None
+                };
+                let owner = match async_generator {
+                    Some(owner) => owner,
+                    None => self.heap.transfer_continuation_owner(
+                        id,
+                        promise,
+                        index,
+                        reaction,
+                        write.index,
+                    )?,
+                };
                 self.heap.stage_promise_enqueue_with(
                     queue,
                     write,
@@ -414,8 +426,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let write = queue
                     .enqueue(job)
                     .map_err(|_| Stop::Resource("promise-jobs"))?;
-                let changes =
-                    self.move_sync_handlers(promise, index, reaction, job, write.index)?;
+                let async_generator = if self.profile.supports_async_generators() {
+                    self.move_async_generator_handlers(promise, index, reaction, job, write.index)?
+                } else {
+                    None
+                };
+                let changes = match async_generator {
+                    Some(changes) => changes,
+                    None => self.move_sync_handlers(promise, index, reaction, job, write.index)?,
+                };
                 self.heap.stage_promise_enqueue_with(
                     queue,
                     write,
@@ -682,10 +701,25 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn bind_job_script(&mut self, id: Option<ScriptId>) -> VmResult<Option<[u8; 32]>> {
+        self.bind_job_script_inner(id, false)
+    }
+
+    pub(super) fn bind_async_generator_job_script(&mut self, id: Option<ScriptId>) -> VmResult<()> {
+        self.bind_job_script_inner(id, true).map(drop)
+    }
+
+    fn bind_job_script_inner(
+        &mut self,
+        id: Option<ScriptId>,
+        validate_grant: bool,
+    ) -> VmResult<Option<[u8; 32]>> {
         let script = if let Some(id) = id {
             let script = self.heap.promise_script(id)?;
             self.promise_job_global(script.compartment)?;
-            self.load_closure_program(script.code)?;
+            let program = self.load_closure_program(script.code)?;
+            if validate_grant {
+                self.validate_async_generator_grant(script.compartment, &program)?;
+            }
             Some(script.code)
         } else {
             None

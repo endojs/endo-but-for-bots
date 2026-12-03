@@ -1,0 +1,16 @@
+Isolated command: cargo +1.91.1 test --frozen --manifest-path <scratch>/gen/intrinsic-manifest-v17/Cargo.toml --test <target>
+The isolated manifest adds an empty workspace and registers the witness test targets. No features were enabled. CARGO_TARGET_DIR was outside gen.
+Compiler:
+rustc 1.91.1 (ed61e7d7e 2025-11-07)
+binary: rustc
+commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb
+commit-date: 2025-11-07
+release: 1.91.1
+LLVM version: 21.1.2
+SHA-256 of workspace and copied dependency evidence:
+c442826740439ecde7399b101a0212d5da336bc778e36784ac227289c14b9326  gen/intrinsic-manifest-v16/lock.json
+c442826740439ecde7399b101a0212d5da336bc778e36784ac227289c14b9326  /private/tmp/pigiron-v17-quality.QWlTl10W/gen/intrinsic-manifest-v16/lock.json
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  gen/intrinsic-manifest-v16/src/lib.rs
+1349e2c6dcd971c3b831b926363fc246e38714e6b5e1574b3a3818d1e9f61fd7  /private/tmp/pigiron-v17-quality.QWlTl10W/gen/intrinsic-manifest-v16/src/lib.rs
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  gen/intrinsic-manifest-v17/Cargo.lock
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  /private/tmp/pigiron-v17-quality.QWlTl10W/gen/intrinsic-manifest-v17/Cargo.lock

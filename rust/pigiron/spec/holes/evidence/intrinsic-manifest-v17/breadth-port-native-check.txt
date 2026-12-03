@@ -1,0 +1,13 @@
+Independent native run under the 60-second workflow timeout.
+Standalone scratch tree with copies of the frozen dependency chain.
+The scratch manifest registers the four current adversarial test targets.
+No Cargo features enabled. CARGO_TARGET_DIR was outside gen.
+Command: gtimeout --kill-after=5 60 cargo +1.91.1 test --frozen --manifest-path <scratch>/gen/intrinsic-manifest-v17/Cargo.toml
+rustc 1.91.1 (ed61e7d7e 2025-11-07)
+binary: rustc
+commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb
+commit-date: 2025-11-07
+release: 1.91.1
+LLVM version: 21.1.2
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  gen/intrinsic-manifest-v17/Cargo.lock
+a5449274746683d9c95c8eaadcca61508bce33b43bb8065e7070f82392b66c42  /private/tmp/pigiron-v17-port-native.csIqcJ1A/gen/intrinsic-manifest-v17/Cargo.lock

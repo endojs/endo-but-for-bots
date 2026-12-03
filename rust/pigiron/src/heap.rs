@@ -4,6 +4,7 @@ pub(crate) mod arguments;
 mod array_iterator;
 pub(crate) mod arrow_new_target;
 pub(crate) mod async_from_sync;
+pub(crate) mod async_generators;
 pub(crate) mod bound_function;
 mod boxed_scalar;
 mod bytes;
@@ -126,12 +127,13 @@ enum Object {
     SetIterator(SetIterationKind),
     StringIterator,
     Generator(GeneratorStatus),
+    AsyncGenerator,
 }
 
 impl Object {
     fn kind(self) -> ObjectKind {
         match self {
-            Self::Ordinary | Self::DerivedScope => ObjectKind::Ordinary,
+            Self::Ordinary | Self::DerivedScope | Self::AsyncGenerator => ObjectKind::Ordinary,
             Self::Arguments => ObjectKind::Arguments,
             Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
@@ -161,6 +163,7 @@ impl Object {
     fn encode(self) -> Vec<u8> {
         match self {
             Self::Ordinary => vec![1],
+            Self::AsyncGenerator => vec![async_generators::OBJECT_TAG],
             Self::DerivedScope => vec![derived::DERIVED_SCOPE_TAG],
             Self::Arguments => vec![ARGUMENTS_OBJECT_TAG],
             Self::Generator(status) => vec![0x1a, status as u8],
@@ -210,6 +213,7 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [async_generators::OBJECT_TAG] if profile.supports_async_generators() => Ok(Self::AsyncGenerator),
             [ARGUMENTS_OBJECT_TAG] if profile.supports_arguments_object() => Ok(Self::Arguments),
             [derived::DERIVED_SCOPE_TAG] if profile.supports_derived_classes() => {
                 Ok(Self::DerivedScope)
@@ -400,6 +404,41 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         // The caller may change the staging scope or allocation record directly.
         self.last_allocated = None;
         self.group
+    }
+
+    pub(crate) fn allocate_async_generator(&mut self) -> Result<ObjectId, StoreError> {
+        self.allocate_object(Object::AsyncGenerator)
+    }
+
+    pub(crate) fn is_async_generator(&mut self, id: ObjectId) -> Result<bool, StoreError> {
+        Ok(matches!(self.object(id)?, Object::AsyncGenerator))
+    }
+
+    pub(crate) fn private_handler_tag(&mut self, id: ObjectId) -> Result<Option<u8>, StoreError> {
+        Ok(self.group.read_bounded(&object_key(id, 1), 25)?.and_then(|bytes| {
+            match bytes.as_slice() {
+                [tag @ (async_from_sync::OBJECT_TAG | async_generators::HANDLER_TAG)] => Some(*tag),
+                _ => None,
+            }
+        }))
+    }
+
+    pub(crate) fn allocate_async_generator_handler(
+        &mut self,
+        handler: async_generators::Handler,
+    ) -> Result<Option<u64>, StoreError> {
+        let (next, allocation) = self.next_object_allocation()?;
+        if next & async_from_sync::INTERNAL_CALLABLE_BIT != 0 {
+            return Ok(None);
+        }
+        let id = ObjectId::from_bytes(next.to_be_bytes());
+        self.stage(&[
+            allocation,
+            Change::Put(object_key(id, 1), vec![async_generators::HANDLER_TAG]),
+            handler.change(next),
+        ])?;
+        self.last_allocated = Some(next);
+        Ok(Some(next))
     }
 
     pub(crate) fn allocate_generator(&mut self) -> Result<ObjectId, StoreError> {
@@ -779,7 +818,7 @@ pub(crate) fn array_index(name: &[u16]) -> Option<u32> {
     (index != u32::MAX).then_some(index)
 }
 
-fn object_key(id: ObjectId, prefix: u8) -> PointKey {
+pub(crate) fn object_key(id: ObjectId, prefix: u8) -> PointKey {
     PointKey {
         space: Space::Heap,
         key: tagged(prefix, id.to_bytes()),

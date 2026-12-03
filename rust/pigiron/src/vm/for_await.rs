@@ -24,18 +24,7 @@ use super::{
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn for_await_acquire(&mut self, acquire: usize) -> VmResult<()> {
         let iterable = self.pop()?;
-        self.charge(1)?;
-        let key = self.well_known_key("asyncIterator")?;
-        let (iterator, adapted) = if let Some(method) = self.iterator_get_method(&iterable, &key)? {
-            let iterator = self.call(&iterable, &method, &[])?;
-            (self.get_iterator_direct(iterator)?, false)
-        } else {
-            let method = self
-                .iterator_get_method(&iterable, &self.well_known_key("iterator")?)?
-                .ok_or(Stop::TYPE_ERROR)?;
-            let iterator = self.call(&iterable, &method, &[])?;
-            (self.get_iterator_direct(iterator)?, true)
-        };
+        let (iterator, adapted) = self.acquire_async_iterator(&iterable)?;
         self.frame.loops.push(LiveLoop {
             acquire,
             scope_depth: self.frame.scopes.len(),
@@ -45,6 +34,25 @@ impl<G: StoreGroup> Vm<'_, G> {
         });
         self.frame.completion = Some(Value::Undefined);
         Ok(())
+    }
+
+    pub(super) fn acquire_async_iterator(
+        &mut self,
+        iterable: &Value,
+    ) -> VmResult<(IteratorRecord, bool)> {
+        self.charge(1)?;
+        let key = self.well_known_key("asyncIterator")?;
+        let result = if let Some(method) = self.iterator_get_method(iterable, &key)? {
+            let iterator = self.call(iterable, &method, &[])?;
+            (self.get_iterator_direct(iterator)?, false)
+        } else {
+            let method = self
+                .iterator_get_method(iterable, &self.well_known_key("iterator")?)?
+                .ok_or(Stop::TYPE_ERROR)?;
+            let iterator = self.call(iterable, &method, &[])?;
+            (self.get_iterator_direct(iterator)?, true)
+        };
+        Ok(result)
     }
 
     pub(super) fn for_await_step(&mut self, function: usize, index: usize) -> VmResult<()> {

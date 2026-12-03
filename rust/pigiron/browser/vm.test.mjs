@@ -30,6 +30,9 @@ const module = await WebAssembly.compileStreaming(
 const encoder = new TextEncoder();
 const pendingPrefix = encoder.encode('script-async-pending/');
 const framePrefix = encoder.encode('script-async-frame/');
+const asyncGeneratorFramePrefix = encoder.encode(
+  'script-async-generator-frame/',
+);
 const patternPrefix = encoder.encode('script-async-binding-iterator/');
 const finallyPrefix = encoder.encode('script-promise-finally/');
 const coldReadPrefix = {
@@ -70,6 +73,7 @@ const coldReadPrefix = {
   'private-class-elements': framePrefix,
   'optional-chains-and-logical-assignment': framePrefix,
   'async-iteration': framePrefix,
+  'async-generators': asyncGeneratorFramePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -650,6 +654,7 @@ try {
                 'private-class-elements',
                 'optional-chains-and-logical-assignment',
                 'async-iteration',
+                'async-generators',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -805,6 +810,7 @@ try {
           'private-class-elements',
           'optional-chains-and-logical-assignment',
           'async-iteration',
+          'async-generators',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -866,6 +872,7 @@ try {
           'private-class-elements',
           'optional-chains-and-logical-assignment',
           'async-iteration',
+          'async-generators',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1194,7 +1201,9 @@ try {
                   'async-iteration',
                 ].includes(profile)
               ? framePrefix
-              : pendingPrefix;
+              : profile === 'async-generators'
+                ? asyncGeneratorFramePrefix
+                : pendingPrefix;
         const pending = before.points.filter(
           ([point]) =>
             point[0] === 3 &&
@@ -1224,6 +1233,7 @@ try {
           'private-class-elements': 1,
           'optional-chains-and-logical-assignment': 1,
           'async-iteration': 1,
+          'async-generators': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1278,6 +1288,7 @@ try {
             'private-class-elements',
             'optional-chains-and-logical-assignment',
             'async-iteration',
+            'async-generators',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

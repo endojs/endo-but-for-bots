@@ -254,7 +254,6 @@ enum FunctionFlavor {
     Ordinary,
     Async,
     Generator,
-    /// Parse-only until async generators have their own execution profile.
     AsyncGenerator,
 }
 
@@ -274,6 +273,7 @@ struct ListDeclarations {
     lexicals: BTreeSet<String>,
     classes: BTreeSet<String>,
     functions: BTreeSet<String>,
+    async_generators: BTreeSet<String>,
     hoisted: Vec<Op>,
     body_functions: BTreeMap<String, u32>,
     overwritten_functions: Vec<u32>,
@@ -474,13 +474,26 @@ impl Parser {
     fn statement_list(&mut self, scope: Scope<'_>) -> Parsed<bool> {
         let enter_at = self.enter_scope(Vec::new());
         if matches!(scope, Scope::Function(..)) && self.yield_allowed {
-            self.ops.push(Op::GeneratorStart);
+            self.ops.push(if self.in_async_generator() {
+                Op::AsyncGeneratorStart
+            } else {
+                Op::GeneratorStart
+            });
         }
         let mut declarations = ListDeclarations::default();
         let var_start = self.vars.len();
         let reachable = self.list_items(scope, &mut declarations, false)?;
         if !declarations.lexicals.is_disjoint(&declarations.functions) {
-            return Err(Syntax);
+            return Err(
+                if declarations
+                    .lexicals
+                    .is_disjoint(&declarations.async_generators)
+                {
+                    Syntax
+                } else {
+                    GeneratorSyntax
+                },
+            );
         }
         if let Scope::Function(parameters, kind) = scope {
             if !parameters.is_disjoint(&declarations.classes) {
@@ -491,6 +504,8 @@ impl Parser {
                     ArrowSyntax
                 } else if kind.method().is_some() {
                     ObjectMethodSyntax
+                } else if self.in_async_generator() {
+                    GeneratorSyntax
                 } else {
                     Syntax
                 });
@@ -506,7 +521,11 @@ impl Parser {
             if declarations.lexicals.contains(parameter)
                 || declarations.functions.contains(parameter)
             {
-                return Err(Syntax);
+                return Err(if declarations.async_generators.contains(parameter) {
+                    GeneratorSyntax
+                } else {
+                    Syntax
+                });
             }
         }
         if let Scope::PatternCatch(names) = scope {
@@ -519,7 +538,11 @@ impl Parser {
                     .iter()
                     .any(|name| names.contains(name))
             {
-                return Err(Syntax);
+                return Err(if declarations.async_generators.is_disjoint(names) {
+                    Syntax
+                } else {
+                    GeneratorSyntax
+                });
             }
         }
         self.check_var_conflicts(&declarations, var_start, Syntax)?;
@@ -548,7 +571,10 @@ impl Parser {
                 // edge at the same instantiation scope as the selected closure.
                 let after_body = enter_at + 1;
                 let offset = after_body
-                    + usize::from(matches!(self.ops.get(after_body), Some(Op::GeneratorStart)));
+                    + usize::from(matches!(
+                        self.ops.get(after_body),
+                        Some(Op::GeneratorStart | Op::AsyncGeneratorStart)
+                    ));
                 let mut edges = vec![Op::Jump(
                     (offset + 1 + 2 * declarations.overwritten_functions.len()) as u32,
                 )];
@@ -629,10 +655,20 @@ impl Parser {
                 let is_async = self.eat("async");
                 self.expect("function")?;
                 let flavor = self.function_flavor(is_async)?;
-                let name = self.binding_name()?;
+                let name = self.binding_name().map_err(|error| {
+                    if flavor == FunctionFlavor::AsyncGenerator
+                        && matches!(error, Syntax | Unsupported)
+                    {
+                        GeneratorSyntax
+                    } else {
+                        error
+                    }
+                })?;
                 if declarations.lexicals.contains(&name) {
                     return Err(if declarations.classes.contains(&name) {
                         ClassSyntax
+                    } else if flavor == FunctionFlavor::AsyncGenerator {
+                        GeneratorSyntax
                     } else {
                         duplicate_name_error
                     });
@@ -644,7 +680,11 @@ impl Parser {
                     );
                 if !declarations.functions.insert(name.clone()) && !body_function {
                     return Err(
-                        if matches!(
+                        if flavor == FunctionFlavor::AsyncGenerator
+                            || declarations.async_generators.contains(&name)
+                        {
+                            GeneratorSyntax
+                        } else if matches!(
                             scope,
                             Scope::Block | Scope::Catch(_) | Scope::PatternCatch(_)
                         ) {
@@ -653,6 +693,9 @@ impl Parser {
                             Unsupported
                         },
                     );
+                }
+                if flavor == FunctionFlavor::AsyncGenerator {
+                    declarations.async_generators.insert(name.clone());
                 }
                 let index = self.nested(|parser| parser.function(flavor))?;
                 self.name_function(index, name.encode_utf16());
@@ -724,12 +767,17 @@ impl Parser {
         {
             return Err(ClassSyntax);
         }
-        if self.vars[start..].iter().any(|name| {
-            declarations.lexicals.contains(name)
-                || (declarations.functions.contains(name)
-                    && !declarations.body_functions.contains_key(name))
-        }) {
-            return Err(error);
+        for name in &self.vars[start..] {
+            if declarations.lexicals.contains(name)
+                || declarations.functions.contains(name)
+                    && !declarations.body_functions.contains_key(name)
+            {
+                return Err(if declarations.async_generators.contains(name) {
+                    GeneratorSyntax
+                } else {
+                    error
+                });
+            }
         }
         Ok(())
     }
@@ -815,6 +863,9 @@ impl Parser {
             if self.reserved_yield_identifier(&name) {
                 return Err(GeneratorSyntax);
             }
+            if self.in_async_generator() && name == "await" {
+                return Err(GeneratorSyntax);
+            }
             if !strict_reference_name(&name, self.await_allowed)
                 || self
                     .protected
@@ -879,18 +930,22 @@ impl Parser {
             if self.function_depth == 0 {
                 return Err(Syntax);
             }
-            if self.is(";")
+            let bare = self.is(";")
                 || self.is("}")
                 || matches!(self.token(), Token::End)
-                || self.tokens[self.offset].line_break
-            {
+                || self.tokens[self.offset].line_break;
+            if bare {
                 self.ops.push(Op::Undefined);
             } else {
                 let expression = self.expression(1)?;
                 self.lower(expression);
             }
             self.semicolon()?;
-            self.ops.push(Op::ReturnFunction);
+            self.ops.push(if self.in_async_generator() && !bare {
+                Op::AsyncGeneratorReturn
+            } else {
+                Op::ReturnFunction
+            });
             return Ok(false);
         }
         if self.profile.has_promises() && self.eat("throw") {
@@ -1019,7 +1074,15 @@ impl Parser {
             return Err(Unsupported);
         }
         if self.profile.has_async() && self.async_function() {
-            return Err(Syntax);
+            return Err(
+                if self.profile.supports_async_generators()
+                    && matches!(self.tokens[self.offset + 2].token, Token::Punct("*"))
+                {
+                    GeneratorSyntax
+                } else {
+                    Syntax
+                },
+            );
         }
         let expression = self.expression(1)?;
         if self.is(":") && matches!(expression.form, Form::Name(_)) {
@@ -1889,8 +1952,15 @@ impl Parser {
         self.ops.push(Op::LeaveScope);
     }
 
+    fn in_async_generator(&self) -> bool {
+        self.profile.supports_async_generators() && self.await_allowed && self.yield_allowed
+    }
+
     fn function_flavor(&mut self, is_async: bool) -> Parsed<FunctionFlavor> {
         if self.eat("*") {
+            if is_async && self.profile.supports_async_generators() {
+                return Ok(FunctionFlavor::AsyncGenerator);
+            }
             if is_async || !self.profile.supports_generators() {
                 return Err(Unsupported);
             }
@@ -2477,7 +2547,12 @@ impl Parser {
 
     fn binding_name(&mut self) -> Parsed<String> {
         match self.next() {
-            Token::Name(name, _) if self.reserved_yield_identifier(&name) => Err(GeneratorSyntax),
+            Token::Name(name, _)
+                if self.reserved_yield_identifier(&name)
+                    || self.in_async_generator() && name == "await" =>
+            {
+                Err(GeneratorSyntax)
+            }
             Token::Name(name, _) if strict_binding_name(&name, self.await_allowed) => Ok(name),
             Token::Punct("{" | "[" | "...") => Err(Unsupported),
             _ => Err(Syntax),
@@ -2816,6 +2891,12 @@ impl Parser {
                     Form::Class(_) => return Err(ClassSyntax),
                     Form::Template(..) => return Err(TemplateSyntax),
                     Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
+                    Form::Literal(Op::MakeFunction(index))
+                        if self.functions[(*index - 1) as usize].is_async
+                            && self.functions[(*index - 1) as usize].is_generator =>
+                    {
+                        return Err(GeneratorSyntax);
+                    }
                     _ if matches!(operator, Infix::Assign(Some(Binary::Exponentiate))) => {
                         return Err(ExponentiationSyntax);
                     }
@@ -3107,19 +3188,49 @@ impl Parser {
                             && self.is("function") =>
                     {
                         self.next();
-                        if !self.is("(") {
+                        let flavor = self.function_flavor(true)?;
+                        let name = if self.is("(") {
+                            None
+                        } else if flavor == FunctionFlavor::AsyncGenerator {
+                            let Token::Name(name, _) = self.next() else {
+                                return Err(GeneratorSyntax);
+                            };
+                            if !strict_binding_name(&name, true) {
+                                return Err(GeneratorSyntax);
+                            }
+                            Some(name)
+                        } else {
                             return Err(Unsupported);
+                        };
+                        let index = self.nested(|parser| parser.function(flavor))?;
+                        if let Some(name) = name {
+                            self.name_function(index, name.encode_utf16());
+                            self.functions[(index - 1) as usize].has_self_binding = true;
                         }
-                        Op::MakeFunction(
-                            self.nested(|parser| parser.function(FunctionFlavor::Async))?,
-                        )
+                        Op::MakeFunction(index)
+                    }
+                    "async"
+                        if escaped
+                            && self.profile.supports_async_generators()
+                            && !self.tokens[self.offset].line_break
+                            && self.is("function")
+                            && matches!(self.tokens[self.offset + 1].token, Token::Punct("*")) =>
+                    {
+                        return Err(GeneratorSyntax);
                     }
                     "await" if self.formal_await_forbidden => return Err(ArrowSyntax),
                     "await" if self.await_allowed => {
                         if escaped {
-                            return Err(Syntax);
+                            return Err(if self.in_async_generator() {
+                                GeneratorSyntax
+                            } else {
+                                Syntax
+                            });
                         }
-                        let operand = self.unary_operand()?;
+                        let operand = self.unary_operand().map_err(|error| match error {
+                            Syntax if self.in_async_generator() => GeneratorSyntax,
+                            other => other,
+                        })?;
                         let depth = operand.depth;
                         return Expr::new(Form::Await(Box::new(operand)), depth);
                     }
@@ -3572,25 +3683,40 @@ impl Parser {
                     Some((MethodKind::Getter, FunctionFlavor::Ordinary))
                 } else if self.is("set") {
                     Some((MethodKind::Setter, FunctionFlavor::Ordinary))
+                } else if self.profile.supports_async_generators()
+                    && matches!(self.token(), Token::Name(name, true) if name == "async")
+                    && matches!(next.token, Token::Punct("*"))
+                {
+                    return Err(GeneratorSyntax);
                 } else if self.is("async") {
                     if next.line_break {
                         return Err(ObjectMethodSyntax);
                     }
                     if matches!(next.token, Token::Punct("*")) {
-                        return Err(
-                            if matches!(self.tokens[self.offset + 2].token, Token::PrivateName(_)) {
-                                ClassSyntax
-                            } else {
-                                Unsupported
-                            },
-                        );
+                        if !self.profile.supports_async_generators() {
+                            return Err(
+                                if matches!(
+                                    self.tokens[self.offset + 2].token,
+                                    Token::PrivateName(_)
+                                ) {
+                                    ClassSyntax
+                                } else {
+                                    Unsupported
+                                },
+                            );
+                        }
+                        Some((MethodKind::Ordinary, FunctionFlavor::AsyncGenerator))
+                    } else {
+                        Some((MethodKind::Ordinary, FunctionFlavor::Async))
                     }
-                    Some((MethodKind::Ordinary, FunctionFlavor::Async))
                 } else {
                     None
                 };
                 if modifier.is_some() {
                     self.next();
+                    if matches!(modifier, Some((_, FunctionFlavor::AsyncGenerator))) {
+                        self.expect("*")?;
+                    }
                     prefix = modifier;
                 }
             }
@@ -3873,10 +3999,11 @@ impl Parser {
                 } else {
                     self.ops.push(Op::Undefined);
                 }
-                self.ops.push(if delegate {
-                    Op::YieldDelegate
-                } else {
-                    Op::Yield
+                self.ops.push(match (self.in_async_generator(), delegate) {
+                    (true, true) => Op::AsyncGeneratorDelegate,
+                    (true, false) => Op::AsyncGeneratorYield,
+                    (false, true) => Op::YieldDelegate,
+                    (false, false) => Op::Yield,
                 });
             }
             Form::Await(operand) => {

@@ -114,12 +114,17 @@ impl<'a> Structure<'a> {
         // The inherited InstantiateBody instruction performs the last step
         // of declaration instantiation. No guest body evaluation may run before
         // capture, so the marker must be its immediate successor.
+        let async_generator = context.is_async && context.is_generator;
         let generator_start = context.is_generator.then_some(body + 1);
+        let generator_marker = if async_generator {
+            AsyncGeneratorStart
+        } else {
+            GeneratorStart
+        };
         if generator_start.is_some_and(|start| {
             context.index == 0
-                || context.is_async
                 || !matches!(ops.get(body), Some(InstantiateBody(..)))
-                || !matches!(ops.get(start), Some(GeneratorStart))
+                || ops.get(start) != Some(&generator_marker)
                 || start + 1 >= ops.len()
         }) {
             return Err(WireError::ControlFlow);
@@ -140,6 +145,7 @@ impl<'a> Structure<'a> {
                             if names.iter().all(|name| name.mutable))
                         }))
                 || !ordinary(&ops[r.end])
+                || async_generator && matches!(ops[r.end], ReturnFunction)
                 || matches!(ops[r.end], SpreadEnd | ObjectLiteralEnd | SuperHeadBegin)
                 || (r.end > 0 && matches!(ops[r.end - 1], ObjectLiteralMakeNamed(_)))
             {
@@ -240,17 +246,39 @@ impl<'a> Structure<'a> {
                     return Err(WireError::ControlFlow)
                 }
                 ReturnFunction if context.index == 0 => return Err(WireError::ControlFlow),
-                Await if !context.is_async => return Err(WireError::ControlFlow),
+                ReturnFunction if async_generator => {
+                    if generator_start.is_none_or(|start| pc <= start)
+                        || ops.get(pc.wrapping_sub(1)) != Some(&Undefined)
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                    // Only the defining Undefined can supply this value-free completion.
+                    result.sequential_entries.insert(pc);
+                }
+                Await if !context.is_async || generator_start.is_some_and(|start| pc <= start) => {
+                    return Err(WireError::ControlFlow);
+                }
                 ForAwaitAcquire(_) | ForAwaitStep | ForAwaitRepeat
-                    if !context.is_async || context.is_generator || pc <= body =>
+                    if !context.is_async
+                        || pc <= body
+                        || generator_start.is_some_and(|start| pc <= start) =>
                 {
                     return Err(WireError::ControlFlow);
                 }
-                GeneratorStart if generator_start != Some(pc) => {
-                    return Err(WireError::ControlFlow)
+                GeneratorStart | AsyncGeneratorStart
+                    if generator_start != Some(pc) || op != &generator_marker =>
+                {
+                    return Err(WireError::ControlFlow);
                 }
-                Yield | YieldDelegate if generator_start.is_none_or(|start| pc <= start) => {
-                    return Err(WireError::ControlFlow)
+                Yield | YieldDelegate
+                    if async_generator || generator_start.is_none_or(|start| pc <= start) =>
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                AsyncGeneratorYield | AsyncGeneratorDelegate | AsyncGeneratorReturn
+                    if !async_generator || generator_start.is_none_or(|start| pc <= start) =>
+                {
+                    return Err(WireError::ControlFlow);
                 }
                 EnterScope(names) if names.len() > MAX_SLOTS => return Err(WireError::Bounds),
                 MakeFunction(id) if *id == 0 || *id as usize > context.functions => {
@@ -370,6 +398,7 @@ impl<'a> Structure<'a> {
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
                     || result.logical_members.path(to) != result.logical_members.path(pc)
                     || (pc < body) != (to < body)
+                    || async_generator && pc < body && to <= pc
                     || to == body
                     || generator_start.is_some_and(|start| (pc > start) != (to > start))
                     || catch_scopes.contains(&to)
@@ -648,6 +677,7 @@ fn falls_through(op: &Op) -> bool {
             | Op::Throw
             | Op::ReturnScript
             | Op::ReturnFunction
+            | Op::AsyncGeneratorReturn
             | Op::Break(_)
             | Op::Continue(_)
             | Op::EndPhase(_)
@@ -682,6 +712,9 @@ fn can_throw(op: &Op, has_async_loop: bool) -> bool {
         | Await
         | Yield
         | YieldDelegate
+        | AsyncGeneratorYield
+        | AsyncGeneratorDelegate
+        | AsyncGeneratorReturn
         | TemplateToString
         | ForOfSetMember
         | PatternAcquire(_)
@@ -1907,20 +1940,27 @@ pub(super) fn verify(
                 Some(*target as usize),
             )?,
             Throw => flow.route_at(pc, true, layout, tail, CompletionKind::Throw, None)?,
-            ReturnFunction => {
+            ReturnFunction | AsyncGeneratorReturn => {
                 if layout.references != 0
                     || (path.is_none() && loop_path.is_none() && layout.operands != 0)
                 {
                     return Err(WireError::ControlFlow);
                 }
-                flow.route(
-                    pc,
-                    (path, loop_path),
-                    layout,
-                    tail,
-                    CompletionKind::Return,
-                    None,
-                )?;
+                if matches!(op, AsyncGeneratorReturn) {
+                    flow.route_at(pc, true, layout, tail, CompletionKind::Return, None)?;
+                    if offsets.is_some() {
+                        captures.insert(pc, layout);
+                    }
+                } else {
+                    flow.route(
+                        pc,
+                        (path, loop_path),
+                        layout,
+                        tail,
+                        CompletionKind::Return,
+                        None,
+                    )?;
+                }
             }
             ReturnScript => {
                 if layout.structural()
@@ -1955,7 +1995,7 @@ pub(super) fn verify(
                     .checked_sub(1)
                     .ok_or(WireError::ControlFlow)?;
             }
-            GeneratorStart => {
+            GeneratorStart | AsyncGeneratorStart => {
                 if layout.scope != Some(flow.structure.body)
                     || layout.operands != 0
                     || layout.completions != 0
@@ -1973,7 +2013,7 @@ pub(super) fn verify(
                 }
                 captures.insert(pc, layout);
             }
-            Yield | YieldDelegate => {
+            Yield | YieldDelegate | AsyncGeneratorYield | AsyncGeneratorDelegate => {
                 flow.route_at(pc, true, layout, tail, CompletionKind::Return, None)?;
                 if offsets.is_some() {
                     captures.insert(pc, layout);
@@ -2221,7 +2261,8 @@ pub(super) fn verify(
             }
             let site = Suspension {
                 op_index: pc,
-                requires_empty_completion: close.is_some() || matches!(ops[pc], GeneratorStart),
+                requires_empty_completion: close.is_some()
+                    || matches!(ops[pc], GeneratorStart | AsyncGeneratorStart),
                 byte_offset: offsets[pc],
                 operand_count: layout.operands,
                 saved_completion_count: layout.completions,

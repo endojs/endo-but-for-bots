@@ -24,7 +24,13 @@ pub(super) fn verify(
     }
     if ops.iter().any(|op| match op {
         Op::Await => !is_async,
-        Op::GeneratorStart | Op::Yield | Op::YieldDelegate => true,
+        Op::GeneratorStart
+        | Op::Yield
+        | Op::YieldDelegate
+        | Op::AsyncGeneratorStart
+        | Op::AsyncGeneratorYield
+        | Op::AsyncGeneratorDelegate
+        | Op::AsyncGeneratorReturn => true,
         _ => false,
     }) {
         return Err(WireError::ControlFlow);
@@ -194,8 +200,17 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         Undefined | Null | Bool(_) | Number(_) | String(_) | This | LoadNewTarget | Object
         | Array(_) | Load(_) | TemplateObject(_) | ForOfHeadName(_) | ResolveTypeof(_)
         | MakeFunction(_) | UpdateName(..) => (0, 1),
-        Initialize(_) | Store(_) | Unary(_) | Key | Await | Yield | YieldDelegate
-        | JumpIfNotNullish(_) | TemplateToString => (1, 1),
+        Initialize(_)
+        | Store(_)
+        | Unary(_)
+        | Key
+        | Await
+        | Yield
+        | YieldDelegate
+        | AsyncGeneratorYield
+        | AsyncGeneratorDelegate
+        | JumpIfNotNullish(_)
+        | TemplateToString => (1, 1),
         LogicalMemberBranch { .. } => (1, 0),
         TemplateConcat(n) => (super::instructions::template_concat_parts(*n)?, 1),
         Get | Delete | Define(_) | Binary(_) | UpdateMember(_) => (2, 1),
@@ -209,6 +224,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | JumpIfFalse(_)
         | JumpIfTrue(_)
         | ReturnFunction
+        | AsyncGeneratorReturn
         | Throw
         | ForInAcquire(_)
         | ForOfAcquire(_)
@@ -297,6 +313,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | ForAwaitStep
         | ForAwaitRepeat
         | GeneratorStart
+        | AsyncGeneratorStart
         | Nop => (0, 0),
     })
 }
