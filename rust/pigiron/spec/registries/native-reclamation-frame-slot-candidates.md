@@ -6,7 +6,7 @@ depends: [heap, store, heap-reclamation]
 affects: [RECLAIM-LIVE-1, RECLAIM-BOUNDS-1, RECLAIM-COMPAT-1]
 ---
 
-# Format 16 async frame scope and value candidates
+# Ordinary async frame scope and value candidates
 
 `sqlite::classify_async_frame_slot(format, key, record, budget)` inspects one already
 acquired logical point.
@@ -25,8 +25,10 @@ Use the same continuation point and Value decoders as whole-inventory reachabili
 
 ## Interpretation
 
-For a sufficient budget, first require plain format 16.
+For a sufficient budget, first require format 16, format 55, or 55+consumer-invoke-1.
 Any other format yields `UnsupportedFormat`.
+Ordinary async frames use the same scope and optional-Value framing in all three tuples.
+Generator frames have distinct addresses and remain outside this classifier.
 Only Execution namespace points bearing the exact `script-async-scope/` or
 `script-async-value/` prefix are candidates.
 The suffix must be a nonzero eight-byte big-endian continuation ID and a four-byte
@@ -47,7 +49,8 @@ Index zero rejects present optional encodings.
 Index one rejects required encodings other than the ambiguous empty representation.
 The candidate reports at most one edge and preserves its object, canonical native, endowment,
 or well-known Symbol type.
-Scalar contents confer no edge.
+Format 55 and its consumer tuple also preserve dynamic Symbol identities as typed targets.
+Scalar contents, including canonical BigInts in the current profiles, confer no edge.
 
 Candidate metadata applies to the supplied point even if no owner is present or an
 otherwise legal index or encoding disagrees with an owner's layout.
@@ -81,6 +84,7 @@ count, snapshot cardinality, or continuation fanout.
 | Point or checkpoint | Expected observation |
 | --- | --- |
 | Commit and reopen a plain format 16 checkpoint with one suspended ordinary async call, then inventory its scope and value slots. | Exact continuation owner and local slot indices for all five emitted points. Candidate edges agree with the independently known scope objects and the whole-inventory reachability diagnostic. |
+| Read current ordinary async slots carrying a scope, a dynamic Symbol or a BigInt. | Plain and consumer format 55 preserve the scope and Symbol identity types and report no edge for the BigInt. The same new Value tags fail format 16 decoding. |
 | Copy out just a valid slot, or pair a locally admissible index with a header whose layout excludes it. | Return the same local candidate. The whole-inventory diagnostic reports invalid membership and does not follow an invalid scope reference. |
 | Short or extra key suffix, zero owner ID, out-of-range index, invalid scope marker, inappropriate fixed-index value encoding, or oversized value. | Return corruption when the bytes fit the grant. No candidate leaks from a malformed point. |
 | Same bytes with another namespace or family, another checkpoint format, or a one-short byte grant. | Other namespace and family yield `OtherPoint`; other format yields `UnsupportedFormat`; the one-short grant returns zero-work `Deferred`. |

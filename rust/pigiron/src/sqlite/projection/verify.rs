@@ -1,4 +1,4 @@
-//! Bounded verification of one authoritative format 16 point.
+//! Bounded verification of one authoritative projection point.
 
 use super::{
     receipt::{encode_receipt, receipt_bytes},
@@ -6,14 +6,16 @@ use super::{
     validate_binding, Meter, ProjectionError, ProjectionWorkspace,
 };
 use crate::{
+    compiler::ScriptProfile,
     heap::projection::{
-        classify_projection_point,
+        classify_projection_point, projection_profile,
         targets::{
-            check_projection_obligation, projection_obligations, ProjectionObligation,
+            check_projection_obligation_for_profile, projection_obligations, ProjectionObligation,
             ProjectionObligationStatus, MAX_TARGET_HEADER_BYTES,
         },
         ProjectionClassification, ProjectionFact,
     },
+    heap::symbol::SYMBOL_META_BYTES,
     sqlite::{
         Head, InventoryBudget, InventoryPointProgress, InventorySourceId, InventoryWork, PointKey,
         SqliteStore,
@@ -184,7 +186,15 @@ fn verify(
 ) -> Result<ProjectionVerificationProgress, StoreError> {
     use ProjectionVerificationProgress::{Deferred, Missing, Point};
 
-    let step = source.inventory_read_point(expected, key, meter.remaining());
+    let profile = projection_profile(&expected.format_version);
+    let current = profile
+        .as_ref()
+        .is_ok_and(|profile| *profile != ScriptProfile::ObjectMethods);
+    let step = if current {
+        source.read_committed_point(expected, key, meter.remaining())
+    } else {
+        source.inventory_read_point(expected, key, meter.remaining())
+    };
     meter.observe_source(step.work);
     let record = match step.progress? {
         InventoryPointProgress::Deferred => return Ok(Deferred),
@@ -207,30 +217,42 @@ fn verify(
         ProjectionClassification::Insufficient { .. } => return Ok(Deferred),
         ProjectionClassification::Fact(fact) => fact,
     };
+    let profile = profile?;
     let mut outcomes = Vec::new();
     for obligation in projection_obligations(&fact)? {
-        let header = if let Some(target) = obligation.header_key() {
-            let step = source.inventory_read_point_bounded(
-                expected,
-                &target,
-                meter.remaining(),
-                Some(MAX_TARGET_HEADER_BYTES),
-            );
+        let target = obligation
+            .header_key()
+            .map(|key| (key, MAX_TARGET_HEADER_BYTES))
+            .or_else(|| {
+                obligation
+                    .guest_symbol_metadata_key()
+                    .map(|key| (key, SYMBOL_META_BYTES))
+            });
+        let target_record = if let Some((target, cap)) = target {
+            let step = if current {
+                source.read_committed_point_bounded(expected, &target, meter.remaining(), Some(cap))
+            } else {
+                source.inventory_read_point_bounded(expected, &target, meter.remaining(), Some(cap))
+            };
             meter.observe_source(step.work);
             match step.progress? {
                 InventoryPointProgress::Deferred => return Ok(Deferred),
                 InventoryPointProgress::Missing => None,
-                InventoryPointProgress::Point(header) => {
-                    if !meter.reserve(1, 1 + target.key.len() + header.len()) {
+                InventoryPointProgress::Point(record) => {
+                    if !meter.reserve(1, 1 + target.key.len() + record.len()) {
                         return Ok(Deferred);
                     }
-                    Some(header)
+                    Some(record)
                 }
             }
         } else {
             None
         };
-        let status = check_projection_obligation(&obligation, header.as_deref())?;
+        let status = check_projection_obligation_for_profile(
+            profile,
+            &obligation,
+            target_record.as_deref(),
+        )?;
         outcomes.push((obligation, status));
     }
     let coverage_gaps = projection_coverage_gaps(&fact);

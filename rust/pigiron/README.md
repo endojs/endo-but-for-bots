@@ -594,6 +594,15 @@ evidence for every supported adapter.
 
 ## Native heap maintenance
 
+`SqliteStore::read_committed_point` reads one logical key from an exact committed head
+under a caller-supplied logical operation and byte budget.
+It follows the same packed Set routing and checkpoint proof checks as a foreground read.
+For the current base and consumer formats, `sqlite::projection::verify_point` can also
+check individual references from roots, own properties and suspended async frame slots.
+It reports outstanding checks, including slot membership and guest Symbol provenance.
+The [native contract](spec/registries/native-reclamation-checks.md) specifies charges
+and the distinction between reaching the budget and finding no record.
+
 `SqliteStore::inventory_read_point` inspects an exact point in a committed plain format 16
 checkpoint under caller-supplied operation and byte limits.
 It distinguishes an absent key from an empty value and defers a payload that exceeds the

@@ -91,6 +91,7 @@ fn edge_identity(edge: &PointEdge) -> Option<u64> {
         | PointEdge::Endowment { .. }
         | PointEdge::Intrinsic(_)
         | PointEdge::WellKnownSymbol(_)
+        | PointEdge::DynamicSymbol(_)
         | PointEdge::AsyncFrame(_)
         | PointEdge::Artifact(_)
         | PointEdge::Compartment(_)

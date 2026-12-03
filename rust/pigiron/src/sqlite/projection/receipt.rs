@@ -180,6 +180,7 @@ fn valid_status(role: Role, status: Status) -> bool {
             role,
             RootValue | PrototypeValue | DescriptorValue | Getter | Setter | AsyncValue
         ),
+        GuestSymbolMetadataPresent | MissingGuestSymbolMetadata => false,
     }
 }
 
@@ -210,7 +211,7 @@ mod tests {
     use super::*;
     use crate::heap::{
         projection::{ProjectionDescriptorKind, ProjectionPropertyKey},
-        Native, ObjectId,
+        DynamicSymbolId, Native, ObjectId,
     };
     use pigiron_intrinsic_manifest as manifest;
 
@@ -307,6 +308,23 @@ mod tests {
                 .kind,
             StoreErrorKind::Corrupt,
         );
+    }
+
+    #[test]
+    fn current_guest_symbol_evidence_stays_outside_format_16_receipts() {
+        let fact = ProjectionFact::NamedRoot {
+            name: "symbol".into(),
+            edges: vec![ProjectionEdge::DynamicSymbol(
+                DynamicSymbolId::new(1).unwrap(),
+            )],
+        };
+        let obligation = projection_obligations(&fact).unwrap().remove(0);
+        assert!(encode_receipt(
+            &fact,
+            &[(obligation, Status::GuestSymbolMetadataPresent)],
+            &[]
+        )
+        .is_err());
     }
 
     #[test]

@@ -37,8 +37,8 @@ use super::{
     method_home,
     promise::MAX_VALUE_BYTES,
     property::{self, OwnProperty, STRING_PROPERTY_PREFIX},
-    property_index, u32_record, u64_record, Native, Object, ObjectId, ObjectKind, Uint8View, Value,
-    NAMED_ROOT_PREFIX, OBJECT_ALLOCATION_KEY,
+    property_index, u32_record, u64_record, DynamicSymbolId, Native, Object, ObjectId, ObjectKind,
+    Uint8View, Value, NAMED_ROOT_PREFIX, OBJECT_ALLOCATION_KEY,
 };
 
 /// A reference carried by a classified record. Point existence, agreement with
@@ -49,6 +49,7 @@ pub enum PointEdge {
     Endowment { identity: ObjectId, tag: u32 },
     Intrinsic(Native),
     WellKnownSymbol(SymbolId),
+    DynamicSymbol(DynamicSymbolId),
     AsyncFrame(PointKey),
     Artifact([u8; 32]),
     Compartment(CompartmentId),

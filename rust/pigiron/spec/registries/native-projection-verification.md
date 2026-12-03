@@ -10,9 +10,12 @@ affects: [RECLAIM-BOUNDS-1, RECLAIM-COMPAT-1, RECLAIM-RACE-1]
 
 The caller supplies an original typed key and an exact committed head.
 The entry point is `sqlite::projection::verify_point(source, expected, key, budget)`.
-The native verifier obtains the source bytes with an exact inventory point read and
-derives a fresh local fact from those bytes.
-The lookup validates plain format 16, the native layout and every field of the head.
+The native verifier obtains the source bytes with an exact point read and derives a fresh
+local fact from those bytes.
+Plain format 16 uses the historical inventory point read.
+Format 55 and 55+consumer-invoke-1 use the native committed logical point reader, including
+native checkpoint proof checks.
+Every lookup validates the native layout and every field of the expected head.
 The caller keeps the database path bound to the same lineage throughout the attempt,
 and distinct committed heads in that lineage must have distinct revisions.
 
@@ -25,6 +28,9 @@ A missing header or an incompatible target kind is reported in the result of the
 corresponding role.
 Malformed decoded records fail the attempt.
 Intrinsic and endowment roles that require no header do not issue a point query.
+Dynamic symbol roles probe the exact five-byte metadata record for their identified reference.
+The metadata result leaves descriptions, registry agreement, and issuance against the allocation
+counter unverified.
 The verifier does not read a callable's code or another object's outgoing edges.
 
 Independent coverage gaps record an uncovered source family, unresolved agreement
@@ -46,8 +52,9 @@ The reported native statement counters include work before errors and deferral.
 A short grant returns a deferral without retaining partial evidence.
 A later attempt starts at the same explicit source key with a new grant.
 This single-key operation leaves both databases unchanged.
-The [resumable verification pass](native-inventory-projection.md) uses it to check
-each staged key and record the result in private scratch storage.
+The [resumable verification pass](native-inventory-projection.md) uses the plain format 16
+path to check each staged key and record the result in private scratch storage.
+The format 55 paths are single-source-point diagnostics.
 
 The [native guest fixture](../../tests/projection_guest/header_checks.rs) verifies
 a descriptor with separate getter and setter identities.
@@ -58,3 +65,26 @@ header.
 After a child process verifies seven keys and exits, the parent resumes, checks the
 remaining keys, reopens the scratch store, and recovers both distinct failed outcomes
 and the unchecked own-key index obligation.
+
+The [format 55 Symbol fixture](../../tests/committed_point_guest/symbol_metadata.rs) removes or
+damages the exact metadata record after publication.
+It checks absence, invalid metadata framing, and an oversized value with byte grants just
+below and at the five-byte bound.
+
+The [reopened guest test](../../tests/committed_point_guest/verification.rs) checks
+the base and consumer forms of format 55.
+Two fresh Symbols with the same description have separate identities.
+One keys an accessor and is also an operand saved across `await`.
+After reopening, a delivery settles the Promise and the guest confirms the saved
+operand still equals that Symbol.
+The same fixture verifies the identity of `String.fromCodePoint`, a RegExp header,
+and an ordinary property whose owner is a Uint8Array.
+
+The [million-entry Map fixture](../../tests/vat_wake.rs) reads the expected numeric
+marker from the selected value and independently verifies its descriptor owner after
+the foreground lookup.
+At both 1,024 and 1,000,000 entries, the offline verification charged 20 operations
+and 51,790 logical bytes and used 630 SQLite VM steps.
+SQLite reported zero full-scan steps on point and journal queries, 52 catalog
+full-scan steps, zero sorts, and zero automatic-index inserts.
+These counters describe the offline check separately from the guest wake.

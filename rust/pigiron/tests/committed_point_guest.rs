@@ -134,7 +134,7 @@ fn seed(store: &SqliteStore, enrolled: bool) {
     let head = publish(store, group, "setup");
     let mut group = foreground(store, &head, enrolled);
     let removed = set_member(set, Value::Bool(false));
-    assert!(group.read(&[removed.clone()]).unwrap()[0].is_some());
+    assert!(group.read(std::slice::from_ref(&removed)).unwrap()[0].is_some());
     assert_eq!(guest(&mut group, REMOVE), Value::Bool(true));
     assert_eq!(group.read(&[removed]).unwrap(), vec![None]);
     publish(store, group, "small");
@@ -323,3 +323,9 @@ fn format_55_guest_points_match_foreground_after_fresh_process_reopen() {
         );
     }
 }
+
+#[path = "committed_point_guest/verification.rs"]
+mod verification;
+
+#[path = "committed_point_guest/symbol_metadata.rs"]
+mod symbol_metadata;

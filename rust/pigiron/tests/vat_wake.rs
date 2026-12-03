@@ -1092,7 +1092,78 @@ fn cold_bound_object_map_profile52_at_two_scales() {
     );
 }
 
+fn verify_committed_marker(
+    path: &Path,
+    value: ObjectId,
+    marker: u32,
+) -> pigiron::sqlite::InventoryWork {
+    use pigiron::{
+        heap::projection::{
+            targets::{ProjectionObligation, ProjectionObligationRole, ProjectionObligationStatus},
+            ProjectionEdge,
+        },
+        sqlite::{
+            projection::{verify_point, ProjectionCoverageGap, ProjectionVerificationProgress},
+            InventoryBudget, InventoryPointProgress,
+        },
+    };
+    let store = SqliteStore::open(path).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    let key = PointKey {
+        space: Space::Heap,
+        key: [
+            &[2][..],
+            &value.to_bytes(),
+            &units("marker")
+                .into_iter()
+                .flat_map(u16::to_be_bytes)
+                .collect::<Vec<_>>(),
+        ]
+        .concat(),
+    };
+    let budget = InventoryBudget {
+        record_operations: 64,
+        logical_bytes: 128 * 1024,
+    };
+    let InventoryPointProgress::Point(bytes) = store
+        .read_committed_point(&head, &key, budget)
+        .progress
+        .unwrap()
+    else {
+        panic!("selected marker missing")
+    };
+    assert_eq!(
+        decode_value(&bytes).unwrap(),
+        Value::Number(f64::from(marker))
+    );
+    let step = verify_point(&store, &head, &key, budget);
+    let ProjectionVerificationProgress::Point {
+        outcomes,
+        coverage_gaps,
+        ..
+    } = step.progress.unwrap()
+    else {
+        panic!("selected marker verification deferred")
+    };
+    assert_eq!(
+        outcomes,
+        vec![(
+            ProjectionObligation {
+                role: ProjectionObligationRole::DescriptorOwner,
+                target: ProjectionEdge::Object(value)
+            },
+            ProjectionObligationStatus::HeaderPresent
+        )]
+    );
+    assert_eq!(coverage_gaps, vec![ProjectionCoverageGap::OwnKeyIndex]);
+    assert_eq!(step.work.fullscan_steps, 0);
+    assert_eq!(step.work.sorts, 0);
+    assert_eq!(step.work.autoindex_rows, 0);
+    step.work
+}
+
 fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&str>) {
+    let mut marker_baseline = None;
     let mut schema_baseline = None;
     let mut counts_baseline = expected_counts.map(str::to_owned);
     for size in [1_024, 1_000_000] {
@@ -1102,6 +1173,14 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
         let (value, marker) = fixture.expected(size / 2);
         let result = fixture.profile_child("bound-object-hit", size, 0, "found", format);
         check_output(&result, &marker.to_le_bytes());
+        if format == STRING_FROM_CODE_POINT_FORMAT {
+            let work = verify_committed_marker(&fixture.0.join("vat.sqlite"), value, marker);
+            println!("offline marker verification entries={size} {work:?}");
+            if let Some(previous) = marker_baseline {
+                assert_eq!(work, previous, "selected marker verification at {size}");
+            }
+            marker_baseline = Some(work);
+        }
         assert_eq!(
             result
                 .lines()

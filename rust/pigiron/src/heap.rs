@@ -305,6 +305,45 @@ impl Object {
     }
 }
 
+fn decode_admitted_object(
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<Object, StoreError> {
+    let object = Object::decode(record, profile.has_indexed_maps(), profile)?;
+    if matches!(object, Object::String(_)) && !profile.has_bindings() {
+        return Err(corrupt("String object requires checkpoint format 5"));
+    }
+    if matches!(object, Object::ArrayIterator(_)) && !profile.has_iterators() {
+        return Err(corrupt("Array Iterator requires checkpoint format 6"));
+    }
+    if matches!(object, Object::StringIterator) && !profile.has_string_iterators() {
+        return Err(corrupt("String Iterator requires checkpoint format 9"));
+    }
+    if matches!(
+        object,
+        Object::PromiseFinallyFunction | Object::ConstructibleClosure
+    ) && !profile.has_promise_methods()
+    {
+        return Err(corrupt("function metadata requires checkpoint format 10"));
+    }
+    if matches!(object, Object::BoundFunction { .. }) && !profile.has_bound_functions() {
+        return Err(corrupt("bound function requires checkpoint format 13"));
+    }
+    if matches!(object, Object::MethodFunction) && !profile.has_object_methods() {
+        return Err(corrupt("method function requires checkpoint format 16"));
+    }
+    if matches!(object, Object::SymbolWrapper) && !profile.has_guest_symbols() {
+        return Err(corrupt("Symbol wrapper requires checkpoint format 19"));
+    }
+    if matches!(object, Object::BoxedScalar(_)) {
+        boxed_scalar::check_profile(profile)?;
+    }
+    if matches!(object, Object::Set(_) | Object::SetIterator(_)) {
+        set::check_profile(profile)?;
+    }
+    Ok(object)
+}
+
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_native_error_transfer_point(
     key: &PointKey,
@@ -753,42 +792,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             .group
             .read_bounded(&object_key(id, 1), max_bytes)?
             .ok_or_else(|| corrupt("missing object record"))?;
-        let object = Object::decode(&record, indexed_maps, self.script_profile())?;
-        if matches!(object, Object::String(_)) && !self.is_bindings_format() {
-            return Err(corrupt("String object requires checkpoint format 5"));
-        }
-        if matches!(object, Object::ArrayIterator(_)) && !self.is_iterators_format() {
-            return Err(corrupt("Array Iterator requires checkpoint format 6"));
-        }
-        if matches!(object, Object::StringIterator) && !self.script_profile().has_string_iterators()
-        {
-            return Err(corrupt("String Iterator requires checkpoint format 9"));
-        }
-        if matches!(
-            object,
-            Object::PromiseFinallyFunction | Object::ConstructibleClosure
-        ) && !self.script_profile().has_promise_methods()
-        {
-            return Err(corrupt("function metadata requires checkpoint format 10"));
-        }
-        if matches!(object, Object::BoundFunction { .. })
-            && !self.script_profile().has_bound_functions()
-        {
-            return Err(corrupt("bound function requires checkpoint format 13"));
-        }
-        if matches!(object, Object::MethodFunction) && !self.script_profile().has_object_methods() {
-            return Err(corrupt("method function requires checkpoint format 16"));
-        }
-        if matches!(object, Object::SymbolWrapper) && !self.script_profile().has_guest_symbols() {
-            return Err(corrupt("Symbol wrapper requires checkpoint format 19"));
-        }
-        if matches!(object, Object::BoxedScalar(_)) {
-            boxed_scalar::check_profile(self.script_profile())?;
-        }
-        if matches!(object, Object::Set(_) | Object::SetIterator(_)) {
-            set::check_profile(self.script_profile())?;
-        }
-        Ok(object)
+        decode_admitted_object(&record, self.script_profile())
     }
 
     fn read_value(&mut self, key: PointKey) -> Result<Value, StoreError> {

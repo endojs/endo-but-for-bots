@@ -215,7 +215,7 @@ fn scalar_async_slot_is_charged_and_reopens_as_a_coverage_blocker() {
         .concat(),
     };
     let record = encode_value(&Value::Bool(false));
-    let fact = projection_async_frame_slot(&slot, &record)
+    let fact = projection_async_frame_slot(OBJECT_METHODS_FORMAT, &slot, &record)
         .unwrap()
         .unwrap();
     let start = ProjectionPosition::Start;

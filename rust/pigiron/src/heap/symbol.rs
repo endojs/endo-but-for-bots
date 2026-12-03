@@ -18,6 +18,7 @@ use crate::{
 pub(super) const WRAPPER_TAG: u8 = 0x11;
 const COUNTER: &[u8] = b"script-symbol";
 const META: &[u8] = b"script-symbol-meta/";
+pub(crate) const SYMBOL_META_BYTES: usize = 5;
 const TEXT: &[u8] = b"script-symbol-text/";
 const REGISTRY: &[u8] = b"script-symbol-registry/";
 const WRAPPER: &[u8] = b"script-symbol-wrapper/";
@@ -37,7 +38,7 @@ pub(crate) struct SymbolMeta {
 }
 
 impl SymbolMeta {
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         let (kind, count) = record
             .split_first()
             .ok_or_else(|| corrupt("empty Symbol metadata"))?;
@@ -77,6 +78,10 @@ fn execution_key(prefix: &[u8], suffix: impl IntoIterator<Item = u8>) -> PointKe
     }
 }
 
+pub(crate) fn symbol_metadata_key(id: DynamicSymbolId) -> PointKey {
+    execution_key(META, id.to_bytes())
+}
+
 fn utf16_bytes(units: &[u16]) -> impl Iterator<Item = u8> + '_ {
     units.iter().flat_map(|unit| unit.to_be_bytes())
 }
@@ -101,7 +106,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         SymbolMeta::decode(
             &self
                 .group
-                .read_bounded(&execution_key(META, id.to_bytes()), 5)?
+                .read_bounded(&symbol_metadata_key(id), SYMBOL_META_BYTES)?
                 .ok_or_else(|| corrupt("missing Symbol metadata"))?,
         )
     }
@@ -209,7 +214,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         meta.extend((units.len() as u32).to_be_bytes());
         let mut changes = vec![
             Change::Put(counter_key(), id.to_bytes().to_vec()),
-            Change::Put(execution_key(META, id.to_bytes()), meta),
+            Change::Put(symbol_metadata_key(id), meta),
         ];
         if let Some(text) = text {
             changes.push(Change::Put(
@@ -263,7 +268,7 @@ pub(crate) fn validate_value_reference(
     value: &Value,
 ) -> Result<(), StoreError> {
     if let Value::DynamicSymbol(id) = value {
-        if !points.contains_key(&execution_key(META, id.to_bytes())) {
+        if !points.contains_key(&symbol_metadata_key(*id)) {
             return Err(corrupt("missing dynamic Symbol metadata in transfer"));
         }
     }
@@ -482,7 +487,7 @@ pub(crate) fn validate_transfer(
                 return Err(corrupt("invalid Symbol forward spelling"));
             }
             let meta = points
-                .get(&execution_key(META, id.to_bytes()))
+                .get(&symbol_metadata_key(id))
                 .ok_or_else(|| corrupt("orphan Symbol forward point"))?;
             let text = points.get(&execution_key(TEXT, id.to_bytes()));
             if SymbolMeta::decode(meta)?.kind != SymbolKind::Registered

@@ -508,6 +508,7 @@ fn edge_value(edge: &ProjectionEdge) -> Value {
         }
         ProjectionEdge::Intrinsic(native) => Value::Native(native),
         ProjectionEdge::WellKnownSymbol(symbol) => Value::Symbol(symbol),
+        ProjectionEdge::DynamicSymbol(symbol) => Value::DynamicSymbol(symbol),
     }
 }
 
@@ -545,7 +546,18 @@ fn write_fact(
     fact: &ProjectionFact,
 ) -> Result<(), StoreError> {
     let (kind, owner, edges) = fact_fields(fact);
-    if edges.len() > MAX_PROJECTION_EDGES {
+    if edges.len() > MAX_PROJECTION_EDGES
+        || edges
+            .iter()
+            .any(|edge| matches!(edge, ProjectionEdge::DynamicSymbol(_)))
+        || matches!(
+            fact,
+            ProjectionFact::Property {
+                key: crate::heap::projection::ProjectionPropertyKey::DynamicSymbol(_),
+                ..
+            }
+        )
+    {
         return Err(corrupt());
     }
     let encoded_edge = |index: usize| edges.get(index).map(|edge| encode_value(&edge_value(edge)));
@@ -574,7 +586,8 @@ fn read_fact(row: &rusqlite::Row<'_>, point: &PointKey) -> Result<ProjectionFact
         let ValueRef::Blob(record) = row.get_ref(5).map_err(database_error)? else {
             return Err(corrupt());
         };
-        return projection_async_frame_slot(point, record)?.ok_or_else(corrupt);
+        return projection_async_frame_slot(OBJECT_METHODS_FORMAT, point, record)?
+            .ok_or_else(corrupt);
     }
     let read_owner = || {
         let owner: [u8; 8] = row.get(1).map_err(database_error)?;

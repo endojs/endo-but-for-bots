@@ -1,6 +1,9 @@
 use super::*;
 use pigiron::{
-    heap::{projection::ProjectionFact, Native, ObjectKind},
+    heap::{
+        projection::{classify_projection_point, ProjectionClassification, ProjectionFact},
+        BigInt, DynamicSymbolId, Native, ObjectKind,
+    },
     sqlite::{
         classify_async_frame_slot, classify_point,
         projection::{ingest_next, ProjectionProgress, ProjectionWorkspace},
@@ -8,7 +11,10 @@ use pigiron::{
         AsyncFrameValueEncoding, InventoryPointProgress, InventorySourceId, InventoryWork,
         PointEdge, PointRole,
     },
-    store::{StoreErrorKind, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT},
+    store::{
+        StoreErrorKind, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT,
+        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
+    },
 };
 use pigiron_promise_jobs::ContinuationId;
 
@@ -280,6 +286,134 @@ fn candidates_preserve_reference_kinds_and_charge_the_maximum_value_width() {
         );
         assert_eq!(optional.kind, AsyncFrameSlotKind::Value(PresentOptional));
         assert_eq!(optional.edge, edge);
+    }
+}
+
+#[test]
+fn current_scope_and_values_keep_local_slot_framing_and_profile_edges() {
+    use AsyncFrameValueEncoding::{Empty, PresentOptional, Required};
+
+    let frame = ContinuationId(4);
+    let scope = ObjectId::from_bytes(12_u64.to_be_bytes());
+    let symbol = DynamicSymbolId::new(11).unwrap();
+    let symbol_record = encode_value(&Value::DynamicSymbol(symbol));
+    let integer_record = encode_value(&Value::BigInt(BigInt::from_payload(&[0, 4]).unwrap()));
+    let optional_symbol = [&[1_u8], symbol_record.as_slice()].concat();
+    let optional_undefined = [1, 0];
+    let scope_record = [&[1_u8], &scope.to_bytes()[..]].concat();
+    for format in [
+        STRING_FROM_CODE_POINT_FORMAT,
+        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ] {
+        for (family, index, record, kind, edge) in [
+            (
+                SCOPE,
+                0,
+                scope_record.as_slice(),
+                AsyncFrameSlotKind::Scope,
+                Some(PointEdge::Object(scope)),
+            ),
+            (VALUE, 0, &[0][..], AsyncFrameSlotKind::Value(Empty), None),
+            (
+                VALUE,
+                0,
+                &[1][..],
+                AsyncFrameSlotKind::Value(Required),
+                None,
+            ),
+            (
+                VALUE,
+                1,
+                optional_symbol.as_slice(),
+                AsyncFrameSlotKind::Value(PresentOptional),
+                Some(PointEdge::DynamicSymbol(symbol)),
+            ),
+            (
+                VALUE,
+                2,
+                integer_record.as_slice(),
+                AsyncFrameSlotKind::Value(Required),
+                None,
+            ),
+            (
+                VALUE,
+                3,
+                optional_undefined.as_slice(),
+                AsyncFrameSlotKind::Value(PresentOptional),
+                None,
+            ),
+        ] {
+            let key = slot(family, frame, index);
+            let expected = AsyncFrameSlotCandidate {
+                owner: frame,
+                index,
+                kind,
+                edge,
+            };
+            let bytes = 1 + key.key.len() + record.len();
+            let budget = InventoryBudget {
+                record_operations: 1,
+                logical_bytes: bytes as u64,
+            };
+            let short = classify_async_frame_slot(
+                format,
+                &key,
+                record,
+                InventoryBudget {
+                    logical_bytes: budget.logical_bytes - 1,
+                    ..budget
+                },
+            );
+            assert_eq!(short.progress, Ok(AsyncFrameSlotProgress::Deferred));
+            assert_eq!(short.work, InventoryWork::default());
+            let step = classify_async_frame_slot(format, &key, record, budget);
+            assert_eq!(
+                step.progress,
+                Ok(AsyncFrameSlotProgress::Candidate(expected.clone()))
+            );
+            assert_eq!(
+                step.work,
+                InventoryWork {
+                    record_operations: 1,
+                    logical_bytes: bytes as u64,
+                    ..InventoryWork::default()
+                }
+            );
+            assert_eq!(
+                classify_projection_point(format, &key, record, bytes),
+                Ok(ProjectionClassification::Fact(
+                    ProjectionFact::AsyncFrameSlot {
+                        candidate: expected,
+                        record: record.to_vec(),
+                    }
+                ))
+            );
+        }
+        let bare_symbol_in_optional = slot(VALUE, frame, 1);
+        assert_eq!(
+            classify_async_frame_slot(
+                format,
+                &bare_symbol_in_optional,
+                &symbol_record,
+                InventoryBudget {
+                    record_operations: 1,
+                    logical_bytes: u64::MAX,
+                }
+            )
+            .progress
+            .unwrap_err()
+            .kind,
+            StoreErrorKind::Corrupt,
+        );
+    }
+    for record in [optional_symbol, integer_record] {
+        assert_eq!(
+            inspect(&slot(VALUE, frame, 2), &record)
+                .progress
+                .unwrap_err()
+                .kind,
+            StoreErrorKind::Corrupt
+        );
     }
 }
 

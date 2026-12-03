@@ -260,3 +260,179 @@ fn local_async_value_facts_preserve_scalar_payload_and_typed_reference() {
         StoreErrorKind::Corrupt,
     );
 }
+
+#[test]
+fn current_profiles_decode_native_references_and_guest_symbol_descriptors() {
+    let owner = object(1);
+    let symbol = DynamicSymbolId::new(2).unwrap();
+    let native = ScriptProfile::StringFromCodePoint55
+        .manifest()
+        .intrinsic("String.fromCodePoint")
+        .unwrap();
+    let key = PointKey {
+        space: Space::Heap,
+        key: [
+            object_key(owner, DYNAMIC_SYMBOL_PREFIX).key,
+            symbol.to_bytes().to_vec(),
+        ]
+        .concat(),
+    };
+    let well_known = ScriptProfile::StringFromCodePoint55
+        .manifest()
+        .symbol("iterator")
+        .unwrap();
+    let cases = [
+        (
+            root_key("current"),
+            encode_value(&Value::DynamicSymbol(symbol)),
+            ProjectionFact::NamedRoot {
+                name: "current".into(),
+                edges: vec![ProjectionEdge::DynamicSymbol(symbol)],
+            },
+        ),
+        (
+            object_key(owner, OBJECT_PREFIX),
+            Object::Ordinary.encode(),
+            ProjectionFact::OrdinaryObject { owner },
+        ),
+        (
+            object_key(owner, PROTOTYPE_PREFIX),
+            crate::heap::value::encode_intrinsic_reference(native),
+            ProjectionFact::Prototype {
+                owner,
+                edges: vec![ProjectionEdge::Intrinsic(Native::from_manifest_id(native))],
+            },
+        ),
+        (
+            key.clone(),
+            OwnProperty::encode_data(&Value::DynamicSymbol(symbol), false, true, false),
+            ProjectionFact::Property {
+                owner,
+                key: ProjectionPropertyKey::DynamicSymbol(symbol),
+                kind: ProjectionDescriptorKind::Data,
+                edges: vec![
+                    ProjectionEdge::DynamicSymbol(symbol),
+                    ProjectionEdge::DynamicSymbol(symbol),
+                ],
+            },
+        ),
+        (
+            PointKey {
+                space: Space::Heap,
+                key: [object_key(owner, SYMBOL_PREFIX).key, b"iterator".to_vec()].concat(),
+            },
+            encode_value(&Value::Object(owner)),
+            ProjectionFact::Property {
+                owner,
+                key: ProjectionPropertyKey::Symbol(well_known),
+                kind: ProjectionDescriptorKind::Data,
+                edges: vec![
+                    ProjectionEdge::Object(owner),
+                    ProjectionEdge::WellKnownSymbol(well_known),
+                ],
+            },
+        ),
+    ];
+    for format in [
+        STRING_FROM_CODE_POINT_FORMAT,
+        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ] {
+        for (key, record, expected) in &cases {
+            assert_eq!(
+                classify_projection_point(format, key, record, usize::MAX).unwrap(),
+                ProjectionClassification::Fact(expected.clone()),
+            );
+        }
+        let mut bad_key = key.clone();
+        bad_key.key[9..].fill(0);
+        assert_eq!(
+            classify_projection_point(format, &bad_key, &[0], usize::MAX)
+                .unwrap_err()
+                .kind,
+            StoreErrorKind::Corrupt,
+        );
+    }
+    assert_eq!(
+        classify(&key, &[0]).unwrap(),
+        ProjectionFact::CoverageBlocker
+    );
+    assert_eq!(
+        classify(&cases[2].0, &cases[2].1).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+}
+
+#[test]
+fn current_profiles_respect_the_heap_bounds_for_objects_and_wide_values() {
+    let owner = object(1);
+    let header = object_key(owner, OBJECT_PREFIX);
+    let set = Object::Set(Default::default()).encode();
+    assert_eq!(set.len(), targets::MAX_TARGET_HEADER_BYTES);
+    assert_eq!(
+        classify(&header, &set).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+
+    let mut payload = vec![1; crate::compiler::bigint_literal::MAX_BIGINT_PAYLOAD];
+    payload[0] = 0;
+    let values = [
+        Value::BigInt(crate::heap::BigInt::from_payload(&payload).unwrap()),
+        Value::String(vec![0xd800; crate::heap::MAX_STRING_UNITS]),
+    ];
+    let property = property_key(owner, &[0xdfff]);
+    let root = root_key("wide");
+    for format in [
+        STRING_FROM_CODE_POINT_FORMAT,
+        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ] {
+        assert_eq!(
+            classify_projection_point(format, &header, &set, usize::MAX).unwrap(),
+            ProjectionClassification::Fact(ProjectionFact::CoverageBlocker),
+        );
+        assert_eq!(
+            classify_projection_point(
+                format,
+                &header,
+                &[1; targets::MAX_TARGET_HEADER_BYTES + 1],
+                usize::MAX,
+            )
+            .unwrap_err()
+            .kind,
+            StoreErrorKind::Corrupt,
+        );
+        for value in &values {
+            let record = encode_value(value);
+            assert_eq!(record.len(), MAX_VALUE_BYTES);
+            let required = 1 + root.key.len() + record.len();
+            assert_eq!(
+                classify_projection_point(format, &root, &record, required - 1).unwrap(),
+                ProjectionClassification::Insufficient { required },
+            );
+            assert_eq!(
+                classify_projection_point(format, &root, &record, required).unwrap(),
+                ProjectionClassification::Fact(ProjectionFact::NamedRoot {
+                    name: "wide".into(),
+                    edges: vec![],
+                }),
+            );
+            let mut descriptor = OwnProperty::encode_data(value, false, true, false);
+            assert_eq!(descriptor.len(), 2 + MAX_VALUE_BYTES);
+            assert_eq!(
+                classify_projection_point(format, &property, &descriptor, usize::MAX).unwrap(),
+                ProjectionClassification::Fact(ProjectionFact::Property {
+                    owner,
+                    key: ProjectionPropertyKey::String(vec![0xdfff]),
+                    kind: ProjectionDescriptorKind::Data,
+                    edges: vec![],
+                }),
+            );
+            descriptor.push(0);
+            assert_eq!(
+                classify_projection_point(format, &property, &descriptor, usize::MAX)
+                    .unwrap_err()
+                    .kind,
+                StoreErrorKind::Corrupt,
+            );
+        }
+    }
+}

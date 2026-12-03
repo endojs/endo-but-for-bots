@@ -4,7 +4,11 @@ use super::{
     async_slots::reference_edge,
     continuation::{inventory_scope_or_value_slot, InventorySlotPayload},
     incompatible_format, ContinuationId, PointEdge, PointKey, ScriptProfile, Space, StoreError,
-    OBJECT_METHODS_FORMAT,
+    Value, OBJECT_METHODS_FORMAT,
+};
+
+use crate::store::{
+    STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
 };
 
 pub use super::continuation::AsyncSlotEncoding as AsyncFrameValueEncoding;
@@ -29,14 +33,17 @@ pub(crate) fn classify(
     key: &PointKey,
     record: &[u8],
 ) -> Result<Option<AsyncFrameSlotCandidate>, StoreError> {
-    if format != OBJECT_METHODS_FORMAT {
-        return Err(incompatible_format());
-    }
+    let profile = match format {
+        OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
+        STRING_FROM_CODE_POINT_FORMAT | STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+            ScriptProfile::StringFromCodePoint55
+        }
+        _ => return Err(incompatible_format()),
+    };
     if key.space != Space::Execution {
         return Ok(None);
     }
-    let Some(slot) = inventory_scope_or_value_slot(&key.key, record, ScriptProfile::ObjectMethods)?
-    else {
+    let Some(slot) = inventory_scope_or_value_slot(&key.key, record, profile)? else {
         return Ok(None);
     };
     let (kind, edge) = match slot.payload {
@@ -44,7 +51,11 @@ pub(crate) fn classify(
             (AsyncFrameSlotKind::Scope, object.map(PointEdge::Object))
         }
         InventorySlotPayload::Value(encoding, value) => {
-            (AsyncFrameSlotKind::Value(encoding), reference_edge(&value))
+            let edge = match value {
+                Value::DynamicSymbol(id) => Some(PointEdge::DynamicSymbol(id)),
+                value => reference_edge(&value),
+            };
+            (AsyncFrameSlotKind::Value(encoding), edge)
         }
         _ => unreachable!("the codec selected a scope or value slot"),
     };

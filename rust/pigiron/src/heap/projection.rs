@@ -1,20 +1,26 @@
-//! Bounded, adapter-independent projection facts for plain checkpoint format 16.
+//! Bounded, adapter-independent projection facts for plain checkpoint formats 16 and 55.
 
 use pigiron_intrinsic_manifest::SymbolId;
 
 use crate::{
     compiler::ScriptProfile,
-    store::{incompatible_format, PointKey, Space, StoreError, OBJECT_METHODS_FORMAT},
+    program_wire::profile_for_format,
+    store::{
+        incompatible_format, PointKey, Space, StoreError, OBJECT_METHODS_FORMAT,
+        STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
+    },
 };
 
 use super::{
-    corrupt, decode_value_for_profile,
+    corrupt, decode_admitted_object, decode_value_for_profile,
     inventory::{classify_scope_or_value_slot, AsyncFrameSlotCandidate},
     promise::MAX_VALUE_BYTES,
-    property::{OwnProperty, PROTOTYPE_PREFIX, STRING_PROPERTY_PREFIX, SYMBOL_PREFIX},
+    property::{
+        OwnProperty, DYNAMIC_SYMBOL_PREFIX, PROTOTYPE_PREFIX, STRING_PROPERTY_PREFIX, SYMBOL_PREFIX,
+    },
     property_index::{self, OwnKey},
     value::{is_manifest_native_reference, MAX_REFERENCE_BYTES},
-    Native, Object, ObjectId, Value, NAMED_ROOT_PREFIX,
+    DynamicSymbolId, Native, Object, ObjectId, Value, NAMED_ROOT_PREFIX,
 };
 
 pub mod targets;
@@ -37,6 +43,7 @@ pub enum ProjectionEdge {
     Endowment { identity: ObjectId, tag: u32 },
     Intrinsic(Native),
     WellKnownSymbol(SymbolId),
+    DynamicSymbol(DynamicSymbolId),
 }
 
 /// Identity of an own descriptor's key, independent of storage layout.
@@ -44,6 +51,7 @@ pub enum ProjectionEdge {
 pub enum ProjectionPropertyKey {
     String(Vec<u16>),
     Symbol(SymbolId),
+    DynamicSymbol(DynamicSymbolId),
 }
 
 /// Local role of a stored own descriptor.
@@ -101,9 +109,7 @@ pub fn classify_projection_point(
     record: &[u8],
     allowance: usize,
 ) -> Result<ProjectionClassification, StoreError> {
-    if format != OBJECT_METHODS_FORMAT {
-        return Err(incompatible_format());
-    }
+    let profile = projection_profile(format)?;
     let required = 1usize
         .checked_add(key.key.len())
         .and_then(|width| width.checked_add(record.len()))
@@ -113,22 +119,33 @@ pub fn classify_projection_point(
     }
 
     let fact = match key.space {
-        Space::Root => classify_root(&key.key, record)?,
-        Space::Heap => classify_heap(&key.key, record)?,
-        Space::Execution => {
-            projection_async_frame_slot(key, record)?.unwrap_or(ProjectionFact::CoverageBlocker)
-        }
+        Space::Root => classify_root(&key.key, record, profile)?,
+        Space::Heap => classify_heap(&key.key, record, profile)?,
+        Space::Execution => projection_async_frame_slot(format, key, record)?
+            .unwrap_or(ProjectionFact::CoverageBlocker),
         _ => ProjectionFact::CoverageBlocker,
     };
     Ok(ProjectionClassification::Fact(fact))
 }
 
+pub(crate) fn projection_profile(format: &str) -> Result<ScriptProfile, StoreError> {
+    match format {
+        OBJECT_METHODS_FORMAT
+        | STRING_FROM_CODE_POINT_FORMAT
+        | STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+            profile_for_format(format).ok_or_else(incompatible_format)
+        }
+        _ => Err(incompatible_format()),
+    }
+}
+
 pub(crate) fn projection_async_frame_slot(
+    format: &str,
     point: &PointKey,
     record: &[u8],
 ) -> Result<Option<ProjectionFact>, StoreError> {
     Ok(
-        classify_scope_or_value_slot(OBJECT_METHODS_FORMAT, point, record)?.map(|candidate| {
+        classify_scope_or_value_slot(format, point, record)?.map(|candidate| {
             ProjectionFact::AsyncFrameSlot {
                 candidate,
                 record: record.to_vec(),
@@ -148,7 +165,11 @@ fn decode_root_name(name: &[u8]) -> Result<&str, StoreError> {
     str::from_utf8(name).map_err(|_| corrupt("invalid named heap root key"))
 }
 
-fn classify_root(key: &[u8], record: &[u8]) -> Result<ProjectionFact, StoreError> {
+fn classify_root(
+    key: &[u8],
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<ProjectionFact, StoreError> {
     let Some(name) = key.strip_prefix(NAMED_ROOT_PREFIX) else {
         return Ok(ProjectionFact::CoverageBlocker);
     };
@@ -158,24 +179,29 @@ fn classify_root(key: &[u8], record: &[u8]) -> Result<ProjectionFact, StoreError
     }
     Ok(ProjectionFact::NamedRoot {
         name: name.to_owned(),
-        edges: value_edge(decode_value_for_profile(record, PROFILE)?)
+        edges: value_edge(decode_value_for_profile(record, profile)?)
             .into_iter()
             .collect(),
     })
 }
 
-fn classify_heap(key: &[u8], record: &[u8]) -> Result<ProjectionFact, StoreError> {
+fn classify_heap(
+    key: &[u8],
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<ProjectionFact, StoreError> {
     let Some((&prefix, rest)) = key.split_first() else {
         return Ok(ProjectionFact::CoverageBlocker);
     };
-    if !matches!(
+    let supported = matches!(
         prefix,
         OBJECT_PREFIX
             | PROTOTYPE_PREFIX
             | STRING_PROPERTY_PREFIX
             | SPECIES_PROPERTY_PREFIX
             | SYMBOL_PREFIX
-    ) {
+    ) || (prefix == DYNAMIC_SYMBOL_PREFIX && profile.has_guest_symbols());
+    if !supported {
         return Ok(ProjectionFact::CoverageBlocker);
     }
 
@@ -184,53 +210,49 @@ fn classify_heap(key: &[u8], record: &[u8]) -> Result<ProjectionFact, StoreError
         .ok_or_else(|| corrupt("short projection heap key"))?;
     let owner = ObjectId::read(identity)?;
     match (prefix, suffix) {
-        (OBJECT_PREFIX, []) => classify_header(owner, record),
-        (PROTOTYPE_PREFIX, []) => classify_prototype(owner, record),
-        (STRING_PROPERTY_PREFIX | SPECIES_PROPERTY_PREFIX | SYMBOL_PREFIX, _) => {
-            classify_property(owner, prefix, suffix, record)
-        }
+        (OBJECT_PREFIX, []) => classify_header(owner, record, profile),
+        (PROTOTYPE_PREFIX, []) => classify_prototype(owner, record, profile),
+        (
+            STRING_PROPERTY_PREFIX
+            | SPECIES_PROPERTY_PREFIX
+            | SYMBOL_PREFIX
+            | DYNAMIC_SYMBOL_PREFIX,
+            _,
+        ) => classify_property(owner, prefix, suffix, record, profile),
         _ => Err(corrupt("invalid projection heap point address")),
     }
 }
 
-fn classify_header(owner: ObjectId, record: &[u8]) -> Result<ProjectionFact, StoreError> {
-    match decode_projection_header(record)? {
+fn classify_header(
+    owner: ObjectId,
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<ProjectionFact, StoreError> {
+    match decode_projection_header_for_profile(record, profile)? {
         Object::Ordinary => Ok(ProjectionFact::OrdinaryObject { owner }),
         _ => Ok(ProjectionFact::CoverageBlocker),
     }
 }
 
-fn decode_projection_header(record: &[u8]) -> Result<Object, StoreError> {
+fn decode_projection_header_for_profile(
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<Object, StoreError> {
     if record.len() > targets::MAX_TARGET_HEADER_BYTES {
-        return Err(corrupt("projection object header exceeds format 16 bounds"));
+        return Err(corrupt("projection object header exceeds profile bounds"));
     }
-    let object = Object::decode(record, true, PROFILE)?;
-    match object {
-        Object::Ordinary
-        | Object::Function
-        | Object::ConstructibleClosure
-        | Object::MethodFunction
-        | Object::BoundFunction { .. }
-        | Object::Array(_)
-        | Object::ArrayBuffer(_)
-        | Object::Uint8Array(_)
-        | Object::Error(_)
-        | Object::IndexedMap(_)
-        | Object::MapIterator(_)
-        | Object::ArrayIterator(_)
-        | Object::String(_)
-        | Object::StringIterator
-        | Object::Promise
-        | Object::PromiseFinallyFunction => Ok(object),
-        _ => Err(corrupt("object header outside format 16")),
-    }
+    decode_admitted_object(record, profile)
 }
 
-fn classify_prototype(owner: ObjectId, record: &[u8]) -> Result<ProjectionFact, StoreError> {
+fn classify_prototype(
+    owner: ObjectId,
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<ProjectionFact, StoreError> {
     if record.len() > MAX_REFERENCE_BYTES {
         return Err(corrupt("invalid projection prototype width"));
     }
-    let value = decode_value_for_profile(record, PROFILE)?;
+    let value = decode_value_for_profile(record, profile)?;
     match value {
         Value::Object(id) | Value::Native(Native::ByteOut { identity: id, .. }) if id != owner => {}
         Value::Native(native)
@@ -249,13 +271,14 @@ fn classify_property(
     prefix: u8,
     suffix: &[u8],
     record: &[u8],
+    profile: ScriptProfile,
 ) -> Result<ProjectionFact, StoreError> {
     if record.len() > 2 + MAX_VALUE_BYTES {
         return Err(corrupt("invalid projection property record width"));
     }
-    let key = decode_property_key(prefix, suffix)?;
+    let key = decode_property_key(prefix, suffix, profile)?;
 
-    let (kind, mut edges): (_, Vec<_>) = match OwnProperty::decode(record, PROFILE)? {
+    let (kind, mut edges): (_, Vec<_>) = match OwnProperty::decode(record, profile)? {
         OwnProperty::Accessor { get, set, .. } => (
             ProjectionDescriptorKind::Accessor {
                 getter: get.is_some(),
@@ -272,8 +295,14 @@ fn classify_property(
                 .collect(),
         ),
     };
-    if let ProjectionPropertyKey::Symbol(symbol) = key {
-        edges.push(ProjectionEdge::WellKnownSymbol(symbol));
+    match key {
+        ProjectionPropertyKey::Symbol(symbol) => {
+            edges.push(ProjectionEdge::WellKnownSymbol(symbol))
+        }
+        ProjectionPropertyKey::DynamicSymbol(symbol) => {
+            edges.push(ProjectionEdge::DynamicSymbol(symbol))
+        }
+        ProjectionPropertyKey::String(_) => (),
     }
     Ok(ProjectionFact::Property {
         owner,
@@ -292,32 +321,38 @@ pub(crate) fn projection_property_key(
                 .split_at_checked(8)
                 .ok_or_else(|| corrupt("short projection heap key"))?;
             ObjectId::read(identity)?;
-            decode_property_key(*prefix, suffix)
+            decode_property_key(*prefix, suffix, PROFILE)
         }
         _ => Err(corrupt("invalid projection property address")),
     }
 }
 
-fn decode_property_key(prefix: u8, suffix: &[u8]) -> Result<ProjectionPropertyKey, StoreError> {
-    let key = match prefix {
-        STRING_PROPERTY_PREFIX if suffix.len().is_multiple_of(2) => ProjectionPropertyKey::String(
-            suffix
-                .chunks_exact(2)
-                .map(|unit| u16::from_be_bytes([unit[0], unit[1]]))
-                .collect(),
-        ),
-        SPECIES_PROPERTY_PREFIX | SYMBOL_PREFIX
+fn decode_property_key(
+    prefix: u8,
+    suffix: &[u8],
+    profile: ScriptProfile,
+) -> Result<ProjectionPropertyKey, StoreError> {
+    match prefix {
+        STRING_PROPERTY_PREFIX if suffix.len().is_multiple_of(2) => {
+            Ok(ProjectionPropertyKey::String(
+                suffix
+                    .chunks_exact(2)
+                    .map(|unit| u16::from_be_bytes([unit[0], unit[1]]))
+                    .collect(),
+            ))
+        }
+        SPECIES_PROPERTY_PREFIX | SYMBOL_PREFIX | DYNAMIC_SYMBOL_PREFIX
             if suffix.len() <= super::value::MAX_MANIFEST_NAME_BYTES =>
         {
             let encoded = [&[prefix], suffix].concat();
-            let OwnKey::Symbol(symbol) = property_index::decode_key(&encoded, PROFILE)? else {
-                unreachable!("format 16 symbol key prefixes");
-            };
-            ProjectionPropertyKey::Symbol(symbol)
+            match property_index::decode_key(&encoded, profile)? {
+                OwnKey::Symbol(symbol) => Ok(ProjectionPropertyKey::Symbol(symbol)),
+                OwnKey::DynamicSymbol(symbol) => Ok(ProjectionPropertyKey::DynamicSymbol(symbol)),
+                OwnKey::String(_) => Err(corrupt("invalid projection symbol key")),
+            }
         }
-        _ => return Err(corrupt("invalid projection property key")),
-    };
-    Ok(key)
+        _ => Err(corrupt("invalid projection property key")),
+    }
 }
 
 fn value_edge(value: Value) -> Option<ProjectionEdge> {
@@ -334,7 +369,7 @@ fn value_edge(value: Value) -> Option<ProjectionEdge> {
         | Value::Number(_)
         | Value::String(_)
         | Value::BigInt(_) => None,
-        Value::DynamicSymbol(_) => unreachable!("dynamic Symbols require format 19"),
+        Value::DynamicSymbol(symbol) => Some(ProjectionEdge::DynamicSymbol(symbol)),
     }
 }
 

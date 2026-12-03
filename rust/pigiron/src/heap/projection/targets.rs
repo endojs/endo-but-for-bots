@@ -1,19 +1,22 @@
-//! Pure checks of individual format 16 projection target obligations.
+//! Pure checks of individual projection target obligations.
 
 use crate::{
+    compiler::ScriptProfile,
     heap::{
         inventory::{AsyncFrameSlotKind, PointEdge},
-        object_key, ObjectKind,
+        object_key,
+        symbol::{symbol_metadata_key, SymbolMeta},
+        ObjectKind,
     },
     store::{PointKey, StoreError},
 };
 
 use super::{
-    corrupt, decode_projection_header, ProjectionDescriptorKind, ProjectionEdge, ProjectionFact,
-    ProjectionPropertyKey, OBJECT_PREFIX, PROFILE,
+    corrupt, decode_projection_header_for_profile, projection_profile, ProjectionDescriptorKind,
+    ProjectionEdge, ProjectionFact, ProjectionPropertyKey, OBJECT_PREFIX, PROFILE,
 };
 
-/// Maximum length of a format 16 object header, attained by an indexed Map.
+/// Maximum object header length in the supported projection profiles.
 pub const MAX_TARGET_HEADER_BYTES: usize = 1 + 3 * 8;
 
 /// Maximum number of checks contributed by a single local fact.
@@ -46,10 +49,18 @@ pub struct ProjectionObligation {
 }
 
 impl ProjectionObligation {
-    /// Exact heap header address, if this obligation calls for a point probe.
+    /// Exact heap header address, if this obligation references a heap object.
     pub fn header_key(&self) -> Option<PointKey> {
         match self.target {
             ProjectionEdge::Object(id) => Some(object_key(id, OBJECT_PREFIX)),
+            _ => None,
+        }
+    }
+
+    /// Exact Symbol metadata address, if this obligation references a guest symbol.
+    pub fn guest_symbol_metadata_key(&self) -> Option<PointKey> {
+        match self.target {
+            ProjectionEdge::DynamicSymbol(id) => Some(symbol_metadata_key(id)),
             _ => None,
         }
     }
@@ -57,13 +68,17 @@ impl ProjectionObligation {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectionObligationStatus {
-    /// A valid format 16 header, including function kind where required.
+    /// A valid header for the selected profile, including function kind where required.
     HeaderPresent,
     IntrinsicValid,
     MissingHeader,
     NotCallable,
     NotOrdinary,
     PendingEndowment,
+    /// Symbol metadata framing is valid. Text, registry and provenance remain unverified.
+    GuestSymbolMetadataPresent,
+    /// No Symbol metadata was found at the exact guest symbol identity.
+    MissingGuestSymbolMetadata,
 }
 
 /// Derive obligations in owner-first and then reference order from a local fact.
@@ -100,9 +115,15 @@ pub fn projection_obligations(
                 ProjectionPropertyKey::String(_) => (edges.as_slice(), None),
                 ProjectionPropertyKey::Symbol(symbol) => match edges.split_last() {
                     Some((ProjectionEdge::WellKnownSymbol(edge), rest)) if edge == symbol => {
-                        (rest, Some(*symbol))
+                        (rest, Some(ProjectionEdge::WellKnownSymbol(*symbol)))
                     }
                     _ => return Err(corrupt("invalid projected descriptor symbol edge")),
+                },
+                ProjectionPropertyKey::DynamicSymbol(symbol) => match edges.split_last() {
+                    Some((ProjectionEdge::DynamicSymbol(edge), rest)) if edge == symbol => {
+                        (rest, Some(ProjectionEdge::DynamicSymbol(*symbol)))
+                    }
+                    _ => return Err(corrupt("invalid projected descriptor dynamic symbol edge")),
                 },
             };
             match (kind, value_edges) {
@@ -124,7 +145,7 @@ pub fn projection_obligations(
                 _ => return Err(corrupt("invalid projected descriptor reference count")),
             }
             if let Some(symbol) = symbol {
-                push(DescriptorSymbolKey, ProjectionEdge::WellKnownSymbol(symbol));
+                push(DescriptorSymbolKey, symbol);
             }
         }
         ProjectionFact::AsyncFrameSlot { candidate, .. } => {
@@ -144,6 +165,7 @@ pub fn projection_obligations(
                         PointEdge::WellKnownSymbol(symbol) => {
                             ProjectionEdge::WellKnownSymbol(*symbol)
                         }
+                        PointEdge::DynamicSymbol(symbol) => ProjectionEdge::DynamicSymbol(*symbol),
                         _ => return Err(corrupt("invalid projected async value edge")),
                     };
                     push(AsyncValue, target);
@@ -164,6 +186,28 @@ pub fn check_projection_obligation(
     obligation: &ProjectionObligation,
     header: Option<&[u8]>,
 ) -> Result<ProjectionObligationStatus, StoreError> {
+    check_projection_obligation_for_profile(PROFILE, obligation, header)
+}
+
+/// Check a single target in the same checkpoint format used to classify its source.
+///
+/// Supply the record at the obligation's object header or guest symbol metadata
+/// key, when present. Use `None` for a missing record or an obligation without
+/// a lookup key. This check performs no I/O and does not verify companion records.
+pub fn check_projection_obligation_for_format(
+    format: &str,
+    obligation: &ProjectionObligation,
+    record: Option<&[u8]>,
+) -> Result<ProjectionObligationStatus, StoreError> {
+    check_projection_obligation_for_profile(projection_profile(format)?, obligation, record)
+}
+
+/// Check a target using the supported source profile that decoded its reference.
+pub(crate) fn check_projection_obligation_for_profile(
+    profile: ScriptProfile,
+    obligation: &ProjectionObligation,
+    record: Option<&[u8]>,
+) -> Result<ProjectionObligationStatus, StoreError> {
     use ProjectionObligationRole::*;
     use ProjectionObligationStatus::*;
 
@@ -178,7 +222,10 @@ pub fn check_projection_obligation(
                 | ProjectionEdge::Intrinsic(_)
                 | ProjectionEdge::Endowment { .. }
         ),
-        DescriptorSymbolKey => matches!(obligation.target, ProjectionEdge::WellKnownSymbol(_)),
+        DescriptorSymbolKey => matches!(
+            obligation.target,
+            ProjectionEdge::WellKnownSymbol(_) | ProjectionEdge::DynamicSymbol(_)
+        ),
     };
     if !admissible {
         return Err(corrupt("invalid projected target for obligation role"));
@@ -189,10 +236,10 @@ pub fn check_projection_obligation(
             if id.nonzero().is_none() {
                 return Err(corrupt("zero projected object identity"));
             }
-            let Some(bytes) = header else {
+            let Some(bytes) = record else {
                 return Ok(MissingHeader);
             };
-            let object = decode_projection_header(bytes)?;
+            let object = decode_projection_header_for_profile(bytes, profile)?;
             if obligation.role == AsyncScope && object.kind() != ObjectKind::Ordinary {
                 NotOrdinary
             } else if requires_callable && object.kind() != ObjectKind::Function {
@@ -201,7 +248,14 @@ pub fn check_projection_obligation(
                 HeaderPresent
             }
         }
-        _ if header.is_some() => return Err(corrupt("unexpected projected object header")),
+        ProjectionEdge::DynamicSymbol(_) if profile.has_guest_symbols() => {
+            let Some(bytes) = record else {
+                return Ok(MissingGuestSymbolMetadata);
+            };
+            SymbolMeta::decode(bytes)?;
+            GuestSymbolMetadataPresent
+        }
+        _ if record.is_some() => return Err(corrupt("unexpected projected target record")),
         ProjectionEdge::Endowment { identity, .. } => {
             if identity.nonzero().is_none() {
                 return Err(corrupt("zero projected endowment identity"));
@@ -212,19 +266,24 @@ pub fn check_projection_obligation(
             let identity = native
                 .intrinsic_identity()
                 .ok_or_else(|| corrupt("projected native reference has no intrinsic identity"))?;
-            if PROFILE.manifest().intrinsic(identity.name()).is_none() {
-                return Err(corrupt("projected intrinsic identity outside format 16"));
+            if profile.manifest().intrinsic(identity.name()).is_none() {
+                return Err(corrupt(
+                    "projected intrinsic identity outside source profile",
+                ));
             }
-            if requires_callable && !native.is_callable(PROFILE) {
+            if requires_callable && !native.is_callable(profile) {
                 return Err(corrupt("projected intrinsic accessor is not callable"));
             }
             IntrinsicValid
         }
         ProjectionEdge::WellKnownSymbol(symbol) => {
-            if PROFILE.manifest().symbol(symbol.name()).is_none() {
-                return Err(corrupt("projected symbol identity outside format 16"));
+            if profile.manifest().symbol(symbol.name()).is_none() {
+                return Err(corrupt("projected symbol identity outside source profile"));
             }
             IntrinsicValid
+        }
+        ProjectionEdge::DynamicSymbol(_) => {
+            return Err(corrupt("projected dynamic symbol outside source profile"));
         }
     };
     Ok(status)
@@ -234,7 +293,7 @@ pub fn check_projection_obligation(
 mod tests {
     use super::*;
     use crate::{
-        heap::{method_home::METHOD_FUNCTION_TAG, Native, Object, ObjectId},
+        heap::{method_home::METHOD_FUNCTION_TAG, DynamicSymbolId, Native, Object, ObjectId},
         store::StoreErrorKind,
     };
 
@@ -440,5 +499,136 @@ mod tests {
             .unwrap(),
             PendingEndowment,
         );
+    }
+
+    #[test]
+    fn current_profile_checks_header_and_intrinsic_roles_with_current_codecs() {
+        use ProjectionObligationRole::*;
+        use ProjectionObligationStatus::*;
+
+        let profile = ScriptProfile::StringFromCodePoint55;
+        let native = Native::from_manifest_id(
+            profile
+                .manifest()
+                .intrinsic("String.fromCodePoint")
+                .unwrap(),
+        );
+        let accessor = ProjectionObligation {
+            role: Getter,
+            target: ProjectionEdge::Intrinsic(native),
+        };
+        assert_eq!(
+            check_projection_obligation_for_profile(profile, &accessor, None).unwrap(),
+            IntrinsicValid,
+        );
+        assert!(check_projection_obligation(&accessor, None).is_err());
+
+        let non_callable = ProjectionObligation {
+            target: ProjectionEdge::Intrinsic(Native::PromisePrototype),
+            ..accessor
+        };
+        assert!(check_projection_obligation_for_profile(profile, &non_callable, None).is_err());
+
+        let owner = ProjectionObligation {
+            role: DescriptorOwner,
+            target: ProjectionEdge::Object(id(1)),
+        };
+        let header = Object::SymbolWrapper.encode();
+        assert_eq!(
+            check_projection_obligation_for_profile(profile, &owner, Some(&header)).unwrap(),
+            HeaderPresent,
+        );
+        assert!(check_projection_obligation(&owner, Some(&header)).is_err());
+    }
+
+    #[test]
+    fn dynamic_symbol_roles_require_distinct_native_metadata_probes() {
+        use ProjectionObligationRole::*;
+        use ProjectionObligationStatus::*;
+
+        let value = DynamicSymbolId::new(1).unwrap();
+        let key = DynamicSymbolId::new(2).unwrap();
+        let fact = ProjectionFact::Property {
+            owner: id(1),
+            key: ProjectionPropertyKey::DynamicSymbol(key),
+            kind: ProjectionDescriptorKind::Data,
+            edges: vec![
+                ProjectionEdge::DynamicSymbol(value),
+                ProjectionEdge::DynamicSymbol(key),
+            ],
+        };
+        let obligations = projection_obligations(&fact).unwrap();
+        for (obligation, role, identity) in [
+            (&obligations[1], DescriptorValue, value),
+            (&obligations[2], DescriptorSymbolKey, key),
+        ] {
+            assert_eq!(obligation.role, role);
+            assert_eq!(obligation.target, ProjectionEdge::DynamicSymbol(identity));
+            assert_eq!(obligation.header_key(), None);
+            assert_eq!(
+                obligation.guest_symbol_metadata_key(),
+                Some(symbol_metadata_key(identity)),
+            );
+            let check = |record| {
+                check_projection_obligation_for_profile(
+                    ScriptProfile::StringFromCodePoint55,
+                    obligation,
+                    record,
+                )
+            };
+            assert_eq!(check(None).unwrap(), MissingGuestSymbolMetadata,);
+            assert_eq!(
+                check(Some(&[2, 0, 0, 0, 1])).unwrap(),
+                GuestSymbolMetadataPresent,
+            );
+            assert_eq!(
+                check(Some(&[0, 0, 0, 0, 1])).unwrap_err().kind,
+                StoreErrorKind::Corrupt,
+            );
+            assert!(check_projection_obligation(obligation, None).is_err());
+        }
+        let ProjectionFact::Property {
+            owner, key, kind, ..
+        } = fact
+        else {
+            unreachable!();
+        };
+        let wrong_key = ProjectionFact::Property {
+            owner,
+            key,
+            kind,
+            edges: vec![ProjectionEdge::DynamicSymbol(value)],
+        };
+        assert!(projection_obligations(&wrong_key).is_err());
+    }
+
+    #[test]
+    fn format_aware_pure_checker_accepts_both_current_formats_only_for_guest_symbols() {
+        use ProjectionObligationRole::RootValue;
+        use ProjectionObligationStatus::GuestSymbolMetadataPresent;
+
+        let symbol = ProjectionObligation {
+            role: RootValue,
+            target: ProjectionEdge::DynamicSymbol(DynamicSymbolId::new(1).unwrap()),
+        };
+        let metadata = Some(&[0, 0, 0, 0, 0][..]);
+        for format in ["55", "55+consumer-invoke-1"] {
+            assert_eq!(
+                check_projection_obligation_for_format(format, &symbol, metadata).unwrap(),
+                GuestSymbolMetadataPresent,
+            );
+        }
+        for (format, kind) in [
+            ("16", StoreErrorKind::Corrupt),
+            ("54", StoreErrorKind::UnsupportedFormat),
+            ("56", StoreErrorKind::UnsupportedFormat),
+        ] {
+            assert_eq!(
+                check_projection_obligation_for_format(format, &symbol, metadata)
+                    .unwrap_err()
+                    .kind,
+                kind,
+            );
+        }
     }
 }
