@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: open
 prefix: BIGINT-INTEGRATION
-depends: [bigint-arithmetic]
+depends: [bigint-arithmetic, bigint-representation]
 upstream: [ecmascript:spec.html]
 sources: [upstream:ecma262, upstream:ecma262-bigint-arithmetic]
 ---
@@ -15,6 +15,8 @@ sources: [upstream:ecma262, upstream:ecma262-bigint-arithmetic]
 
 The [closed arithmetic contract](bigint-arithmetic.md) computes integers independently.
 The [language baseline][language] includes BigInt in strict ECMAScript 2025.
+The [native representation contract](bigint-representation.md) defines the canonical
+primitive payload and storage constraints for a future adapter.
 Guest adoption requires independently qualified integration and compatibility work.
 This roadmap assigns no Script profile, Code schema, heap schema, intrinsic manifest,
 record selector, or fuel schedule version.
@@ -111,8 +113,8 @@ applicable. Record the actual official result. Preserve the owner's
   and rolls back staged writes and outbound effects within the existing
   [delivery scope][turn]. Catchable ECMAScript errors preserve the standard order
   and effects of earlier coercions.
-  Choose bytes and version compatibility when the integrated Code, values, heap
-  and runtime plan is reviewed. [Point records][point]
+  Select the enclosing tags, budgets and version compatibility when the integrated
+  Code, values, heap and runtime plan is reviewed. [Point records][point]
 - Follow the [Map contract][map]. Equal independently computed BigInts select one
   durable entry and remain distinct from Number keys. Meter canonicalization and
   point lookup by logical key size independent of entry count or cache. Preserve
@@ -130,6 +132,78 @@ applicable. Record the actual official result. Preserve the owner's
   capacity schedule needs architecture-independent resource limits and replay
   checks. Physical allocator failure belongs at the host-failure boundary.
   [Metering contract][meter]
+
+## Candidate inline adapter
+
+The framing convention for future Code is an enclosing length followed by the payload,
+like the existing variable-width constant arm in the [wire registry][code].
+The future heap Value would use its own distinct tag followed by the payload, using
+the existing enclosing Value length. These are implementation conventions for
+review. The existing verifiers continue to reject unknown tags.
+BigInt wrapper objects hold a primitive and separately retain object identity.
+
+The current point Value bound is 131,073 bytes, including the tag
+(`MAX_VALUE_BYTES` in `src/heap/promise.rs`).
+The same bound also governs indexed Map canonical order keys and entry values, and
+appears in property, binding, continuation, Promise and transfer validation.
+A first adapter can inherit that width, giving a maximum magnitude of
+131,071 bytes for a one-byte tag and one-byte sign. This is a proposed
+implementation limit for inline guest Values, independent of the codec's domain.
+The full Map entry key also has nine bytes of point namespace and receiver
+identity. Its body has eight bytes of ordinal overhead. The order point has
+a 17-byte key and a body containing the canonical key Value. Check those
+footprints separately. A magnitude of 131,072 bytes exceeds the
+proposed inline limit even though its limb count fits. A larger admitted
+magnitude requires auditing all applicable Value bounds and aggregate record
+budgets or a separate paged format. Increasing just the key limit or one read
+bound would make otherwise valid state fail transfer or cold reopen.
+The artifact size, constant count and decoded operand budgets apply separately.
+Any new budget for BigInt constants must count decoded widths and repeated uses
+where the loader stores expanded operands.
+
+Preserve the full typed canonical Value as the [Map point][point] key for this
+inline convention. Equivalence follows from byte identity, independent of
+allocation identity, backend sorting or guest coercion. Store the same key bytes
+in the order record. Meter canonicalization and logical lookup by requested key
+width, even when cached or absent. Charge selected value read and decoding separately.
+Avoid fetching unrelated keys or value bodies in the VM.
+A backend may navigate a bounded index by its own rules while keeping guest
+charges independent of comparison count and cache. A short key must not cause
+large unrelated key bodies to be returned or decoded. Set can use the same
+typed equality. Avoid a new digest index unless the inline representation
+actually exceeds a selected backend's key bounds.
+
+The StoreGroup `read_bounded` primitive bounds a whole point copy and returns it
+in one buffer. It cannot enforce a dynamic pre-copy charge based on the selected
+record's exact width. If the chosen schedule requires a size-dependent pre-copy charge, use a same-view
+size probe with an exact bounded body read, or equivalent bounded header/payload
+reads. The existing `read_artifact_len` primitive provides a precedent for Code
+only. Add range reads only if the selected envelope uses incremental store
+delivery.
+A size probe and any reads must agree on the private overlay, tombstones and
+expected revision. A miss returns no bytes. A present oversized or inconsistent
+record is corrupt checkpoint state, distinct from a request to create a new
+over-quota Value. Apply the width bound before copying or converting the body.
+A size probe implemented by first copying the body into VM memory fails this
+condition. Any future chunking applies to both resumed and cold reads with
+identical logical charging, regardless of physical cache or I/O.
+
+At each adapter phase apply the fixed debit, semantic checks and relevant
+resource cap before variable work under the [meter contract][meter].
+Charge import/export and byte movement by logical width in bounded windows or
+prepay the verified complete width before the copy. Track scratch in words and
+canonical result and staged records in bytes; a cap on the arithmetic workspace
+does not establish whether its canonical result fits. For insert, include the
+full lookup key, selected entry and order record footprints in the successor
+staging accounting phase. Account for retained bytes and repeated writes using
+the selected schedule's release boundaries. A large number of individually valid
+Values still needs aggregate accounting. Existing [spread][spread] and
+[AggregateError][aggregate] schedules count canonical Value bytes for each
+retained occurrence, including repeated aliases, with separate invocation and
+delivery limits. Audit those counters and equivalent retention sites for the
+successor encoding. The per-Value ceiling by itself supplies no aggregate cap. Fuel or resource failure must leave
+no published writes or effects. Exact tariffs, aggregate caps, backend transport
+qualification and rollback/transfer witnesses belong to guest integration.
 
 ## Release evidence
 
@@ -189,3 +263,6 @@ before guest adoption.
 [json]: https://262.ecma-international.org/16.0/#sec-serializejsonproperty
 [setview]: https://262.ecma-international.org/16.0/#sec-setviewvalue
 [turn]: turn.md
+[code]: ../registries/script-wire.md
+[spread]: ../registries/script-spread.md
+[aggregate]: ../registries/script-aggregate-error.md
