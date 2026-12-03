@@ -14,10 +14,12 @@ use crate::{
     },
 };
 use pigiron_intrinsic_manifest::SymbolId;
-use pigiron_promise_jobs::{CapabilityId, CompartmentId, PromiseId};
+use pigiron_promise_jobs::{CapabilityId, CompartmentId, ContinuationId, PromiseId};
 
 use super::{
-    bound_function, compartment, continuation, corrupt, decode_value_for_profile, method_home,
+    bound_function, compartment,
+    continuation::{self, AsyncSlotEncoding},
+    corrupt, decode_value_for_profile, method_home,
     promise::MAX_VALUE_BYTES,
     property::{self, OwnProperty, STRING_PROPERTY_PREFIX},
     property_index, u32_record, u64_record, Native, Object, ObjectId, ObjectKind, Value,
@@ -120,6 +122,22 @@ pub enum PointRole {
     Unclassified,
 }
 
+// Frame-only details used by the reachability diagnostic.
+enum FrameRecord {
+    Header {
+        frame: ContinuationId,
+        scope_count: u32,
+        operand_count: u32,
+        saved_completion_count: u32,
+    },
+    Slot {
+        frame: ContinuationId,
+        index: u32,
+        encoding: AsyncSlotEncoding,
+        edge: Option<PointEdge>,
+    },
+}
+
 /// Inspect one logical point under plain checkpoint format 16. The caller
 /// supplies a key and bytes from the same snapshot, for example via
 /// `SqliteStore::read`. The diagnostic covers only the roles listed in
@@ -128,6 +146,15 @@ pub fn classify_point(
     format: &str,
     key: &PointKey,
     record: &[u8],
+) -> Result<PointRole, StoreError> {
+    classify_point_impl(format, key, record, None)
+}
+
+fn classify_point_impl(
+    format: &str,
+    key: &PointKey,
+    record: &[u8],
+    frame_record: Option<&mut Option<FrameRecord>>,
 ) -> Result<PointRole, StoreError> {
     if format != OBJECT_METHODS_FORMAT {
         return Err(incompatible_format());
@@ -190,10 +217,20 @@ pub fn classify_point(
             });
         }
         Space::Execution => {
-            if let Some(header) = continuation::inventory_frame_header(&key.key, record, profile)? {
+            if let Some((frame, header)) =
+                continuation::inventory_frame_header(&key.key, record, profile)?
+            {
                 let continuation::ResumeOwner::PendingReaction(index) = header.owner else {
                     return Err(corrupt("committed async frame has a runnable owner"));
                 };
+                if let Some(frame_record) = frame_record {
+                    *frame_record = Some(FrameRecord::Header {
+                        frame,
+                        scope_count: header.scope_count,
+                        operand_count: header.operand_count,
+                        saved_completion_count: header.saved_completion_count,
+                    });
+                }
                 return Ok(PointRole::AsyncFrameHeader(vec![
                     PointEdge::Artifact(header.artifact),
                     PointEdge::Object(header.callee),
@@ -206,6 +243,17 @@ pub fn classify_point(
                         index,
                     },
                 ]));
+            }
+            if let Some(frame_record) = frame_record {
+                if let Some(slot) = continuation::inventory_basic_slot(&key.key, record, profile)? {
+                    *frame_record = Some(FrameRecord::Slot {
+                        frame: slot.frame,
+                        index: slot.index,
+                        encoding: slot.encoding,
+                        edge: slot.value.and_then(value_edge),
+                    });
+                    return Ok(PointRole::Unclassified);
+                }
             }
             if let Some(id) = key.key.strip_prefix(method_home::METHOD_HOME_PREFIX) {
                 let callable = ObjectId::read(id)?;
@@ -612,6 +660,32 @@ mod tests {
         };
         let mut invalid_root = root_key("");
         invalid_root.key.push(0xff);
+        let value_slot = |id: u64, index: u32| PointKey {
+            space: Space::Execution,
+            key: [
+                b"script-async-value/".as_slice(),
+                &id.to_be_bytes(),
+                &index.to_be_bytes(),
+            ]
+            .concat(),
+        };
+        for (key, data) in [
+            (value_slot(0, 0), vec![0]),
+            (value_slot(1, 0), vec![1, 0]),
+            (value_slot(1, 1), vec![1]),
+            (value_slot(1, 2), vec![1, 6, 0]),
+        ] {
+            assert_eq!(
+                classify_point(OBJECT_METHODS_FORMAT, &key, &data).unwrap(),
+                PointRole::Unclassified
+            );
+            assert_eq!(
+                classify_point_impl(OBJECT_METHODS_FORMAT, &key, &data, Some(&mut None))
+                    .unwrap_err()
+                    .kind,
+                StoreErrorKind::Corrupt
+            );
+        }
         for (key, data) in [
             (property, vec![0]),
             (property_key(owner, &[]), vec![8, 0, 2, 0]),

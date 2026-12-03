@@ -1070,14 +1070,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: impl Into<SuspensionId>,
         index: u32,
     ) -> Result<Option<ObjectId>, StoreError> {
-        match self
-            .required_frame_record(scope_key(id, index), 9)?
-            .as_slice()
-        {
-            [0] => Ok(None),
-            [1, bytes @ ..] => Ok(Some(ObjectId::read(bytes)?)),
-            _ => Err(corrupt("invalid async frame scope")),
-        }
+        decode_scope(&self.required_frame_record(scope_key(id, index), 9)?)
     }
 
     pub(crate) fn continuation_receiver(
@@ -1479,11 +1472,25 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: SuspensionId,
         record: &[u8],
     ) -> Result<Option<Value>, StoreError> {
-        match record {
-            [0] => Ok(None),
-            [1, bytes @ ..] => Ok(Some(self.suspension_value(id, bytes)?)),
-            _ => Err(corrupt("invalid async optional frame value")),
-        }
+        optional_frame_payload(record)?
+            .map(|bytes| self.suspension_value(id, bytes))
+            .transpose()
+    }
+}
+
+fn decode_scope(record: &[u8]) -> Result<Option<ObjectId>, StoreError> {
+    match record {
+        [0] => Ok(None),
+        [1, bytes @ ..] => Ok(Some(ObjectId::read(bytes)?)),
+        _ => Err(corrupt("invalid async frame scope")),
+    }
+}
+
+fn optional_frame_payload(record: &[u8]) -> Result<Option<&[u8]>, StoreError> {
+    match record {
+        [0] => Ok(None),
+        [1, bytes @ ..] => Ok(Some(bytes)),
+        _ => Err(corrupt("invalid async optional frame value")),
     }
 }
 
@@ -1659,15 +1666,18 @@ fn optional_value_change(
     }
 }
 
+pub(crate) fn valid_delegate_lengths(total: usize, first: usize) -> bool {
+    (1..=MAX_VALUE_BYTES).contains(&first)
+        && (5 + first..=4 + first + MAX_VALUE_BYTES).contains(&total)
+}
+
 pub(crate) fn generator_delegate_payload(point: &[u8]) -> Result<(&[u8], &[u8]), StoreError> {
     let len = u32_record(
         point
             .get(..4)
             .ok_or_else(|| corrupt("truncated generator delegate"))?,
     )? as usize;
-    if !(1..=MAX_VALUE_BYTES).contains(&len)
-        || !(5 + len..=4 + len + MAX_VALUE_BYTES).contains(&point.len())
-    {
+    if !valid_delegate_lengths(point.len(), len) {
         return Err(corrupt("invalid generator delegate lengths"));
     }
     Ok((&point[4..4 + len], &point[4 + len..]))
@@ -1736,6 +1746,9 @@ fn check_root_marker(record: &[u8]) -> Result<(), StoreError> {
     Ok(())
 }
 
+const ASYNC_SLOT_PREFIX: &[u8] = b"script-async-";
+const VALUE_SUFFIX: &[u8] = b"value/";
+const SCOPE_SUFFIX: &[u8] = b"scope/";
 const ASYNC_FRAME_PREFIX: &[u8] = b"script-async-frame/";
 
 fn frame_key(id: ContinuationId) -> PointKey {
@@ -1747,12 +1760,94 @@ pub(super) fn inventory_frame_header(
     key: &[u8],
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
-) -> Result<Option<SuspendedHeader>, StoreError> {
+) -> Result<Option<(ContinuationId, SuspendedHeader)>, StoreError> {
     let Some(id) = key.strip_prefix(ASYNC_FRAME_PREFIX) else {
         return Ok(None);
     };
-    require_continuation_id(ContinuationId(u64_record(id)?))?;
-    decode_async_header(record, profile).map(Some)
+    let id = ContinuationId(nonzero_word(id)?);
+    decode_async_header(record, profile).map(|header| Some((id, header)))
+}
+
+/// A locally decoded async slot encoding. Indexed value slots require the
+/// owning header to distinguish operands from saved completions.
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum AsyncSlotEncoding {
+    Scope,
+    /// Required undefined or absent optional value.
+    EmptyValue,
+    RequiredValue,
+    PresentOptionalValue,
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) struct InventorySlot {
+    pub frame: ContinuationId,
+    pub index: u32,
+    pub encoding: AsyncSlotEncoding,
+    pub value: Option<Value>,
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_basic_slot(
+    key: &[u8],
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<Option<InventorySlot>, StoreError> {
+    let Some(suffix) = key.strip_prefix(ASYNC_SLOT_PREFIX) else {
+        return Ok(None);
+    };
+    let (scope, address) = if let Some(address) = suffix.strip_prefix(SCOPE_SUFFIX) {
+        (true, address)
+    } else if let Some(address) = suffix.strip_prefix(VALUE_SUFFIX) {
+        (false, address)
+    } else {
+        return Ok(None);
+    };
+    let (id, index) = address
+        .split_at_checked(8)
+        .ok_or_else(|| corrupt("short async frame slot key"))?;
+    let frame = ContinuationId(nonzero_word(id)?);
+    let index = u32_record(index)?;
+    let (encoding, value) = if scope {
+        if index >= MAX_SCOPES {
+            return Err(corrupt("invalid async frame scope index"));
+        }
+        (
+            AsyncSlotEncoding::Scope,
+            decode_scope(record)?.map(Value::Object),
+        )
+    } else {
+        if index >= 2 + MAX_OPERANDS + MAX_COMPLETIONS {
+            return Err(corrupt("invalid async frame value index"));
+        }
+        // [0] is valid both as required undefined and as an absent optional
+        // value. [1] alone is required null, while [1, ...] wraps a value.
+        let (encoding, payload) = match record {
+            [0] => (AsyncSlotEncoding::EmptyValue, record),
+            [1, _, ..] => (
+                AsyncSlotEncoding::PresentOptionalValue,
+                optional_frame_payload(record)?.expect("present optional value"),
+            ),
+            _ => (AsyncSlotEncoding::RequiredValue, record),
+        };
+        if payload.len() > MAX_VALUE_BYTES {
+            return Err(corrupt("async frame value exceeds heap bounds"));
+        }
+        if matches!(
+            (index, encoding),
+            (0, AsyncSlotEncoding::PresentOptionalValue) | (1, AsyncSlotEncoding::RequiredValue)
+        ) {
+            return Err(corrupt("invalid fixed async frame value encoding"));
+        }
+        (encoding, Some(decode_value_for_profile(payload, profile)?))
+    };
+    Ok(Some(InventorySlot {
+        frame,
+        index,
+        encoding,
+        value,
+    }))
 }
 
 fn generator_point(suffix: &[u8], id: SuspensionId, slot: Option<u32>) -> PointKey {
@@ -1773,9 +1868,7 @@ fn generator_point(suffix: &[u8], id: SuspensionId, slot: Option<u32>) -> PointK
 
 fn suspension_slot(suffix: &[u8], id: SuspensionId, slot: u32) -> PointKey {
     match id {
-        SuspensionId::Async(id) => {
-            slot_point(&[b"script-async-".as_slice(), suffix].concat(), id, slot)
-        }
+        SuspensionId::Async(id) => slot_point(&[ASYNC_SLOT_PREFIX, suffix].concat(), id, slot),
         id => generator_point(suffix, id, Some(slot)),
     }
 }
@@ -1785,11 +1878,11 @@ pub(crate) fn operand_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
 }
 
 pub(crate) fn value_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"value/", id.into(), index)
+    suspension_slot(VALUE_SUFFIX, id.into(), index)
 }
 
 fn scope_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
-    suspension_slot(b"scope/", id.into(), index)
+    suspension_slot(SCOPE_SUFFIX, id.into(), index)
 }
 
 pub(crate) fn pending_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {

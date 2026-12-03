@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use pigiron_promise_jobs::CompartmentId;
 
 use super::{
-    classify_point, corrupt, ObjectId, ObjectKind, PointEdge, PointKey, PointOwner, PointRole,
-    StoreError,
+    classify_point_impl, corrupt, AsyncSlotEncoding, FrameRecord, ObjectId, ObjectKind, PointEdge,
+    PointKey, PointOwner, PointRole, StoreError,
 };
 use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 
@@ -41,13 +41,16 @@ pub fn classify_reachability<'a>(
     let mut globals = HashMap::new();
     let mut guests = HashMap::new();
     let mut brands = HashMap::new();
+    let mut frame_headers = HashMap::new();
+    let mut frame_slots = HashMap::<u64, Vec<usize>>::new();
     let mut roles = Vec::new();
     let mut roots = Vec::new();
     for (key, bytes) in points {
         if !keys.insert(address(key)) {
             return Err(corrupt("duplicate inventory point"));
         }
-        let role = classify_point(format, key, bytes)?;
+        let mut frame_record = None;
+        let role = classify_point_impl(format, key, bytes, Some(&mut frame_record))?;
         let index = roles.len();
         let owner = match &role {
             PointRole::NamedRoot(_)
@@ -117,16 +120,22 @@ pub fn classify_reachability<'a>(
                 graph.artifacts.insert(*identity, index);
                 None
             }
-            PointRole::AsyncFrameHeader(_) => {
-                graph.frames.insert(address(key), index);
-                None
-            }
-            PointRole::Unclassified => None,
+            PointRole::AsyncFrameHeader(_) | PointRole::Unclassified => None,
         };
+        match &frame_record {
+            Some(FrameRecord::Header { frame, .. }) => {
+                graph.frames.insert(address(key), index);
+                frame_headers.insert(frame.0, index);
+            }
+            Some(FrameRecord::Slot { frame, .. }) => {
+                frame_slots.entry(frame.0).or_default().push(index);
+            }
+            None => {}
+        }
         if let Some(owner) = owner {
             graph.owned.entry(owner).or_default().push(index);
         }
-        roles.push((key, role));
+        roles.push((key, role, frame_record));
     }
     graph.compartments = globals
         .iter()
@@ -147,17 +156,41 @@ pub fn classify_reachability<'a>(
             })
             .copied()
     };
-    for (index, (_, role)) in roles.iter().enumerate() {
-        unresolved[index] = matches!(
-            role,
-            PointRole::Unclassified | PointRole::AsyncFrameHeader(_)
-        );
+    for (index, (_, role, frame_record)) in roles.iter().enumerate() {
+        unresolved[index] = match frame_record {
+            Some(FrameRecord::Slot {
+                frame,
+                index,
+                encoding,
+                ..
+            }) => !frame_headers
+                .get(&frame.0)
+                .is_some_and(|&header| slot_fits_header(*index, *encoding, &roles[header].2)),
+            _ => matches!(
+                role,
+                PointRole::Unclassified | PointRole::AsyncFrameHeader(_)
+            ),
+        };
     }
     while let Some(index) = roots.pop() {
         if core::mem::replace(&mut seen[index], true) {
             continue;
         }
-        let (_, role) = &roles[index];
+        let (_, role, frame_record) = &roles[index];
+        if let Some(FrameRecord::Slot { encoding, edge, .. }) = frame_record {
+            if let Some(edge) = edge {
+                let invalid_scope = *encoding == AsyncSlotEncoding::Scope
+                    && !matches!(edge, PointEdge::Object(scope)
+                        if graph.objects.get(scope) == Some(&ObjectKind::Ordinary));
+                unresolved[index] = invalid_scope || !graph.follow(edge, &mut roots);
+            }
+            continue;
+        }
+        if let Some(FrameRecord::Header { frame, .. }) = frame_record {
+            if let Some(slots) = frame_slots.remove(&frame.0) {
+                roots.extend(slots.into_iter().filter(|&slot| !unresolved[slot]));
+            }
+        }
         let mut follow = |graph: &mut Graph<'_>, edge: &PointEdge| {
             if !graph.follow(edge, &mut roots) {
                 unresolved[index] = true;
@@ -306,12 +339,12 @@ pub fn classify_reachability<'a>(
         reached: roles
             .iter()
             .zip(seen)
-            .filter_map(|((key, _), yes)| yes.then_some(*key))
+            .filter_map(|((key, _, _), yes)| yes.then_some(*key))
             .collect(),
         unresolved: roles
             .iter()
             .zip(unresolved)
-            .filter_map(|((key, _), yes)| yes.then_some(*key))
+            .filter_map(|((key, _, _), yes)| yes.then_some(*key))
             .collect(),
     })
 }
@@ -357,6 +390,32 @@ impl Graph<'_> {
             queue.extend(points);
         }
         true
+    }
+}
+
+fn slot_fits_header(index: u32, encoding: AsyncSlotEncoding, header: &Option<FrameRecord>) -> bool {
+    let Some(FrameRecord::Header {
+        scope_count,
+        operand_count,
+        saved_completion_count,
+        ..
+    }) = header
+    else {
+        unreachable!("frame headers are indexed by continuation identity");
+    };
+    if encoding == AsyncSlotEncoding::Scope {
+        return index < *scope_count;
+    }
+    let first_saved = 2 + operand_count;
+    if index >= first_saved + saved_completion_count {
+        return false;
+    }
+    let optional = index == 1 || index >= first_saved;
+    match encoding {
+        AsyncSlotEncoding::Scope => unreachable!(),
+        AsyncSlotEncoding::EmptyValue => true,
+        AsyncSlotEncoding::RequiredValue => !optional,
+        AsyncSlotEncoding::PresentOptionalValue => optional,
     }
 }
 

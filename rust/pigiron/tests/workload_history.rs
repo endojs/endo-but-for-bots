@@ -647,11 +647,25 @@ fn native_reachability_walk_follows_ordinary_owners_and_registration() {
             }
             park();
         })();
+        (function () {
+            async function keepFrameValues() {
+                let onlyHere = { scopeSlotWitness: 1 };
+                ({ savedCompletionSlotWitness: 1 });
+                {
+                    ({ completionSlotWitness: 1 });
+                    ({ operandSlotWitness: 1 })[await gate];
+                    return onlyHere;
+                }
+            }
+            keepFrameValues.call({ frameReceiverWitness: 1 });
+        })();
         let view = new Uint8Array(4);
         globalThis.child = new Compartment({ guestValue: { guestWitness: 1 } });
         (function () {
             let a = { detachedWitness: 1 };
             let b = { otherDetachedWitness: 1 };
+            let detachedPromise = new Promise(function () {});
+            detachedPromise.invalidScopeWitness = 1;
             a.peer = b;
             b.peer = a;
         })();
@@ -725,6 +739,28 @@ fn native_reachability_walk_follows_ordinary_owners_and_registration() {
     .unwrap();
     assert_eq!(reader.work(), scanned);
 
+    let witness = |name: &str| {
+        let name_bytes = name
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect::<Vec<_>>();
+        &points
+            .iter()
+            .find(|(key, _)| {
+                key.space == Space::Heap
+                    && key.key.first() == Some(&2)
+                    && key.key[9..] == name_bytes
+            })
+            .unwrap()
+            .0
+    };
+    let frame_witnesses = [
+        "scopeSlotWitness",
+        "operandSlotWitness",
+        "frameReceiverWitness",
+        "completionSlotWitness",
+        "savedCompletionSlotWitness",
+    ];
     for (name, live) in [
         ("capturedWitness", true),
         ("receiverWitness", true),
@@ -740,22 +776,118 @@ fn native_reachability_walk_follows_ordinary_owners_and_registration() {
         ("awaitedWitness", true),
         ("detachedWitness", false),
         ("otherDetachedWitness", false),
-    ] {
-        let name_bytes = name
-            .encode_utf16()
-            .flat_map(u16::to_be_bytes)
-            .collect::<Vec<_>>();
-        let (key, _) = points
-            .iter()
-            .find(|(key, _)| {
-                key.space == Space::Heap
-                    && key.key.first() == Some(&2)
-                    && key.key[9..] == name_bytes
-            })
-            .unwrap();
+        ("invalidScopeWitness", false),
+    ]
+    .into_iter()
+    .chain(frame_witnesses.map(|name| (name, true)))
+    {
+        let key = witness(name);
         assert_eq!(result.reached.contains(&key), live, "{name}");
         assert!(!result.unresolved.contains(&key), "{name}");
     }
+
+    // Find the receiver slot by its recorded heap object identity.
+    let receiver = [&[6], &witness("frameReceiverWitness").key[1..9]].concat();
+    let receiver_slot = points
+        .iter()
+        .find_map(|(key, bytes)| {
+            let suffix = key.key.strip_prefix(b"script-async-value/")?;
+            (suffix[8..] == 0_u32.to_be_bytes() && bytes == &receiver)
+                .then_some((key, &suffix[..8]))
+        })
+        .unwrap();
+    assert!(result.reached.contains(&receiver_slot.0));
+    assert!(!result.unresolved.contains(&receiver_slot.0));
+    let frame_root = [b"script-async/".as_slice(), receiver_slot.1].concat();
+    let without_root = classify_reachability(
+        &head.format_version,
+        points
+            .iter()
+            .filter(|(key, _)| key.space != Space::Root || key.key != frame_root)
+            .map(|(key, bytes)| (key, bytes.as_slice())),
+    )
+    .unwrap();
+    assert!(!without_root.reached.contains(&receiver_slot.0));
+    for name in frame_witnesses {
+        assert!(!without_root.reached.contains(&witness(name)), "{name}");
+    }
+
+    let frame_header = [b"script-async-frame/".as_slice(), receiver_slot.1].concat();
+    let scope_prefix = [b"script-async-scope/".as_slice(), receiver_slot.1].concat();
+    let (scope_slot, _) = points
+        .iter()
+        .find(|(key, bytes)| {
+            key.space == Space::Execution && key.key.starts_with(&scope_prefix) && bytes.len() == 9
+        })
+        .unwrap();
+    let without_header = classify_reachability(
+        &head.format_version,
+        points
+            .iter()
+            .filter(|(key, _)| key.space != Space::Execution || key.key != frame_header)
+            .map(|(key, bytes)| (key, bytes.as_slice())),
+    )
+    .unwrap();
+    for key in [scope_slot, receiver_slot.0] {
+        assert!(without_header.unresolved.contains(&key));
+        assert!(!without_header.reached.contains(&key));
+    }
+    for name in frame_witnesses {
+        assert!(!without_header.reached.contains(&witness(name)), "{name}");
+    }
+
+    // A scope slot cannot retain a Promise even when its object header exists.
+    let promise_property = witness("invalidScopeWitness");
+    let wrong_scope = [&[1], &promise_property.key[1..9]].concat();
+    let wrong_scope_result = classify_reachability(
+        &head.format_version,
+        points.iter().map(|(key, bytes)| {
+            if key == scope_slot {
+                (key, wrong_scope.as_slice())
+            } else {
+                (key, bytes.as_slice())
+            }
+        }),
+    )
+    .unwrap();
+    assert!(wrong_scope_result.reached.contains(&scope_slot));
+    assert!(wrong_scope_result.unresolved.contains(&scope_slot));
+    assert!(!wrong_scope_result.reached.contains(&promise_property));
+
+    // A valid local encoding can still disagree with the owner's slot layout.
+    let operand = [&[6], &witness("operandSlotWitness").key[1..9]].concat();
+    let value_prefix = [b"script-async-value/".as_slice(), receiver_slot.1].concat();
+    let (operand_slot, _) = points
+        .iter()
+        .find(|(key, bytes)| key.key.starts_with(&value_prefix) && bytes == &operand)
+        .unwrap();
+    let optional = [&[1], operand.as_slice()].concat();
+    let extra = PointKey {
+        space: Space::Execution,
+        key: [value_prefix.as_slice(), &1025_u32.to_be_bytes()].concat(),
+    };
+    let invalid_slots = classify_reachability(
+        &head.format_version,
+        points
+            .iter()
+            .map(|(key, bytes)| {
+                if key == operand_slot {
+                    (key, optional.as_slice())
+                } else {
+                    (key, bytes.as_slice())
+                }
+            })
+            .chain([(&extra, operand.as_slice())]),
+    )
+    .unwrap();
+    for key in [operand_slot, &extra] {
+        assert!(invalid_slots.unresolved.contains(&key));
+        assert!(!invalid_slots.reached.contains(&key));
+    }
+    assert!(!invalid_slots
+        .reached
+        .contains(&witness("operandSlotWitness")));
+
     for artifact in [guest, preprovision] {
         assert!(result
             .reached
@@ -773,7 +905,7 @@ fn native_reachability_walk_follows_ordinary_owners_and_registration() {
             .any(|key| key.space == space && key.key.starts_with(prefix)));
     }
     // The parked frame retains its callee, whose closure reaches parkedWitness.
-    // Its execution slots and reaction/capability links still await coverage.
+    // Reaction/capability links and the remaining execution slots await coverage.
     let frame = result
         .unresolved
         .iter()
