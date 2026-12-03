@@ -130,6 +130,14 @@ Validate the exact pack width and framing before supplying a selected slot.
 A read never materializes an escaped sibling value. Preserve duplicate
 keys, request order, and the distinction between a miss and an empty value.
 
+A metered committed point read uses the same representative, codec, and slot precedence.
+Charge one indexed probe for the representative, including a miss, and admit the fixed-width
+pack before decoding it.
+For an inline hit, also admit the two returned bytes before supplying them.
+For an escaped hit, separately admit the indexed seek under the original logical key and
+guard the value by the remaining byte grant before materializing it.
+Only the escaped slot directs a seek in the collection table.
+
 Apply a stage slice in input order at the logical level, including repeated
 updates and deletes of a missing slot. The writer can keep one private
 mutable buffer per touched pack within a bounded chunk of a stage call,

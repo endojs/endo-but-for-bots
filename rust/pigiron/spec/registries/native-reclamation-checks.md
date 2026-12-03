@@ -118,3 +118,27 @@ compile/runtime build, native SQLite version and durability settings.
 Wall-clock timing, actual reclaimed pages and resident memory are observations. Logical
 absence, both allowance dimensions, recovery, foreground wake bounds and proof of live-state
 preservation decide qualification.
+
+## Exact committed logical points
+
+The native exact-head point reader supports the checkpoint formats admitted by the native SQLite store,
+including format 16, 55 and 55+consumer-invoke-1. It compares every head field in the same read
+transaction as validation and the requested point, then applies the native RegExp schema and
+checkpoint proof guards. A stale head stops before issuing a point probe.
+Head framing charges 32 bytes, then one operation for the encoded head fields with conservative
+UTF-16 allowance. Proof checks charge their bounded catalog or journal probes, including misses, and
+are reported in the same SQLite counters. The catalog checks may visit schema entries. The point
+probe and journal checks use indexed access and do not scan checkpoint points.
+Ordinary points route by the native physical layout and use the same namespace, key and length
+charges as an exact historical inventory probe.
+Packed mask addresses use the selected representative and, for an escape slot, its exact spill key.
+Each such probe charges 35 bytes for the space, 26-byte key and encoded length, including a miss.
+Admit the 36-byte representative before materializing and decoding it, and admit another two
+bytes to return an inline slot.
+Both an absent representative and an unoccupied slot are definitive misses.
+An escape takes a second point probe and charges the admitted spill bytes at their actual width.
+The guarded probe rejects a missing or two-byte spill even when the spill body would exceed
+the remaining budget.
+Verify these paths against foreground reads, including zero-width spills, a one-byte-short
+grant at each boundary, invalid framing, and unrelated large spill rows.
+The legacy inventory interfaces retain their format 16 and empty-pack restrictions.

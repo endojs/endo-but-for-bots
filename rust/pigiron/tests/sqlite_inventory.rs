@@ -164,6 +164,24 @@ fn native_inventory_exact_lookup_reserves_key_and_value_across_layouts() {
         let (progress, work) = read(0, 4, fixed + LARGE as u64);
         assert!(matches!(progress, Point(value) if value.len() == LARGE));
         assert_eq!(work.logical_bytes, fixed + LARGE as u64);
+
+        // Format 16 uses the same physical routing in the new reader, but its
+        // admission check is for the absence of the future RegExp journal.
+        let key = PointKey {
+            space: Space::Heap,
+            key: vec![3, 0],
+        };
+        let exact = InventoryBudget {
+            record_operations: 4,
+            logical_bytes: 32 + 5 + 41 + 9 + 2 + LARGE as u64,
+        };
+        let current = store.read_committed_point(&head, &key, exact);
+        assert!(matches!(current.progress, Ok(Point(value)) if value.len() == LARGE));
+        assert_eq!(current.work.logical_bytes, exact.logical_bytes);
+        assert_eq!(current.work.record_operations, exact.record_operations);
+        assert_eq!(current.work.fullscan_steps, 0);
+        assert_eq!(current.work.sorts, 0);
+        assert_eq!(current.work.autoindex_rows, 0);
     }
 }
 

@@ -1,6 +1,6 @@
 //! Transactional validation of native RegExp points.
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{params, Connection, Statement};
 
 use crate::{
     compiler::ScriptProfile,
@@ -8,6 +8,7 @@ use crate::{
     program_wire::profile_for_format,
 };
 
+use super::inventory::Meter;
 use super::{database_error, problem, Head, SqliteStore, StoreError, StoreErrorKind};
 
 // UTF-16BE spelling of lastIndex and its own-key index suffix.
@@ -147,41 +148,84 @@ impl SqliteStore {
         connection: &Connection,
         head: Option<&Head>,
     ) -> Result<(), StoreError> {
+        let admitted = self.regexp_proof(connection, head, None)?;
+        debug_assert!(admitted, "unmetered native proof always runs");
+        Ok(())
+    }
+
+    pub(super) fn check_regexp_proof_bounded(
+        &self,
+        connection: &Connection,
+        head: &Head,
+        meter: &mut Meter,
+    ) -> Result<bool, StoreError> {
+        self.regexp_proof(connection, Some(head), Some(meter))
+    }
+
+    fn regexp_proof(
+        &self,
+        connection: &Connection,
+        head: Option<&Head>,
+        meter: Option<&mut Meter>,
+    ) -> Result<bool, StoreError> {
+        let mut reader = ProofReader {
+            store: self,
+            connection,
+            meter,
+        };
         let Some(head) = head.filter(|head| profile(&head.format_version).is_some()) else {
             // An earlier profile must never reuse a previously validated head
             // after its format field has been relabeled.
-            let mut statement = connection
-                .prepare_cached(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema
-                        WHERE name = 'pigiron_regexp_dirty' COLLATE NOCASE)",
-                )
-                .map_err(database_error)?;
-            let has_proof = statement.query_row([], |row| row.get::<_, bool>(0));
-            self.note_regexp_schema_statement(&statement);
-            if has_proof.map_err(database_error)? {
+            let name = "pigiron_regexp_dirty";
+            let Some(has_proof) = reader.query(
+                true,
+                1,
+                1 + 2 * name.len() as u64,
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1 COLLATE NOCASE)",
+                |statement| statement.query_row([name], |row| row.get::<_, bool>(0)),
+            )?
+            else {
+                return Ok(false);
+            };
+            if has_proof {
                 return Err(corrupt("unexpected RegExp validation journal"));
             }
-            return Ok(());
+            return Ok(true);
         };
-        self.check_regexp_schema(connection, "pigiron_regexp_dirty", "table", JOURNAL)?;
-        for (name, trigger) in triggers() {
-            self.check_regexp_schema(connection, name, "trigger", &trigger)?;
+        if !reader.check_schema("pigiron_regexp_dirty", "table", JOURNAL)? {
+            return Ok(false);
         }
-        let mut statement = connection
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM pigiron_regexp_dirty
-                    WHERE kind = 4 AND owner = X'' AND prior = CAST(?1 || X'00' || ?2 AS BLOB))
-                 AND NOT EXISTS (SELECT 1 FROM pigiron_regexp_dirty WHERE kind BETWEEN 0 AND 3)",
-            )
-            .map_err(database_error)?;
-        let valid = statement.query_row([&head.format_version, &head.revision], |row| {
-            row.get::<_, bool>(0)
-        });
-        self.note_statement(&statement);
-        if !valid.map_err(database_error)? {
+        for (name, trigger) in triggers() {
+            if !reader.check_schema(name, "trigger", &trigger)? {
+                return Ok(false);
+            }
+        }
+
+        // One exact seal lookup and one bounded dirty-range existence probe.
+        // The storage encoding can use two bytes per text byte.
+        let seal_bytes = 2 * (head.format_version.len() + 1 + head.revision.len()) as u64;
+        let Some(valid) = reader.query(
+            false,
+            2,
+            4 + seal_bytes,
+            "SELECT EXISTS (SELECT 1 FROM pigiron_regexp_dirty
+                WHERE kind = 4 AND owner = X'' AND CASE
+                    WHEN octet_length(prior) = octet_length(CAST(?1 || X'00' || ?2 AS BLOB))
+                    THEN prior = CAST(?1 || X'00' || ?2 AS BLOB) END)
+             AND NOT EXISTS (SELECT 1 FROM pigiron_regexp_dirty WHERE kind BETWEEN 0 AND 3)",
+            |statement| {
+                statement.query_row([&head.format_version, &head.revision], |row| {
+                    row.get::<_, bool>(0)
+                })
+            },
+        )?
+        else {
+            return Ok(false);
+        };
+        if !valid {
             return Err(corrupt("missing or invalid RegExp checkpoint proof"));
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn validate_regexp_publication(
@@ -288,25 +332,68 @@ impl SqliteStore {
         self.note_write(result?, (format.len() + revision.len() + 2) as u64);
         Ok(())
     }
+}
 
-    fn check_regexp_schema(
-        &self,
-        connection: &Connection,
-        name: &str,
-        kind: &str,
-        expected: &str,
-    ) -> Result<(), StoreError> {
-        let mut statement = connection
-            .prepare_cached("SELECT sql FROM sqlite_schema WHERE type = ?1 AND name = ?2")
+struct ProofReader<'a> {
+    store: &'a SqliteStore,
+    connection: &'a Connection,
+    meter: Option<&'a mut Meter>,
+}
+
+impl ProofReader<'_> {
+    fn query<T>(
+        &mut self,
+        is_schema: bool,
+        operations: u64,
+        bytes: u64,
+        sql: &str,
+        query: impl FnOnce(&mut Statement<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Option<T>, StoreError> {
+        if let Some(meter) = &mut self.meter {
+            if !meter.reserve_probes(operations, bytes) {
+                return Ok(None);
+            }
+            return if is_schema {
+                meter.query_schema(self.connection, sql, query)
+            } else {
+                meter.query(self.connection, sql, query)
+            }
+            .map(Some);
+        }
+
+        let mut statement = self
+            .connection
+            .prepare_cached(sql)
             .map_err(database_error)?;
-        let sql = statement
-            .query_row([kind, name], |row| row.get::<_, String>(0))
-            .optional();
-        self.note_regexp_schema_statement(&statement);
-        if sql.map_err(database_error)?.as_deref() != Some(expected) {
+        let result = query(&mut statement);
+        if is_schema {
+            self.store.note_regexp_schema_statement(&statement);
+        } else {
+            self.store.note_statement(&statement);
+        }
+        result.map(Some).map_err(database_error)
+    }
+
+    fn check_schema(&mut self, name: &str, kind: &str, expected: &str) -> Result<bool, StoreError> {
+        // Probe name and kind and compare at most the known DDL byte length.
+        let bytes = 1 + 2 * (name.len() + kind.len() + expected.len()) as u64;
+        let Some(matches) = self.query(
+            true,
+            1,
+            bytes,
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = ?1 AND name = ?2
+                AND CASE WHEN octet_length(sql) = octet_length(?3) THEN sql = ?3 END)",
+            |statement| {
+                statement.query_row(params![kind, name, expected], |row| row.get::<_, bool>(0))
+            },
+        )?
+        else {
+            return Ok(false);
+        };
+        if !matches {
             return Err(corrupt("missing or inconsistent RegExp validation schema"));
         }
-        Ok(())
+        Ok(true)
     }
 }
 

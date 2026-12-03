@@ -4,6 +4,9 @@ use std::collections::BTreeMap;
 #[cfg(feature = "checkpoint-transfer")]
 use std::collections::BTreeSet;
 
+use rusqlite::OptionalExtension;
+
+use super::inventory::{read_plain_point, InventoryPointProgress, Meter};
 use super::{database_error, params, Change, Connection, PointKey, PointTable, Space, SqliteStore};
 use crate::store::{problem, StoreError, StoreErrorKind};
 
@@ -14,6 +17,9 @@ pub(super) const SCHEMA: &str = "CREATE TABLE pigiron_set_mask_pack (
     PRIMARY KEY (space, key)
 ) STRICT, WITHOUT ROWID";
 const WIDTH: usize = 36;
+const PACK_RECORD: &str = "SELECT octet_length(value),
+    CASE WHEN ?3 AND octet_length(value) = 36 THEN value END
+    FROM pigiron_set_mask_pack WHERE space = ?1 AND key = ?2";
 const CACHE_ROWS: usize = 256;
 type Key = [u8; 26];
 
@@ -56,6 +62,60 @@ fn address(point: &PointKey) -> Option<(Key, usize)> {
         key[25] &= !15;
         Some((key, usize::from(slot)))
     }
+}
+
+pub(super) fn read_committed_point(
+    connection: &Connection,
+    point: &PointKey,
+    meter: &mut Meter,
+) -> Result<InventoryPointProgress, StoreError> {
+    use InventoryPointProgress::{Deferred, Missing, Point};
+
+    let (key, slot) = address(point).expect("caller selected the packed address");
+    if !meter.reserve_probe(9 + key.len() as u64) {
+        return Ok(Deferred);
+    }
+    let fits = meter.remaining_bytes() >= WIDTH as u64;
+    let row = meter.query(connection, PACK_RECORD, |statement| {
+        statement
+            .query_row(params![Space::Heap as u8, key, fits], |row| {
+                Ok((row.get::<_, u64>(0)?, row.get::<_, Option<[u8; WIDTH]>>(1)?))
+            })
+            .optional()
+    })?;
+    let Some((width, data)) = row else {
+        return Ok(Missing);
+    };
+    if width != WIDTH as u64 {
+        return Err(corrupt("invalid packed Set mask width"));
+    }
+    let Some(data) = data else {
+        return Ok(Deferred);
+    };
+    meter.work.logical_bytes += WIDTH as u64;
+    let pack = Pack::decode(&key, &data)?;
+    let bit = 1 << slot;
+    if pack.escaped & bit != 0 {
+        return match read_plain_point(
+            connection,
+            PointTable::Collection,
+            point,
+            meter,
+            None,
+            Some(2),
+        )? {
+            Missing => Err(corrupt("invalid packed Set mask escape")),
+            result => Ok(result),
+        };
+    }
+    if pack.inline & bit == 0 {
+        return Ok(Missing);
+    }
+    if meter.remaining_bytes() < 2 {
+        return Ok(Deferred);
+    }
+    meter.work.logical_bytes += 2;
+    Ok(Point(pack.values[slot].to_vec()))
 }
 
 #[cfg(feature = "checkpoint-transfer")]
@@ -134,7 +194,6 @@ impl Cache {
         if let Some(pack) = self.0.get(&key) {
             return Ok(*pack);
         }
-        use rusqlite::OptionalExtension;
         let mut statement = connection
             .prepare_cached(
                 "SELECT CASE WHEN length(value) = 36 THEN value END

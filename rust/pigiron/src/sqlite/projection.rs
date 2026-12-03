@@ -133,6 +133,7 @@ impl Meter {
         self.work.logical_bytes += work.logical_bytes;
         self.work.vm_steps += work.vm_steps;
         self.work.fullscan_steps += work.fullscan_steps;
+        self.work.schema_fullscan_steps += work.schema_fullscan_steps;
         self.work.sorts += work.sorts;
         self.work.autoindex_rows += work.autoindex_rows;
     }

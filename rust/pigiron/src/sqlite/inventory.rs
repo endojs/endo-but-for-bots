@@ -34,6 +34,8 @@ pub struct InventoryWork {
     pub logical_bytes: u64,
     pub vm_steps: u64,
     pub fullscan_steps: u64,
+    /// Full-scan steps in SQLite catalog admission checks only.
+    pub schema_fullscan_steps: u64,
     pub sorts: u64,
     pub autoindex_rows: u64,
 }
@@ -156,24 +158,28 @@ impl SqliteInventoryLocatorFixture {
     }
 }
 
-struct Meter {
+pub(super) struct Meter {
     budget: InventoryBudget,
-    work: InventoryWork,
+    pub(super) work: InventoryWork,
 }
 
 impl Meter {
-    fn reserve_probe(&mut self, bytes: u64) -> bool {
-        if self.work.record_operations == self.budget.record_operations
+    pub(super) fn reserve_probe(&mut self, bytes: u64) -> bool {
+        self.reserve_probes(1, bytes)
+    }
+
+    pub(super) fn reserve_probes(&mut self, operations: u64, bytes: u64) -> bool {
+        if operations > self.budget.record_operations - self.work.record_operations
             || bytes > self.remaining_bytes()
         {
             return false;
         }
-        self.work.record_operations += 1;
+        self.work.record_operations += operations;
         self.work.logical_bytes += bytes;
         true
     }
 
-    fn remaining_bytes(&self) -> u64 {
+    pub(super) fn remaining_bytes(&self) -> u64 {
         self.budget.logical_bytes - self.work.logical_bytes
     }
 
@@ -185,7 +191,7 @@ impl Meter {
         self.work.autoindex_rows += counter(StatementStatus::AutoIndex);
     }
 
-    fn query<T>(
+    pub(super) fn query<T>(
         &mut self,
         connection: &Connection,
         sql: &str,
@@ -195,6 +201,19 @@ impl Meter {
         let result = query(&mut statement);
         self.observe(&statement);
         result.map_err(database_error)
+    }
+
+    pub(super) fn query_schema<T>(
+        &mut self,
+        connection: &Connection,
+        sql: &str,
+        query: impl FnOnce(&mut Statement<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, StoreError> {
+        let fullscan_steps = self.work.fullscan_steps;
+        let result = self.query(connection, sql, query);
+        self.work.schema_fullscan_steps += self.work.fullscan_steps - fullscan_steps;
+        self.work.fullscan_steps = fullscan_steps;
+        result
     }
 }
 
@@ -260,7 +279,120 @@ fn next_record_space(space: Space) -> Option<Space> {
     }
 }
 
+pub(super) fn read_plain_point(
+    transaction: &Connection,
+    table: PointTable,
+    point: &PointKey,
+    meter: &mut Meter,
+    format_cap: Option<usize>,
+    forbidden_length: Option<usize>,
+) -> Result<InventoryPointProgress, StoreError> {
+    if !meter.reserve_probe(9 + point.key.len() as u64) {
+        return Ok(InventoryPointProgress::Deferred);
+    }
+    let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
+    let cap = format_cap.map(|cap| i64::try_from(cap).unwrap_or(i64::MAX));
+    let limit = cap.map_or(remaining, |cap| remaining.min(cap));
+    let value = if let Some(forbidden) = forbidden_length {
+        let sql = match table {
+            PointTable::Record => unreachable!("only collection points can escape a pack"),
+            PointTable::Collection => {
+                "SELECT length(value), CASE
+                WHEN length(value) <= ?3 AND length(value) <> ?4 THEN value END
+                FROM pigiron_collection WHERE space = ?1 AND key = ?2"
+            }
+        };
+        let selected = meter.query(transaction, sql, |statement| {
+            statement
+                .query_row(
+                    params![point.space as u8, point.key, limit, forbidden],
+                    |row| Ok((row.get::<_, usize>(0)?, row.get::<_, Option<Vec<u8>>>(1)?)),
+                )
+                .optional()
+        })?;
+        if selected
+            .as_ref()
+            .is_some_and(|(length, _)| *length == forbidden)
+        {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "invalid escape point length",
+            ));
+        }
+        selected.map(|(_, value)| value)
+    } else {
+        meter.query(transaction, table.bounded(), |statement| {
+            statement
+                .query_row(params![point.space as u8, point.key, limit], |row| {
+                    row.get(0)
+                })
+                .optional()
+        })?
+    };
+    Ok(match value {
+        Some(Some(value)) => {
+            meter.work.logical_bytes += value.len() as u64;
+            InventoryPointProgress::Point(value)
+        }
+        Some(None) if cap.is_some_and(|cap| cap <= remaining) => {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "point record exceeds encoded length bound",
+            ));
+        }
+        Some(None) => InventoryPointProgress::Deferred,
+        None => InventoryPointProgress::Missing,
+    })
+}
+
 impl SqliteStore {
+    /// Read the authoritative logical point under the full expected committed head.
+    ///
+    /// Head, native proof and selected point probes share the two allowances.
+    /// A stale head stops before issuing a point probe. This method does not
+    /// enumerate points or certify coverage of any record family.
+    pub fn read_committed_point(
+        &self,
+        expected: &Head,
+        point: &PointKey,
+        budget: InventoryBudget,
+    ) -> InventoryPointStep {
+        let mut meter = Meter {
+            budget,
+            work: InventoryWork::default(),
+        };
+        let progress = if !meter.reserve_probe(HEAD_LENGTH_BYTES) {
+            Ok(InventoryPointProgress::Deferred)
+        } else {
+            self.read_transaction(|transaction| {
+                let Some(observed) = self.exact_head(transaction, expected, None, &mut meter)?
+                else {
+                    return Ok(InventoryPointProgress::Deferred);
+                };
+                if !self.check_regexp_proof_bounded(transaction, &observed, &mut meter)? {
+                    return Ok(InventoryPointProgress::Deferred);
+                }
+                if matches!(self.layout, Layout::PackedSet)
+                    && super::mask_pack::is_packed_address(point)
+                {
+                    return super::mask_pack::read_committed_point(transaction, point, &mut meter);
+                }
+                read_plain_point(
+                    transaction,
+                    self.layout.table(point),
+                    point,
+                    &mut meter,
+                    None,
+                    None,
+                )
+            })
+        };
+        InventoryPointStep {
+            progress,
+            work: meter.work,
+        }
+    }
+
     /// Read one exact point in the expected committed snapshot under the same
     /// format and layout restrictions as [Self::inventory_next].
     ///
@@ -299,38 +431,17 @@ impl SqliteStore {
                     .inventory_head(transaction, expected, None, &mut meter)?
                     .is_none()
                     || !self.check_inventory_layout(transaction, &mut meter)?
-                    || !meter.reserve_probe(9 + point.key.len() as u64)
                 {
                     return Ok(InventoryPointProgress::Deferred);
                 }
-                let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
-                let cap = format_cap.map(|cap| i64::try_from(cap).unwrap_or(i64::MAX));
-                let limit = cap.map_or(remaining, |cap| remaining.min(cap));
-                let value = meter.query(
+                read_plain_point(
                     transaction,
-                    self.layout.table(point).bounded(),
-                    |statement| {
-                        statement
-                            .query_row(params![point.space as u8, point.key, limit], |row| {
-                                row.get::<_, Option<Vec<u8>>>(0)
-                            })
-                            .optional()
-                    },
-                )?;
-                Ok(match value {
-                    Some(Some(value)) => {
-                        meter.work.logical_bytes += value.len() as u64;
-                        InventoryPointProgress::Point(value)
-                    }
-                    Some(None) if cap.is_some_and(|cap| cap <= remaining) => {
-                        return Err(problem(
-                            StoreErrorKind::Corrupt,
-                            "point record exceeds encoded length bound",
-                        ));
-                    }
-                    Some(None) => InventoryPointProgress::Deferred,
-                    None => InventoryPointProgress::Missing,
-                })
+                    self.layout.table(point),
+                    point,
+                    &mut meter,
+                    format_cap,
+                    None,
+                )
             })
         };
         InventoryPointStep {
@@ -377,6 +488,23 @@ impl SqliteStore {
         cursor: Option<(&Path, &str)>,
         meter: &mut Meter,
     ) -> Result<Option<Head>, StoreError> {
+        let observed = self.exact_head(transaction, expected, cursor, meter)?;
+        if observed
+            .as_ref()
+            .is_some_and(|head| head.format_version != OBJECT_METHODS_FORMAT)
+        {
+            return Err(incompatible_format());
+        }
+        Ok(observed)
+    }
+
+    fn exact_head(
+        &self,
+        transaction: &Connection,
+        expected: &Head,
+        cursor: Option<(&Path, &str)>,
+        meter: &mut Meter,
+    ) -> Result<Option<Head>, StoreError> {
         let (version, revision, frontier, consumer): (u64, u64, u64, u64) =
             meter.query(transaction, HEAD_LENGTH, |statement| {
                 statement.query_row([], |row| {
@@ -409,9 +537,6 @@ impl SqliteStore {
                     "inventory cursor belongs to a different database path or revision",
                 ));
             }
-        }
-        if observed.format_version != OBJECT_METHODS_FORMAT {
-            return Err(incompatible_format());
         }
         Ok(Some(observed))
     }
