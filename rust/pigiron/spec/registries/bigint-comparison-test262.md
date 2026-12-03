@@ -126,3 +126,87 @@ the saved full profile 57 report.
 | Inventory case records as compact sorted-key JSON | `679fae78fa38b5a8dba5b9c6445f39478c11c05af59972719ddd09d3d7f660b4` |
 | Per-case ledger | `a843afc88e374192a053b49ac41f21f9c934313a0a5e7c1868b1ee873aa2b7ec` |
 | Directed probe ledger | `af78814e64cf6ab2fc8fda20adcd43aa101c23f6ac76a72a383c2bcbb1595dac` |
+
+## Native profile 58 results
+
+Profile 58 attempts the same 61 strict originals as profile 57.
+The official focused reports match all case records and summaries across the two profiles.
+All 61 focused originals still stop during the original `sta.js` initialization.
+In the separate own-method diagnostic, all 61 pass, including the radix loop.
+The 22 profile 57 passes have identical adapter replies, and all 39 former
+unimplemented cases complete normally.
+The [profile 58 case ledger](bigint-comparison58-test262.tsv) preserves both result lanes
+and the SHA-256 of each original source.
+
+| Profile and diagnostic shard | Attempted | Passed | Harness errors | Body failures | Unimplemented |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 57 comparison | 61 | 22 | 0 | 0 | 39 |
+| 58 comparison | 61 | 61 | 0 | 0 | 0 |
+| 57 boxing | 104 | 68 | 18 | 2 | 16 |
+| 58 boxing | 104 | 71 | 18 | 2 | 13 |
+
+Exactly three boxing diagnostic cases change from unimplemented to passed.
+They are `BigInt/prototype/toString/a-z.js`, `equals/bigint-and-object.js`, and
+`does-not-equals/bigint-and-object.js`.
+The other 101 records match exactly, including the original flags and includes and
+the full adapter replies.
+The [predecessor boxing residual ledger](bigint-boxing57-test262-residual.tsv)
+describes the remaining locked-realm, exponentiation, bitwise, and shift dependencies.
+On the same optimized executable, explicitly selecting profile 57 reproduced all 61
+comparison and 104 boxing diagnostic case records from the saved profile 57 reports.
+All 22 directed comparison probes complete normally on profile 58.
+The directed and own-method observations contribute zero official passes.
+
+### Full original-harness comparison
+
+The profile 58 release run matches all 103,719 ordered case records from the saved
+profile 57 run, including original metadata, applicability, exclusions, outcomes
+and complete adapter replies.
+The release and execution summaries match, and every focused original record also
+matches its counterpart in the full profile 58 report.
+
+| Native profiles | Attempted | Passed | Failed | Harness errors | Unimplemented | Excluded | Unclassified |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 57 and 58, each | 38,163 | 3,130 | 23 | 33,903 | 1,107 | 64,942 | 614 |
+
+There were zero timeouts in either full run.
+The release gate remains unsatisfied.
+
+### Reproduction on the profile 58 adapter
+
+Use the same pinned corpus and an optimized native profile 58 adapter built with
+`conformance-cli`.
+The measured binary was copied from the release target into the run directory
+before executing any lane.
+The host was Darwin arm64 with Node 22.23.4, using the default 5,000 ms adapter timeout.
+Each command writes its own report.
+The comparison diagnostic exits zero and the other three commands exit with status 1.
+
+```sh
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 58 \
+  --shard bigint-comparison-development --report /tmp/comparison58-official.json
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 58 \
+  --shard bigint-comparison-development --diagnose-own-method \
+  --report /tmp/comparison58-own-method.json
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 58 \
+  --shard bigint-boxing-development --diagnose-own-method \
+  --report /tmp/boxing58-own-method.json
+node "$runner" --corpus "$corpus_dir" --engine "$engine" --script-profile 58 \
+  --report /tmp/comparison58-full-official.json
+```
+
+For the directed replay, set `scriptProfile=58` in the baseline procedure above
+and expect `{"asyncComplete":false,"harnessEvaluated":0,"status":"normal"}` for
+every probe.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native profile 58 optimized adapter | `6448c173c5a65f88f9ffe0e4ea683ec70f93f255776d1ebc39565e1f2c993cdc` |
+| Runner and selection policy | `9899127d87f96b56f9714dee0a42f8a0b4cde77b2cedf8a43c6628c530a49002` |
+| Focused comparison original report | `0d2fc6f1a30740440f53702baba8353aa1a0358a1b9c4bfc2e84e7861d6e6a81` |
+| Focused comparison own-method report | `33dc1b7301c16f4bbd23829ee40277aa09fa875674e6be8d24dfdd9837849754` |
+| Boxing own-method report | `757a56a5731c15b439ddbd49f698a7be81a30356de8c2ed7b559b670007e94a3` |
+| Full profile 58 original report | `5f6f05c12b6d81c72cb527b15c882e905d18c62d442aeb342d65ca9122a344e3` |
+| Full original case comparison | `661aaf65501130dc6bccbb90902ed219952e4e7f55416fd609db0b7a1b76ca06` |
+| Directed comparison replay | `55d7b24db1e061a10232da52945a6a181babbb251b0c04e304d137aa24f3b209` |
+| Per-case comparison ledger | `0a29d8dc62f29f7702c0c20ebe360e43bcd3c3ba3be80ecd7aa0823938189843` |

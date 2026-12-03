@@ -71,6 +71,13 @@ Use `--shard bigint-comparison-development --script-profile 57` for the
 [61 strict BigInt comparison baseline cases](../spec/registries/bigint-comparison-test262.md).
 The original harness stops all 61.
 The separate own-method diagnostic records 22 passes and 39 unimplemented cases.
+Run the same shard with `--script-profile 58` for the
+[native comparison results](../spec/registries/bigint-comparison-test262.md#native-profile-58-results).
+Under profile 58 the original harness still stops all 61, and all 61 pass the
+separate own-method diagnostic.
+The boxing diagnostic gains three passes, including the mixed comparison in the
+radix-letter loop.
+The full profile 58 original-harness run matches all 103,719 profile 57 case records.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
