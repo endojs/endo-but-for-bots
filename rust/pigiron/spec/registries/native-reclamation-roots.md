@@ -272,6 +272,82 @@ inventories of inferred rows. The diagnostic remains read-only.
 | Vary the coherent inventories with an invalid key width, noncanonical key, truncated value, future generation, orphan owner, absent or mismatched pair, duplicate ordinal, missing child mask, zero mask, extra leaf or incorrect header count. Vary iterator state independently with a missing or malformed cursor, wrong owner kind, absent or wrong-kind source, or cursor beyond `next`. | Diagnostics expose the inconsistent points or required missing records. An unproven pair or cursor does not create a positive path. Valid retired records, deleted gaps and an absent root mask on an empty Map need no diagnostic. |
 | Supply equivalent sparse inventories with very different ordinal frontiers and cursor positions, including near the u64 limit. Increase a header count beyond the present pairs while keeping it within the representable interval. | Traversal work is governed by present point bytes and fixed-depth marker checks. Large frontiers do not cause expansion, and an overstated count reports disagreement without probing the implied ordinals. |
 
+### Format 16 Array Iterator, String Iterator and StringData graph
+
+Use the plain Object Methods format 16 profile and its manifest.
+The record authorities are `heap/array_iterator.rs`, `heap/string_iterator.rs`,
+`heap/string_object.rs` and the object and Value codecs.
+These are Heap points. IDs are nonzero eight-byte object IDs and all multi-byte integers
+and UTF-16 units use big-endian encoding.
+Header keys are exactly tag `0x01` and the owner ID.
+
+| Point family | Wire layout and graph role |
+| --- | --- |
+| Array Iterator header and cursor | Header body is exactly `[0x0a, kind]`, with kind 0 for keys, 1 for values, and 2 for entries. The cursor key is `0x11` followed by the iterator ID. The body is exactly `[0]` on completion or tag 1, a u64 next index, and one object-valued reference field when active. The iterator owns the cursor, and the active cursor selects its receiver. |
+| String Iterator header and cursor | Header body is exactly `[0x0c]`. The cursor key is `0x14` followed by the iterator ID. The body is exactly `[0]` on completion or tag 1, u32 source length and u32 next offset, both in UTF-16 units. The iterator owns the cursor and the required suffix of the captured source. |
+| String Iterator source chunk | Key tag `0x15`, iterator ID and zero-based u32 chunk index. The body is a nonempty even-length sequence of at most 512 raw UTF-16 bytes. Required indices and exact sizes follow the owner cursor. |
+| String wrapper header and StringData chunk | Header body is exactly tag `0x09` and a u32 UTF-16 length. A chunk key is tag `0x10`, wrapper ID and zero-based u32 chunk index. It has the same UTF-16 framing as a source chunk and follows the wrapper header length. The wrapper owns all its StringData chunks, including data for virtual indexed properties. |
+
+An active Array Iterator cursor is at most 139 bytes, using a Value field of at most
+130 bytes under `MAX_REFERENCE_BYTES`. Its index is at most `2**53 - 1`.
+Decode the whole receiver field under the selected profile.
+The admissible Value variants are `Object` and `Native` only.
+Resolve a heap object by its ID without imposing an Array brand on it.
+Resolve a native value through its admitted intrinsic identity, or through its identity
+and tag for a `ByteOut` endowment.
+The format 16 generic method can capture ordinary array-like objects, callable objects,
+primitive boxes, an Array or a Uint8Array view.
+The String primitive can reach StringData through the String wrapper allocated by the
+factory. A well-known Symbol, Number or Boolean can use the ordinary wrapper produced by
+the format 16 factory. Primitive encodings are invalid in the receiver slot itself.
+Current receiver length and property existence place no additional bound on the cursor.
+Guest next obtains length when stepping, and a receiver may have shrunk since publication.
+Inventory traversal performs no getter calls and does not probe indices up to the cursor.
+Typed-array iterator factories and Set layouts require their own admitting profiles.
+
+A String Iterator active cursor satisfies `offset <= length <= 65536`.
+Its captured bytes carry no reference to the value or object originally converted by the
+factory. The cursor carries no edge to the last yielded result.
+A String wrapper also has length at most 65,536 units.
+For either kind of UTF-16 chunk, the exclusive end index is `ceil(length / 256)`.
+For an in-range index `i` the body has exactly `2 * min(256, length - 256*i)` bytes.
+Use the range check before doing offset arithmetic.
+An empty String wrapper has no chunks and any nonempty wrapper requires the whole range
+from zero to the exclusive end.
+Where an active String Iterator has `offset < length`, its required range starts at
+`max(0, offset - 1) / 256` rounded down and ends at the same exclusive bound.
+The preceding code unit may be in a different chunk. Require it where the range includes it
+and reject a cursor offset between a leading surrogate and its trailing surrogate.
+All isolated surrogate units remain legal, including in StringData and at a cursor boundary.
+The last yield stores `offset == length` and deletes the final retained chunks in the same
+update. The next attempt stores the completed marker.
+Both the active-at-end state and the completed state require zero chunks.
+The writer deletes retired prefix chunks during advancement, so a present prefix chunk
+or any chunk at the end or after completion is inconsistent.
+Neither chunk family carries a guest edge or supplies a root.
+
+Each Array Iterator and String Iterator header requires exactly its own cursor, and every
+cursor and chunk requires the corresponding branded owner.
+For String Iterator chunks that also requires a valid owner cursor.
+Classify malformed wire records as corruption and check companion presence, owner kind,
+receiver targets and source or backing ranges even for otherwise unrooted owners.
+Index each distinct supplied chunk by owner and index. Validate the interval and width of
+each present chunk, then compare the distinct valid count to the required interval width.
+This proves coverage without enumerating a missing interval or allocating from the length,
+offset or cursor index. Check the String Iterator surrogate boundary by looking up at most
+the two indexed chunks that contain its adjacent code units.
+Incomplete coverage or an invalid relationship prevents an inventory-wide removal proof.
+Keep ordinary properties and prototype companions on selected identities under the
+ordinary object rules. Independent references to an iterator's former receiver or a
+yielded object retain those targets through their own paths.
+
+| Reopened format 16 probe | Expected observation |
+| --- | --- |
+| Root a partially advanced Array Iterator as the only path to an ordinary getter-backed receiver and its own or inherited object-valued properties. Root a completed iterator with an otherwise unrooted former receiver. Repeat with a String wrapper or borrowed generic iteration over a Uint8Array view. | The active iterator reaches its cursor and receiver, with the receiver's independent property, StringData or backing edges. Inventory runs no getter. The completed marker is reached without a former receiver edge. |
+| Borrow Array iteration on an admitted native intrinsic and an authorized endowment. Commit a receiver whose length shrinks below its cursor, and test a well-formed cursor with the maximum index. | Native receivers follow their respective intrinsic and endowment roles. The large or now out-of-range index is valid persisted state and causes no index enumeration. |
+| Capture a converted source whose surrogate pair straddles chunks, advance to the pair, and reopen with only the iterator rooted. Repeat after yielding the pair, after the final yield, and after observing completion. Also retain a separate wrapper with identical UTF-16 units. | The pre-yield chunk range permits the original two-unit yield. The post-yield iterator reaches only its required suffix. At end and on completion it reaches no source chunks. The converted receiver has no edge from the iterator, and the separately rooted wrapper retains its own complete range. |
+| Corrupt an Array cursor kind, width, tag, index, receiver Value or target. Corrupt a String Iterator offset, omit its boundary lookbehind chunk or place its cursor inside a pair. Vary chunk owner, family, range, body width and presence independently for both String representations. Include extra retired and completed source chunks. | Invalid encodings and cross-point inconsistencies are diagnosed even with no root path. Valid empty strings and isolated surrogates are accepted. Missing ranges and a large Array cursor do not drive point enumeration. |
+
 The remaining classifier can be added in dependency order.
 
 1. Complete the format 16 ordinary heap and realm graph.
