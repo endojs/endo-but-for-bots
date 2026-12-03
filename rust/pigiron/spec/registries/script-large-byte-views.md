@@ -148,7 +148,15 @@ The sparse fixture represents unwritten pages implicitly and fits within the exi
 64 MiB serialized JSON frame limit.
 That limit is independent of the guest backing allocation quota.
 Dense 100 MiB cross-target transfer requires a separate transport and qualification.
-The dense native hardening workload remains part of native qualification.
+
+For a same-store browser restart, also exercise a guest view with every 4 KiB page
+populated and an ordinary child property.
+Commit the setup, close the browser process, and run `harden(view)` against the same
+IndexedDB store in a fresh process.
+Measure backing-page reads and writes for hardening separately from setup and verification.
+Check nonextensibility, the frozen child and writes through a retained overlapping alias.
+Report setup, hardening and verification separately so the cost of persisting 100 MiB
+is visible alongside the work of hardening the existing view.
 
 ## Browser observations
 

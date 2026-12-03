@@ -76,6 +76,24 @@ were frozen, and a write to an indexed byte remained visible through the overlap
 These are single native debug observations on Darwin arm64 with Rust 1.91.1.
 The fully populated fixture staged 104,857,600 payload bytes during setup.
 
+## Native profile 52
+
+The shared fixture provisions Script profile 52 and checks the
+`pigiron-script-work-52` schedule in both the warm store and the fresh-process reopen.
+These are single optimized observations on Darwin arm64 with Rust 1.91.1 and SQLite.
+
+| View | Populated 4 KiB pages | Warm ms | Fresh-process reopen ms |
+| ---: | ---: | ---: | ---: |
+| 100 MiB | 3 | 0.40 | 1.61 |
+| 100 MiB | 25,600 | 0.57 | 1.94 |
+
+Both full-length views used 22 fuel, read 59 records (1,332 bytes), and staged nine
+records (180 bytes) with zero backing-page reads or writes during hardening.
+The separate verification delivery checked the frozen ordinary descendants, view
+identity, and indexed writes through an overlapping alias.
+Dense setup populated all 25,600 backing pages, staged 104,857,600 payload bytes,
+and took 2.16 s before the 77 ms publication.
+
 ## Native release build
 
 At revision `98d717562`, the optimized Rust binary hardened an existing 100 MiB view
