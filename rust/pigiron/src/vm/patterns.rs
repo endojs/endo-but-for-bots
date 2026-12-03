@@ -1,6 +1,6 @@
 //! Private binding references, iterator intervals and the formal cursor.
 
-use crate::compiler::{BindingMode, Op};
+use crate::compiler::{BindingMode, Op, PatternAssignmentReference};
 
 use super::{
     invalid_code, iterators::IteratorRecord, key_units, lexical_key, realm::PropertyKey,
@@ -94,6 +94,23 @@ impl<G: StoreGroup> Vm<'_, G> {
             PropertyKey::Symbol(key) => Value::Symbol(key),
             PropertyKey::DynamicSymbol(key) => Value::DynamicSymbol(key),
         })
+    }
+
+    pub(super) fn with_pattern_assignment_reference(
+        &mut self,
+        reference: PatternAssignmentReference,
+        extract: impl FnOnce(&mut Self) -> VmResult<Value>,
+    ) -> VmResult<Value> {
+        let width = reference.width(self.frame.derived.is_some());
+        let mut held = [None, None, None];
+        for operand in held[..width].iter_mut().rev() {
+            *operand = Some(self.pop()?);
+        }
+        let value = extract(self)?;
+        for operand in held.into_iter().flatten() {
+            self.push(operand)?;
+        }
+        Ok(value)
     }
 
     pub(super) fn pattern_get(&mut self, count: u32, retain: bool) -> VmResult<Value> {

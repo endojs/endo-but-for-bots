@@ -252,6 +252,9 @@ pub fn initialize_consumer_for_profile(
         }
         ScriptProfile::OptionalChainsAndLogicalAssignment => group
             .enable_optional_chains_and_logical_assignment_consumer_message_delivery_format()?,
+        ScriptProfile::AsyncIteration => {
+            group.enable_async_iteration_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

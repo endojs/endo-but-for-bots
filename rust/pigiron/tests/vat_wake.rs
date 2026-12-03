@@ -26,14 +26,15 @@ use pigiron::heap::{decode_value, Heap, Native, ObjectId, ObjectKind, Value};
 use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
-    Head, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, BOUND_FUNCTIONS_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
-    PRIVATE_CLASS_ELEMENTS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
+    Head, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, ASYNC_ITERATION_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
+    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
 };
 use pigiron::vm::{
-    compartment_global, create_arguments_object_compartment, create_bound_functions_compartment,
-    create_compartment, create_iterator_compartment, create_map_iteration_compartment,
-    create_optional_chains_and_logical_assignment_compartment,
+    compartment_global, create_arguments_object_compartment, create_async_iteration_compartment,
+    create_bound_functions_compartment, create_compartment, create_iterator_compartment,
+    create_map_iteration_compartment, create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, run_delivery, DeliveryProgress, Endowment,
 };
@@ -271,6 +272,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             .unwrap();
             ScriptProfile::OptionalChainsAndLogicalAssignment
         }
+        ASYNC_ITERATION_FORMAT => {
+            create_async_iteration_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::AsyncIteration
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -294,6 +299,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | PUBLIC_CLASS_ELEMENTS_FORMAT
             | PRIVATE_CLASS_ELEMENTS_FORMAT
             | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+            | ASYNC_ITERATION_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -359,6 +365,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | PUBLIC_CLASS_ELEMENTS_FORMAT
             | PRIVATE_CLASS_ELEMENTS_FORMAT
             | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+            | ASYNC_ITERATION_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1012,21 +1019,10 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
     let mut previous = None;
     for size in [1_024, 1_000_000] {
         let fixture = Fixture::new();
-        fixture.profile_child(
-            "seed-objects",
-            size,
-            0,
-            "seed",
-            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
-        );
+        fixture.profile_child("seed-objects", size, 0, "seed", ASYNC_ITERATION_FORMAT);
         let (value, marker) = fixture.expected(size / 2);
-        let result = fixture.profile_child(
-            "bound-object-hit",
-            size,
-            0,
-            "found",
-            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
-        );
+        let result =
+            fixture.profile_child("bound-object-hit", size, 0, "found", ASYNC_ITERATION_FORMAT);
         check_output(&result, &marker.to_le_bytes());
         assert_eq!(
             result
@@ -1042,7 +1038,7 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             assert_eq!(counts, small, "logical point reads, bytes and guest fuel");
         }
         previous = Some(counts.to_owned());
-        println!("profile {OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT} bound Map.get at {size}: {counts}");
+        println!("profile {ASYNC_ITERATION_FORMAT} bound Map.get at {size}: {counts}");
     }
 }
 
@@ -1311,6 +1307,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                 | PUBLIC_CLASS_ELEMENTS_FORMAT
                 | PRIVATE_CLASS_ELEMENTS_FORMAT
                 | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+                | ASYNC_ITERATION_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1345,6 +1342,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                     | PUBLIC_CLASS_ELEMENTS_FORMAT
                     | PRIVATE_CLASS_ELEMENTS_FORMAT
                     | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+                    | ASYNC_ITERATION_FORMAT
             ) {
                 17
             } else {
@@ -1743,6 +1741,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
             ScriptProfile::OptionalChainsAndLogicalAssignment,
         ),
+        ASYNC_ITERATION_FORMAT => (ASYNC_ITERATION_FORMAT, ScriptProfile::AsyncIteration),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {

@@ -142,6 +142,7 @@ const expectedOutputs = {
   'public-class-elements': [[72], [8, 73], [74]],
   'private-class-elements': [[76], [8, 77], [78]],
   'optional-chains-and-logical-assignment': [[80], [8, 81], [82]],
+  'async-iteration': [[84], [8, 85], [86]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -240,6 +241,7 @@ const profiles = [
   'public-class-elements',
   'private-class-elements',
   'optional-chains-and-logical-assignment',
+  'async-iteration',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
@@ -264,6 +266,7 @@ const consumerProfiles = new Map([
     'consumer-invoke-optional-chains-and-logical-assignment',
     'optional-chains-and-logical-assignment',
   ],
+  ['consumer-invoke-async-iteration', 'async-iteration'],
 ]);
 const sqliteScriptProfiles = new Set([
   'set-composition',
@@ -281,6 +284,7 @@ const sqliteScriptProfiles = new Set([
   'public-class-elements',
   'private-class-elements',
   'optional-chains-and-logical-assignment',
+  'async-iteration',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -349,6 +353,7 @@ const fixtures = new Map(
         'public-class-elements',
         'private-class-elements',
         'optional-chains-and-logical-assignment',
+        'async-iteration',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -513,6 +518,7 @@ try {
             'public-class-elements',
             'private-class-elements',
             'optional-chains-and-logical-assignment',
+            'async-iteration',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {

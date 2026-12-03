@@ -680,7 +680,8 @@ pub(crate) fn validate_transfer(
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::continuation::{
-        for_in_key, GeneratorHeader, SuspendedForIn, SuspendedHeader, SuspensionId,
+        async_close_key, async_frame_site, for_in_key, GeneratorHeader, SuspendedForIn,
+        SuspendedHeader, SuspensionId,
     };
     use crate::{
         compiler::{LoopKind, Phase, ScriptProgram},
@@ -797,7 +798,11 @@ pub(crate) fn validate_transfer(
         let site = if generator.is_some() {
             program.generator_site_at_offset(function as usize, offset)
         } else {
-            program.await_site_at_offset(function as usize, offset)
+            let SuspensionId::Async(id) = owner else {
+                unreachable!("selected async frame must have an async identity");
+            };
+            let close = points.get(&async_close_key(id)).map(Vec::as_slice);
+            Some(async_frame_site(program, profile, function as usize, offset, close)?.0)
         }
         .ok_or_else(|| corrupt("missing verified suspension site in transfer"))?;
         let header = match (generator, async_header) {

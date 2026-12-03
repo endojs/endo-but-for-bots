@@ -18,13 +18,22 @@ pub(super) struct LiveLoop {
 
 pub(super) enum LoopRecord {
     ForOf(IteratorRecord),
+    AsyncIterator(IteratorRecord, bool),
     ForIn(ForInCursor),
 }
 
 impl LoopRecord {
+    pub(super) fn iterator(&self) -> Option<&IteratorRecord> {
+        match self {
+            Self::ForOf(iterator) | Self::AsyncIterator(iterator, _) => Some(iterator),
+            Self::ForIn(_) => None,
+        }
+    }
+
     pub(super) fn kind(&self) -> LoopKind {
         match self {
             Self::ForOf(_) => LoopKind::ForOf,
+            Self::AsyncIterator(..) => LoopKind::ForAwait,
             Self::ForIn(_) => LoopKind::ForIn,
         }
     }

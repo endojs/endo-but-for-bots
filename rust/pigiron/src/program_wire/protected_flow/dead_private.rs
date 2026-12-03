@@ -2,7 +2,9 @@
 
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
-use crate::compiler::{BindingMode, BindingReference, ClassName, Op, PatternOperandKind};
+use crate::compiler::{
+    BindingMode, BindingReference, ClassName, Op, PatternAssignmentReference, PatternOperandKind,
+};
 
 use super::{
     falls_through, private_intervals::leaves_private_expression, Flow, Layout, PrivateRole,
@@ -10,6 +12,50 @@ use super::{
 };
 
 impl Flow<'_> {
+    // The synthetic walk starts at the super reference opener. The checked
+    // pattern source and keys were evaluated before that opener, so model
+    // precisely their relative prefix when proving the reference's consumer.
+    fn seed_dead_assignment_pattern(
+        &mut self,
+        op: &Op,
+        end: usize,
+        layout: &mut Layout,
+        derived: bool,
+    ) -> Result<bool, WireError> {
+        let keys = match op {
+            Op::PatternGetWithReference(keys, _, PatternAssignmentReference::Super) => *keys + 1,
+            Op::PatternObjectRestWithReference(keys, PatternAssignmentReference::Super) => *keys,
+            _ => return Ok(false),
+        } as usize;
+        let Some((parent, pair)) = self.expressions.pop(layout.expressions) else {
+            return Ok(false);
+        };
+        if !matches!(pair.role, Role::Super { prep, .. } if prep == end) {
+            return Ok(false);
+        }
+        let width = PatternAssignmentReference::Super.width(derived);
+        if parent != 0
+            || pair.position != 0
+            || layout.operands != width
+            || layout.kinds != 0
+            || layout.private != 0
+            || keys + width >= MAX_SLOTS
+        {
+            return Err(WireError::ControlFlow);
+        }
+        *self.budget = self.budget.checked_sub(keys + 1).ok_or(WireError::Bounds)?;
+        layout.expressions = parent;
+        layout.kinds = self.kinds.push(0, (0, PatternOperandKind::CheckedSource));
+        for key in 1..=keys {
+            layout.kinds = self
+                .kinds
+                .push(layout.kinds, (key, PatternOperandKind::PropertyKey));
+        }
+        layout.operands += keys + 1;
+        self.push_expression(layout, keys + 1, pair.role);
+        Ok(true)
+    }
+
     pub(super) fn check_dead_private(
         &mut self,
         ops: &[Op],
@@ -26,12 +72,17 @@ impl Flow<'_> {
             && ops.iter().enumerate().any(|(pc, op)| {
                 self.states[pc].is_none() && matches!(op, Op::SuperGet(_) | Op::SuperFinish(_))
             });
-        let dead_logical_super = !derived
-            && self
+        let dead_super_reference = !derived
+            && (self
                 .structure
                 .logical_members
                 .members()
-                .any(|site| site.kind == 1 && self.states[site.branch].is_none());
+                .any(|site| site.kind == 1 && self.states[site.branch].is_none())
+                || ops.iter().enumerate().any(|(pc, op)| {
+                    self.states[pc].is_none()
+                        && op.pattern_assignment_reference()
+                            == Some(PatternAssignmentReference::Super)
+                }));
         for (pc, op) in ops.iter().enumerate() {
             let logical = self
                 .structure
@@ -52,7 +103,7 @@ impl Flow<'_> {
                     (*end as usize, false, false)
                 }
                 Op::SuperReceiverBegin { end } => (*end as usize, true, false),
-                Op::SuperReference(0) if dead_logical_super && self.states[pc].is_none() => {
+                Op::SuperReference(0) if dead_super_reference && self.states[pc].is_none() => {
                     (pc, true, true)
                 }
                 _ if logical.is_some() => (logical.unwrap().join, false, false),
@@ -131,7 +182,10 @@ impl Flow<'_> {
                         }
                         _ => false,
                     };
-                let binding_allowed = logical_arm || ordinary_super;
+                let held_source = check_reference
+                    && index > end
+                    && self.seed_dead_assignment_pattern(op, end, &mut layout, derived)?;
+                let binding_allowed = logical_arm || ordinary_super || held_source;
                 let binding = binding_allowed
                     && matches!(
                         op,
@@ -148,7 +202,7 @@ impl Flow<'_> {
                 self.take_strings(op, &mut layout, take)?;
                 let input = layout.operands;
                 if binding_allowed {
-                    self.take_pattern_operands(op, &mut layout, take)?;
+                    self.take_pattern_operands(op, &mut layout, take, derived)?;
                 }
                 if !matches!(op, Op::Dup | Op::Dup2) {
                     layout.operands -= take;
@@ -183,8 +237,13 @@ impl Flow<'_> {
                             layout.kinds =
                                 self.kinds.push(layout.kinds, (input - 1, CheckedSource));
                         }
-                        Op::PatternKey | Op::PatternGet(_, true) => {
+                        Op::PatternKey => {
                             layout.kinds = self.kinds.push(layout.kinds, (input - 1, PropertyKey));
+                        }
+                        Op::PatternGet(_, true) | Op::PatternGetWithReference(_, true, _) => {
+                            layout.kinds = self
+                                .kinds
+                                .push(layout.kinds, (layout.operands, PropertyKey));
                         }
                         Op::PatternResolve(BindingMode::Assign, _) => {
                             if self.references.depth(layout.references) >= super::MAX_NESTING {
@@ -230,7 +289,12 @@ impl Flow<'_> {
                 }
                 let finished_reference = pair.is_some_and(|slot| {
                     matches!(slot.role, Role::Super { prep, .. } if prep == end)
-                        && !matches!(op, Op::SuperGet(2))
+                        && !matches!(
+                            op,
+                            Op::SuperGet(2)
+                                | Op::PatternGetWithReference(..)
+                                | Op::PatternObjectRestWithReference(..)
+                        )
                 });
                 if (!check_reference && index == end)
                     || (check_reference && finished_reference && reference_join.is_none())

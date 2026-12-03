@@ -158,6 +158,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         program: &ScriptProgram,
         function: usize,
+        origin: usize,
         pc: &mut usize,
         region: u32,
     ) -> VmResult<Option<Value>> {
@@ -191,7 +192,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             *pc = definition.end;
             Ok(None)
         } else {
-            self.route_to_pc(program, function, pc, kind, value)
+            self.route_to_pc(program, function, origin, pc, kind, value)
         }
     }
 
@@ -199,6 +200,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         program: &ScriptProgram,
         function: usize,
+        origin: usize,
         pc: &mut usize,
         stop: Stop,
     ) -> VmResult<Option<Value>> {
@@ -214,10 +216,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(stop);
         }
         let value = self.throw_value(stop)?;
-        self.route_to_pc(program, function, pc, PendingKind::Throw, Some(value))
+        self.route_to_pc(
+            program,
+            function,
+            origin,
+            pc,
+            PendingKind::Throw,
+            Some(value),
+        )
     }
 
-    fn throw_value(&mut self, stop: Stop) -> VmResult<Value> {
+    pub(super) fn throw_value(&mut self, stop: Stop) -> VmResult<Value> {
         match stop {
             Stop::Throw(value) => Ok(value),
             Stop::Abrupt(error) if is_guest_throw(&stop) => {
@@ -240,6 +249,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         program: &ScriptProgram,
         function: usize,
+        origin: usize,
         pc: &mut usize,
         kind: PendingKind,
     ) -> VmResult<Option<Value>> {
@@ -254,13 +264,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             self.frame.completion.clone()
         };
-        self.route_to_pc(program, function, pc, kind, value)
+        self.route_to_pc(program, function, origin, pc, kind, value)
     }
 
     pub(super) fn route_to_pc(
         &mut self,
         program: &ScriptProgram,
         function: usize,
+        origin: usize,
         pc: &mut usize,
         mut kind: PendingKind,
         mut value: Option<Value>,
@@ -326,6 +337,27 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let iterator = match &mut live.record {
                     LoopRecord::ForIn(cursor) => {
                         self.for_in_retire(cursor)?;
+                        continue;
+                    }
+                    LoopRecord::AsyncIterator(..) => {
+                        if value.is_none() && target.is_none() {
+                            return Err(invalid_code(
+                                "missing async iterator close completion value",
+                            ));
+                        }
+                        let incoming = PendingCompletion {
+                            region: layout.byte_offset,
+                            kind,
+                            value: Some(value.take().unwrap_or(Value::Undefined)),
+                        };
+                        self.frame.completion = None;
+                        (kind, value) = self.start_for_await_close(
+                            function,
+                            origin,
+                            layout.acquire,
+                            &live.record,
+                            incoming,
+                        )?;
                         continue;
                     }
                     LoopRecord::ForOf(iterator) => iterator,

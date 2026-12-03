@@ -86,7 +86,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .iter()
             .filter_map(|live| match &live.record {
                 LoopRecord::ForIn(cursor) => Some(cursor.name_bytes()),
-                LoopRecord::ForOf(_) => None,
+                LoopRecord::ForOf(_) | LoopRecord::AsyncIterator(..) => None,
             })
             .sum();
         match self.for_in_next(cursor, other_bytes) {

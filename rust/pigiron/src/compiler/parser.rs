@@ -9,10 +9,10 @@ use super::{
     lexer::{DirectiveToken, Lexeme, TemplateToken, Token},
     Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
-        self, ArrowSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax, CoalescingSyntax,
-        ExponentiationSyntax, GeneratorSyntax, LogicalAssignmentSyntax, NewTargetSyntax,
-        ObjectMethodSyntax, OptionalChainSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax,
-        Unsupported,
+        self, ArrowSyntax, AsyncIterationSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax,
+        CoalescingSyntax, ExponentiationSyntax, GeneratorSyntax, LogicalAssignmentSyntax,
+        NewTargetSyntax, ObjectMethodSyntax, OptionalChainSyntax, SourceLimit, SwitchSyntax,
+        Syntax, TemplateSyntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
@@ -786,6 +786,7 @@ impl Parser {
                 | Op::JumpIfNotNullish(target)
                 | Op::ForInAcquire(target)
                 | Op::ForOfAcquire(target)
+                | Op::ForAwaitAcquire(target)
                 | Op::PatternAcquire(target)
                 | Op::SpreadBegin(_, target)
                 | Op::ObjectLiteralBegin(target)
@@ -1139,6 +1140,14 @@ impl Parser {
     }
 
     fn for_statement(&mut self, loop_ids: Option<(Option<u32>, Option<u32>)>) -> Parsed<bool> {
+        if self.profile.supports_async_iteration() {
+            if self.is("await") {
+                return self.for_await_statement(loop_ids);
+            }
+            if matches!(self.token(), Token::Name(name, true) if name == "await") {
+                return Err(AsyncIterationSyntax);
+            }
+        }
         let asynchronous = self.profile.has_iterators() && self.is("await");
         if asynchronous {
             if self.static_await_forbidden {
@@ -1254,7 +1263,7 @@ impl Parser {
                         pattern?;
                         if !self.is(match delimiter {
                             PatternLoop::In => "in",
-                            PatternLoop::Of => "of",
+                            PatternLoop::Of | PatternLoop::AwaitOf => "of",
                         }) {
                             return Err(Syntax);
                         }
@@ -1424,6 +1433,81 @@ impl Parser {
             self.leave_scope(true);
         }
         Ok(true)
+    }
+
+    fn for_await_statement(
+        &mut self,
+        loop_ids: Option<(Option<u32>, Option<u32>)>,
+    ) -> Parsed<bool> {
+        if !self.await_allowed || self.static_await_forbidden {
+            return Err(AsyncIterationSyntax);
+        }
+        self.next();
+        self.expect("(").map_err(|_| AsyncIterationSyntax)?;
+        self.ops.push(Op::ResetCompletion);
+        self.in_allowed = false;
+        let target = self.for_await_target().map_err(|error| match error {
+            Syntax => AsyncIterationSyntax,
+            other => other,
+        })?;
+        self.property_or_iterator_loop(target, loop_ids, PatternLoop::AwaitOf)
+    }
+
+    fn for_await_target(&mut self) -> Parsed<IterationTarget> {
+        let mutable = self.is("let");
+        let lexical = mutable || self.is("const");
+        if lexical || self.is("var") {
+            self.next();
+            let pattern = self.binding_pattern()?;
+            if !self.is("of") {
+                return Err(AsyncIterationSyntax);
+            }
+            let bindings = if lexical {
+                let mut names = BTreeSet::new();
+                let mut bindings = Vec::new();
+                for name in pattern.bound_names() {
+                    if !names.insert(name.clone()) {
+                        return Err(AsyncIterationSyntax);
+                    }
+                    bindings.push(Binding { name, mutable });
+                }
+                Some(bindings)
+            } else {
+                self.vars.extend(pattern.bound_names());
+                None
+            };
+            return Ok(match (pattern, bindings) {
+                (Pattern::Name(name), None) => IterationTarget::Name(name),
+                (Pattern::Name(_), Some(mut bindings)) => {
+                    IterationTarget::Lexical(bindings.pop().unwrap())
+                }
+                (pattern, bindings) => IterationTarget::Pattern(pattern, bindings),
+            });
+        }
+
+        if self.pattern_delimiter(self.offset) == Some(PatternLoop::Of) {
+            let mut invalid_target = None;
+            let pattern = self.assignment_pattern(&mut invalid_target)?;
+            if invalid_target.is_some() {
+                return Err(AsyncIterationSyntax);
+            }
+            return Ok(IterationTarget::Pattern(pattern, None));
+        }
+        let target = self.expression(2)?;
+        if !self.is("of") {
+            return Err(AsyncIterationSyntax);
+        }
+        match target.form {
+            Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {
+                Ok(IterationTarget::Name(name))
+            }
+            Form::Member(receiver, key) => Ok(IterationTarget::Member(receiver, key)),
+            Form::PrivateMember(receiver, name) => {
+                Ok(IterationTarget::PrivateMember(receiver, name))
+            }
+            Form::SuperMember(key) => Ok(IterationTarget::SuperMember(key)),
+            _ => Err(AsyncIterationSyntax),
+        }
     }
 
     fn for_in_error(&self, rule: ForInError, start: usize, end: usize) -> CompileError {
@@ -1599,9 +1683,23 @@ impl Parser {
             self.expression(1)?
         } else {
             self.expect("of")?;
-            self.expression(2)?
+            let parsed = self.expression(2);
+            if delimiter == PatternLoop::AwaitOf {
+                parsed.map_err(|error| match error {
+                    Syntax => AsyncIterationSyntax,
+                    other => other,
+                })?
+            } else {
+                parsed?
+            }
         };
-        self.expect(")")?;
+        self.expect(")").map_err(|error| {
+            if delimiter == PatternLoop::AwaitOf {
+                AsyncIterationSyntax
+            } else {
+                error
+            }
+        })?;
 
         let rhs_bindings = match &target {
             IterationTarget::Lexical(binding) => Some(vec![Binding {
@@ -1647,10 +1745,12 @@ impl Parser {
 
         let acquire = self.jump(match delimiter {
             PatternLoop::Of => Op::ForOfAcquire(0),
+            PatternLoop::AwaitOf => Op::ForAwaitAcquire(0),
             PatternLoop::In => Op::ForInAcquire(0),
         });
         self.ops.push(match delimiter {
             PatternLoop::Of => Op::ForOfStep,
+            PatternLoop::AwaitOf => Op::ForAwaitStep,
             PatternLoop::In => Op::ForInStep,
         });
         self.protected.saved += 1;
@@ -1728,6 +1828,8 @@ impl Parser {
                             delimiter_token,
                             self.offset.max(body_start),
                         )
+                    } else if delimiter == PatternLoop::AwaitOf {
+                        AsyncIterationSyntax
                     } else {
                         Syntax
                     },
@@ -1738,6 +1840,7 @@ impl Parser {
         self.transfer_destination(continue_to, TransferKind::Continue);
         self.ops.push(match delimiter {
             PatternLoop::Of => Op::ForOfRepeat,
+            PatternLoop::AwaitOf => Op::ForAwaitRepeat,
             PatternLoop::In => Op::ForInRepeat,
         });
         self.protected.saved -= 1;
@@ -3631,6 +3734,7 @@ impl Parser {
             | Op::JumpIfNotNullish(target)
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
+            | Op::ForAwaitAcquire(target)
             | Op::PatternAcquire(target)
             | Op::SpreadBegin(_, target)
             | Op::ObjectLiteralBegin(target)

@@ -1,6 +1,7 @@
 //! Execute trusted Script programs in the private checkpoint overlay.
 
 mod array_methods;
+mod async_from_sync;
 mod async_functions;
 mod bindings;
 mod bound_functions;
@@ -22,11 +23,12 @@ mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
-    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE,
-    BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
-    CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
-    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
+    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
+    DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
+    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
+    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -39,6 +41,7 @@ pub use consumer_pins::{
     initialize_consumer, initialize_consumer_for_profile, open_consumer, recover_resolver,
     release_resolver, retain_resolver, Lineage, Origin, PendingPin, PinEntropy, PinToken,
 };
+mod for_await;
 mod for_in;
 mod for_of;
 mod generators;
@@ -497,6 +500,19 @@ pub fn create_optional_chains_and_logical_assignment_compartment(
         compartment,
         endowments,
         ScriptProfile::OptionalChainsAndLogicalAssignment,
+    )
+}
+/// Provision a compartment with asynchronous iteration.
+pub fn create_async_iteration_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::AsyncIteration,
     )
 }
 
@@ -1311,17 +1327,22 @@ impl<G: StoreGroup> Vm<'_, G> {
                 {
                     Some(value)
                 }
-                Ok(Instruction::Return(value)) => {
-                    self.route_to_pc(program, function, &mut pc, PendingKind::Return, Some(value))?
-                }
+                Ok(Instruction::Return(value)) => self.route_to_pc(
+                    program,
+                    function,
+                    index,
+                    &mut pc,
+                    PendingKind::Return,
+                    Some(value),
+                )?,
                 Ok(Instruction::EndPhase(region)) => {
-                    self.end_phase(program, function, &mut pc, region)?
+                    self.end_phase(program, function, index, &mut pc, region)?
                 }
                 Ok(Instruction::Transfer(kind)) => {
-                    self.route_transfer(program, function, &mut pc, kind)?
+                    self.route_transfer(program, function, index, &mut pc, kind)?
                 }
                 Err(stop) if self.profile.has_protected() => {
-                    self.route_guest_throw(program, function, &mut pc, stop)?
+                    self.route_guest_throw(program, function, index, &mut pc, stop)?
                 }
                 Err(stop) => return Err(stop),
             };
@@ -1855,6 +1876,18 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.loop_repeat(program, function, pc, crate::compiler::LoopKind::ForOf)?;
                 return Ok(Instruction::Next);
             }
+            Op::ForAwaitAcquire(_) => {
+                self.for_await_acquire(index)?;
+                return Ok(Instruction::Next);
+            }
+            Op::ForAwaitStep => {
+                self.for_await_step(function, index)?;
+                return Err(Stop::Suspended);
+            }
+            Op::ForAwaitRepeat => {
+                self.loop_repeat(program, function, pc, crate::compiler::LoopKind::ForAwait)?;
+                return Ok(Instruction::Next);
+            }
             Op::ForInAcquire(_) => {
                 self.for_in_acquire(program, function, index, pc)?;
                 return Ok(Instruction::Next);
@@ -1921,6 +1954,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::PatternKey => self.pattern_key()?,
             Op::PatternGet(count, retain) => self.pattern_get(*count, *retain)?,
             Op::PatternObjectRest(count) => self.pattern_object_rest(*count)?,
+            Op::PatternGetWithReference(count, retain, reference) => self
+                .with_pattern_assignment_reference(*reference, |vm| {
+                    vm.pattern_get(*count, *retain)
+                })?,
+            Op::PatternObjectRestWithReference(count, reference) => self
+                .with_pattern_assignment_reference(*reference, |vm| {
+                    vm.pattern_object_rest(*count)
+                })?,
             Op::PatternResolve(mode, name) => {
                 self.pattern_resolve(index, *mode, name)?;
                 return Ok(Instruction::Next);

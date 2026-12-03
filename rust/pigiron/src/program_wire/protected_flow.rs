@@ -12,9 +12,10 @@ use std::{
 
 use crate::compiler::{
     ActiveClass, ActiveLoop, ActiveObjectLiteral, ActivePattern, ActiveRegion, ActiveSpread,
-    Binary as BinaryKind, BindingMode, BindingReference, BindingSuspension, CompletionKind,
-    Destination, FormalLayout, LoopInterval, LoopKind, Op, PatternOperandKind, PendingRelation,
-    PendingSignature, Phase, Region, Suspension, SuspensionMap, TransferKind, Unary as UnaryKind,
+    Binary as BinaryKind, BindingMode, BindingReference, BindingSuspension, CloseSelector,
+    CompletionKind, Destination, FormalLayout, LoopInterval, LoopKind, Op,
+    PatternAssignmentReference, PatternOperandKind, PendingRelation, PendingSignature, Phase,
+    Region, Suspension, SuspensionMap, TransferKind, Unary as UnaryKind,
 };
 
 use super::{flow::operand_effect, WireError};
@@ -27,6 +28,11 @@ pub(super) const MAX_STATES: usize = 1_048_576;
 type PhasePath = Option<PhaseId>;
 // The phase opener and loop acquire indices determine their relative order.
 type UnwindPath = (PhasePath, Option<usize>);
+
+struct CloseCapture {
+    path: UnwindPath,
+    state: State,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct FunctionContext<'a> {
@@ -235,6 +241,11 @@ impl<'a> Structure<'a> {
                 }
                 ReturnFunction if context.index == 0 => return Err(WireError::ControlFlow),
                 Await if !context.is_async => return Err(WireError::ControlFlow),
+                ForAwaitAcquire(_) | ForAwaitStep | ForAwaitRepeat
+                    if !context.is_async || context.is_generator || pc <= body =>
+                {
+                    return Err(WireError::ControlFlow);
+                }
                 GeneratorStart if generator_start != Some(pc) => {
                     return Err(WireError::ControlFlow)
                 }
@@ -372,7 +383,15 @@ impl<'a> Structure<'a> {
                     || result.patterns[to] != result.patterns[pc]
                     || result.paths[to] != result.paths[pc]
                     || result.loops.paths[to] != result.loops.paths[pc]
-                    || matches!(ops[to], ForOfStep | ForOfRepeat | ForInStep | ForInRepeat)
+                    || matches!(
+                        ops[to],
+                        ForOfStep
+                            | ForOfRepeat
+                            | ForInStep
+                            | ForInRepeat
+                            | ForAwaitStep
+                            | ForAwaitRepeat
+                    )
                     || result.loops.is_exit(to)
                 {
                     return Err(WireError::ControlFlow);
@@ -401,7 +420,7 @@ impl<'a> Structure<'a> {
                         && !matches!(op, PatternAcquire(_) | PatternEnd))
                     || result.loops.is_exit(pc + 1)
                     || (result.loops.paths[pc] != result.loops.paths[pc + 1]
-                        && !matches!(op, ForOfAcquire(_) | ForInAcquire(_)))
+                        && !matches!(op, ForOfAcquire(_) | ForInAcquire(_) | ForAwaitAcquire(_)))
                 {
                     return Err(WireError::ControlFlow);
                 }
@@ -477,6 +496,7 @@ impl LoopStructure {
             let (exit, kind, expected_step, expected_repeat) = match op {
                 ForOfAcquire(exit) => (exit, LoopKind::ForOf, ForOfStep, ForOfRepeat),
                 ForInAcquire(exit) => (exit, LoopKind::ForIn, ForInStep, ForInRepeat),
+                ForAwaitAcquire(exit) => (exit, LoopKind::ForAwait, ForAwaitStep, ForAwaitRepeat),
                 _ => continue,
             };
             let exit = *exit as usize;
@@ -561,11 +581,15 @@ impl LoopStructure {
                 }
             }
             match op {
-                ForOfStep | ForInStep if step[pc].is_none() => return Err(WireError::ControlFlow),
-                ForOfRepeat | ForInRepeat if repeat[pc].is_none() || repeat[pc] != parent => {
+                ForOfStep | ForInStep | ForAwaitStep if step[pc].is_none() => {
+                    return Err(WireError::ControlFlow)
+                }
+                ForOfRepeat | ForInRepeat | ForAwaitRepeat
+                    if repeat[pc].is_none() || repeat[pc] != parent =>
+                {
                     return Err(WireError::ControlFlow);
                 }
-                ForOfAcquire(_) | ForInAcquire(_)
+                ForOfAcquire(_) | ForInAcquire(_) | ForAwaitAcquire(_)
                     if parent.is_some_and(|id| {
                         result.definitions[&pc].exit >= result.definitions[&id].continue_entry
                     }) =>
@@ -580,7 +604,7 @@ impl LoopStructure {
             let parent = result.paths[r.try_entry];
             if matches!(
                 ops[r.end],
-                ForOfStep | ForOfRepeat | ForInStep | ForInRepeat
+                ForOfStep | ForOfRepeat | ForInStep | ForInRepeat | ForAwaitStep | ForAwaitRepeat
             ) || result.is_exit(r.end)
             {
                 return Err(WireError::ControlFlow);
@@ -631,11 +655,13 @@ fn falls_through(op: &Op) -> bool {
             | Op::ForOfRepeat
             | Op::ForInStep
             | Op::ForInRepeat
+            | Op::ForAwaitStep
+            | Op::ForAwaitRepeat
             | Op::SuperFinish(2)
     )
 }
 
-fn can_throw(op: &Op) -> bool {
+fn can_throw(op: &Op, has_async_loop: bool) -> bool {
     use Op::*;
     match op {
         Load(_)
@@ -665,7 +691,9 @@ fn can_throw(op: &Op) -> bool {
         | PatternObject
         | PatternKey
         | PatternGet(..)
+        | PatternGetWithReference(..)
         | PatternObjectRest(_)
+        | PatternObjectRestWithReference(..)
         | PatternBind
         | SpreadIterate
         | SpreadEnd
@@ -684,7 +712,10 @@ fn can_throw(op: &Op) -> bool {
         | PrivateUpdate { .. }
         | SuperGet(_)
         | SuperFinish(0 | 2 | 3 | 4) => true,
-        Unary(operator) => matches!(operator, UnaryKind::Plus | UnaryKind::Minus),
+        Unary(operator) => {
+            matches!(operator, UnaryKind::Plus | UnaryKind::Minus)
+                || (has_async_loop && *operator == UnaryKind::BitNot)
+        }
         Binary(operator) => !matches!(
             operator,
             BinaryKind::StrictEqual | BinaryKind::StrictNotEqual
@@ -832,6 +863,7 @@ struct Flow<'a> {
     canonical_super_keys: BTreeSet<usize>,
     scopes: Vec<Option<Scope>>,
     pending: Pending,
+    close_captures: BTreeMap<CloseSelector, CloseCapture>,
     budget: &'a mut usize,
     max_operands: usize,
     parameter_scope: Option<usize>,
@@ -1095,7 +1127,10 @@ impl Flow<'_> {
         }
         if derived {
             match op {
-                SuperReference(_) | SuperGet(2) => {
+                SuperReference(_)
+                | SuperGet(2)
+                | PatternGetWithReference(_, _, PatternAssignmentReference::Super)
+                | PatternObjectRestWithReference(_, PatternAssignmentReference::Super) => {
                     take += 1;
                     give += 1;
                 }
@@ -1281,6 +1316,7 @@ impl Flow<'_> {
             pattern = self.structure.patterns[id];
         }
         self.route(
+            pc,
             (self.structure.paths[pc], self.structure.loops.paths[pc]),
             layout,
             tail,
@@ -1289,8 +1325,43 @@ impl Flow<'_> {
         )
     }
 
+    fn record_close(
+        &mut self,
+        selector: CloseSelector,
+        path: UnwindPath,
+        layout: Layout,
+        tail: usize,
+    ) -> Result<(), WireError> {
+        if selector.2 == CompletionKind::Normal {
+            return Err(WireError::ControlFlow);
+        }
+        *self.budget = self.budget.checked_sub(1).ok_or(WireError::Bounds)?;
+        let capture = self
+            .close_captures
+            .entry(selector)
+            .or_insert_with(|| CloseCapture {
+                path,
+                state: State {
+                    layout,
+                    tails: BTreeSet::new(),
+                },
+            });
+        if capture.path != path || capture.state.layout.structural() != layout.structural() {
+            return Err(WireError::ControlFlow);
+        }
+        capture.state.layout.strings = Self::join_strings(
+            &mut self.strings,
+            self.budget,
+            capture.state.layout.strings,
+            layout.strings,
+        )?;
+        capture.state.tails.insert(tail);
+        Ok(())
+    }
+
     fn route(
         &mut self,
+        origin: usize,
         (mut path, mut loop_path): UnwindPath,
         mut layout: Layout,
         mut tail: usize,
@@ -1332,10 +1403,19 @@ impl Flow<'_> {
                 layout = self.trim_strings(layout, self.loop_base(id)?);
                 loop_path = self.structure.loops.paths[id];
                 // IteratorClose can replace a departing non-Throw with Throw.
-                if self.structure.loops.definitions[&id].kind == LoopKind::ForOf
-                    && kind != CompletionKind::Throw
-                {
-                    self.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+                let loop_kind = self.structure.loops.definitions[&id].kind;
+                if loop_kind == LoopKind::ForAwait {
+                    self.record_close((origin, id, kind, target), (path, loop_path), layout, tail)?;
+                }
+                if loop_kind != LoopKind::ForIn && kind != CompletionKind::Throw {
+                    self.route(
+                        origin,
+                        (path, loop_path),
+                        layout,
+                        tail,
+                        CompletionKind::Throw,
+                        None,
+                    )?;
                 }
                 continue;
             }
@@ -1413,6 +1493,11 @@ pub(super) fn verify(
 ) -> Result<VerifiedFlow, WireError> {
     use Op::*;
     let structure = Structure::check(ops, regions, destinations, context)?;
+    let has_async_loop = structure
+        .loops
+        .definitions
+        .values()
+        .any(|interval| interval.kind == LoopKind::ForAwait);
     let mut flow = Flow {
         structure,
         queue: Vec::new(),
@@ -1428,6 +1513,7 @@ pub(super) fn verify(
         canonical_super_keys: BTreeSet::new(),
         scopes: vec![None; ops.len() + usize::from(context.formals.is_some()) * 2],
         pending: Pending::default(),
+        close_captures: BTreeMap::new(),
         budget,
         max_operands: 0,
         parameter_scope: context.formals.map(|_| ops.len()),
@@ -1473,7 +1559,7 @@ pub(super) fn verify(
         if context.has_templates {
             flow.take_strings(op, &mut layout, take)?;
         }
-        flow.take_pattern_operands(op, &mut layout, take)?;
+        flow.take_pattern_operands(op, &mut layout, take, context.derived_receiver)?;
         let mut formal_bind = false;
         if matches!(op, PatternBind) {
             let (parent, reference) = flow
@@ -1507,7 +1593,7 @@ pub(super) fn verify(
         if !opens_catch_scope && !matches!(op, EnterTry(_) | CatchEntry(_) | FinallyEntry(_)) {
             flow.preserve_phase(layout, path)?;
         }
-        if !matches!(op, ForOfStep | ForInStep) {
+        if !matches!(op, ForOfStep | ForInStep | ForAwaitStep) {
             flow.preserve_loop(layout, loop_path)?;
         }
         if (layout.references != 0 || layout.kinds != 0)
@@ -1522,6 +1608,8 @@ pub(super) fn verify(
                     | ForInAcquire(_)
                     | ForInRepeat
                     | ForOfRepeat
+                    | ForAwaitAcquire(_)
+                    | ForAwaitRepeat
                     | Break(_)
                     | Continue(_)
             )
@@ -1529,7 +1617,7 @@ pub(super) fn verify(
             return Err(WireError::ControlFlow);
         }
         flow.preserve_pattern(layout, pattern)?;
-        if can_throw(op)
+        if can_throw(op, has_async_loop)
             || context.derived_receiver && matches!(op, This)
             || context.public_class_elements && matches!(op, ClassEnd)
         {
@@ -1573,7 +1661,10 @@ pub(super) fn verify(
                     }
                     if context.has_patterns
                         && (scope + 1 != pc
-                            || !matches!(ops.get(pc + 1), Some(ForOfAcquire(_) | ForInAcquire(_)))
+                            || !matches!(
+                                ops.get(pc + 1),
+                                Some(ForOfAcquire(_) | ForInAcquire(_) | ForAwaitAcquire(_))
+                            )
                             || !matches!(ops.get(pc + 3), Some(EnterScope(head))
                                 if bindings.iter().map(|b| &b.name).eq(head.iter().map(|b| &b.name))))
                     {
@@ -1581,7 +1672,14 @@ pub(super) fn verify(
                     }
                     flow.preserve_phase(layout, path)?;
                     flow.preserve_loop(layout, loop_path)?;
-                    flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+                    flow.route(
+                        pc,
+                        (path, loop_path),
+                        layout,
+                        tail,
+                        CompletionKind::Throw,
+                        None,
+                    )?;
                 }
             }
             PatternAcquire(_) => {
@@ -1609,10 +1707,11 @@ pub(super) fn verify(
                     .kinds
                     .push(layout.kinds, (input - 1, PatternOperandKind::PropertyKey));
             }
-            PatternGet(_, true) => {
+            PatternGet(_, true) | PatternGetWithReference(_, true, _) => {
+                let key = layout.operands; // The key is reinserted before any held reference.
                 layout.kinds = flow
                     .kinds
-                    .push(layout.kinds, (input - 1, PatternOperandKind::PropertyKey));
+                    .push(layout.kinds, (key, PatternOperandKind::PropertyKey));
             }
             PatternResolve(mode, name) => {
                 if flow.references.depth(layout.references) >= MAX_NESTING {
@@ -1688,8 +1787,15 @@ pub(super) fn verify(
                 layout.bound_formals = 0;
                 layout.rest = false;
             }
-            ForOfAcquire(_) | ForInAcquire(_) => {
-                flow.route((path, loop_path), layout, tail, CompletionKind::Throw, None)?;
+            ForOfAcquire(_) | ForInAcquire(_) | ForAwaitAcquire(_) => {
+                flow.route(
+                    pc,
+                    (path, loop_path),
+                    layout,
+                    tail,
+                    CompletionKind::Throw,
+                    None,
+                )?;
                 flow.loop_bases.insert(pc, layout);
                 let sites = flow.structure.loops.definitions[&pc];
                 if sites.kind == LoopKind::ForIn {
@@ -1709,20 +1815,30 @@ pub(super) fn verify(
                     }
                 }
             }
-            ForOfStep | ForInStep => {
+            ForOfStep | ForInStep | ForAwaitStep => {
                 let id = loop_path.unwrap();
                 if layout.structural() != flow.loop_base(id)?.structural() {
                     return Err(WireError::ControlFlow);
                 }
+                if matches!(op, ForAwaitStep) && offsets.is_some() {
+                    captures.insert(pc, layout);
+                }
                 let parent = flow.structure.loops.paths[id];
-                flow.route((path, parent), layout, tail, CompletionKind::Throw, None)?;
+                flow.route(
+                    pc,
+                    (path, parent),
+                    layout,
+                    tail,
+                    CompletionKind::Throw,
+                    None,
+                )?;
                 flow.edge(flow.structure.loops.definitions[&id].exit, layout, tail)?;
                 layout.operands += 1;
                 layout.completions += 1;
                 flow.edge(pc + 1, layout, tail)?;
                 continue;
             }
-            ForOfRepeat | ForInRepeat => {
+            ForOfRepeat | ForInRepeat | ForAwaitRepeat => {
                 let id = loop_path.unwrap();
                 layout.completions -= 1;
                 if layout.structural() != flow.loop_base(id)?.structural() {
@@ -1766,6 +1882,7 @@ pub(super) fn verify(
                     return Err(WireError::ControlFlow);
                 }
                 flow.route(
+                    pc,
                     (path, loop_path),
                     layout,
                     tail,
@@ -1774,6 +1891,7 @@ pub(super) fn verify(
                 )?;
             }
             Break(target) => flow.route(
+                pc,
                 (path, loop_path),
                 layout,
                 tail,
@@ -1781,6 +1899,7 @@ pub(super) fn verify(
                 Some(*target as usize),
             )?,
             Continue(target) => flow.route(
+                pc,
                 (path, loop_path),
                 layout,
                 tail,
@@ -1795,6 +1914,7 @@ pub(super) fn verify(
                     return Err(WireError::ControlFlow);
                 }
                 flow.route(
+                    pc,
                     (path, loop_path),
                     layout,
                     tail,
@@ -1953,14 +2073,39 @@ pub(super) fn verify(
         } else {
             None
         };
+        let mut recorded = Vec::new();
         for (pc, layout) in captures {
+            let tails = std::mem::take(&mut flow.states[pc].as_mut().unwrap().tails);
+            recorded.push((
+                pc,
+                pc,
+                None,
+                (flow.structure.paths[pc], flow.structure.loops.paths[pc]),
+                layout,
+                tails,
+            ));
+        }
+        for (index, (selector, capture)) in std::mem::take(&mut flow.close_captures)
+            .into_iter()
+            .enumerate()
+        {
+            recorded.push((
+                ops.len() + index,
+                selector.0,
+                Some(selector),
+                capture.path,
+                capture.state.layout,
+                capture.state.tails,
+            ));
+        }
+        for (key, pc, close, (phase_path, loop_path), layout, tails) in recorded {
             if layout.strings != 0 {
                 let strings = flow.strings.materialize(layout.strings);
                 *flow.budget = flow
                     .budget
                     .checked_sub(strings.len())
                     .ok_or(WireError::Bounds)?;
-                result.string_layouts.insert(pc, strings);
+                result.string_layouts.insert(key, strings);
             }
             if layout.expressions != 0 {
                 let expressions = flow.expression_operands(layout.expressions);
@@ -1968,7 +2113,7 @@ pub(super) fn verify(
                     .budget
                     .checked_sub(expressions.len())
                     .ok_or(WireError::Bounds)?;
-                result.expression_layouts.insert(pc, expressions);
+                result.expression_layouts.insert(key, expressions);
             }
             if layout.private != 0 {
                 *flow.budget = flow
@@ -2017,18 +2162,22 @@ pub(super) fn verify(
                     }
                 }
                 if !classes.is_empty() {
-                    result.class_layouts.insert(pc, classes);
+                    result.class_layouts.insert(key, classes);
                 }
                 if !spreads.is_empty() {
-                    result.spread_layouts.insert(pc, spreads);
+                    result.spread_layouts.insert(key, spreads);
                 }
                 if !literals.is_empty() {
-                    result.object_literal_layouts.insert(pc, literals);
+                    result.object_literal_layouts.insert(key, literals);
                 }
             }
             if let Some(states) = &record_states {
                 let mut patterns = Vec::new();
-                let mut current = flow.structure.patterns[pc];
+                let mut current = if close.is_some() {
+                    None
+                } else {
+                    flow.structure.patterns[pc]
+                };
                 while let Some(id) = current {
                     patterns.push(id);
                     current = flow.structure.patterns[id];
@@ -2064,29 +2213,32 @@ pub(super) fn verify(
                         .collect(),
                 };
                 if slot_count != 0 {
-                    result.binding_layouts.insert(pc, metadata);
+                    result.binding_layouts.insert(key, metadata);
                 }
             }
-            if let Some(id) = flow.structure.loops.paths[pc] {
-                result.loop_paths.insert(pc, id);
+            if let Some(id) = loop_path {
+                result.loop_paths.insert(key, id);
             }
-            result.sites.push(Suspension {
+            let site = Suspension {
                 op_index: pc,
-                requires_empty_completion: matches!(ops[pc], GeneratorStart),
+                requires_empty_completion: close.is_some() || matches!(ops[pc], GeneratorStart),
                 byte_offset: offsets[pc],
                 operand_count: layout.operands,
                 saved_completion_count: layout.completions,
                 scope: layout.scope,
-            });
+            };
+            if let Some(selector) = close {
+                result.close_sites.insert(selector, (key, site));
+            } else {
+                result.sites.push(site);
+            }
             result.protected.insert(
-                pc,
+                key,
                 (
-                    flow.structure.paths[pc].map(PhaseId::index),
+                    phase_path.map(PhaseId::index),
                     PendingRelation {
                         nodes: Arc::clone(&pending),
-                        tails: Arc::new(std::mem::take(
-                            &mut flow.states[pc].as_mut().unwrap().tails,
-                        )),
+                        tails: Arc::new(tails),
                     },
                 ),
             );

@@ -33,10 +33,13 @@ pub(super) fn leaves_private_expression(op: &Op) -> bool {
             | EndPhase(_)
             | ForInAcquire(_)
             | ForOfAcquire(_)
+            | ForAwaitAcquire(_)
             | ForInStep
             | ForOfStep
+            | ForAwaitStep
             | ForInRepeat
             | ForOfRepeat
+            | ForAwaitRepeat
             | ReceiveTransfer(..)
             | EnterScope(_)
             | LeaveScope
@@ -116,6 +119,7 @@ impl Structure<'_> {
                             | Continue(_)
                             | ReceiveTransfer(..)
                             | ForOfAcquire(_)
+                            | ForAwaitAcquire(_)
                             | ForInAcquire(_)
                             | EndPhase(_)
                             | FinishFormals
@@ -425,7 +429,7 @@ impl Structure<'_> {
                 let mut depth = self.region_depth(pc, stack.len(), phase_depths);
                 depth += usize::from(matches!(
                     op,
-                    ForInAcquire(_) | ForOfAcquire(_) | PatternAcquire(_)
+                    ForInAcquire(_) | ForOfAcquire(_) | ForAwaitAcquire(_) | PatternAcquire(_)
                 ));
                 if depth > MAX_NESTING {
                     return Err(WireError::Bounds);

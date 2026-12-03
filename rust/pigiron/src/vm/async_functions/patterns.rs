@@ -77,6 +77,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 patterns.push(SuspendedPattern::Open(SuspendedLoop {
                     acquire_offset: layout.byte_offset,
+                    adapted: false,
                     iterator: live.iterator.iterator,
                     next: live.iterator.next,
                 }));

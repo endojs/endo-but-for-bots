@@ -1,7 +1,7 @@
 //! Check binding-pattern intervals and their private operand refinements.
 use std::collections::BTreeSet;
 
-use crate::compiler::{Op, PatternOperandKind};
+use crate::compiler::{LoopKind, Op, PatternOperandKind};
 
 use super::{Flow, FunctionContext, Layout, Structure, WireError, MAX_NESTING, MAX_SLOTS};
 
@@ -61,8 +61,11 @@ impl Structure<'_> {
                         | ForInStep
                         | ForInRepeat
                         | ForOfAcquire(_)
+                        | ForAwaitAcquire(_)
                         | ForOfStep
+                        | ForAwaitStep
                         | ForOfRepeat
+                        | ForAwaitRepeat
                         | ForOfHeadName(_)
                         | ReceiveTransfer(..)
                         | Break(_)
@@ -116,6 +119,12 @@ impl Structure<'_> {
                 PatternGet(keys, _) | PatternObjectRest(keys) if *keys as usize >= MAX_SLOTS => {
                     return Err(WireError::Bounds);
                 }
+                PatternGetWithReference(..) | PatternObjectRestWithReference(..) => {
+                    let acquire = self.loops.paths[pc].ok_or(WireError::ControlFlow)?;
+                    if self.loops.definitions[&acquire].kind != LoopKind::ForAwait {
+                        return Err(WireError::ControlFlow);
+                    }
+                }
                 _ => {}
             }
         }
@@ -134,7 +143,9 @@ fn is_pattern_op(op: &Op) -> bool {
             | PatternObject
             | PatternKey
             | PatternGet(..)
+            | PatternGetWithReference(..)
             | PatternObjectRest(_)
+            | PatternObjectRestWithReference(..)
             | PatternResolve(..)
             | PatternBind
             | FormalValue
@@ -149,17 +160,22 @@ impl Flow<'_> {
         op: &Op,
         layout: &mut Layout,
         take: usize,
+        derived: bool,
     ) -> Result<(), WireError> {
         use Op::*;
         let input = layout.operands;
+        let width = op
+            .pattern_assignment_reference()
+            .map_or(0, |reference| reference.width(derived));
         use PatternOperandKind::{CheckedSource, PropertyKey};
         match op {
-            PatternGet(keys, _) => {
+            PatternGet(keys, _) | PatternGetWithReference(keys, _, _) => {
                 let mut kinds = layout.kinds;
-                if input < *keys as usize + 2 {
+                let key_end = input.checked_sub(width).ok_or(WireError::ControlFlow)?;
+                if key_end < *keys as usize + 2 {
                     return Err(WireError::ControlFlow);
                 }
-                for depth in (input - *keys as usize - 1..input).rev() {
+                for depth in (key_end - *keys as usize - 1..key_end).rev() {
                     let (parent, _) = self
                         .kinds
                         .pop(kinds)
@@ -170,14 +186,15 @@ impl Flow<'_> {
                 if self
                     .kinds
                     .pop(kinds)
-                    .is_none_or(|entry| entry.1 != (input - *keys as usize - 2, CheckedSource))
+                    .is_none_or(|entry| entry.1 != (key_end - *keys as usize - 2, CheckedSource))
                 {
                     return Err(WireError::ControlFlow);
                 }
                 layout.kinds = self.kinds.pop(layout.kinds).unwrap().0;
             }
-            PatternObjectRest(keys) => {
-                for depth in (input - *keys as usize..input).rev() {
+            PatternObjectRest(keys) | PatternObjectRestWithReference(keys, _) => {
+                let key_end = input - width;
+                for depth in (key_end - *keys as usize..key_end).rev() {
                     layout.kinds = self
                         .kinds
                         .pop(layout.kinds)

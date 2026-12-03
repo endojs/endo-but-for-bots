@@ -17,9 +17,10 @@ use crate::{
     },
     heap::{
         continuation::{
-            check_expression_operand, object_literal_key, object_literal_owner_key, FrameLayout,
-            ResumeOwner, Suspended, SuspendedForIn, SuspendedLoop, SuspendedObjectLiteral,
-            SuspendedSpread, SuspensionId, MAX_FOR_OF_LOOPS,
+            async_close_key, async_frame_site, check_expression_operand, object_literal_key,
+            object_literal_owner_key, AsyncResumeMode, FrameLayout, PendingCompletion, ResumeOwner,
+            Suspended, SuspendedForIn, SuspendedHeader, SuspendedLoop, SuspendedObjectLiteral,
+            SuspendedSpread, SuspensionId, ASYNC_CLOSE_BIT, MAX_FOR_OF_LOOPS,
         },
         for_in::{ForInOwner, MAX_ACTIVATION_NAME_BYTES},
         promise::{IntrinsicCapability, MAX_PROMISE_REACTIONS},
@@ -42,6 +43,19 @@ use super::{
     spread::ActiveSpread,
     Frame, Stop, Vm, VmResult,
 };
+
+fn loop_accumulator_present(
+    layout: &ActiveLoop,
+    step: bool,
+    site: &AwaitSite,
+    saved: &[Option<Value>],
+) -> bool {
+    if step && site.active_loops.last() == Some(layout) {
+        layout.kind == LoopKind::ForAwait && saved.len() == layout.completion_depth
+    } else {
+        matches!(saved.get(layout.completion_depth), Some(Some(_)))
+    }
+}
 
 /// Authority and lexical environment of the verified activation containing a class builder.
 pub(super) struct ClassFrame<'a> {
@@ -140,7 +154,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(promise_object(pair.promise))
     }
 
-    fn await_promise(&mut self, operand: &Value, home: CompartmentId) -> VmResult<PromiseId> {
+    pub(super) fn await_promise(
+        &mut self,
+        operand: &Value,
+        home: CompartmentId,
+    ) -> VmResult<PromiseId> {
         if let Value::Object(object) = operand {
             if self.checked_kind(*object)? == ObjectKind::Promise
                 && self.promise_get(operand, "constructor")? == Value::Native(Native::Promise)
@@ -165,6 +183,24 @@ impl<G: StoreGroup> Vm<'_, G> {
         let home = CompartmentId(self.frame.compartment);
         let awaited = self.await_promise(operand, home)?;
 
+        self.suspend_async_at(
+            awaited,
+            |program| program.await_site(activation.function as usize, op_index),
+            None,
+        )
+    }
+
+    pub(super) fn suspend_async_at(
+        &mut self,
+        awaited: PromiseId,
+        select: impl FnOnce(&ScriptProgram) -> Option<AwaitSite>,
+        close: Option<PendingCompletion>,
+    ) -> VmResult<()> {
+        let activation = self
+            .frame
+            .async_activation
+            .ok_or_else(|| invalid_code("Await outside async activation"))?;
+        let home = CompartmentId(self.frame.compartment);
         self.charge(1)?; // Frame capture
         self.charge(1)?; // Intrinsic Promise reaction registration
         let mut state = self.heap.promise_state(awaited)?;
@@ -182,9 +218,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             .code
             .ok_or_else(|| invalid_code("missing active async code"))?;
         let program = self.load_closure_program(artifact)?;
-        let site = program
-            .await_site(activation.function as usize, op_index)
-            .ok_or_else(|| invalid_code("unverified Await instruction"))?;
+        let site =
+            select(&program).ok_or_else(|| invalid_code("unverified async suspension site"))?;
+        let step = close.is_none()
+            && matches!(
+                program.functions()[activation.function as usize - 1].ops[site.op_index],
+                Op::ForAwaitStep
+            );
         let branch = ReactionBranch {
             compartment: home,
             action: ReactionAction::Resume(id),
@@ -217,7 +257,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let header = FrameLayout {
             artifact,
             function: activation.function,
-            offset: site.byte_offset,
+            offset: site.byte_offset | if close.is_some() { ASYNC_CLOSE_BIT } else { 0 },
             callee: activation.callee,
             home,
             global: self.frame.global,
@@ -233,9 +273,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             literal_count: 0,
             class_count: self.profile.supports_base_classes().then_some(0),
         };
-        let (frame, ownership) = self.capture_activation(id.into(), &site, header)?;
+        let (frame, ownership) = self.capture_activation_inner(id.into(), &site, header, step)?;
         let mut changes = frame.async_changes(id, activation.result, awaited, owner)?;
         changes.extend(ownership);
+        if let Some(close) = close {
+            self.charge(1)?;
+            if let Some(Value::String(units)) = &close.value {
+                self.charge_units(units.len())?;
+            }
+            changes.push(close.async_close_change(id)?);
+        }
         match (registration, scheduled) {
             (Registration::Retain { index, reaction }, None) => {
                 self.heap
@@ -256,8 +303,19 @@ impl<G: StoreGroup> Vm<'_, G> {
         site: &AwaitSite,
         header: FrameLayout,
     ) -> VmResult<(Suspended<FrameLayout>, Vec<Change>)> {
+        self.capture_activation_inner(id, site, header, false)
+    }
+
+    fn capture_activation_inner(
+        &mut self,
+        id: SuspensionId,
+        site: &AwaitSite,
+        header: FrameLayout,
+        step: bool,
+    ) -> VmResult<(Suspended<FrameLayout>, Vec<Change>)> {
         let scope_prefix = self.frame.protected.scope_prefix;
         if (site.requires_empty_completion && self.frame.completion.is_some())
+            || (step && self.frame.completion.is_none())
             || self.frame.formal_arguments.is_some()
             || self.frame.operands.len() != site.operand_count
             || self.frame.saved_completions.len() != site.saved_completion_count
@@ -277,10 +335,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                         || live.operand_depth != layout.operand_depth
                         || live.completion_depth != layout.completion_depth
                         || live.record.kind() != layout.kind
-                        || matches!(&live.record, LoopRecord::ForOf(iterator) if iterator.done)
-                        || !matches!(
-                            self.frame.saved_completions.get(layout.completion_depth),
-                            Some(Some(_))
+                        || live.record.iterator().is_some_and(|iterator| iterator.done)
+                        || !loop_accumulator_present(
+                            layout,
+                            step,
+                            site,
+                            &self.frame.saved_completions,
                         )
                 })
             || !self.frame.protected.active.iter().copied().eq(site
@@ -340,12 +400,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             .into_iter()
             .zip(&site.active_loops)
         {
+            let adapted = matches!(&live.record, LoopRecord::AsyncIterator(_, true));
             match live.record {
-                LoopRecord::ForOf(iterator) => loops.push(SuspendedLoop {
-                    acquire_offset: layout.byte_offset,
-                    iterator: iterator.iterator,
-                    next: iterator.next,
-                }),
+                LoopRecord::ForOf(iterator) | LoopRecord::AsyncIterator(iterator, _) => {
+                    loops.push(SuspendedLoop {
+                        acquire_offset: layout.byte_offset,
+                        adapted,
+                        iterator: iterator.iterator,
+                        next: iterator.next,
+                    })
+                }
                 LoopRecord::ForIn(cursor) => {
                     self.charge(1)?; // For-in slot
                     if !id.is_generator() {
@@ -576,7 +640,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ))?;
         }
         for index in 0..self.frame.loops.len() {
-            let LoopRecord::ForOf(iterator) = &self.frame.loops[index].record else {
+            let Some(iterator) = self.frame.loops[index].record.iterator() else {
                 continue;
             };
             let iterator_len = string_len(Some(&iterator.iterator));
@@ -592,6 +656,32 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge_units(next_len)?;
         }
         Ok(())
+    }
+
+    pub(super) fn read_async_frame_site(
+        &mut self,
+        id: ContinuationId,
+        header: SuspendedHeader,
+        program: &ScriptProgram,
+    ) -> VmResult<(AwaitSite, AsyncResumeMode, Option<Vec<u8>>)> {
+        let is_close =
+            self.profile.supports_async_iteration() && header.await_offset & ASYNC_CLOSE_BIT != 0;
+        if is_close {
+            self.charge(1)?;
+        }
+        let close = if self.profile.supports_async_iteration() {
+            self.heap.continuation_close_record(id, is_close)?
+        } else {
+            None
+        };
+        let (site, mode) = async_frame_site(
+            program,
+            self.profile,
+            header.function as usize,
+            header.await_offset,
+            close.as_deref(),
+        )?;
+        Ok((site, mode, close))
     }
 
     pub(super) fn dispatch_resume(
@@ -618,9 +708,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap
                 .validate_continuation_job(id, header, index, job.compartment, completion)?;
         let program = self.load_closure_program(header.artifact)?;
-        let site = program
-            .await_site_at_offset(header.function as usize, header.await_offset)
-            .ok_or_else(|| invalid_code("continuation site is not a reachable Await"))?;
+        let (site, mode, close) = self.read_async_frame_site(id, header, &program)?;
         let ((mut frame, ownership), pair) =
             self.restore_activation(id.into(), header.into(), &program, site.clone(), |vm| {
                 let pair = vm
@@ -641,24 +729,64 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.check_value_reference(&value)?;
         let mut changes = resume.consume_changes();
         changes.extend(ownership);
+        let pending_close = if let AsyncResumeMode::Close { acquire, kind } = mode {
+            let value = self.heap.continuation_close_value(
+                close
+                    .as_deref()
+                    .ok_or_else(|| invalid_code("missing async iterator close payload"))?,
+            )?;
+            self.check_frame_value(Some(&value), false)?;
+            self.charge(1)?;
+            changes.push(Change::Delete(async_close_key(id)));
+            Some(PendingCompletion {
+                region: acquire,
+                kind,
+                value: Some(value),
+            })
+        } else {
+            None
+        };
         self.heap.pop_promise_job_with(queue, index, &changes)?;
 
         self.frame = frame;
         self.call_depth = 1;
         let function_index = header.function as usize;
         let mut pc = site.op_index + 1;
-        let completion = if fulfilled {
-            self.push(value)
-                .and_then(|()| self.execute_at(&program, function_index, pc))
-        } else if self.profile.has_protected() {
-            self.route_guest_throw(&program, function_index, &mut pc, Stop::Throw(value))
-                .and_then(|completion| match completion {
-                    Some(value) => Ok(value),
-                    None => self.execute_at(&program, function_index, pc),
-                })
+        let result = if fulfilled {
+            Ok(value)
         } else {
             Err(Stop::Throw(value))
         };
+        let origin = site.op_index;
+        let completion = match mode {
+            AsyncResumeMode::Await => match result {
+                Ok(value) => self.push(value).map(|()| None),
+                Err(stop) if self.profile.has_protected() => {
+                    self.route_guest_throw(&program, function_index, origin, &mut pc, stop)
+                }
+                Err(stop) => Err(stop),
+            },
+            AsyncResumeMode::Step => {
+                match self.resume_for_await_step(&program, function_index, &mut pc, result) {
+                    Ok(()) => Ok(None),
+                    Err(stop) => {
+                        self.route_guest_throw(&program, function_index, origin, &mut pc, stop)
+                    }
+                }
+            }
+            AsyncResumeMode::Close { .. } => {
+                let incoming = pending_close
+                    .ok_or_else(|| invalid_code("missing async iterator close completion"))?;
+                self.select_for_await_close(incoming, result)
+                    .and_then(|(kind, value)| {
+                        self.route_to_pc(&program, function_index, origin, &mut pc, kind, value)
+                    })
+            }
+        }
+        .and_then(|completion| match completion {
+            Some(value) => Ok(value),
+            None => self.execute_at(&program, function_index, pc),
+        });
         let result = self.finish_async(completion, pair);
         self.call_depth = 0;
         self.frame = Frame::new(
@@ -684,6 +812,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             .get((header.function - 1) as usize)
             .ok_or_else(|| invalid_code("missing suspension function"))?;
         let generator = id.is_generator();
+        let step = !generator
+            && header.offset & ASYNC_CLOSE_BIT == 0
+            && matches!(function.ops.get(site.op_index), Some(Op::ForAwaitStep));
         self.check_guest_function_kind(header.callee, function)?;
         if self.checked_kind(header.callee)? != ObjectKind::Function {
             return Err(invalid_code("continuation callee is not a closure"));
@@ -735,7 +866,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let (for_of_layouts, for_in_layouts): (Vec<&ActiveLoop>, Vec<&ActiveLoop>) = site
             .active_loops
             .iter()
-            .partition(|layout| layout.kind == LoopKind::ForOf);
+            .partition(|layout| layout.kind != LoopKind::ForIn);
         if header.scope_count as usize != scope_prefix + site.scope_entries.len()
             || header.pending_count != expected_pending
             || header.operand_count as usize != site.operand_count
@@ -952,20 +1083,25 @@ impl<G: StoreGroup> Vm<'_, G> {
                 "invalid continuation pending completion relation",
             ));
         }
+        if (step && saved.is_none())
+            || (header.offset & ASYNC_CLOSE_BIT != 0 && !generator && saved.is_some())
+        {
+            return Err(invalid_code("invalid async iterator current completion"));
+        }
         for layout in &site.active_loops {
-            if !matches!(
-                saved_completions.get(layout.completion_depth),
-                Some(Some(_))
-            ) {
+            if !loop_accumulator_present(layout, step, &site, &saved_completions) {
                 return Err(invalid_code("missing continuation loop accumulator"));
             }
         }
         let mut iterators = Vec::with_capacity(header.loop_count as usize);
         for (slot, layout) in (0..).zip(for_of_layouts) {
             self.charge(1)?; // Loop point, including eventual deletion
-            let record = self
-                .heap
-                .continuation_for_of(id, slot, layout.byte_offset)?;
+            let record = self.heap.continuation_loop(
+                id,
+                slot,
+                layout.byte_offset,
+                layout.kind == LoopKind::ForAwait,
+            )?;
             if !generator {
                 self.charge(1)?;
             }
@@ -976,10 +1112,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             let next = self.heap.continuation_next_value(&record)?;
             self.check_frame_value(Some(&next), generator)?;
-            iterators.push(IteratorRecord {
+            let iterator = IteratorRecord {
                 iterator,
                 next,
                 done: false,
+            };
+            iterators.push(if layout.kind == LoopKind::ForAwait {
+                LoopRecord::AsyncIterator(iterator, record.adapted)
+            } else {
+                LoopRecord::ForOf(iterator)
             });
         }
         patterns::check_operands(&site, &operands)?;
@@ -1062,8 +1203,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 operand_depth: layout.operand_depth,
                 completion_depth: layout.completion_depth,
                 record: match layout.kind {
-                    LoopKind::ForOf => {
-                        LoopRecord::ForOf(iterators.next().expect("restored for-of"))
+                    LoopKind::ForOf | LoopKind::ForAwait => {
+                        iterators.next().expect("restored iterator loop")
                     }
                     LoopKind::ForIn => LoopRecord::ForIn(cursors.next().expect("restored for-in")),
                 },

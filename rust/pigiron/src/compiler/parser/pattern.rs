@@ -6,13 +6,15 @@ use super::{
     ExponentiationSyntax, Form, FormalLayout, GeneratorSyntax, MethodKind, ObjectMethodSyntax, Op,
     SourceLimit, Syntax, TemplateSyntax,
 };
+use crate::compiler::PatternAssignmentReference;
 use std::collections::BTreeSet;
 
 const MAX_FORMALS: usize = 1024;
 
 pub(super) enum Pattern {
     Name(String),
-    Object(Vec<Property>, Option<String>),
+    AssignmentTarget(Box<Expr>),
+    Object(Vec<Property>, Option<Box<Pattern>>),
     Array(Vec<Option<Element>>, Option<Box<Pattern>>),
 }
 
@@ -45,6 +47,7 @@ pub(super) struct Formals {
 pub(super) enum PatternLoop {
     Of,
     In,
+    AwaitOf,
 }
 
 #[derive(Clone, Copy)]
@@ -64,11 +67,14 @@ impl Pattern {
     fn append_names(&self, names: &mut Vec<String>) {
         match self {
             Self::Name(name) => names.push(name.clone()),
+            Self::AssignmentTarget(_) => {}
             Self::Object(properties, rest) => {
                 for property in properties {
                     property.element.pattern.append_names(names);
                 }
-                names.extend(rest.iter().cloned());
+                if let Some(rest) = rest {
+                    rest.append_names(names);
+                }
             }
             Self::Array(elements, rest) => {
                 for element in elements.iter().flatten() {
@@ -84,10 +90,13 @@ impl Pattern {
     fn contains_expression(&self) -> bool {
         match self {
             Self::Name(_) => false,
-            Self::Object(properties, _) => properties.iter().any(|property| {
-                matches!(property.key, PropertyName::Computed(_))
-                    || property.element.contains_expression()
-            }),
+            Self::AssignmentTarget(_) => true,
+            Self::Object(properties, rest) => {
+                properties.iter().any(|property| {
+                    matches!(property.key, PropertyName::Computed(_))
+                        || property.element.contains_expression()
+                }) || rest.as_deref().is_some_and(Self::contains_expression)
+            }
             Self::Array(elements, rest) => {
                 elements.iter().flatten().any(Element::contains_expression)
                     || rest.as_deref().is_some_and(Self::contains_expression)
@@ -154,69 +163,83 @@ impl Parser {
         None
     }
 
-    // Refine an unparenthesized object or array cover form without lowering
-    // destructuring assignment. Admission still checks the RHS and statement.
+    // Refine the unparenthesized object or array cover form. Earlier profiles
+    // use this only to distinguish a valid but unsupported assignment pattern.
     pub(super) fn assignment_pattern(
         &mut self,
         invalid_target: &mut Option<(usize, usize)>,
-    ) -> Parsed<()> {
+    ) -> Parsed<Pattern> {
         self.nested(|parser| {
-            let object = parser.eat("{");
-            if !object {
+            if parser.eat("{") {
+                parser.object_assignment(invalid_target)
+            } else {
                 parser.expect("[")?;
+                parser.array_assignment(invalid_target)
             }
-            let end = if object { "}" } else { "]" };
-            while !parser.eat(end) {
-                if !object && parser.eat(",") {
-                    continue;
-                }
-                if parser.eat("...") {
-                    if object {
-                        parser.assignment_reference(invalid_target)?;
-                    } else {
-                        parser.assignment_element_target(invalid_target)?;
-                    }
-                    return parser.expect(end);
-                }
-                if object {
-                    let start = parser.offset;
-                    let shorthand = match parser.next() {
-                        Token::Name(name, _) => Some(name),
-                        Token::String(_) | Token::Number(_) => None,
-                        Token::Punct("[") => {
-                            parser.expression_with_in(2)?;
-                            parser.expect("]")?;
-                            None
-                        }
-                        _ => return Err(Syntax),
-                    };
-                    if parser.eat(":") {
-                        parser.assignment_element_target(invalid_target)?;
-                    } else if let Some(name) = shorthand {
-                        if !strict_binding_name(&name, parser.await_allowed) {
-                            invalid_target.get_or_insert((start, parser.offset));
-                        }
-                    } else {
-                        return Err(Syntax);
-                    }
-                } else {
-                    parser.assignment_element_target(invalid_target)?;
-                }
-                if parser.eat("=") {
-                    parser.expression_with_in(2)?;
-                }
-                if !parser.eat(",") {
-                    return parser.expect(end);
-                }
-            }
-            Ok(())
         })
+    }
+
+    fn object_assignment(
+        &mut self,
+        invalid_target: &mut Option<(usize, usize)>,
+    ) -> Parsed<Pattern> {
+        let mut properties = Vec::new();
+        let mut rest = None;
+        while !self.eat("}") {
+            if self.eat("...") {
+                rest = Some(Box::new(self.assignment_reference(invalid_target)?));
+                self.expect("}")?;
+                break;
+            }
+            let start = self.offset;
+            let (key, shorthand) = self.pattern_property_name()?;
+            let pattern = if self.eat(":") {
+                self.assignment_element_target(invalid_target)?
+            } else if let Some(name) = shorthand {
+                if !strict_binding_name(&name, self.await_allowed) {
+                    invalid_target.get_or_insert((start, self.offset));
+                }
+                Pattern::Name(name)
+            } else {
+                return Err(Syntax);
+            };
+            let element = self.binding_element(pattern)?;
+            properties.push(Property { key, element });
+            if !self.eat(",") {
+                self.expect("}")?;
+                break;
+            }
+        }
+        Ok(Pattern::Object(properties, rest))
+    }
+
+    fn array_assignment(&mut self, invalid_target: &mut Option<(usize, usize)>) -> Parsed<Pattern> {
+        let mut elements = Vec::new();
+        let mut rest = None;
+        while !self.eat("]") {
+            if self.eat(",") {
+                elements.push(None);
+                continue;
+            }
+            if self.eat("...") {
+                rest = Some(Box::new(self.assignment_element_target(invalid_target)?));
+                self.expect("]")?;
+                break;
+            }
+            let pattern = self.assignment_element_target(invalid_target)?;
+            elements.push(Some(self.binding_element(pattern)?));
+            if !self.eat(",") {
+                self.expect("]")?;
+                break;
+            }
+        }
+        Ok(Pattern::Array(elements, rest))
     }
 
     fn assignment_element_target(
         &mut self,
         invalid_target: &mut Option<(usize, usize)>,
-    ) -> Parsed<()> {
+    ) -> Parsed<Pattern> {
         let nested_pattern = matches!(self.token(), Token::Punct("[" | "{"))
             && !self
                 .cover_pattern_end(self.offset)
@@ -234,7 +257,10 @@ impl Parser {
         }
     }
 
-    fn assignment_reference(&mut self, invalid_target: &mut Option<(usize, usize)>) -> Parsed<()> {
+    fn assignment_reference(
+        &mut self,
+        invalid_target: &mut Option<(usize, usize)>,
+    ) -> Parsed<Pattern> {
         let start = self.offset;
         let prefix = self.nested(Self::prefix)?;
         let target = self.suffix(prefix, true)?;
@@ -242,7 +268,9 @@ impl Parser {
             return Err(CoalescingSyntax);
         }
         match target.form {
-            Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {}
+            Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {
+                return Ok(Pattern::Name(name));
+            }
             Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => {}
             Form::OptionalChain(..) => return Err(super::OptionalChainSyntax),
             Form::Template(..) => return Err(TemplateSyntax),
@@ -253,7 +281,7 @@ impl Parser {
                 invalid_target.get_or_insert((start, self.offset));
             }
         }
-        Ok(())
+        Ok(Pattern::AssignmentTarget(Box::new(target)))
     }
 
     pub(super) fn binding_pattern(&mut self) -> Parsed<Pattern> {
@@ -304,17 +332,35 @@ impl Parser {
         })
     }
 
+    fn pattern_property_name(&mut self) -> Parsed<(PropertyName, Option<String>)> {
+        Ok(match self.next() {
+            Token::Name(name, _) => (
+                PropertyName::String(name.encode_utf16().collect()),
+                Some(name),
+            ),
+            Token::String(units) => (PropertyName::String(units), None),
+            Token::Number(value) => (PropertyName::Number(value), None),
+            Token::Punct("[") => {
+                let expression = self.expression_with_in(2)?;
+                self.expect("]")?;
+                (PropertyName::Computed(expression), None)
+            }
+            _ => return Err(Syntax),
+        })
+    }
+
     fn object_binding(&mut self, origin: BindingOrigin) -> Parsed<Pattern> {
         let mut properties = Vec::new();
         let mut rest = None;
         while !self.eat("}") {
             if self.eat("...") {
-                rest = Some(match self.pattern_identifier(origin) {
+                let name = match self.pattern_identifier(origin) {
                     Err(Syntax) if self.profile.has_object_rest_spread() => {
                         return Err(BindingSyntax);
                     }
                     result => result?,
-                });
+                };
+                rest = Some(Box::new(Pattern::Name(name)));
                 if self.profile.has_object_rest_spread()
                     && matches!(self.token(), Token::Punct("=" | "," | "." | "[" | "?."))
                 {
@@ -323,20 +369,7 @@ impl Parser {
                 self.expect("}")?;
                 break;
             }
-            let (key, shorthand) = match self.next() {
-                Token::Name(name, _) => (
-                    PropertyName::String(name.encode_utf16().collect()),
-                    Some(name),
-                ),
-                Token::String(units) => (PropertyName::String(units), None),
-                Token::Number(value) => (PropertyName::Number(value), None),
-                Token::Punct("[") => {
-                    let expression = self.expression_with_in(2)?;
-                    self.expect("]")?;
-                    (PropertyName::Computed(expression), None)
-                }
-                _ => return Err(Syntax),
-            };
+            let (key, shorthand) = self.pattern_property_name()?;
             let pattern = if self.eat(":") {
                 self.binding_pattern_with_origin(origin)?
             } else if let Some(name) = shorthand {
@@ -545,17 +578,28 @@ impl Parser {
         );
     }
 
-    fn lower_element(&mut self, element: Element, mode: BindingMode, extract: Option<Op>) {
-        let Element {
-            pattern,
-            initializer,
-        } = element;
-        if let Pattern::Name(name) = &pattern {
-            self.ops.push(Op::PatternResolve(mode, name.clone()));
+    fn prepare_pattern_assignment(&mut self, target: Expr) -> (PatternAssignmentReference, Op) {
+        use PatternAssignmentReference::{Private, Public, Super};
+        match target.form {
+            Form::Member(receiver, key) => {
+                self.property(*receiver, *key);
+                (Public, Op::Set)
+            }
+            Form::PrivateMember(receiver, name) => {
+                self.lower(*receiver);
+                (Private, Op::PrivateSet { name, mode: 0 })
+            }
+            Form::SuperMember(key) => {
+                self.prepare_super(*key, 0);
+                (Super, Op::SuperFinish(0))
+            }
+            _ => unreachable!("invalid assignment-pattern target"),
         }
-        self.ops.extend(extract);
+    }
+
+    fn lower_pattern_initializer(&mut self, initializer: Option<Expr>, name: Option<&str>) {
         if let Some(mut initializer) = initializer {
-            if let Pattern::Name(name) = &pattern {
+            if let Some(name) = name {
                 self.infer_definition_name(&mut initializer, name.encode_utf16());
             }
             self.ops
@@ -565,8 +609,41 @@ impl Parser {
             self.lower(initializer);
             self.patch(provided);
         }
+    }
+
+    fn lower_element(&mut self, element: Element, mode: BindingMode, extract: Option<Op>) {
+        let Element {
+            pattern,
+            initializer,
+        } = element;
+        match pattern {
+            Pattern::Name(ref name) => self.ops.push(Op::PatternResolve(mode, name.clone())),
+            Pattern::AssignmentTarget(target) => {
+                let (reference, write) = self.prepare_pattern_assignment(*target);
+                self.ops.extend(extract.map(|op| match op {
+                    Op::PatternGet(keys, retain) => {
+                        Op::PatternGetWithReference(keys, retain, reference)
+                    }
+                    Op::PatternObjectRest(keys) => {
+                        Op::PatternObjectRestWithReference(keys, reference)
+                    }
+                    op => op,
+                }));
+                self.lower_pattern_initializer(initializer, None);
+                self.ops.extend([write, Op::Pop]);
+                return;
+            }
+            _ => {}
+        }
+        self.ops.extend(extract);
+        let name = match &pattern {
+            Pattern::Name(name) => Some(name.as_str()),
+            _ => None,
+        };
+        self.lower_pattern_initializer(initializer, name);
         match pattern {
             Pattern::Name(_) => self.ops.push(Op::PatternBind),
+            Pattern::AssignmentTarget(_) => unreachable!("member target handled before extraction"),
             Pattern::Object(properties, rest) => {
                 self.ops.push(Op::PatternObject);
                 let retain = rest.is_some();
@@ -581,10 +658,10 @@ impl Parser {
                     let retained = if retain { index as u32 } else { 0 };
                     self.lower_element(element, mode, Some(Op::PatternGet(retained, retain)));
                 }
-                if let Some(name) = rest {
+                if let Some(pattern) = rest {
                     self.lower_element(
                         Element {
-                            pattern: Pattern::Name(name),
+                            pattern: *pattern,
                             initializer: None,
                         },
                         mode,

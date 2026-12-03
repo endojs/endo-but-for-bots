@@ -99,6 +99,7 @@ impl Structure<'_> {
                             | ReturnFunction
                             | ReturnScript
                             | ForOfRepeat
+                            | ForAwaitRepeat
                             | ForInRepeat
                     )
                 {
@@ -299,6 +300,40 @@ impl Flow<'_> {
             }
         }
         match op {
+            PatternGetWithReference(keys, _, reference)
+            | PatternObjectRestWithReference(keys, reference) => {
+                let width = reference.width(derived);
+                let source = layout
+                    .operands
+                    .checked_sub(
+                        width
+                            + *keys as usize
+                            + 1
+                            + usize::from(matches!(op, PatternGetWithReference(..))),
+                    )
+                    .ok_or(WireError::ControlFlow)?;
+                if *reference == crate::compiler::PatternAssignmentReference::Super {
+                    let (parent, pair) = top.ok_or(WireError::ControlFlow)?;
+                    if !matches!(pair.role, Role::Super {
+                        canonical: false,
+                        head: false,
+                        derived: actual,
+                        ..
+                    } if actual == derived)
+                        || pair.logical.is_some()
+                        || pair.floor() != layout.operands
+                        || source < private_floor.max(self.expression_floor(parent))
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                    layout.expressions = parent;
+                    Ok(Some(pair))
+                } else if source >= ordinary_floor {
+                    Ok(None)
+                } else {
+                    Err(WireError::ControlFlow)
+                }
+            }
             PrivateSet { .. } if setter.is_some() => {
                 let (parent, slot) = top.ok_or(WireError::ControlFlow)?;
                 if slot.role != Role::PrivateLogicalReceiver
@@ -568,6 +603,12 @@ impl Flow<'_> {
                     },
                     logical,
                 );
+            }
+            PatternGetWithReference(_, _, _) | PatternObjectRestWithReference(..) => {
+                if let Some(pair) = old_pair {
+                    let retained = usize::from(matches!(op, PatternGetWithReference(_, true, _)));
+                    self.push_expression(layout, layout.operands + retained, pair.role);
+                }
             }
             SuperHeadBegin | SuperFinish(3) => {
                 let acquire = self.structure.loops.paths[pc].ok_or(WireError::ControlFlow)?;

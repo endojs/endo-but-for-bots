@@ -76,3 +76,134 @@ Use independent native tests and a separately derived record checker before acce
 The asserted events come from the pinned algorithms and the established work and delivery
 registries. Capture complete before/after records and reproducible commands.
 Run browser parity after native qualification if the parent release graph requires it.
+
+## Frozen native results
+
+The same runner and selector replayed the official Test262 corpus with the
+historical profile 39 adapter, the frozen profile 40 adapter, and the frozen
+adapter explicitly selecting profile 39.
+All runs used the ECMAScript 2025 strict Script selector, strict-core-v1
+lockdown, Darwin ARM64, Node 22.23.4, and a 5,000 ms per-case timeout.
+The selector SHA-256 is
+`5e4f3e4873ec9141201fd9e3b1924fa1502225da2c09bec19c349bf8d025af7b`.
+The historical full profile 39 report SHA-256 is
+`f5bf8580c0bb29e5e994536d6c4d50d8ed3f29e175a9c77d33127cf6765a6068`.
+
+| Official full run | Attempted | Passed | Harness error | Unimplemented | Failed | Excluded | Unclassified |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Profile 39 | 38,163 | 1,880 | 27,110 | 9,171 | 2 | 64,942 | 614 |
+| Profile 40 | 38,163 | 1,901 | 27,486 | 8,774 | 2 | 64,942 | 614 |
+| Profile 39 on the profile 40 build | 38,163 | 1,880 | 27,110 | 9,171 | 2 | 64,942 | 614 |
+
+Each full report contains 103,719 exact IDs, including 50,262 strict IDs.
+All rows in the profile 39 replay match the historical profile 39 report.
+The retained profile 39 selection on the profile 40 build reproduces each
+of those complete rows, including the adapter reply, phase and error type.
+The 404 official shard rows equal their corresponding full-run rows.
+
+In the focused shard, profile 39 reports 13 passes and 391 unimplemented.
+Profile 40 rejects all 28 parse-negative cases with parse-phase SyntaxError
+before evaluating a harness Script.
+The 376 evaluate cases all reach the original `sta.js`, where the assignment
+to `Test262Error.prototype.toString` fails with runtime TypeError under the
+locked inherited method rule.
+Those cases are official harness errors.
+The new profile changes 397 full-run rows, all previously unimplemented.
+Of these, 391 are focused, with 15 newly certified parse negatives and the
+376 harness errors.
+The six outside the shard are strict async-generator `for-await-of` cases named
+`async-gen-dstr-{const,let,var}-{ary,obj}-ptrn-init-err.js`.
+The initialized destructuring loop heads are rejected at parse time with the
+expected SyntaxError before harness evaluation.
+The other 4,385 successor rows and all remaining outside-shard rows match
+their previous results.
+
+### Own-method diagnostic and independent native controls
+
+The own-method diagnostic keeps the pinned `assert.js` and every requested
+include, changing only `sta.js` to define an own method with the same body and
+descriptor as the original assignment would create on a writable prototype.
+Profile 39 remains at 13 passes and 391 unimplemented.
+Profile 40 reports 372 passes, including the 28 parse negatives, 29 harness
+errors, and three failures after loading all harness Scripts.
+The 29 blocked tests all include `propertyHelper.js`, which first accesses
+`Function.prototype` during top-level evaluation of its helper bindings.
+The native realm omits the global `Function` constructor, so the include
+fails with ReferenceError.
+The three `ticks-with-*-iter-resolved-promise-and-constructor-lookup*.js`
+bodies attempt to replace the frozen intrinsic
+`Promise.prototype.constructor` and fail with runtime TypeError.
+The diagnostic does not change official dispositions or selector eligibility.
+
+The [native controls](../../tests/async_iteration_job_order.rs) assert complete
+FIFO logs using independent Scripts on the unmodified locked profile.
+Genuine async iteration processes plain results with one Await reaction each
+(`ns1bn2e`), with no constructor access on the result object or the Promise
+passed through as its value.
+With Promise results, Await invokes each result's own constructor getter
+synchronously and resumes on the same schedule (`nxs1bny2e`).
+The sync fallback invokes the yielded Promise's own getter synchronously.
+Adaptor unwrap and loop resumption take separate reactions (`nxs12bn34e`).
+The latter control observes the guest-accessible yielded Promise getter.
+The internal adaptor promise inherits the original locked descriptor, so a
+guest cannot install an accessor on that promise.
+A fourth native Script verifies the descriptor's original value, its locked
+attributes, the prototype replacement error, and the missing `Function`.
+The three FIFO Scripts also produce the recorded logs in Node 22.23.4.
+The expected ordering follows ECMA-262's
+[loop-body evaluation](../upstream/ecma262-async-iteration-body.md),
+[async-from-sync continuation](../upstream/ecma262-async-iteration-prototypes.md),
+[Await](https://262.ecma-international.org/16.0/#await),
+[PromiseResolve](https://262.ecma-international.org/16.0/#sec-promise-resolve),
+and [PerformPromiseThen](https://262.ecma-international.org/16.0/#sec-performpromisethen).
+
+The release and diagnostic invocations exit with status 1.
+The original evaluate cases and inherited exclusion review keep the official
+result nonconformant.
+
+### Reproduction and retained inputs
+
+The frozen run directory contains the exact-ID JSON reports and TSV
+comparison, the copied Rust and runner inputs, the build and replay scripts,
+the pinned adapter, and both native and Node control logs.
+The replay scripts build with `cargo build --offline --locked --release -p pigiron
+--features conformance-cli --bin pigiron-test262`, then run the official full
+and shard replays plus the own-method diagnostics with the same runner.
+The controls use `cargo test --offline --locked -p pigiron
+--features conformance-cli --test async_iteration_job_order`.
+To reproduce the runner invocations against the retained adapters, pass an
+absolute output directory that contains the frozen source and the candidate
+adapter to `launch.sh`.
+The launcher invokes the native runner both with and without
+`--shard async-iteration-development` and adds `--diagnose-own-method` only
+for diagnostic rows.
+`compare.py` and `successor.py` check the resulting exact-ID reports.
+`native-controls.sh` reruns the tests and independent Node controls.
+The retained release directory is `/private/tmp/pigiron-async40-qual/frozen`.
+
+The source snapshot is based on `e3c7905ed9940c00c86a6c9e1782c5916c2e080f`.
+The profile 39 adapter SHA-256 is
+`81696317a2cc080ab3e0c8cbfb30be7352beb754a6819311b750052893c0dd5b`.
+The release script publishes the exact executable identified by Cargo.
+The manifests preserve the 440 engine inputs, the 20 runner dependency files,
+the pinned harness source digests, the per-case results and the checks.
+The report comparison checks selector policy and case metadata across profiles
+and checks the complete historical and retained profile 39 rows for equality.
+
+| Retained artifact | SHA-256 |
+| --- | --- |
+| Frozen adapter (`pigiron-test262`) | `1e1ff69ddd45401f0c1ad5bfef891284dc55547814a33141dac1a81073f714b4` |
+| Cargo build artifact record (`build.jsonl`) | `bf0f421743931d0be2432e2697db20842c95648808867022532be7cfe337347b` |
+| Engine input manifest (`engine-inputs.json`) | `b35b2e0d6b1faf7f07f297012c65366b7ce61c92c58a67558299120298e9dd55` |
+| Runner dependency manifest (`runner-modules.json`) | `7b7f63552aadbfccb66b1f6af3e72b97ef54507bcc9df841faddb49a6d754e4a` |
+| Full profile 39 report (`full-39.json`) | `44b5b8c645f9093161f972400e5c0f9b9eeb519e0b3f98d65c546c0cb3ebbfc9` |
+| Full profile 40 report (`full-40.json`) | `21f2f793fef8942a9e1530ae962504751cc2ecc7af9cee49182a05a930fbe008` |
+| Retained profile 39 report (`retained-39.json`) | `cc967c4d8f4b776f79022f56c47334b1b9395a87df8a8ce7b4f8633d96c6a259` |
+| Official profile 39 shard (`shard-39.json`) | `00368b70560294c095dc8ad959d899a84833038db70076c10c25d11f1ddd8d17` |
+| Official profile 40 shard (`shard-40.json`) | `f8c68e8d6b34c41a79b04546d0a3dc3af8fad2bd0d8ad55e66c7e5c98cb4273f` |
+| Profile 39 own-method diagnostic (`diagnostic-39.json`) | `2ec109c74ce6e4a149c17ecd6ec29dd571e908665e1ba5d0429b59f46d17f86f` |
+| Profile 40 own-method diagnostic (`diagnostic-40.json`) | `7fd8f58806988a856f45f345ba3f5702657ef863eb6a8ceb6eb49f1d43b3b158` |
+| Exact-ID full-run differences (`changed-official.tsv`) | `51076f8b9a90a295aaca7cb9c1e09b8e52cd0a5a1b8ecd230fd319bbe7bcd123` |
+| Exact-ID diagnostic differences against the official result (`changed-diagnostic-against-official.tsv`) | `f99e17bd6be6689a05e6eaa402afd21d751191fd7501ee7dc203c00beb2e1f83` |
+| Complete replay artifact manifest (`sha256.txt`) | `37eb68dbf0d130ea670a1be3215e91dcdbb8469db4c5302d6af9a02a54df4eba` |
+| Native and Node controls manifest (`native-controls-sha256.txt`) | `514adc846cc3002da1bd0ebb9fc9edd863be789dc9dc7bf57918365defda7821` |

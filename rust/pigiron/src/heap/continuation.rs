@@ -61,6 +61,8 @@ const MAX_OPERANDS: u32 = 1_024;
 const MAX_COMPLETIONS: u32 = 1_024;
 const MAX_PENDING: u32 = 256;
 const NO_TARGET: u32 = u32::MAX;
+pub(crate) const ASYNC_CLOSE_BIT: u32 = 1 << 31;
+pub(crate) const ASYNC_CLOSE_PREFIX: &[u8] = b"script-async-iterator-close/";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SuspensionId {
@@ -334,6 +336,7 @@ pub(crate) struct PendingCompletion {
 /// An open iterator record at a verified for-of acquisition site.
 pub(crate) struct SuspendedLoop {
     pub acquire_offset: u32,
+    pub adapted: bool,
     pub iterator: Value,
     pub next: Value,
 }
@@ -455,6 +458,8 @@ pub(crate) struct SuspendedReference {
 }
 
 pub(crate) struct EncodedLoop {
+    pub(crate) adapted: bool,
+    canonical: bool,
     record: Vec<u8>,
     next_start: usize,
 }
@@ -1072,19 +1077,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             pending_key(id, index),
             PENDING_PREFIX_BYTES + 1 + MAX_VALUE_BYTES,
         )?;
-        if record.len() <= PENDING_PREFIX_BYTES {
-            return Err(corrupt("truncated async pending completion"));
-        }
-        let region = u32_record(&record[..4])?;
-        let target = u32_record(&record[5..PENDING_PREFIX_BYTES])?;
-        let kind = match (record[4], target) {
-            (0, NO_TARGET) => PendingKind::Normal,
-            (1, NO_TARGET) => PendingKind::Return,
-            (2, NO_TARGET) => PendingKind::Throw,
-            (3, target) if target != NO_TARGET => PendingKind::Break(target),
-            (4, target) if target != NO_TARGET => PendingKind::Continue(target),
-            _ => return Err(corrupt("invalid async pending completion kind or target")),
-        };
+        let (region, kind) = pending_selector(&record)?;
         let value = self.decode_optional_frame_value(&record[PENDING_PREFIX_BYTES..])?;
         let pending = PendingCompletion {
             region,
@@ -1095,21 +1088,50 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(pending)
     }
 
+    pub(crate) fn continuation_close_record(
+        &mut self,
+        id: ContinuationId,
+        required: bool,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        require_continuation_id(id)?;
+        let limit = if required {
+            PENDING_PREFIX_BYTES + 1 + MAX_VALUE_BYTES
+        } else {
+            0
+        };
+        let record = self.group.read_bounded(&async_close_key(id), limit)?;
+        if record.is_some() != required {
+            return Err(corrupt("missing or unexpected async iterator close point"));
+        }
+        Ok(record)
+    }
+
+    pub(crate) fn continuation_close_value(&mut self, record: &[u8]) -> Result<Value, StoreError> {
+        close_selector(record)?;
+        self.canonical_frame_value(&record[PENDING_PREFIX_BYTES + 1..])
+    }
+
     /// Read and validate a loop point's fixed fields before processing its Values.
-    pub(crate) fn continuation_for_of(
+    pub(crate) fn continuation_loop(
         &mut self,
         id: impl Into<SuspensionId>,
         index: u32,
         acquire_offset: u32,
+        async_loop: bool,
     ) -> Result<EncodedLoop, StoreError> {
-        if !self.script_profile().has_iterators() || index >= MAX_FOR_OF_LOOPS {
+        let id = id.into();
+        if !self.script_profile().has_iterators()
+            || index >= MAX_FOR_OF_LOOPS
+            || (async_loop
+                && (id.is_generator() || !self.script_profile().supports_async_iteration()))
+        {
             return Err(corrupt("invalid async for-of slot"));
         }
         let record = self.required_frame_record(
             for_of_key(id, index),
             FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
         )?;
-        Self::decode_open_iterator(record, acquire_offset)
+        Self::decode_open_iterator(record, acquire_offset, async_loop)
     }
 
     pub(crate) fn continuation_object_literal(
@@ -1161,10 +1183,11 @@ impl<G: StoreGroup> Heap<'_, G> {
     fn decode_open_iterator(
         record: Vec<u8>,
         acquire_offset: u32,
+        allow_adaptor: bool,
     ) -> Result<EncodedLoop, StoreError> {
         if record.len() < FOR_OF_PREFIX_BYTES
             || u32_record(&record[..4])? != acquire_offset
-            || record[4] != 0
+            || !(record[4] == 0 || (allow_adaptor && record[4] == 1))
         {
             return Err(corrupt("invalid async for-of acquire offset or done bit"));
         }
@@ -1176,7 +1199,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         if record.len() <= next_start || record.len() - next_start > MAX_VALUE_BYTES {
             return Err(corrupt("invalid async for-of next value length"));
         }
-        Ok(EncodedLoop { record, next_start })
+        Ok(EncodedLoop {
+            adapted: record[4] == 1,
+            canonical: allow_adaptor,
+            record,
+            next_start,
+        })
     }
 
     /// A completed pattern owns no iterator or next-method edge.
@@ -1198,7 +1226,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 return Ok(None);
             }
         }
-        Self::decode_open_iterator(record, offset).map(Some)
+        Self::decode_open_iterator(record, offset, false).map(Some)
     }
 
     pub(crate) fn continuation_reference(
@@ -1226,8 +1254,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         encoded: &EncodedLoop,
     ) -> Result<Value, StoreError> {
-        let iterator =
-            self.required_frame_value(&encoded.record[FOR_OF_PREFIX_BYTES..encoded.next_start])?;
+        let bytes = &encoded.record[FOR_OF_PREFIX_BYTES..encoded.next_start];
+        let iterator = if encoded.canonical {
+            self.canonical_frame_value(bytes)?
+        } else {
+            self.required_frame_value(bytes)?
+        };
         if !matches!(iterator, Value::Object(_) | Value::Native(_)) {
             return Err(corrupt("async for-of iterator is not an object"));
         }
@@ -1238,7 +1270,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         encoded: &EncodedLoop,
     ) -> Result<Value, StoreError> {
-        self.required_frame_value(&encoded.record[encoded.next_start..])
+        let bytes = &encoded.record[encoded.next_start..];
+        if encoded.canonical {
+            self.canonical_frame_value(bytes)
+        } else {
+            self.required_frame_value(bytes)
+        }
     }
 
     pub(crate) fn transfer_continuation_owner(
@@ -1307,6 +1344,17 @@ impl<G: StoreGroup> Heap<'_, G> {
             .ok_or_else(|| corrupt("missing async frame record"))
     }
 
+    fn canonical_frame_value(&mut self, bytes: &[u8]) -> Result<Value, StoreError> {
+        let value = self.required_frame_value(bytes)?;
+        if encode_value(&value) != bytes {
+            return Err(corrupt("noncanonical async iterator frame value"));
+        }
+        if let Value::DynamicSymbol(id) = value {
+            self.symbol_meta(id)?;
+        }
+        Ok(value)
+    }
+
     fn required_frame_value(&mut self, bytes: &[u8]) -> Result<Value, StoreError> {
         if bytes.len() > MAX_VALUE_BYTES {
             return Err(corrupt("async frame value exceeds heap bounds"));
@@ -1344,7 +1392,100 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
+fn pending_selector(record: &[u8]) -> Result<(u32, PendingKind), StoreError> {
+    if record.len() <= PENDING_PREFIX_BYTES {
+        return Err(corrupt("truncated async pending completion"));
+    }
+    let region = u32_record(&record[..4])?;
+    let target = u32_record(&record[5..PENDING_PREFIX_BYTES])?;
+    let kind = match (record[4], target) {
+        (0, NO_TARGET) => PendingKind::Normal,
+        (1, NO_TARGET) => PendingKind::Return,
+        (2, NO_TARGET) => PendingKind::Throw,
+        (3, target) if target != NO_TARGET => PendingKind::Break(target),
+        (4, target) if target != NO_TARGET => PendingKind::Continue(target),
+        _ => return Err(corrupt("invalid async pending completion kind or target")),
+    };
+    Ok((region, kind))
+}
+
+pub(crate) fn close_selector(record: &[u8]) -> Result<(u32, PendingKind), StoreError> {
+    let (offset, kind) = pending_selector(record)?;
+    if kind == PendingKind::Normal
+        || record.len() <= PENDING_PREFIX_BYTES + 1
+        || record.len() > PENDING_PREFIX_BYTES + 1 + MAX_VALUE_BYTES
+        || record[PENDING_PREFIX_BYTES] != 1
+    {
+        return Err(corrupt("invalid async iterator close completion"));
+    }
+    Ok((offset, kind))
+}
+
+pub(crate) fn async_close_key(id: ContinuationId) -> PointKey {
+    PointKey {
+        space: Space::Execution,
+        key: [ASYNC_CLOSE_PREFIX, &id.0.to_be_bytes()].concat(),
+    }
+}
+
+/// Select a verified async continuation without decoding the close payload.
+pub(crate) fn async_frame_site(
+    program: &crate::compiler::ScriptProgram,
+    profile: crate::compiler::ScriptProfile,
+    function: usize,
+    offset: u32,
+    close: Option<&[u8]>,
+) -> Result<(crate::compiler::AwaitSite, AsyncResumeMode), StoreError> {
+    use crate::compiler::CompletionKind;
+    if profile.supports_async_iteration() && offset & ASYNC_CLOSE_BIT != 0 {
+        let (acquire, kind) =
+            close_selector(close.ok_or_else(|| corrupt("missing async iterator close point"))?)?;
+        let (completion, target) = match kind {
+            PendingKind::Return => (CompletionKind::Return, None),
+            PendingKind::Throw => (CompletionKind::Throw, None),
+            PendingKind::Break(target) => (CompletionKind::Break, Some(target as usize)),
+            PendingKind::Continue(target) => (CompletionKind::Continue, Some(target as usize)),
+            PendingKind::Normal => return Err(corrupt("normal async iterator close completion")),
+        };
+        let site = program
+            .for_await_close_site_at_offset(
+                function,
+                offset & !ASYNC_CLOSE_BIT,
+                acquire,
+                completion,
+                target,
+            )
+            .ok_or_else(|| corrupt("invalid verified async iterator close site"))?;
+        return Ok((site, AsyncResumeMode::Close { acquire, kind }));
+    }
+    if close.is_some() {
+        return Err(corrupt("unexpected async iterator close point"));
+    }
+    if let Some(site) = program.await_site_at_offset(function, offset) {
+        return Ok((site, AsyncResumeMode::Await));
+    }
+    if profile.supports_async_iteration() {
+        if let Some(site) = program.for_await_step_site_at_offset(function, offset) {
+            return Ok((site, AsyncResumeMode::Step));
+        }
+    }
+    Err(corrupt("continuation site is not a reachable Await"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AsyncResumeMode {
+    Await,
+    Step,
+    Close { acquire: u32, kind: PendingKind },
+}
+
 impl PendingCompletion {
+    pub(crate) fn async_close_change(&self, id: ContinuationId) -> Result<Change, StoreError> {
+        let record = self.encode()?;
+        close_selector(&record)?;
+        Ok(Change::Put(async_close_key(id), record))
+    }
+
     fn validate(&self) -> Result<(), StoreError> {
         if matches!(self.kind, PendingKind::Return | PendingKind::Throw) && self.value.is_none() {
             return Err(corrupt("async pending Return or Throw has no value"));
@@ -1385,7 +1526,7 @@ impl SuspendedLoop {
         let next = encode_frame_value(&self.next)?;
         let mut record = Vec::with_capacity(FOR_OF_PREFIX_BYTES + iterator.len() + next.len());
         record.extend(self.acquire_offset.to_be_bytes());
-        record.push(0);
+        record.push(u8::from(self.adapted));
         record.extend((iterator.len() as u32).to_be_bytes());
         record.extend(iterator);
         record.extend(next);
@@ -1936,6 +2077,7 @@ mod tests {
         let next = Value::Undefined; // Acquisition does not require a callable next.
         frame.loops.push(SuspendedLoop {
             acquire_offset: acquire,
+            adapted: false,
             iterator: iterator.clone(),
             next: next.clone(),
         });
@@ -1956,11 +2098,11 @@ mod tests {
         );
         heap.stage(&changes).unwrap();
         assert_eq!(heap.continuation_header(id).unwrap(), frame.header);
-        let slot = heap.continuation_for_of(id, 0, acquire).unwrap();
+        let slot = heap.continuation_loop(id, 0, acquire, false).unwrap();
         assert_eq!(heap.continuation_iterator_value(&slot).unwrap(), iterator);
         assert_eq!(heap.continuation_next_value(&slot).unwrap(), next);
-        assert!(heap.continuation_for_of(id, 0, acquire + 1).is_err());
-        assert!(heap.continuation_for_of(id, 1, acquire).is_err());
+        assert!(heap.continuation_loop(id, 0, acquire + 1, false).is_err());
+        assert!(heap.continuation_loop(id, 1, acquire, false).is_err());
 
         for count in [0, MAX_FOR_OF_LOOPS + 1] {
             let mut invalid = header.clone();
@@ -1975,7 +2117,7 @@ mod tests {
         ] {
             heap.stage(&[Change::Put(for_of_key(id, 0), invalid)])
                 .unwrap();
-            assert!(heap.continuation_for_of(id, 0, acquire).is_err());
+            assert!(heap.continuation_loop(id, 0, acquire, false).is_err());
         }
         for invalid in [
             vec![1, 2, 3, 4, 0, 0, 0, 0, 1, 0, 0], // primitive iterator
@@ -1983,14 +2125,14 @@ mod tests {
         ] {
             heap.stage(&[Change::Put(for_of_key(id, 0), invalid)])
                 .unwrap();
-            let slot = heap.continuation_for_of(id, 0, acquire).unwrap();
+            let slot = heap.continuation_loop(id, 0, acquire, false).unwrap();
             assert!(heap.continuation_iterator_value(&slot).is_err());
         }
         let mut trailing = canonical;
         trailing.push(0);
         heap.stage(&[Change::Put(for_of_key(id, 0), trailing)])
             .unwrap();
-        let slot = heap.continuation_for_of(id, 0, acquire).unwrap();
+        let slot = heap.continuation_loop(id, 0, acquire, false).unwrap();
         assert!(heap.continuation_next_value(&slot).is_err());
 
         heap.stage(&[Change::Put(
@@ -1998,7 +2140,7 @@ mod tests {
             vec![0; FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES + 1],
         )])
         .unwrap();
-        assert!(heap.continuation_for_of(id, 0, acquire).is_err());
+        assert!(heap.continuation_loop(id, 0, acquire, false).is_err());
 
         let legacy_store = MemoryStore::new();
         let mut legacy_group = legacy_store.begin(None).unwrap();
@@ -2006,7 +2148,9 @@ mod tests {
         legacy_group.begin_delivery().unwrap();
         let mut legacy_heap = Heap::new(&mut legacy_group);
         legacy_heap.stage(&changes).unwrap();
-        assert!(legacy_heap.continuation_for_of(id, 0, acquire).is_err());
+        assert!(legacy_heap
+            .continuation_loop(id, 0, acquire, false)
+            .is_err());
         assert!(legacy_heap.continuation_header(id).is_err());
     }
 

@@ -60,6 +60,7 @@ pub enum ScriptProfile {
     PublicClassElements = 37,
     PrivateClassElements = 38,
     OptionalChainsAndLogicalAssignment = 39,
+    AsyncIteration = 40,
 }
 
 impl ScriptProfile {
@@ -104,6 +105,7 @@ impl ScriptProfile {
             37 => Self::PublicClassElements,
             38 => Self::PrivateClassElements,
             39 => Self::OptionalChainsAndLogicalAssignment,
+            40 => Self::AsyncIteration,
             _ => return None,
         })
     }
@@ -258,6 +260,10 @@ impl ScriptProfile {
         self.includes(Self::OptionalChainsAndLogicalAssignment)
     }
 
+    pub const fn supports_async_iteration(self) -> bool {
+        self.includes(Self::AsyncIteration)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_reflect_call() {
             crate::realm_manifest::RealmManifest::V16
@@ -335,6 +341,7 @@ impl ScriptProfile {
             Self::PublicClassElements => "pigiron-script-work-37",
             Self::PrivateClassElements => "pigiron-script-work-38",
             Self::OptionalChainsAndLogicalAssignment => "pigiron-script-work-39",
+            Self::AsyncIteration => "pigiron-script-work-40",
         }
     }
 }
@@ -368,6 +375,8 @@ pub enum CompileError {
         start: usize,
         end: usize,
     },
+    /// A strict early error proved in a recognized for-await-of head.
+    AsyncIterationSyntax,
     /// The second ProtoSetter key in a recognized object initializer.
     DuplicateProtoSetter {
         start: usize,
@@ -462,6 +471,25 @@ pub struct Binding {
 pub enum BindingMode {
     Initialize,
     Assign,
+}
+
+/// Suffix operands held live across an object assignment-pattern extraction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum PatternAssignmentReference {
+    Private = 1,
+    Public = 2,
+    Super = 3,
+}
+
+impl PatternAssignmentReference {
+    pub const fn width(self, derived_receiver: bool) -> usize {
+        match self {
+            Self::Private => 1,
+            Self::Public => 2,
+            Self::Super => 2 + derived_receiver as usize,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -575,6 +603,9 @@ pub enum Op {
     ForOfAcquire(u32),
     ForOfStep,
     ForOfRepeat,
+    ForAwaitAcquire(u32),
+    ForAwaitStep,
+    ForAwaitRepeat,
     ForInAcquire(u32),
     ForInStep,
     ForInRepeat,
@@ -587,7 +618,9 @@ pub enum Op {
     PatternObject,
     PatternKey,
     PatternGet(u32, bool),
+    PatternGetWithReference(u32, bool, PatternAssignmentReference),
     PatternObjectRest(u32),
+    PatternObjectRestWithReference(u32, PatternAssignmentReference),
     PatternResolve(BindingMode, String),
     PatternBind,
     FormalValue,
@@ -671,6 +704,16 @@ pub enum Op {
     Nop,
 }
 
+impl Op {
+    pub(crate) fn pattern_assignment_reference(&self) -> Option<PatternAssignmentReference> {
+        match self {
+            Self::PatternGetWithReference(_, _, reference)
+            | Self::PatternObjectRestWithReference(_, reference) => Some(*reference),
+            _ => None,
+        }
+    }
+}
+
 /// A template's cooked text, or Undefined for an invalid escape, and its raw text.
 pub type TemplateSegment = (Option<Vec<u16>>, Vec<u16>);
 
@@ -701,7 +744,7 @@ pub struct Function {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AwaitSite {
     pub op_index: usize,
-    /// The body has not begun and the current statement completion must be Empty.
+    /// The current statement completion must be Empty at this site.
     pub requires_empty_completion: bool,
     pub byte_offset: u32,
     pub operand_count: usize,
@@ -739,6 +782,8 @@ pub(crate) struct Suspension {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SuspensionMap {
     pub(crate) sites: Vec<Suspension>,
+    /// Each close has a layout key distinct from the decoded op indexes.
+    pub(crate) close_sites: BTreeMap<CloseSelector, (usize, Suspension)>,
     pub(crate) protected: BTreeMap<usize, (Option<usize>, PendingRelation)>,
     pub(crate) phase_layouts: Vec<Option<(Option<usize>, ActiveRegion)>>,
     pub(crate) loop_paths: BTreeMap<usize, usize>,
@@ -752,9 +797,11 @@ pub(crate) struct SuspensionMap {
     pub(crate) scope_parents: BTreeMap<usize, Option<usize>>,
 }
 
+/// Instruction and loop acquire indexes, followed by the pending completion selector.
+pub(crate) type CloseSelector = (usize, usize, CompletionKind, Option<usize>);
+
 impl SuspensionMap {
-    fn materialize(&self, index: usize) -> AwaitSite {
-        let site = &self.sites[index];
+    fn materialize(&self, site: &Suspension, key: usize) -> AwaitSite {
         let mut scope = site.scope;
         let mut scope_entries = Vec::new();
         while let Some(entry) = scope {
@@ -762,7 +809,7 @@ impl SuspensionMap {
             scope = self.scope_parents[&entry];
         }
         scope_entries.reverse();
-        let protected = self.protected.get(&site.op_index);
+        let protected = self.protected.get(&key);
         let mut phase = protected.and_then(|(phase, _)| *phase);
         let mut active_regions = Vec::new();
         while let Some(id) = phase {
@@ -772,14 +819,14 @@ impl SuspensionMap {
         }
         active_regions.reverse();
         let mut active_loops = Vec::new();
-        let mut path = self.loop_paths.get(&site.op_index).copied();
+        let mut path = self.loop_paths.get(&key).copied();
         while let Some(id) = path {
             let (parent, layout) = self.loop_layouts[&id];
             active_loops.push(layout);
             path = parent;
         }
         active_loops.reverse();
-        let binding = self.binding_layouts.get(&site.op_index);
+        let binding = self.binding_layouts.get(&key);
         AwaitSite {
             op_index: site.op_index,
             requires_empty_completion: site.requires_empty_completion,
@@ -791,32 +838,20 @@ impl SuspensionMap {
             active_loops,
             expression_operands: self
                 .expression_layouts
-                .get(&site.op_index)
+                .get(&key)
                 .cloned()
                 .unwrap_or_default(),
             active_object_literals: self
                 .object_literal_layouts
-                .get(&site.op_index)
+                .get(&key)
                 .cloned()
                 .unwrap_or_default(),
-            active_classes: self
-                .class_layouts
-                .get(&site.op_index)
-                .cloned()
-                .unwrap_or_default(),
-            active_spreads: self
-                .spread_layouts
-                .get(&site.op_index)
-                .cloned()
-                .unwrap_or_default(),
+            active_classes: self.class_layouts.get(&key).cloned().unwrap_or_default(),
+            active_spreads: self.spread_layouts.get(&key).cloned().unwrap_or_default(),
             active_patterns: binding.map_or_else(Vec::new, |b| b.patterns.clone()),
             binding_references: binding.map_or_else(Vec::new, |b| b.references.clone()),
             operand_kinds: binding.map_or_else(Vec::new, |b| b.operands.clone()),
-            string_operands: self
-                .string_layouts
-                .get(&site.op_index)
-                .cloned()
-                .unwrap_or_default(),
+            string_operands: self.string_layouts.get(&key).cloned().unwrap_or_default(),
             pending: protected.map(|(_, relation)| relation.clone()),
         }
     }
@@ -1149,7 +1184,61 @@ impl ScriptProgram {
         if !entry.is_async {
             return None;
         }
+        if !matches!(entry.ops.get(op_index), Some(Op::Await)) {
+            return None;
+        }
         self.suspension_site(function, op_index)
+    }
+
+    /// Find the verified pre-head suspension of an async iterator step.
+    pub fn for_await_step_site(&self, function: usize, op_index: usize) -> Option<AwaitSite> {
+        let entry = self.functions.get(function.checked_sub(1)?)?;
+        if !entry.is_async || !matches!(entry.ops.get(op_index), Some(Op::ForAwaitStep)) {
+            return None;
+        }
+        self.suspension_site(function, op_index)
+    }
+
+    /// Find a step consumer by its function-relative wire offset.
+    pub fn for_await_step_site_at_offset(
+        &self,
+        function: usize,
+        byte_offset: u32,
+    ) -> Option<AwaitSite> {
+        let offsets = self.template_offsets.get(function)?;
+        let index = offsets.binary_search(&byte_offset).ok()?;
+        self.for_await_step_site(function, index)
+    }
+
+    /// Find the suspension after the closing iterator and its child state are consumed.
+    pub fn for_await_close_site(
+        &self,
+        function: usize,
+        origin: usize,
+        acquire: usize,
+        kind: CompletionKind,
+        target: Option<usize>,
+    ) -> Option<AwaitSite> {
+        let suspensions = self.suspensions.get(&function)?;
+        let (key, site) = suspensions
+            .close_sites
+            .get(&(origin, acquire, kind, target))?;
+        Some(suspensions.materialize(site, *key))
+    }
+
+    /// Find a close proof by untagged origin and acquire wire offsets.
+    pub fn for_await_close_site_at_offset(
+        &self,
+        function: usize,
+        origin_offset: u32,
+        acquire_offset: u32,
+        kind: CompletionKind,
+        target: Option<usize>,
+    ) -> Option<AwaitSite> {
+        let offsets = self.template_offsets.get(function)?;
+        let origin = offsets.binary_search(&origin_offset).ok()?;
+        let acquire = offsets.binary_search(&acquire_offset).ok()?;
+        self.for_await_close_site(function, origin, acquire, kind, target)
     }
 
     fn suspension_site(&self, function: usize, op_index: usize) -> Option<AwaitSite> {
@@ -1158,7 +1247,8 @@ impl ScriptProgram {
             .sites
             .binary_search_by_key(&op_index, |site| site.op_index)
             .ok()?;
-        Some(suspensions.materialize(index))
+        let site = &suspensions.sites[index];
+        Some(suspensions.materialize(site, site.op_index))
     }
 
     /// Find a suspension in a verified artifact by its function-relative wire offset.
@@ -1167,7 +1257,8 @@ impl ScriptProgram {
         if !entry.is_async {
             return None;
         }
-        self.suspension_site_at_offset(function, byte_offset)
+        let site = self.suspension_site_at_offset(function, byte_offset)?;
+        matches!(entry.ops.get(site.op_index), Some(Op::Await)).then_some(site)
     }
 
     /// Find a verified generator suspension by its one-based function index and instruction index.
@@ -1194,7 +1285,8 @@ impl ScriptProgram {
             .sites
             .binary_search_by_key(&byte_offset, |site| site.byte_offset)
             .ok()?;
-        Some(suspensions.materialize(index))
+        let site = &suspensions.sites[index];
+        Some(suspensions.materialize(site, site.op_index))
     }
 
     pub fn regions(&self, function: usize) -> &[Region] {

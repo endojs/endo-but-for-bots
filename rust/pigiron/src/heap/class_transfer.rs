@@ -9,7 +9,8 @@ use std::{
     rc::Rc,
 };
 
-use pigiron_promise_jobs::ContinuationId;
+use pigiron_promise_codec as codec;
+use pigiron_promise_jobs::{ContinuationId, JobKind, PromiseId, ReactionAction};
 
 use super::{
     classes::{
@@ -18,7 +19,9 @@ use super::{
         CLASS_BUILDER_OWNER_PREFIX, CLASS_BUILDER_PREFIX, CLASS_CONSTRUCTOR_PREFIX,
         CLASS_ELEMENT_ARROW_PREFIX, CLASS_FIELD_KEY_PREFIX, CLASS_MEMBER_PREFIX,
     },
-    continuation::{GeneratorHeader, SuspendedHeader},
+    continuation::{
+        async_close_key, GeneratorHeader, SuspendedHeader, ASYNC_CLOSE_BIT, ASYNC_CLOSE_PREFIX,
+    },
     corrupt,
     derived::{
         derived_binding_key, derived_heritage_key, derived_heritage_owner_key, SavedHeritage,
@@ -35,6 +38,8 @@ use crate::{
 
 type Points = BTreeMap<PointKey, Vec<u8>>;
 const ASYNC_FRAME: &[u8] = b"script-async-frame/";
+const ASYNC_ROOT: &[u8] = b"script-async/";
+const ASYNC_LOOP: &[u8] = b"script-async-for-of/";
 const GENERATOR_FRAME: &[u8] = b"script-generator-frame/";
 
 #[derive(Clone, Copy)]
@@ -158,6 +163,50 @@ fn validate_owner(
     Ok((slot.next_member, offset))
 }
 
+fn suspended_async_header(points: &Points, id: u64) -> Result<SuspendedHeader, StoreError> {
+    let key = PointKey {
+        space: Space::Execution,
+        key: [ASYNC_FRAME, &id.to_be_bytes()].concat(),
+    };
+    SuspendedHeader::decode(record(points, key)?, true)
+}
+
+fn async_resume_reference(key: &[u8], value: &[u8]) -> Result<Option<ContinuationId>, StoreError> {
+    let reaction_prefix = codec::reaction_key(PromiseId(1), 0);
+    if key.starts_with(&reaction_prefix[..9]) {
+        if key.len() != reaction_prefix.len() {
+            return Err(corrupt("malformed Promise reaction key in transfer"));
+        }
+        let reaction = codec::decode_reaction(value)
+            .map_err(|_| corrupt("invalid Promise reaction in transfer"))?;
+        return match (reaction.on_fulfilled.action, reaction.on_rejected.action) {
+            (ReactionAction::Resume(id), ReactionAction::Resume(other)) if id == other => {
+                Ok(Some(id))
+            }
+            (ReactionAction::Resume(_), _) | (_, ReactionAction::Resume(_)) => Err(corrupt(
+                "mismatched async continuation branches in transfer",
+            )),
+            _ => Ok(None),
+        };
+    }
+    let job_prefix = codec::job_key(0);
+    if key.starts_with(&job_prefix[..9]) {
+        if key.len() != job_prefix.len() {
+            return Err(corrupt("malformed Promise job key in transfer"));
+        }
+        let job =
+            codec::decode_job(value).map_err(|_| corrupt("invalid Promise job in transfer"))?;
+        if let JobKind::Reaction {
+            action: ReactionAction::Resume(id),
+            ..
+        } = job.kind
+        {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn validate_transfer(
     points: &Points,
     profile: ScriptProfile,
@@ -179,7 +228,55 @@ pub(crate) fn validate_transfer(
     let mut member_sites = BTreeMap::<ObjectId, BTreeSet<u32>>::new();
     let mut suspended = BTreeMap::new();
     let mut elements = ElementRecords::default();
+    let mut async_use = BTreeSet::new();
+    let mut async_frames = BTreeSet::new();
+    let mut async_results = BTreeSet::new();
+
     for (key, bytes) in points {
+        if let Some(suffix) = key.key.strip_prefix(ASYNC_CLOSE_PREFIX) {
+            let id = u64_record(suffix)?;
+            if !profile.supports_async_iteration()
+                || key.space != Space::Execution
+                || id == 0
+                || id > async_frontier
+            {
+                return Err(corrupt("invalid async iterator close key in transfer"));
+            }
+            let header = suspended_async_header(points, id)?;
+            if header.await_offset & ASYNC_CLOSE_BIT == 0 {
+                return Err(corrupt("orphan async iterator close point in transfer"));
+            }
+        }
+        if !profile.supports_async_iteration() && key.space == Space::Execution {
+            let tagged_close = key.key.starts_with(ASYNC_FRAME)
+                && bytes.get(36).is_some_and(|byte| byte & 0x80 != 0);
+            let adaptor_loop = key.key.starts_with(ASYNC_LOOP) && bytes.get(4) == Some(&1);
+            if tagged_close || adaptor_loop {
+                return Err(corrupt("async iterator frame record requires profile 40"));
+            }
+        }
+        if profile.supports_async_iteration() {
+            if let Some(id) = key.key.strip_prefix(ASYNC_ROOT) {
+                if key.space != Space::Root || bytes.as_slice() != [1] {
+                    return Err(corrupt("invalid async continuation root in transfer"));
+                }
+                suspended_async_header(points, u64_record(id)?)?;
+            } else if let Some(slot) = key.key.strip_prefix(ASYNC_LOOP) {
+                if key.space != Space::Execution || slot.len() != 12 {
+                    return Err(corrupt("invalid async iterator loop key in transfer"));
+                }
+                let header = suspended_async_header(points, u64_record(&slot[..8])?)?;
+                if super::u32_record(&slot[8..])? >= header.loop_count {
+                    return Err(corrupt("orphan async iterator loop point in transfer"));
+                }
+            } else if key.space == Space::Execution {
+                if let Some(id) = async_resume_reference(&key.key, bytes)? {
+                    if !async_use.insert(id.0) {
+                        return Err(corrupt("duplicate async continuation owner in transfer"));
+                    }
+                }
+            }
+        }
         elements
             .private
             .observe(points, key, bytes, profile, object_frontier)?;
@@ -325,9 +422,27 @@ pub(crate) fn validate_transfer(
                     return Err(corrupt("invalid transferred async frame identity"));
                 }
                 let header = SuspendedHeader::decode(bytes, true)?;
+                if profile.supports_async_iteration() {
+                    async_frames.insert(id);
+                    if !async_results.insert(header.result.0) {
+                        return Err(corrupt(
+                            "duplicate async frame result capability in transfer",
+                        ));
+                    }
+                    if points.contains_key(&async_close_key(ContinuationId(id)))
+                        != (header.await_offset & ASYNC_CLOSE_BIT != 0)
+                    {
+                        return Err(corrupt(
+                            "incorrect async iterator close point cardinality in transfer",
+                        ));
+                    }
+                }
                 validate_class_async_frame(view, profile, ContinuationId(id), header, &mut cache)?;
             }
         }
+    }
+    if async_frames != async_use {
+        return Err(corrupt("orphan async continuation owner in transfer"));
     }
     if profile.supports_public_class_elements() {
         return elements.validate(profile, view, &mut cache, &suspended, &member_sites);

@@ -9,6 +9,7 @@ use pigiron_promise_jobs::{
 use crate::{
     compiler::ScriptProgram,
     heap::{
+        async_from_sync::{Capture as SyncCapture, INTERNAL_CALLABLE_BIT},
         promise::{
             IntrinsicCapability, ReactionCapability, ResolverKind, ResolverSlots,
             ScriptAssociation, MAX_PROMISE_JOBS, MAX_PROMISE_REACTIONS,
@@ -72,8 +73,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             ) {
                 self.dispatch_resume(queue, index, job)
             } else {
-                self.heap.pop_promise_job_with(queue, index, &[])?;
-                self.execute_promise_job(job)
+                let capture =
+                    if let Some((capture, changes)) = self.take_sync_handler(index, job)? {
+                        self.heap.pop_promise_job_with(queue, index, &changes)?;
+                        Some(capture)
+                    } else {
+                        self.heap.pop_promise_job_with(queue, index, &[])?;
+                        None
+                    };
+                self.execute_promise_job(job, capture)
             };
             match result {
                 Ok(()) => {}
@@ -224,7 +232,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok((queue, script))
     }
 
-    fn enqueue(
+    pub(super) fn enqueue(
         &mut self,
         mut queue: JobQueue,
         job: Job,
@@ -401,6 +409,19 @@ impl<G: StoreGroup> Vm<'_, G> {
                     Some((promise, index)),
                     &[owner],
                 )?;
+            } else if self.profile.supports_async_iteration() {
+                let mut queue = queue;
+                let write = queue
+                    .enqueue(job)
+                    .map_err(|_| Stop::Resource("promise-jobs"))?;
+                let changes =
+                    self.move_sync_handlers(promise, index, reaction, job, write.index)?;
+                self.heap.stage_promise_enqueue_with(
+                    queue,
+                    write,
+                    Some((promise, index)),
+                    &changes,
+                )?;
             } else {
                 self.enqueue(queue, job, Some((promise, index)))?;
             }
@@ -416,8 +437,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<ReactionBranch> {
         let (handler, compartment) = if self.is_callable(handler)? {
             let compartment = self.callable_home(handler, home)?;
-            let handler = CallableId(self.preserve_promise_value(handler)?.0);
-            (Some(handler), compartment)
+            let handler = self.preserve_promise_value(handler)?;
+            if self.profile.supports_async_iteration() && handler.0 & INTERNAL_CALLABLE_BIT != 0 {
+                return Err(Stop::Resource("promise-callable-identities"));
+            }
+            (Some(CallableId(handler.0)), compartment)
         } else {
             (None, home)
         };
@@ -561,7 +585,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    fn execute_promise_job(&mut self, job: Job) -> VmResult<()> {
+    fn execute_promise_job(&mut self, job: Job, capture: Option<SyncCapture>) -> VmResult<()> {
         let realm = self.promise_job_global(job.compartment)?;
         let script = self.bind_job_script(job.active_script)?;
         self.frame = Frame::new(
@@ -617,7 +641,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     ReactionCapability::Generic { resolve, reject } => (resolve, reject, true),
                 };
-                let (resolver, value) = if let Some(handler) = handler {
+                let (resolver, value) = if let Some(capture) = capture {
+                    match self.run_sync_handler(capture, value) {
+                        Ok(value) => (resolve, value),
+                        Err(stop) => (reject, self.guest_throw(stop)?),
+                    }
+                } else if let Some(handler) = handler {
                     let handler = self.heap.promise_callable(handler)?;
                     if self.callable_home(&handler, job.compartment)? != job.compartment {
                         return Err(invalid_code("Promise handler home mismatch"));

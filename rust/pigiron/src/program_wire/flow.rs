@@ -212,6 +212,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | Throw
         | ForInAcquire(_)
         | ForOfAcquire(_)
+        | ForAwaitAcquire(_)
         | PatternAcquire(_)
         | PatternBind => (1, 0),
         Call(n) | Construct(n) => {
@@ -226,6 +227,14 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         PatternArrayRest | FormalValue | FormalRest => (0, 1),
         PatternGet(_, retain) => (1, 1 + usize::from(*retain)),
         PatternObjectRest(keys) => (keys.checked_add(1).ok_or(WireError::Bounds)? as usize, 1),
+        PatternGetWithReference(_, retain, reference) => {
+            let width = reference.width(false);
+            (width + 1, width + 1 + usize::from(*retain))
+        }
+        PatternObjectRestWithReference(keys, reference) => {
+            let width = reference.width(false);
+            (*keys as usize + width + 1, width + 1)
+        }
         SpreadBegin(kind, _) => (
             match kind {
                 crate::compiler::SpreadKind::Call => 2,
@@ -285,6 +294,8 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | ForInRepeat
         | ForOfStep
         | ForOfRepeat
+        | ForAwaitStep
+        | ForAwaitRepeat
         | GeneratorStart
         | Nop => (0, 0),
     })

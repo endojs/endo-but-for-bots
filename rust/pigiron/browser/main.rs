@@ -8,13 +8,14 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
         ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
-        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
-        BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
-        BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
-        CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        DERIVED_CLASSES_FORMAT, DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT,
-        EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT,
+        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
+        BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        BOXED_SCALARS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_FORMAT,
+        DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
+        EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT,
         GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
         ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
@@ -33,13 +34,13 @@ use pigiron::{
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
         create_arguments_object_compartment, create_array_methods_compartment,
-        create_async_compartment, create_base_classes_compartment,
-        create_binding_pattern_compartment, create_bindings_compartment,
-        create_bitwise_compartment, create_bound_functions_compartment,
-        create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_derived_classes_compartment, create_durable_set_compartment,
-        create_exact_math_compartment, create_exception_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
+        create_async_compartment, create_async_iteration_compartment,
+        create_base_classes_compartment, create_binding_pattern_compartment,
+        create_bindings_compartment, create_bitwise_compartment,
+        create_bound_functions_compartment, create_boxed_scalars_compartment,
+        create_coalescing_compartment, create_derived_classes_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_new_target_compartment,
@@ -407,6 +408,24 @@ const AGGREGATE_ERROR: Fixture = Fixture {
         out(caught === error && caught instanceof AggregateError && list[1] === member
             && caught.cause.back === caught && list.length === 2 ? 38 : 99);
     ",
+};
+
+const ASYNC_ITERATION: Fixture = Fixture {
+    profile: ScriptProfile::AsyncIteration,
+    format: ASYNC_ITERATION_FORMAT,
+    setup: "
+        let finish, steps = 0, closes = 0, value;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const it = {
+            [Symbol.asyncIterator]() { return this; },
+            next() { steps++; return gate; },
+            return() { closes++; return {}; }
+        };
+        async function run() { for await (const x of it) { value = x; break; } out(85); }
+        run(); out(steps === 1 && closes === 0 ? 84 : 99);
+    ",
+    settle: "finish({ done: false, value: 42 });",
+    verify: "out(steps === 1 && closes === 1 && value === 42 ? 86 : 99);",
 };
 
 const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT: Fixture = Fixture {
@@ -887,6 +906,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
                 &endowments,
             )
         }
+        ScriptProfile::AsyncIteration => {
+            create_async_iteration_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::DerivedClasses => {
             create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1149,6 +1171,17 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_ASYNC_ITERATION_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        async function run() {
+            for await (const value of [gate]) { emit(new Uint8Array([value === 42 ? 87 : 99])); }
+        }
+        run();
+    }
+";
+
 const CONSUMER_OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_SETUP: &str = "
     var reply;
     {
@@ -1339,6 +1372,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_SETUP,
             OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_optional_chains_and_logical_assignment_compartment,
+        ),
+        ScriptProfile::AsyncIteration => (
+            CONSUMER_ASYNC_ITERATION_SETUP,
+            ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_async_iteration_compartment,
         ),
         ScriptProfile::DerivedClasses => (
             CONSUMER_DERIVED_CLASSES_SETUP,
@@ -1550,6 +1588,7 @@ fn main() {
         Some("public-class-elements") => &PUBLIC_CLASS_ELEMENTS,
         Some("private-class-elements") => &PRIVATE_CLASS_ELEMENTS,
         Some("optional-chains-and-logical-assignment") => &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
+        Some("async-iteration") => &ASYNC_ITERATION,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
@@ -1574,6 +1613,7 @@ fn main() {
         | ScriptProfile::PublicClassElements
         | ScriptProfile::PrivateClassElements
         | ScriptProfile::OptionalChainsAndLogicalAssignment
+        | ScriptProfile::AsyncIteration
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1644,6 +1684,7 @@ fn main() {
                             | ScriptProfile::PublicClassElements
                             | ScriptProfile::PrivateClassElements
                             | ScriptProfile::OptionalChainsAndLogicalAssignment
+                            | ScriptProfile::AsyncIteration
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1782,6 +1823,15 @@ mod native_checkpoint_tests {
             &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
             "optional-chains-and-logical-assignment",
             &[&[&[80]], &[&[8], &[81]], &[&[82]]],
+        );
+    }
+
+    #[test]
+    fn async_iteration_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &ASYNC_ITERATION,
+            "async-iteration",
+            &[&[&[84]], &[&[8], &[85]], &[&[86]]],
         );
     }
 

@@ -430,11 +430,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         let completion = match instruction {
             Ok(Instruction::Next) => None,
             Ok(Instruction::Suspend(value)) => return Ok(value),
-            Ok(Instruction::Return(value)) => {
-                self.route_to_pc(program, function, &mut pc, PendingKind::Return, Some(value))?
-            }
+            Ok(Instruction::Return(value)) => self.route_to_pc(
+                program,
+                function,
+                site,
+                &mut pc,
+                PendingKind::Return,
+                Some(value),
+            )?,
             Ok(_) => return Err(invalid_code("unexpected delegated instruction")),
-            Err(stop) => self.route_guest_throw(program, function, &mut pc, stop)?,
+            Err(stop) => self.route_guest_throw(program, function, site, &mut pc, stop)?,
         };
         match completion {
             Some(value) => Ok(value),

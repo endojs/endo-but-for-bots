@@ -87,6 +87,7 @@ pub struct ActiveSpread {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoopKind {
     ForOf,
+    ForAwait,
     ForIn,
 }
 

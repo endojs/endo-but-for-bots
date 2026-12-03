@@ -1,10 +1,51 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
 use crate::compiler::{
-    Binary, Binding, BindingMode, ClassName, Op, ScriptProfile, SpreadKind, TransferKind, Unary,
-    UpdateMode, MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
+    Binary, Binding, BindingMode, ClassName, Op, PatternAssignmentReference, ScriptProfile,
+    SpreadKind, TransferKind, Unary, UpdateMode, MAX_TAGGED_TEMPLATE_SEGMENTS,
+    MAX_UNTAGGED_TEMPLATE_SEGMENTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+const PATTERN_REFERENCE_SHIFT: u32 = 30;
+const PATTERN_KEY_LIMIT: u32 = 1024;
+
+fn pattern_reference_operand(
+    keys: u32,
+    reference: PatternAssignmentReference,
+    profile: ScriptProfile,
+) -> Result<u32, WireError> {
+    if !profile.supports_async_iteration() {
+        return Err(WireError::Incompatible);
+    }
+    if keys >= PATTERN_KEY_LIMIT {
+        return Err(WireError::ControlFlow);
+    }
+    Ok(keys | (reference as u32) << PATTERN_REFERENCE_SHIFT)
+}
+
+fn read_pattern_reference_operand(
+    operand: u32,
+    profile: ScriptProfile,
+) -> Result<(u32, Option<PatternAssignmentReference>), WireError> {
+    use PatternAssignmentReference::{Private, Public, Super};
+    if !profile.supports_async_iteration() {
+        // Preserve the inherited count validation for earlier profiles.
+        return Ok((operand, None));
+    }
+    let reference = match operand >> PATTERN_REFERENCE_SHIFT {
+        0 => return Ok((operand, None)),
+        1 => Private,
+        2 => Public,
+        3 => Super,
+        _ => unreachable!(),
+    };
+    let keys = operand & ((1 << PATTERN_REFERENCE_SHIFT) - 1);
+    if keys >= PATTERN_KEY_LIMIT {
+        return Err(WireError::ControlFlow);
+    }
+    Ok((keys, Some(reference)))
+}
 
 const UNARY: &[Unary] = &[
     Unary::Not,
@@ -298,6 +339,9 @@ pub(super) fn encode_code(
             PrivateIn(_) => 0x82,
             PrivateUpdate { .. } => 0x83,
             LogicalMemberBranch { .. } => 0x84,
+            ForAwaitAcquire(_) => 0x85,
+            ForAwaitStep => 0x86,
+            ForAwaitRepeat => 0x87,
             LoadNewTarget => 0x75,
             DerivedClassBegin { .. } => 0x76,
             DerivedClassHeritage => 0x77,
@@ -329,15 +373,17 @@ pub(super) fn encode_code(
             PatternEnd => 0x49,
             PatternObject => 0x4a,
             PatternKey => 0x4b,
-            PatternGet(..) => 0x4c,
-            PatternObjectRest(_) => 0x4d,
+            PatternGet(..) | PatternGetWithReference(..) => 0x4c,
+            PatternObjectRest(_) | PatternObjectRestWithReference(..) => 0x4d,
             PatternResolve(..) => 0x4e,
             PatternBind => 0x4f,
             FormalValue => 0x50,
             FormalRest => 0x51,
             FinishFormals => 0x52,
         };
-        if tag >= 0x7e && !profile.supports_private_class_elements() {
+        if tag >= 0x7e && !profile.supports_private_class_elements()
+            || tag >= 0x85 && !profile.supports_async_iteration()
+        {
             return Err(WireError::Incompatible);
         }
         bytes.push(tag);
@@ -430,6 +476,15 @@ pub(super) fn encode_code(
                 bytes.push(u8::from(*retain));
             }
             PatternObjectRest(keys) => bytes.extend_from_slice(&keys.to_le_bytes()),
+            PatternGetWithReference(keys, retain, reference) => {
+                let operand = pattern_reference_operand(*keys, *reference, profile)?;
+                bytes.extend_from_slice(&operand.to_le_bytes());
+                bytes.push(u8::from(*retain));
+            }
+            PatternObjectRestWithReference(keys, reference) => {
+                let operand = pattern_reference_operand(*keys, *reference, profile)?;
+                bytes.extend_from_slice(&operand.to_le_bytes());
+            }
             PatternResolve(mode, name) => {
                 bytes.push(u8::from(*mode == BindingMode::Assign));
                 bytes.extend_from_slice(&table[&text_key(name.encode_utf16())].to_le_bytes());
@@ -448,6 +503,7 @@ pub(super) fn encode_code(
             | JumpIfNotNullish(target)
             | ForInAcquire(target)
             | ForOfAcquire(target)
+            | ForAwaitAcquire(target)
             | PatternAcquire(target)
             | ObjectLiteralBegin(target)
             | SuperCallBegin { end: target }
@@ -819,8 +875,23 @@ pub(super) fn decode_code(
                 0x49 => Op::PatternEnd,
                 0x4a => Op::PatternObject,
                 0x4b => Op::PatternKey,
-                0x4c => Op::PatternGet(r.u32()?, read_flag(&mut r)?),
-                0x4d => Op::PatternObjectRest(r.u32()?),
+                0x4c => {
+                    let (keys, reference) = read_pattern_reference_operand(r.u32()?, profile)?;
+                    let retain = read_flag(&mut r)?;
+                    if let Some(reference) = reference {
+                        Op::PatternGetWithReference(keys, retain, reference)
+                    } else {
+                        Op::PatternGet(keys, retain)
+                    }
+                }
+                0x4d => {
+                    let (keys, reference) = read_pattern_reference_operand(r.u32()?, profile)?;
+                    if let Some(reference) = reference {
+                        Op::PatternObjectRestWithReference(keys, reference)
+                    } else {
+                        Op::PatternObjectRest(keys)
+                    }
+                }
                 0x4e => Op::PatternResolve(
                     if read_flag(&mut r)? {
                         BindingMode::Assign
@@ -1027,6 +1098,9 @@ pub(super) fn decode_code(
                     target: r.u32()?,
                 }
             }
+            0x85 if profile.supports_async_iteration() => Op::ForAwaitAcquire(r.u32()?),
+            0x86 if profile.supports_async_iteration() => Op::ForAwaitStep,
+            0x87 if profile.supports_async_iteration() => Op::ForAwaitRepeat,
             0x32..=0x84 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
@@ -1051,6 +1125,7 @@ pub(super) fn decode_code(
             | Op::LogicalMemberBranch { target, .. }
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
+            | Op::ForAwaitAcquire(target)
             | Op::PatternAcquire(target)
             | Op::SpreadBegin(_, target)
             | Op::ObjectLiteralBegin(target)

@@ -4,8 +4,14 @@ use super::{
     corrupt, promises, Frame, FuelAccounting, Heap, ObjectId, ScriptProfile, ScriptProgram, Stop,
     StoreGroup, Value, Vm, VmResult,
 };
-use crate::{compiler::ClassRole, heap::continuation::SuspendedHeader, store::StoreError};
-use pigiron_promise_jobs::ContinuationId;
+use crate::{
+    compiler::ClassRole,
+    heap::continuation::{ResumeOwner, SuspendedHeader},
+    store::StoreError,
+};
+use pigiron_promise_jobs::{
+    Completion, ContinuationId, JobKind, PromiseState, ReactionAction, ReactionBranch,
+};
 use std::{collections::BTreeMap, rc::Rc};
 
 fn with_transfer_vm<G: StoreGroup, T>(
@@ -91,16 +97,74 @@ pub(crate) fn validate_class_async_frame(
 ) -> Result<(), StoreError> {
     with_transfer_vm(group, profile, header.callee, code_cache, |vm| {
         let program = vm.load_closure_program(header.artifact)?;
-        let site = program
-            .await_site_at_offset(header.function as usize, header.await_offset)
-            .ok_or_else(|| Stop::Store(corrupt("invalid transferred class async site")))?;
+        if profile.supports_async_iteration() {
+            if vm.heap.continuation_header(id)? != header {
+                return Err(invalid_async_owner());
+            }
+            match header.owner {
+                ResumeOwner::PendingReaction(index) => {
+                    let PromiseState::Pending { count } = vm.heap.promise_state(header.awaited)?
+                    else {
+                        return Err(invalid_async_owner());
+                    };
+                    if index >= count {
+                        return Err(invalid_async_owner());
+                    }
+                    let branch = ReactionBranch {
+                        compartment: header.home,
+                        action: ReactionAction::Resume(id),
+                    };
+                    let reaction = vm.heap.promise_reaction(header.awaited, index)?;
+                    if reaction.on_fulfilled != branch || reaction.on_rejected != branch {
+                        return Err(invalid_async_owner());
+                    }
+                }
+                ResumeOwner::RunnableJob(index) => {
+                    let queue = vm.heap.promise_queue()?;
+                    if index.wrapping_sub(queue.head) >= queue.count {
+                        return Err(invalid_async_owner());
+                    }
+                    let job = vm.heap.peek_promise_job(index)?;
+                    let JobKind::Reaction {
+                        action: ReactionAction::Resume(owner),
+                        completion,
+                    } = job.kind
+                    else {
+                        return Err(invalid_async_owner());
+                    };
+                    if owner != id {
+                        return Err(invalid_async_owner());
+                    }
+                    vm.heap.validate_continuation_job(
+                        id,
+                        header,
+                        index,
+                        job.compartment,
+                        completion,
+                    )?;
+                    let (Completion::Fulfill(value) | Completion::Reject(value)) = completion;
+                    let value = vm.heap.promise_value(value)?;
+                    vm.check_frame_value(Some(&value), false)?;
+                    vm.bind_job_script(job.active_script)?;
+                }
+            }
+        }
+        let (site, _, close) = vm.read_async_frame_site(id, header, &program)?;
         vm.restore_activation(id.into(), header.into(), &program, site, |vm| {
             vm.heap
                 .open_promise_capability(header.result, header.home)?;
             Ok(())
         })?;
+        if let Some(close) = close {
+            let value = vm.heap.continuation_close_value(&close)?;
+            vm.check_frame_value(Some(&value), false)?;
+        }
         Ok(())
     })
+}
+
+fn invalid_async_owner() -> Stop {
+    Stop::Store(corrupt("invalid transferred async continuation owner"))
 }
 
 pub(crate) fn validate_new_target_transfer(

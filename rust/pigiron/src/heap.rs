@@ -3,6 +3,7 @@
 pub(crate) mod arguments;
 mod array_iterator;
 pub(crate) mod arrow_new_target;
+pub(crate) mod async_from_sync;
 pub(crate) mod bound_function;
 mod boxed_scalar;
 mod bytes;

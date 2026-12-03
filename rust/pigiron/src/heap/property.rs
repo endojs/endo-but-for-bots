@@ -154,7 +154,10 @@ impl OwnProperty {
 
     /// A packed String can occupy the whole point. Every UTF-16 code unit is valid,
     /// so the metadata probe needs only the attributes and the encoded length.
-    fn probe_enumerable(record: &[u8], profile: ScriptProfile) -> Result<bool, StoreError> {
+    pub(super) fn probe_string_enumerable(
+        record: &[u8],
+        profile: ScriptProfile,
+    ) -> Result<Option<bool>, StoreError> {
         let (units, enumerable) = match record {
             [5, units @ ..] => (units, true),
             [FUNCTION_METADATA_TAG, 5, units @ ..] => (units, false),
@@ -165,12 +168,19 @@ impl OwnProperty {
                 (units, flags & 2 != 0)
             }
             // Other valid encodings contain a fixed-size primitive or bounded references.
-            _ => return Self::decode(record, profile).map(|property| property.enumerable()),
+            _ => return Ok(None),
         };
         if units.len() % 2 != 0 || units.len() > MAX_VALUE_BYTES - 1 {
             return Err(corrupt("invalid String width in property descriptor"));
         }
-        Ok(enumerable)
+        Ok(Some(enumerable))
+    }
+
+    fn probe_enumerable(record: &[u8], profile: ScriptProfile) -> Result<bool, StoreError> {
+        if let Some(enumerable) = Self::probe_string_enumerable(record, profile)? {
+            return Ok(enumerable);
+        }
+        Self::decode(record, profile).map(|property| property.enumerable())
     }
 
     pub(super) fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {

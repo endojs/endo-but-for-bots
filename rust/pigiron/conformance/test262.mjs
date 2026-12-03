@@ -79,6 +79,14 @@ const developmentShard = name => {
       ],
     ],
     [
+      'async-iteration-development',
+      [
+        'async-iteration',
+        '0c2a6e7240a0c90ee7756ed4963e3db301296f2ff6efb1fccfcbbeda8652cef5',
+        '0ce44b5d802fe86a6bdf82c53ff054e01dc1afcd00b2835c8a002be4dc7a8d39',
+      ],
+    ],
+    [
       'optional-chains-and-logical-assignment-development',
       [
         'optional-chains-and-logical-assignment',
@@ -135,7 +143,11 @@ const developmentShard = name => {
     return lines
       .slice(1)
       .map(line => line.split('\t'))
-      .filter(fields => fields[2] === 'unexecuted')
+      .filter(fields =>
+        catalog === 'async-iteration'
+          ? fields[1] === 'profile40'
+          : fields[2] === 'unexecuted',
+      )
       .map(fields => fields[0]);
   }
   return ids;
@@ -642,6 +654,7 @@ const main = async () => {
     '37',
     '38',
     '39',
+    '40',
   ];
   const { values } = parseArgs({
     options: {

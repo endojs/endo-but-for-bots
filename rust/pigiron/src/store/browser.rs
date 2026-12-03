@@ -14,6 +14,7 @@ use super::{
     StoreErrorKind, StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT,
+    ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
     BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
@@ -145,6 +146,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | PUBLIC_CLASS_ELEMENTS_FORMAT
             | PRIVATE_CLASS_ELEMENTS_FORMAT
             | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+            | ASYNC_ITERATION_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -716,6 +718,18 @@ impl StoreGroup for BrowserGroup<'_> {
         }
         self.select_format(OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_async_iteration_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -774,6 +788,9 @@ impl StoreGroup for BrowserGroup<'_> {
     }
     fn enable_optional_chains_and_logical_assignment_format(&mut self) -> Result<(), StoreError> {
         self.select_format(OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT)
+    }
+    fn enable_async_iteration_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ASYNC_ITERATION_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

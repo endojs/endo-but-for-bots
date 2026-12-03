@@ -38,6 +38,7 @@ const profiles = {
     'optional-chains-and-logical-assignment',
     83,
   ],
+  'consumer-invoke-async-iteration': ['40', 'async-iteration', 87],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];

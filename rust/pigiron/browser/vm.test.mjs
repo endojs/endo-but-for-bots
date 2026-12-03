@@ -69,6 +69,7 @@ const coldReadPrefix = {
   'public-class-elements': framePrefix,
   'private-class-elements': framePrefix,
   'optional-chains-and-logical-assignment': framePrefix,
+  'async-iteration': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -648,6 +649,7 @@ try {
                 'public-class-elements',
                 'private-class-elements',
                 'optional-chains-and-logical-assignment',
+                'async-iteration',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -802,6 +804,7 @@ try {
           'public-class-elements',
           'private-class-elements',
           'optional-chains-and-logical-assignment',
+          'async-iteration',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -862,6 +865,7 @@ try {
           'public-class-elements',
           'private-class-elements',
           'optional-chains-and-logical-assignment',
+          'async-iteration',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1187,6 +1191,7 @@ try {
                   'public-class-elements',
                   'private-class-elements',
                   'optional-chains-and-logical-assignment',
+                  'async-iteration',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1218,6 +1223,7 @@ try {
           'public-class-elements': 1,
           'private-class-elements': 1,
           'optional-chains-and-logical-assignment': 1,
+          'async-iteration': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1271,6 +1277,7 @@ try {
             'public-class-elements',
             'private-class-elements',
             'optional-chains-and-logical-assignment',
+            'async-iteration',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

@@ -183,6 +183,8 @@ pub const PUBLIC_CLASS_ELEMENTS_FORMAT: &str = "37";
 pub const PRIVATE_CLASS_ELEMENTS_FORMAT: &str = "38";
 /// Checkpoint format for optional chains and logical assignment.
 pub const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT: &str = "39";
+/// Checkpoint format for asynchronous iteration.
+pub const ASYNC_ITERATION_FORMAT: &str = "40";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -222,6 +224,8 @@ pub const PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "38+co
 /// optional chains and logical assignment with retained consumer invocation.
 pub const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str =
     "39+consumer-invoke-1";
+/// asynchronous iteration with retained consumer invocation.
+pub const ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "40+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -260,6 +264,8 @@ pub(crate) const PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-38+consumer-invoke-1";
 pub(crate) const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-39+consumer-invoke-1";
+pub(crate) const ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-40+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -364,6 +370,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
             schedule: OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
         },
+        ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: ASYNC_ITERATION_FORMAT,
+            schedule: ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -420,6 +431,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT) => {
             OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
         }
+        Some(ASYNC_ITERATION_FORMAT) => ASYNC_ITERATION_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -687,6 +699,10 @@ pub trait StoreGroup {
     fn enable_optional_chains_and_logical_assignment_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select asynchronous iteration at a fresh administrative safe point.
+    fn enable_async_iteration_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -808,6 +824,12 @@ pub trait StoreGroup {
     }
     /// Select optional chains and logical assignment and retained invocation on a fresh group.
     fn enable_optional_chains_and_logical_assignment_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select asynchronous iteration and retained invocation on a fresh group.
+    fn enable_async_iteration_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())
