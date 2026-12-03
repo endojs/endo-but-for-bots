@@ -242,6 +242,8 @@ fn run(
     match observed {
         (DeliveryProgress::Quiescent { fuel }, Some(Evaluation::Completed(value))) => {
             assert_eq!(fuel.schedule, profile.schedule());
+            assert_eq!(fuel.initial, budget);
+            assert_eq!(budget.checked_sub(fuel.consumed), Some(fuel.remaining));
             (fuel.consumed, value)
         }
         other => panic!("expected a successful delivery, got {other:?}"),
@@ -385,7 +387,12 @@ fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work 
         (HARDEN, VERIFY.to_owned())
     };
     // The delivery starts after artifact admission and ends before store finalization.
-    let (fuel, hardened) = run(&mut group, profile, harden, HARDEN_BUDGET);
+    let budget = if matches!(sample, Sample::Rollback) {
+        BASELINE_WORK.fuel
+    } else {
+        HARDEN_BUDGET
+    };
+    let (fuel, hardened) = run(&mut group, profile, harden, budget);
     assert!(matches!(hardened, Value::Object(_)));
     let (elapsed, before, after) = group.measured.unwrap();
     assert_eq!(group.payload, Payload::default());
@@ -401,7 +408,7 @@ fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work 
         work.fuel, work.read_records, work.read_bytes, work.written_records, work.written_bytes,
         elapsed.as_nanos(), group.payload,
     );
-    let mut group = if matches!(sample, Sample::Empty | Sample::Full) {
+    let mut group = if matches!(sample, Sample::Empty | Sample::Full | Sample::Rollback) {
         publish(group, "hardened", &["seed".into()]);
         MeasuredGroup::new(store.begin(Some("hardened")).unwrap(), store)
     } else {
@@ -451,10 +458,8 @@ fn reopen_uint8_harden_child() {
     let path = Path::new(&path);
     if matches!(sample, Sample::Rollback) {
         verify_failed_harden(path, profile);
-        measure(&SqliteStore::open(path).unwrap(), profile, Sample::Full);
-    } else {
-        measure(&SqliteStore::open(path).unwrap(), profile, sample);
     }
+    measure(&SqliteStore::open(path).unwrap(), profile, sample);
 }
 
 fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {

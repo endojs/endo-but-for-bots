@@ -100,8 +100,8 @@ The delivery must exhaust fuel with zero backing-page reads or writes.
 Separate deliveries before group discard and after reopen check the original view's
 identity, extensibility, and writable, configurable child descriptors without reading
 backing pages.
-Replay from the same committed seed with a larger budget must complete in 22 fuel with
-zero backing-page I/O.
+Replay from the same committed seed with exactly 22 credits must reach quiescence
+with zero fuel remaining and zero backing-page I/O.
 A separate verification delivery checks the successful harden and alias write using four
 backing-page reads and one write.
 
@@ -127,4 +127,19 @@ Each parent workload launches the child fixture with its own database path and s
 cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
   --test workload_uint8_harden -- --include-ignored --skip reopen_uint8_harden_child \
   --test-threads=1 --nocapture
+```
+
+## Cold browser fixture
+
+The profile 50 fixture seeds IndexedDB from guest Code, delivers `harden(view);` in
+a fresh Chrome process, and checks the committed result in a third process.
+It writes 1,024 backing pages per publication across 25 publications, using the
+existing WASI transport limit. The same IndexedDB database, browser profile and
+origin serve every phase.
+
+```sh
+cargo build --release --locked -p pigiron --features browser-cli \
+  --bin pigiron-browser --target wasm32-wasip1
+PIGIRON_WASM=target/wasm32-wasip1/release/pigiron-browser.wasm \
+  PIGIRON_VM_PROFILE=dense-large-byte-views node rust/pigiron/browser/test-vm.mjs
 ```
