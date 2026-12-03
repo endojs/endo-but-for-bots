@@ -52,4 +52,5 @@ witnesses and official inventory.
 
 ## Open questions
 
-Profile selection remains gated on independent review and native qualification.
+Native Rust, SQLite and retained-profile results are recorded in the
+[qualification registry](../registries/arguments-object-test262.md).

@@ -181,6 +181,21 @@ a fresh native store. Setup, settlement and verification used 212, 168 and 123 c
 The retained reply published byte 71 using 1,265 credits and reproduced the native
 control after import.
 
+The complete native Rust suite at `582cadf1d7c1acdda14608fc2fc4be70a9e12fc5`
+passed 819 tests with 22 ignored entry points or probes.
+The first run exhausted local disk space while seeding the million-entry SQLite fixture.
+The complete suite ran again from the same source archive and passed.
+Its log SHA-256 is `facae18dc34e560577f3d208dff1aab1ec86119369f71c423e6f783b97443b16`.
+At 1,024 and 1,000,000 entries the saved bound Map lookup used 68 guest credits,
+134 logical point reads and 7,143 logical bytes.
+SQLite returned 116 records and 7,356 bytes, executing 3,838 VM steps with zero
+full-scan steps at each size.
+
+After native qualification, headless Chrome 158 and native SQLite exchanged the
+ordinary and retained checkpoints in both directions.
+The resumed outputs, resulting state and guest fuel matched the native controls.
+The retained response published byte 71 at 1,265 credits in both stores.
+
 ## Direct native oracles
 
 Run each row as its own strict Script. Compare exact Values and typed guest throws.
