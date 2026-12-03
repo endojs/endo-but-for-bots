@@ -1,0 +1,230 @@
+{
+  "implHash": "06fbcce72e574563c0c36be68a7246060cae7b5a920ed7a217df1ba02cb9632a",
+  "checkHash": "03452b3017066e52d1f00759cff822c009ba617dd5ede8674a21c2a811240d92",
+  "baselineMs": 16866,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "profile",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "\"locked-realm-bootstrap-v23\"",
+      "replacement": "\"locked-realm-bootstrap-v22\"",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact"
+      ],
+      "class": null,
+      "note": "Use the predecessor profile marker"
+    },
+    {
+      "id": "lift",
+      "file": "src/lib.rs",
+      "line": 32,
+      "op": "extra",
+      "original": "Self(Identity::Inherited(id))\n    }",
+      "replacement": "Self(Identity::Inherited(v22::objects()[0]))\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact",
+        "only_the_two_named_owner_edges_change",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Collapse predecessor identities"
+    },
+    {
+      "id": "projection",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "Identity::Reduction(_) => None,",
+      "replacement": "Identity::Reduction(_) => v22::intrinsic(\"Array.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact"
+      ],
+      "class": null,
+      "note": "Project both added identities to the owner"
+    },
+    {
+      "id": "owner-edge",
+      "file": "src/lib.rs",
+      "line": 112,
+      "op": "extra",
+      "original": "locked_data(self.names().1, Value::Object(self.id()))",
+      "replacement": "locked_data(self.names().1, Value::Object(Self::Reduce.id()))",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_two_named_owner_edges_change",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Point reduceRight at reduce"
+    },
+    {
+      "id": "construct",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Permit construction of the new callables"
+    },
+    {
+      "id": "length",
+      "file": "src/lib.rs",
+      "line": 122,
+      "op": "extra",
+      "original": "0x3ff0_0000_0000_0000",
+      "replacement": "0x4000_0000_0000_0000",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Give both callables length two"
+    },
+    {
+      "id": "enumerable",
+      "file": "src/lib.rs",
+      "line": 134,
+      "op": "extra",
+      "original": "enumerable: false,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_two_named_owner_edges_change",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make the new descriptors enumerable"
+    },
+    {
+      "id": "accessor-slot",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v22),",
+      "replacement": "get: set.map(Id::from_v22),",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_two_named_owner_edges_change"
+      ],
+      "class": null,
+      "note": "Lift inherited setters into the getter slot"
+    },
+    {
+      "id": "owner",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "    if id.name() == \"Array.prototype\" {\n        let index = own\n            .iter()\n            .position(|descriptor| descriptor.key == Key::String(\"some\"))\n            .expect(\"v22 Array.prototype retains its own some property\");",
+      "replacement": "    if id.name() == \"Object.prototype\" {\n        let index = own.len();",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_two_named_owner_edges_change",
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Place both descriptors on Object.prototype"
+    },
+    {
+      "id": "owner-order",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "own.splice(index..index, REDUCTIONS.map(Reduction::descriptor));",
+      "replacement": "own.splice(index..index, REDUCTIONS.into_iter().rev().map(Reduction::descriptor));",
+      "outcome": "killed",
+      "killedBy": [
+        "only_the_two_named_owner_edges_change"
+      ],
+      "class": null,
+      "note": "Swap the two owner key positions"
+    },
+    {
+      "id": "prototype",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "v22::intrinsic(\"Function.prototype\")",
+      "replacement": "v22::intrinsic(\"Object.prototype\")",
+      "outcome": "killed",
+      "killedBy": [
+        "callable_metadata_and_descriptors"
+      ],
+      "class": null,
+      "note": "Make each callable inherit Object.prototype"
+    },
+    {
+      "id": "global-order",
+      "file": "src/lib.rs",
+      "line": 245,
+      "op": "extra",
+      "original": "v22::initial_globals().iter().map(lift_global).collect()",
+      "replacement": "v22::initial_globals().iter().rev().map(lift_global).collect()",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_protections_and_symbols_match"
+      ],
+      "class": null,
+      "note": "Reverse the initial global recipes"
+    },
+    {
+      "id": "canonical-lookup",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(name.trim()).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "identity_set_and_revision_projections_are_exact"
+      ],
+      "class": null,
+      "note": "Accept surrounding whitespace in intrinsic names"
+    },
+    {
+      "id": "utf16-width",
+      "file": "src/lib.rs",
+      "line": 270,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.bytes().eq(key.iter().map(|&unit| unit as u8))",
+      "outcome": "killed",
+      "killedBy": [
+        "descriptor_queries_match_exact_code_units_on_each_object"
+      ],
+      "class": null,
+      "note": "Discard high bytes in UTF-16 property lookup"
+    },
+    {
+      "id": "symbol-search",
+      "file": "src/lib.rs",
+      "line": 275,
+      "op": "extra",
+      "original": "    object(id)\n        .own\n        .iter()\n        .find(|descriptor| descriptor.key == Key::Symbol(key))",
+      "replacement": "    let shape = object(id);\n    shape.own.iter().find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| shape.prototype.and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "descriptor_queries_match_exact_code_units_on_each_object"
+      ],
+      "class": null,
+      "note": "Traverse the prototype during own symbol lookup"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

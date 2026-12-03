@@ -1,0 +1,38 @@
+{
+  "id": "intrinsic-manifest-v23",
+  "nodeHash": "da20c4ef7f874fe94e5042dc992cea33fd3c69a6bff6d42b8141c0d5a38b9280",
+  "requirements": {
+    "INTRINSIC-ARRAY-REDUCTION-API-1": "23d50b22a7ac549478e0001f9b6b2e398ba76f102f5cbb265e10321b83c4c0f7",
+    "INTRINSIC-ARRAY-REDUCTION-ID-1": "ce0ef458271ba542928f28bf6eabffa224641f4355250819e03849e2c81c9287",
+    "INTRINSIC-ARRAY-REDUCTION-SHAPE-1": "2bcadae86c4c813010827d0c669b24e71d37d0e6725b343cf2a0615b2af32b5c"
+  },
+  "sections": {
+    "contract": "b750d175c8f58fbf8bec865596e21c9def350711f7b6c8749248ce18b15d86b3",
+    "vectors": "0fec6b5555b2ab14f3d10d88585f4ccba6521ee1b1db9d491de7d125dea80fe1",
+    "other": "fbca3ef42718a75a9362435441985050b9a86b2f830cc8846c71fc82b7ec464f"
+  },
+  "deps": {
+    "intrinsic-manifest-v22": {
+      "contract": "036deb3a39b769315be2e95f0adb8d4ade473c0649f100ada7fb62f518e297cd",
+      "node": "6903d805509e9646f3c5e22a8353636d5030b381e26d0196b03b52088f2df822"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "a50bffed660d446b1bd8d7cab116ce6f4b89c4feb5f0762c8f9895be8dcc3c4d",
+    "Cargo.toml": "692b72246c2dfd4b150ef153c4015788eb1bd72d68b9cc4afaef88277f9adae5",
+    "check/checks.rs": "7b03a173d730951e5f29a2f6d3d52d73f3db2bd6e44369855e5b9bd52ec74805",
+    "check/inputs.sha256": "5743d08c79d908ea3236817c0285bd99cb96618120b3ae3b284c785d74223921",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "0341cb569ef9d6b3ee8c417f4f29eb9ab49b4a0de8e973aa29364e006602c271"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

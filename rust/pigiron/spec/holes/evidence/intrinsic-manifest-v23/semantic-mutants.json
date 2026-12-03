@@ -1,0 +1,107 @@
+[
+  {
+    "id": "profile",
+    "file": "src/lib.rs",
+    "find": "\"locked-realm-bootstrap-v23\"",
+    "replace": "\"locked-realm-bootstrap-v22\"",
+    "note": "Use the predecessor profile marker"
+  },
+  {
+    "id": "lift",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))\n    }",
+    "replace": "Self(Identity::Inherited(v22::objects()[0]))\n    }",
+    "note": "Collapse predecessor identities"
+  },
+  {
+    "id": "projection",
+    "file": "src/lib.rs",
+    "find": "Identity::Reduction(_) => None,",
+    "replace": "Identity::Reduction(_) => v22::intrinsic(\"Array.prototype\"),",
+    "note": "Project both added identities to the owner"
+  },
+  {
+    "id": "canonical-lookup",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(name.trim()).map(|index| manifest.ids[index])",
+    "note": "Accept surrounding whitespace in intrinsic names"
+  },
+  {
+    "id": "owner",
+    "file": "src/lib.rs",
+    "find": "    if id.name() == \"Array.prototype\" {\n        let index = own\n            .iter()\n            .position(|descriptor| descriptor.key == Key::String(\"some\"))\n            .expect(\"v22 Array.prototype retains its own some property\");",
+    "replace": "    if id.name() == \"Object.prototype\" {\n        let index = own.len();",
+    "note": "Place both descriptors on Object.prototype"
+  },
+  {
+    "id": "owner-order",
+    "file": "src/lib.rs",
+    "find": "own.splice(index..index, REDUCTIONS.map(Reduction::descriptor));",
+    "replace": "own.splice(index..index, REDUCTIONS.into_iter().rev().map(Reduction::descriptor));",
+    "note": "Swap the two owner key positions"
+  },
+  {
+    "id": "owner-edge",
+    "file": "src/lib.rs",
+    "find": "locked_data(self.names().1, Value::Object(self.id()))",
+    "replace": "locked_data(self.names().1, Value::Object(Self::Reduce.id()))",
+    "note": "Point reduceRight at reduce"
+  },
+  {
+    "id": "prototype",
+    "file": "src/lib.rs",
+    "find": "v22::intrinsic(\"Function.prototype\")",
+    "replace": "v22::intrinsic(\"Object.prototype\")",
+    "note": "Make each callable inherit Object.prototype"
+  },
+  {
+    "id": "length",
+    "file": "src/lib.rs",
+    "find": "0x3ff0_0000_0000_0000",
+    "replace": "0x4000_0000_0000_0000",
+    "note": "Give both callables length two"
+  },
+  {
+    "id": "construct",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "Permit construction of the new callables"
+  },
+  {
+    "id": "enumerable",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,",
+    "replace": "enumerable: true,",
+    "note": "Make the new descriptors enumerable"
+  },
+  {
+    "id": "accessor-slot",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v22),",
+    "replace": "get: set.map(Id::from_v22),",
+    "note": "Lift inherited setters into the getter slot"
+  },
+  {
+    "id": "global-order",
+    "file": "src/lib.rs",
+    "find": "v22::initial_globals().iter().map(lift_global).collect()",
+    "replace": "v22::initial_globals().iter().rev().map(lift_global).collect()",
+    "note": "Reverse the initial global recipes"
+  },
+  {
+    "id": "utf16-width",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.bytes().eq(key.iter().map(|&unit| unit as u8))",
+    "note": "Discard high bytes in UTF-16 property lookup"
+  },
+  {
+    "id": "symbol-search",
+    "file": "src/lib.rs",
+    "find": "    object(id)\n        .own\n        .iter()\n        .find(|descriptor| descriptor.key == Key::Symbol(key))",
+    "replace": "    let shape = object(id);\n    shape.own.iter().find(|descriptor| descriptor.key == Key::Symbol(key)).or_else(|| shape.prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "Traverse the prototype during own symbol lookup"
+  }
+]
