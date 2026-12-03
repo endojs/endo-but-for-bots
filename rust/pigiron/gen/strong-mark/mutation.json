@@ -1,0 +1,133 @@
+{
+  "implHash": "a2b4212aa79c3b97cfba96e4fc62a2d3ded420e916bc4e2d1603bf757b390d47",
+  "checkHash": "53768878a4fa18b960fb75124e98fd988fd6d69b15f55c2ce59216beeacbfbc3",
+  "baselineMs": 838,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "budget-equality",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+      "replacement": "budget.record_operations <= ADVANCING_BUDGET.record_operations",
+      "outcome": "killed",
+      "killedBy": [
+        "insufficient_grant_and_changed_epoch_have_no_effects",
+        "restart_at_every_transition_and_retry_every_adapter_failure",
+        "invalid_successor_is_rejected_before_a_mark_probe"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "both-bindings-required",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "binding.source != expected || binding.scratch != expected",
+      "replacement": "binding.source != expected && binding.scratch != expected",
+      "outcome": "killed",
+      "killedBy": [
+        "insufficient_grant_and_changed_epoch_have_no_effects"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "edge-cursor-lost",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": "store.next_edge(source, after)",
+      "replacement": "store.next_edge(source, None)",
+      "outcome": "killed",
+      "killedBy": [
+        "restart_at_every_transition_and_retry_every_adapter_failure",
+        "exact_closure_for_every_three_vertex_graph_and_root_subset"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "non-atomic-progress",
+      "file": "src/lib.rs",
+      "line": 182,
+      "op": "extra",
+      "original": ".install(expected, Update { cursor, edit })",
+      "replacement": ".install(expected, Update { cursor, edit: Edit::None })",
+      "outcome": "killed",
+      "killedBy": [
+        "restart_at_every_transition_and_retry_every_adapter_failure",
+        "exact_closure_for_every_three_vertex_graph_and_root_subset"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "install-stale-hidden",
+      "file": "src/lib.rs",
+      "line": 185,
+      "op": "extra",
+      "original": "Install::Stale => Err(MarkError::Stale)",
+      "replacement": "Install::Stale => Ok(Progress::More)",
+      "outcome": "killed",
+      "killedBy": [
+        "restart_at_every_transition_and_retry_every_adapter_failure"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "repeat-successor-accepted",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "node <= after",
+      "replacement": "node < after",
+      "outcome": "killed",
+      "killedBy": [
+        "invalid_successor_is_rejected_before_a_mark_probe"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "mark-read-unmetered",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "charge(work, 1, 32);\n    if store.is_marked",
+      "replacement": "charge(work, 0, 0);\n    if store.is_marked",
+      "outcome": "killed",
+      "killedBy": [
+        "restart_at_every_transition_and_retry_every_adapter_failure",
+        "exact_closure_for_every_three_vertex_graph_and_root_subset"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "already-marked-requeued",
+      "file": "src/lib.rs",
+      "line": 203,
+      "op": "extra",
+      "original": "Ok(Edit::None)\n    } else {",
+      "replacement": "Ok(Edit::Discover(node))\n    } else {",
+      "outcome": "killed",
+      "killedBy": [
+        "restart_at_every_transition_and_retry_every_adapter_failure",
+        "exact_closure_for_every_three_vertex_graph_and_root_subset"
+      ],
+      "class": null,
+      "note": ""
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
