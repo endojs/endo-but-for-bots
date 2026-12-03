@@ -58,8 +58,12 @@ home and resolver kind.
 Scratch may stage the canonical Root key or typed serial and coverage state.
 Only the verified object identities, typed gate identity and the pin serial may appear in
 the recorded witness. Staging may omit the decoded identities until exact verification.
-Never persist or return the secret, raw body, an invocation token or token-compatible
-material through scratch, bookmarks, mark queries, errors, diagnostics or proof evidence.
+Pin processing must never derive or copy an invocation secret, raw pin body, token or
+token-compatible material into scratch, bookmarks, mark queries, diagnostics or evidence.
+The complete host-supplied head includes opaque consumer bytes in the private scratch
+binding and bookmarks. Preserve their original confidentiality and exact content.
+The projection neither interprets those bytes nor sanitizes capabilities the host itself
+may have placed in them.
 Redact before logging or allowing the result to escape the adapter boundary.
 An arbitrary malformed address or body must not enter scratch as an issue key or diagnostic.
 The trusted raw inventory and authoritative checkpoint transfer retain their separate
@@ -242,3 +246,28 @@ alone satisfies the promotion conditions of the main positive graph.
    Implement settled companion and bounded nonempty reaction passes independently.
    Report coverage gains separately, including used gates and resolving adoption.
    Qualify full pinned resolver states before any complete consumer graph claim.
+
+## Qualified native evidence
+
+The focused source-verifier tests compare a resolver created in one compartment and
+retained by another against its independent guest identity.
+They exercise unsupported Promise states, malformed or incompatible companions,
+oversized rows, stale head, wrong enrollment, exact grants and each one-short dimension.
+Beyond committed-head admission the selected verifier needs at most 42 operations and
+2,142 logical bytes: 16 selected point reads and decodes, eight exact absence probes,
+one reaction range seek and one layout check.
+The observed cross-compartment case including admission used 50 operations and
+27,345 logical bytes, with 737 SQLite VM steps and zero source data full-scan steps,
+sorts or automatic indexes.
+This excludes inventory, bookmark handling and the scratch install.
+
+Native tests reopen the scratch and marker in separate processes, once while the pin
+is live and again at a new head after retirement.
+Only the live pin contributed its resolver root and Promise edge.
+The retired pin left its issuance floor intact and the remaining blockers persisted.
+Two-mebibyte malformed protected rows failed before their contents entered a funded
+inventory step. Their failed positions survived reopening.
+An injected scratch provenance-write error rolled back the selected root and edge.
+
+Run `cargo test --locked -p pigiron --all-features --lib sqlite::positive` and
+`cargo test --locked -p pigiron --all-features --test positive_mark --test positive_quantum`.

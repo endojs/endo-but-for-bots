@@ -1,6 +1,10 @@
 //! Read-only projection of selected guest reference paths into a separate native workspace.
 
-use std::path::Path;
+use std::{num::NonZeroU128, path::Path};
+
+use pigiron_consumer_pin_codec::{
+    decode_issued, decode_lineage, decode_pin, decode_pin_key, ISSUED_KEY, LINEAGE_KEY,
+};
 
 use rusqlite::{Statement, StatementStatus};
 
@@ -19,15 +23,17 @@ use crate::{
         ObjectId,
     },
     store::{
-        problem, StoreError, StoreErrorKind, BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        problem, PointKey, Space, StoreError, StoreErrorKind,
+        BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     },
 };
 
 mod mark;
+mod pins;
 mod store;
 pub use mark::{Frozen, PositiveMark, PositiveMarkStep, Witness};
-pub use store::{Binding, Phase, Position};
-use store::{Classification, Disposition, Scratch};
+pub use store::{Binding, Phase, PinBinding, PinWitness, Position};
+use store::{Classification, Disposition, Scratch, PIN_CANDIDATE};
 
 /// A deferred step leaves the durable position unchanged. An uncertain scratch
 /// transaction requires reopening and observing the durable position.
@@ -177,8 +183,16 @@ fn source_path(binding: &Binding, source: &SqliteStore, meter: &mut Meter) -> St
     Ok(())
 }
 
-fn prove_source(source: &SqliteStore, binding: &Binding, meter: &mut Meter) -> StepResult<()> {
+fn prove_source(
+    source: &SqliteStore,
+    binding: &Binding,
+    enrollment: Option<[u8; 32]>,
+    meter: &mut Meter,
+) -> StepResult<()> {
     source_path(binding, source, meter)?;
+    if let Some(enrollment) = enrollment {
+        return pins::prove_enrollment(source, &binding.head, enrollment, meter);
+    }
     let (proof, work) = source.with_committed_read(&binding.head, meter.remaining(), |read| {
         source.check_logical_inventory_layout(&binding.head, true, read)
     });
@@ -221,6 +235,89 @@ fn stage_kind(fact: &ProjectionFact) -> Option<u8> {
     }
 }
 
+enum ProtectedPoint {
+    Lineage,
+    Issued,
+    Pin(NonZeroU128),
+}
+
+impl ProtectedPoint {
+    fn from_key(key: &PointKey) -> Result<Option<Self>, StoreError> {
+        if !key.key.starts_with(b"consumer-invoke-1/") {
+            return Ok(None);
+        }
+        if key.space != Space::Root {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "misplaced consumer projection point",
+            ));
+        }
+        Ok(Some(match key.key.as_slice() {
+            LINEAGE_KEY => Self::Lineage,
+            ISSUED_KEY => Self::Issued,
+            bytes => Self::Pin(decode_pin_key(bytes).ok_or_else(|| {
+                problem(StoreErrorKind::Corrupt, "invalid consumer projection key")
+            })?),
+        }))
+    }
+
+    fn check_width(key: &PointKey, width: u64) -> Result<(), StoreError> {
+        let expected = match Self::from_key(key)? {
+            None => return Ok(()),
+            Some(Self::Lineage) => 33,
+            Some(Self::Issued) => 17,
+            Some(Self::Pin(_)) => 42,
+        };
+        if width != expected {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "invalid consumer projection width",
+            ));
+        }
+        Ok(())
+    }
+
+    fn classify(&self, value: &[u8], enrollment: [u8; 32]) -> StepResult<Classification> {
+        match self {
+            Self::Pin(_) => decode_pin(value).map(|_| Classification::Candidate(PIN_CANDIDATE)),
+            Self::Issued => decode_issued(value).map(|_| Classification::Blocked),
+            Self::Lineage => match decode_lineage(value) {
+                Some(lineage) if lineage != enrollment => {
+                    return Err(problem(
+                        StoreErrorKind::Conflict,
+                        "consumer projection enrollment differs",
+                    )
+                    .into())
+                }
+                Some(_) => Some(Classification::Blocked),
+                None => None,
+            },
+        }
+        .ok_or_else(|| corrupt("malformed consumer projection point"))
+    }
+}
+
+fn classify_candidate(
+    key: &PointKey,
+    value: &[u8],
+    format: &str,
+    enrollment: Option<[u8; 32]>,
+    width: u64,
+) -> StepResult<Classification> {
+    if let Some(lineage) = enrollment {
+        if let Some(point) = ProtectedPoint::from_key(key)? {
+            return point.classify(value, lineage);
+        }
+    }
+    let width = usize::try_from(width).map_err(|_| corrupt("point width overflow"))?;
+    let ProjectionClassification::Fact(fact) =
+        classify_projection_point(format, key, value, width)?
+    else {
+        return Err(StepError::Deferred);
+    };
+    Ok(stage_kind(&fact).map_or(Classification::Blocked, Classification::Candidate))
+}
+
 /// The source database is always read at an exact committed head. Only the
 /// separately named scratch database advances when this handle is stepped.
 pub struct PositiveProjection {
@@ -234,7 +331,7 @@ impl PositiveProjection {
         source: &SqliteStore,
         meter: &mut Meter,
     ) -> StepResult<Self> {
-        prove_source(source, binding, meter)?;
+        prove_source(source, binding, None, meter)?;
         Ok(Self {
             scratch: Scratch::initialize(path, binding, meter)?,
         })
@@ -243,6 +340,25 @@ impl PositiveProjection {
     pub fn open(path: &Path, binding: &Binding, meter: &mut Meter) -> StepResult<Self> {
         Ok(Self {
             scratch: Scratch::open(path, binding, meter)?,
+        })
+    }
+
+    /// Start a separate proof under consumer enrollment supplied by the trusted host.
+    pub fn initialize_pins(
+        path: &Path,
+        binding: &PinBinding,
+        source: &SqliteStore,
+        meter: &mut Meter,
+    ) -> StepResult<Self> {
+        prove_source(source, &binding.projection, Some(binding.lineage), meter)?;
+        Ok(Self {
+            scratch: Scratch::initialize_pins(path, binding, meter)?,
+        })
+    }
+
+    pub fn open_pins(path: &Path, binding: &PinBinding, meter: &mut Meter) -> StepResult<Self> {
+        Ok(Self {
+            scratch: Scratch::open_pins(path, binding, meter)?,
         })
     }
 
@@ -257,7 +373,7 @@ impl PositiveProjection {
         binding: &Binding,
         meter: &mut Meter,
     ) -> StepResult<Position> {
-        prove_source(source, binding, meter)?;
+        prove_source(source, binding, self.scratch.pin_lineage(), meter)?;
         let position = self.scratch.position(binding, meter)?;
         match position.phase {
             Phase::Inventory => self.inventory(source, binding, &position, meter),
@@ -282,7 +398,18 @@ impl PositiveProjection {
             meter.absorb(restored.work)?;
             cursor = Some(bookmark(restored.progress)?);
         }
-        let next = source.logical_inventory_next(head, token, cursor.as_ref(), meter.remaining());
+        let enrollment = self.scratch.pin_lineage();
+        let next = if enrollment.is_some() {
+            source.inventory_next_checked(
+                head,
+                token,
+                cursor.as_ref(),
+                meter.remaining(),
+                ProtectedPoint::check_width,
+            )
+        } else {
+            source.logical_inventory_next(head, token, cursor.as_ref(), meter.remaining())
+        };
         meter.absorb(next.work)?;
         let (cursor, point) = match next.progress? {
             LogicalInventoryProgress::Deferred => return Err(StepError::Deferred),
@@ -296,17 +423,8 @@ impl PositiveProjection {
                     .and_then(|bytes| bytes.checked_add(1))
                     .ok_or_else(|| corrupt("point width overflow"))?;
                 meter.debit(1, width)?;
-                let ProjectionClassification::Fact(fact) = classify_projection_point(
-                    &head.format_version,
-                    &key,
-                    &value,
-                    usize::try_from(width).map_err(|_| corrupt("point width overflow"))?,
-                )?
-                else {
-                    return Err(StepError::Deferred);
-                };
                 let class =
-                    stage_kind(&fact).map_or(Classification::Blocked, Classification::Candidate);
+                    classify_candidate(&key, &value, &head.format_version, enrollment, width)?;
                 (cursor, Some((key, class)))
             }
         };
@@ -332,9 +450,35 @@ impl PositiveProjection {
         use super::projection::ProjectionVerificationProgress;
         let Some(candidate) = self.scratch.next_candidate(binding, meter)? else {
             // Recheck the source immediately before attempting to freeze.
-            prove_source(source, binding, meter)?;
+            prove_source(source, binding, self.scratch.pin_lineage(), meter)?;
             return self.scratch.freeze(binding, position, meter);
         };
+        if candidate.kind == PIN_CANDIDATE {
+            let Some(ProtectedPoint::Pin(serial)) = ProtectedPoint::from_key(&candidate.key)?
+            else {
+                return Err(corrupt("invalid staged consumer pin key"));
+            };
+            let lineage = self
+                .scratch
+                .pin_lineage()
+                .ok_or_else(|| corrupt("unexpected staged consumer pin"))?;
+            let witness = match pins::verify(source, &binding.head, lineage, serial, meter)? {
+                pins::PinOutcome::Missing => {
+                    return Err(corrupt("inventoried consumer pin disappeared"))
+                }
+                pins::PinOutcome::Blocker(_) => None,
+                pins::PinOutcome::Verified(pin) => Some(PinWitness {
+                    resolver: pin.resolver,
+                    promise: pin.promise,
+                    gate: pin.gate,
+                    origin: pin.origin,
+                    home: pin.home,
+                }),
+            };
+            return self
+                .scratch
+                .verify_pin(binding, position, &candidate, witness, meter);
+        }
         let checked = verify_point(source, &binding.head, &candidate.key, meter.remaining());
         meter.absorb(checked.work)?;
         let (fact, outcomes, gaps) = match checked.progress? {

@@ -156,7 +156,7 @@ impl ResolverSlots {
         record
     }
 
-    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         if record.len() != 25 {
             return Err(corrupt("invalid resolver record length"));
         }
@@ -297,7 +297,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         if self
             .group
             .read_bounded(
-                &execution([b"script-closure/".as_slice(), &function.to_bytes()].concat()),
+                &crate::vm::closure_key(function),
                 crate::vm::MAX_CLOSURE_BYTES,
             )?
             .is_some()
@@ -783,11 +783,41 @@ fn script_point(prefix: &[u8], identity: [u8; 8]) -> PointKey {
     execution([prefix, &identity].concat())
 }
 
-pub(super) fn resolver_key(function: ObjectId) -> PointKey {
+/// Fixed companion probes which exclude a plain intrinsic resolver brand.
+#[cfg(feature = "native-sqlite")]
+pub(crate) fn intrinsic_resolver_exclusions(id: ObjectId) -> [PointKey; 8] {
+    [
+        crate::vm::closure_key(id),
+        super::object_key(id, super::compartment::CONSTRUCTOR),
+        super::promise_aggregate::executor_key(id),
+        super::promise_aggregate::element_key(id),
+        super::method_home::method_home_key(id),
+        super::bound_function::header_key(id),
+        super::promise_finally::finally_key(id),
+        crate::vm::arrow_this_key(id),
+    ]
+}
+
+/// Pin proof requires the bare header. Several other storage brands share a guest ObjectKind.
+#[cfg(feature = "native-sqlite")]
+pub(crate) fn pin_header_matches(
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+    expected: ObjectKind,
+) -> Result<bool, StoreError> {
+    Ok(matches!(
+        (super::decode_admitted_object(record, profile)?, expected),
+        (Object::Ordinary, ObjectKind::Ordinary)
+            | (Object::Function, ObjectKind::Function)
+            | (Object::Promise, ObjectKind::Promise)
+    ))
+}
+
+pub(crate) fn resolver_key(function: ObjectId) -> PointKey {
     script_point(RESOLVER_PREFIX, function.to_bytes())
 }
 
-fn allocation_key() -> PointKey {
+pub(crate) fn allocation_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
         key: ALLOCATION_KEY.to_vec(),

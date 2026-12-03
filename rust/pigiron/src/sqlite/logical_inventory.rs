@@ -112,6 +112,18 @@ impl SqliteStore {
         cursor: Option<&LogicalInventoryCursor>,
         budget: InventoryBudget,
     ) -> LogicalInventoryStep {
+        self.inventory_next_checked(expected, source, cursor, budget, |_, _| Ok(()))
+    }
+
+    /// Check a plain successor's funded key and declared width before opening its body.
+    pub(super) fn inventory_next_checked(
+        &self,
+        expected: &Head,
+        source: InventorySourceId,
+        cursor: Option<&LogicalInventoryCursor>,
+        budget: InventoryBudget,
+        check_width: fn(&PointKey, u64) -> Result<(), StoreError>,
+    ) -> LogicalInventoryStep {
         let (progress, work) = self.with_committed_read(expected, budget, |read| {
             if !self.check_logical_inventory_layout(expected, cursor.is_some(), read)? {
                 return Ok(LogicalInventoryProgress::Deferred);
@@ -129,9 +141,11 @@ impl SqliteStore {
             check_path(&self.path)?;
 
             let progress = match position {
-                Position::Record(after) => plain_next(read, PointTable::Record, after.as_ref())?,
+                Position::Record(after) => {
+                    plain_next(read, PointTable::Record, after.as_ref(), check_width)?
+                }
                 Position::Collection(after) => {
-                    plain_next(read, PointTable::Collection, after.as_ref())?
+                    plain_next(read, PointTable::Collection, after.as_ref(), check_width)?
                 }
                 Position::Pack(position) => match pack::next(read, position)? {
                     pack::PackStep::Deferred => Progress::Deferred,
@@ -289,6 +303,7 @@ fn plain_next(
     read: &mut CommittedRead<'_>,
     table: PointTable,
     after: Option<&PointKey>,
+    check_width: fn(&PointKey, u64) -> Result<(), StoreError>,
 ) -> Result<Progress, StoreError> {
     if !read.reserve(1, 17 + after.map_or(0, |key| key.key.len() as u64)) {
         return Ok(Progress::Deferred);
@@ -336,6 +351,7 @@ fn plain_next(
     ) {
         return Err(corrupt("logical inventory point is in the wrong table"));
     }
+    check_width(&key, width)?;
     if mask_pack::is_packed_address(&key) {
         return if pack::validate_spill(read, &key, width)? && read.reserve(0, 3) {
             Ok(Progress::Advanced(Position::Collection(Some(key))))

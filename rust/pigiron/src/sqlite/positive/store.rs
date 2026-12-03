@@ -1,8 +1,10 @@
 //! Dedicated positive projection workspace. Point and position changes share one CAS transaction.
 //!
-//! A scratch method advances with at most 20 logical record operations. A sufficient byte
-//! grant is 8 KiB plus the scratch path width, twice the sum of the binding field widths,
-//! twice each old and new bookmark width, and four times the larger selected or bound key.
+//! Legacy scratch operations use at most 20 logical record operations. The pin-aware policy
+//! allows 28, including enrollment checks, fixed redacted writes and the larger catalog.
+//! A sufficient byte grant is 8 KiB plus the scratch path width, twice the sum of the binding
+//! field widths, twice each old and new bookmark width, and four times the larger selected
+//! or bound key.
 //! The caller separately meters source work.
 
 use std::path::{Path, PathBuf};
@@ -11,7 +13,7 @@ use rusqlite::{
     params, Connection, OptionalExtension, Params, Row, Statement, TransactionBehavior,
 };
 
-use super::{Meter, StepError, StepResult};
+use super::{object_node, Meter, StepError, StepResult};
 use crate::{
     heap::bigint_wrapper::WRAPPER_PREFIX,
     sqlite::{
@@ -24,6 +26,10 @@ use crate::{
         BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     },
 };
+
+mod pins;
+pub(super) use pins::PIN_CANDIDATE;
+pub use pins::{PinBinding, PinWitness};
 
 const APPLICATION: u32 = 0x5049_4750; // PIGP
 const VERSION: u32 = 1;
@@ -166,11 +172,13 @@ pub(super) enum Disposition {
     Root(NodeId),
     Edge { source: NodeId, target: NodeId },
     Wrapper { owner: NodeId },
+    Pin(Option<PinWitness>),
 }
 
 pub(super) struct Scratch {
     connection: Connection,
     uncertain: bool,
+    pin_lineage: Option<[u8; 32]>,
 }
 
 fn corrupt(diagnostic: &str) -> StoreError {
@@ -216,9 +224,16 @@ fn execute(db: &Connection, meter: &mut Meter, sql: &str, args: impl Params) -> 
     statement(db, meter, sql, false, |stmt| stmt.execute(args))
 }
 
-fn check_catalog(db: &Connection, meter: &mut Meter) -> StepResult<()> {
+fn catalog(with_pins: bool) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    CATALOG
+        .into_iter()
+        .chain(with_pins.then_some(pins::CATALOG).into_iter().flatten())
+}
+
+fn check_catalog(db: &Connection, meter: &mut Meter, application: u32) -> StepResult<()> {
+    let with_pins = application == pins::APPLICATION;
     for (sql, expected) in [
-        ("PRAGMA application_id", i64::from(APPLICATION)),
+        ("PRAGMA application_id", i64::from(application)),
         ("PRAGMA user_version", i64::from(VERSION)),
     ] {
         meter.debit(1, 8)?;
@@ -247,14 +262,18 @@ fn check_catalog(db: &Connection, meter: &mut Meter) -> StepResult<()> {
     let count: usize = statement(
         db,
         meter,
-        "SELECT count(*) FROM (SELECT 1 FROM sqlite_schema LIMIT 8)",
+        if with_pins {
+            "SELECT count(*) FROM (SELECT 1 FROM sqlite_schema LIMIT 10)"
+        } else {
+            "SELECT count(*) FROM (SELECT 1 FROM sqlite_schema LIMIT 8)"
+        },
         true,
         |stmt| stmt.query_row([], |r| r.get(0)),
     )?;
-    if count != CATALOG.len() {
+    if count != catalog(with_pins).count() {
         return Err(corrupt("unrecognized positive projection scratch catalog").into());
     }
-    for (kind, name, sql) in CATALOG {
+    for (kind, name, sql) in catalog(with_pins) {
         settled_count(
             meter,
             1,
@@ -305,6 +324,19 @@ fn check_binding(db: &Connection, binding: &Binding, meter: &mut Meter) -> StepR
     )?;
     if !matching {
         return Err(stale("positive projection binding changed").into());
+    }
+    Ok(())
+}
+
+fn check_policy_binding(
+    db: &Connection,
+    binding: &Binding,
+    pin_lineage: Option<[u8; 32]>,
+    meter: &mut Meter,
+) -> StepResult<()> {
+    check_binding(db, binding, meter)?;
+    if let Some(lineage) = pin_lineage {
+        pins::check_lineage(db, lineage, meter)?;
     }
     Ok(())
 }
@@ -380,16 +412,34 @@ impl Scratch {
         binding: &Binding,
         meter: &mut Meter,
     ) -> StepResult<Self> {
+        Self::initialize_with(path, binding, None, meter)
+    }
+
+    fn initialize_with(
+        path: &Path,
+        binding: &Binding,
+        pin_lineage: Option<[u8; 32]>,
+        meter: &mut Meter,
+    ) -> StepResult<Self> {
+        let with_pins = pin_lineage.is_some();
+        let application = if with_pins {
+            pins::APPLICATION
+        } else {
+            APPLICATION
+        };
         meter.debit(9, 32)?; // exclusive staging, connection, header, transaction and publication
         meter.debit(0, path.as_os_str().as_encoded_bytes().len() as u64)?;
         binding.validate()?;
         let fields = binding.fields();
         settled_count(meter, 40, &fields)?;
-        for (_, _, sql) in CATALOG {
+        if with_pins {
+            meter.debit(3, 48)?; // two declarations and the enrollment row
+        }
+        for (_, _, sql) in catalog(with_pins) {
             settled_count(meter, 0, &[sql.as_bytes()])?;
         }
-        let install = initialize_workspace(path, APPLICATION, VERSION, |tx| {
-            for (_, _, sql) in CATALOG {
+        let install = initialize_workspace(path, application, VERSION, |tx| {
+            for (_, _, sql) in catalog(with_pins) {
                 let mut stmt = tx.prepare(sql).map_err(database_error)?;
                 let result = stmt.execute([]);
                 meter.observe_scratch(&stmt, true)?;
@@ -412,6 +462,14 @@ impl Scratch {
             ]);
             meter.observe_scratch(&stmt, false)?;
             result.map_err(database_error)?;
+            if let Some(lineage) = pin_lineage {
+                let mut stmt = tx
+                    .prepare("INSERT INTO pin_policy VALUES (1,2,?1)")
+                    .map_err(database_error)?;
+                let result = stmt.execute([&lineage[..]]);
+                meter.observe_scratch(&stmt, false)?;
+                result.map_err(database_error)?;
+            }
             Ok(())
         });
         if let Err(error) = install {
@@ -426,25 +484,41 @@ impl Scratch {
         Ok(Self {
             connection,
             uncertain: false,
+            pin_lineage,
         })
     }
 
     pub(super) fn open(path: &Path, binding: &Binding, meter: &mut Meter) -> StepResult<Self> {
+        Self::open_with(path, binding, None, meter)
+    }
+
+    fn open_with(
+        path: &Path,
+        binding: &Binding,
+        pin_lineage: Option<[u8; 32]>,
+        meter: &mut Meter,
+    ) -> StepResult<Self> {
+        let application = if pin_lineage.is_some() {
+            pins::APPLICATION
+        } else {
+            APPLICATION
+        };
         meter.debit(4, 20)?;
         meter.debit(0, path.as_os_str().as_encoded_bytes().len() as u64)?;
         binding.validate()?;
-        if !has_application(path, APPLICATION)? {
+        if !has_application(path, application)? {
             return Err(corrupt("unrecognized positive projection scratch file").into());
         }
         let connection = writer(path)?;
         let tx = connection.unchecked_transaction().map_err(database_error)?;
-        check_catalog(&tx, meter)?;
-        check_binding(&tx, binding, meter)?;
+        check_catalog(&tx, meter, application)?;
+        check_policy_binding(&tx, binding, pin_lineage, meter)?;
         position(&tx, meter)?;
         tx.commit().map_err(database_error)?;
         Ok(Self {
             connection,
             uncertain: false,
+            pin_lineage,
         })
     }
 
@@ -470,7 +544,7 @@ impl Scratch {
             .connection
             .unchecked_transaction()
             .map_err(database_error)?;
-        check_binding(&tx, binding, meter)?;
+        check_policy_binding(&tx, binding, self.pin_lineage, meter)?;
         let result = read(&tx, meter)?;
         tx.commit().map_err(database_error)?;
         Ok(result)
@@ -500,7 +574,7 @@ impl Scratch {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database_error)?;
         let result = (|| {
-            check_binding(&tx, binding, meter)?;
+            check_policy_binding(&tx, binding, self.pin_lineage, meter)?;
             let prior = position(&tx, meter)?;
             settled_count(meter, 25, &[expected.cursor.as_deref().unwrap_or_default()])?;
             if prior != *expected || prior.phase == Phase::Frozen {
@@ -569,6 +643,11 @@ impl Scratch {
         {
             return Err(corrupt("invalid positive projection inventory transition").into());
         }
+        if let Some((key, classification)) = point {
+            if self.pin_lineage.is_some() {
+                pins::check_stage(key, classification, meter)?;
+            }
+        }
         let phase = if next_bookmark.is_some() {
             Phase::Inventory
         } else {
@@ -626,6 +705,13 @@ impl Scratch {
         if expected.phase != Phase::Verify {
             return Err(corrupt("invalid positive projection verification transition").into());
         }
+        let pin = matches!(disposition, Disposition::Pin(_));
+        let enabled = self.pin_lineage.is_some();
+        if pin != (enabled && candidate.kind == PIN_CANDIDATE) || (pin && !blocked) {
+            return Err(
+                corrupt("positive verification candidate belongs to another policy").into(),
+            );
+        }
         self.cas(
             binding,
             expected,
@@ -673,6 +759,7 @@ impl Scratch {
                         )?;
                         3
                     }
+                    Disposition::Pin(support) => pins::install(tx, &candidate.key, support, meter)?,
                 };
                 let key = &candidate.key;
                 settled_count(meter, 4, &[&key.key])?;

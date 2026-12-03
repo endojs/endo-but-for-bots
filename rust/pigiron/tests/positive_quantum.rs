@@ -125,3 +125,76 @@ fn complete_quantum_or_preserve_position_at_a_reopened_genuine_head() {
         previous
     );
 }
+
+#[test]
+fn pin_inventory_rejects_oversized_or_unrecognized_protected_points_before_copy() {
+    use pigiron::sqlite::positive::PinBinding;
+    use pigiron_consumer_pin_codec::pin_key;
+    use rusqlite::{params, Connection};
+    use std::num::NonZeroU128;
+
+    let unexpected = b"consumer-invoke-1/private-unrecognized-input".to_vec();
+    for (address, serial) in [
+        (pin_key(NonZeroU128::new(1).unwrap()).to_vec(), true),
+        (unexpected, false),
+    ] {
+        let (_fixture, source, projection) = seeded();
+        let scratch = cold::Fixture::new();
+        let bound = PinBinding {
+            projection,
+            lineage: [0x35; 32],
+        };
+        let mut graph =
+            PositiveProjection::initialize_pins(&scratch.path(), &bound, &source, &mut meter())
+                .unwrap();
+        let db = Connection::open(&bound.projection.path).unwrap();
+        if serial {
+            assert_eq!(
+                db.execute(
+                    "UPDATE pigiron_record SET value = zeroblob(2097152) WHERE space=0 AND key=?1",
+                    params![&address]
+                )
+                .unwrap(),
+                1
+            );
+        } else {
+            db.execute(
+                "INSERT INTO pigiron_record (space,key,value) VALUES(0,?1,zeroblob(2097152))",
+                params![&address],
+            )
+            .unwrap();
+        }
+        drop(db);
+        let mut rejected = false;
+        for _ in 0..1024 {
+            let before = graph.position(&bound.projection, &mut meter()).unwrap();
+            let mut grant = meter();
+            match graph.step(&source, &bound.projection, &mut grant) {
+                Err(StepError::Store(error)) if error.kind == StoreErrorKind::Corrupt => {
+                    assert!(grant.work().logical_bytes < 1024 * 1024);
+                    drop(graph);
+                    let reopened =
+                        PositiveProjection::open_pins(&scratch.path(), &bound, &mut meter())
+                            .unwrap();
+                    assert_eq!(
+                        reopened.position(&bound.projection, &mut meter()).unwrap(),
+                        before
+                    );
+                    if !serial {
+                        assert!(!fs::read(scratch.path())
+                            .unwrap()
+                            .windows(address.len())
+                            .any(|bytes| bytes == address));
+                    }
+                    rejected = true;
+                    break;
+                }
+                Ok(position) => assert_eq!(position.phase, Phase::Inventory),
+                other => panic!(
+                    "expected bounded rejection of a malformed protected record, got {other:?}"
+                ),
+            }
+        }
+        assert!(rejected);
+    }
+}

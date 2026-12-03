@@ -648,3 +648,312 @@ fn malformed_frozen_successor_reports_corruption_without_a_marker_install() {
     );
     assert_eq!(mark_image(&mark_path), prior);
 }
+
+#[test]
+#[ignore = "child entry point for cold pin projection and marker verification"]
+fn positive_pin_mark_child() {
+    use pigiron::sqlite::positive::PinBinding;
+    use pigiron_consumer_pin_codec::{decode_pin, pin_key};
+
+    let source = std::env::var_os("PIGIRON_PIN_MARK_SOURCE").unwrap();
+    let source = Path::new(&source);
+    let generation: u8 = std::env::var("PIGIRON_PIN_MARK_GENERATION")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let serial: NonZeroU128 = std::env::var("PIGIRON_PIN_MARK_SERIAL")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let resolver: u64 = std::env::var("PIGIRON_PIN_MARK_RESOLVER")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let blockers: u64 = std::env::var("PIGIRON_PIN_MARK_BLOCKERS")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let resolver = ObjectId::from_bytes(resolver.to_be_bytes());
+    let (revision, live) = match generation {
+        1 => ("pinned", true),
+        2 => ("retired", false),
+        _ => panic!("unexpected pin projection generation"),
+    };
+    let store = SqliteStore::open(source).unwrap();
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(head.revision, revision);
+    let mut selected = binding(source, head.clone(), generation);
+    selected.source = InventorySourceId([0xcd; 32]);
+    let enrolled = PinBinding {
+        projection: selected,
+        lineage: [0x58; 32],
+    };
+    let graph_path = source.with_extension(format!("projection-{generation}"));
+    let mark_path = source.with_extension(format!("mark-{generation}"));
+    let projection = PositiveProjection::open_pins(&graph_path, &enrolled, &mut meter()).unwrap();
+    let position = projection
+        .position(&enrolled.projection, &mut meter())
+        .unwrap();
+    assert_eq!(position.phase, Phase::Frozen);
+    assert_eq!(position.blockers, blockers);
+    assert!(blockers > 0);
+    let graph = projection
+        .frozen(&enrolled.projection, &mut meter())
+        .unwrap();
+    let marker = graph.open_mark(&mark_path, &mut meter()).unwrap();
+    let (cursor, _, pending) = mark_image(&mark_path);
+    assert_eq!((cursor, pending), (Some(vec![3]), 0));
+
+    // Derive the target IDs from exact committed resolver slots, independently
+    // of the projection proof or the scratch provenance row.
+    let slots = exact_bytes(
+        &store,
+        &head,
+        PointKey {
+            space: Space::Execution,
+            key: [b"script-resolver/".as_slice(), &resolver.to_bytes()].concat(),
+        },
+    );
+    assert_eq!(slots.len(), 25);
+    let promise = ObjectId::from_bytes(slots[..8].try_into().unwrap());
+    let gate = u64::from_be_bytes(slots[8..16].try_into().unwrap());
+    let home = u64::from_be_bytes(slots[17..].try_into().unwrap());
+    let global_key = |compartment: u64| PointKey {
+        space: Space::Root,
+        key: [b"script-global/".as_slice(), &compartment.to_be_bytes()].concat(),
+    };
+    let selected_pin = store
+        .read_committed_point(
+            &head,
+            &PointKey {
+                space: Space::Root,
+                key: pin_key(serial).to_vec(),
+            },
+            FULL,
+        )
+        .progress
+        .unwrap();
+    let provenance = graph.pin_witness(serial, &mut meter()).unwrap();
+    if live {
+        let InventoryPointProgress::Point(pin) = selected_pin else {
+            panic!("live pin is missing from source");
+        };
+        let pin = decode_pin(&pin).unwrap();
+        let provenance = provenance.expect("live pin is missing from frozen projection");
+        assert_eq!(pin.target.get().to_be_bytes(), resolver.to_bytes());
+        assert_eq!(pin.home, home);
+        assert_eq!(provenance.resolver, resolver);
+        assert_eq!(provenance.promise.0.to_be_bytes(), promise.to_bytes());
+        assert_eq!(provenance.gate.0, gate);
+        assert_eq!(
+            provenance.origin.to_bytes().as_slice(),
+            exact_bytes(&store, &head, global_key(pin.origin))
+        );
+        assert_eq!(
+            provenance.home.to_bytes().as_slice(),
+            exact_bytes(&store, &head, global_key(home))
+        );
+        assert_eq!(root_nodes(&graph), [object_node(resolver).unwrap()]);
+        assert_eq!(
+            edges(&graph, object_node(resolver).unwrap()).0,
+            [object_node(promise).unwrap()]
+        );
+    } else {
+        assert_eq!(selected_pin, InventoryPointProgress::Missing);
+        assert!(provenance.is_none());
+        assert!(root_nodes(&graph).is_empty());
+        assert!(edges(&graph, object_node(resolver).unwrap()).0.is_empty());
+    }
+    let expected = if live {
+        Witness::Witnessed
+    } else {
+        Witness::NoWitness
+    };
+    for id in [resolver, promise] {
+        assert_eq!(
+            graph.object_witness(&marker, id, &mut meter()).unwrap(),
+            expected
+        );
+    }
+
+    let mut after = None;
+    let mut saw_realm_gap = false;
+    for _ in 0..blockers {
+        let issue = graph
+            .next_issue(after.as_ref(), &mut meter())
+            .unwrap()
+            .unwrap();
+        saw_realm_gap |= issue == global_key(home);
+        assert!(after.as_ref().is_none_or(|prior| prior < &issue));
+        after = Some(issue);
+    }
+    assert!(
+        saw_realm_gap,
+        "pin validation must leave the realm graph incomplete"
+    );
+    assert!(graph
+        .next_issue(after.as_ref(), &mut meter())
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn a_pin_alone_marks_the_resolver_and_its_promise_until_retirement() {
+    use pigiron::sqlite::positive::PinBinding;
+    use pigiron_consumer_pin_codec::{decode_issued, ISSUED_KEY};
+
+    let source = cold::Fixture::new();
+    let store = SqliteStore::open(source.path()).unwrap();
+    let mut group = store.begin(None).unwrap();
+    initialize_consumer_for_profile(&mut group, LINEAGE, PROFILE).unwrap();
+    create_bigint_comparisons_compartment(&mut group, 1, &[]).unwrap();
+    let setup = "new Promise(resolve => { globalThis.reply = resolve; }); reply;";
+    install(&mut group, setup);
+    install(&mut group, CLEAR);
+    let (DeliveryProgress::Quiescent { .. }, Some(Evaluation::Completed(Value::Object(resolver)))) =
+        evaluate(&mut group, 1, setup, 100_000).unwrap()
+    else {
+        panic!("expected the freshly allocated resolving function");
+    };
+    let entropy = [0x9d; 16];
+    let pending_pin = retain_resolver(
+        &mut group,
+        ORIGIN,
+        &"reply".encode_utf16().collect::<Vec<_>>(),
+        PinEntropy::new(entropy),
+        "pinned",
+    )
+    .unwrap()
+    .unwrap();
+    let serial = pending_pin.serial();
+    assert!(matches!(
+        run_delivery(&mut group, 1, CLEAR, 100_000).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    publish(group, "pinned", serial.get().to_be_bytes().to_vec());
+    let pinned = store.snapshot().unwrap().unwrap();
+    let pin = pending_pin
+        .recover(&store, &pinned, ORIGIN)
+        .unwrap()
+        .unwrap();
+    let scan = |head: &Head, generation: u8, expected_live: bool| {
+        let mut selected = binding(&source.path(), head.clone(), generation);
+        selected.source = InventorySourceId([0xcd; 32]);
+        let enrolled = PinBinding {
+            projection: selected,
+            lineage: [0x58; 32],
+        };
+        let path = source
+            .path()
+            .with_extension(format!("projection-{generation}"));
+        let mark_path = source.path().with_extension(format!("mark-{generation}"));
+        let meter = || {
+            Meter::new(InventoryBudget {
+                record_operations: 256,
+                logical_bytes: 4 * 1024 * 1024,
+            })
+        };
+        let mut graph =
+            PositiveProjection::initialize_pins(&path, &enrolled, &store, &mut meter()).unwrap();
+        assert!(PositiveProjection::open(&path, &enrolled.projection, &mut meter()).is_err());
+        let wrong = PinBinding {
+            projection: enrolled.projection.clone(),
+            lineage: [0xac; 32],
+        };
+        assert!(PositiveProjection::open_pins(&path, &wrong, &mut meter()).is_err());
+        let mut blockers = None;
+        for n in 0..10_000 {
+            let next = graph
+                .step(&store, &enrolled.projection, &mut meter())
+                .unwrap();
+            if next.phase == Phase::Frozen {
+                assert!(next.blockers > 0);
+                blockers = Some(next.blockers);
+                break;
+            }
+            if n == 8 {
+                drop(graph);
+                graph = PositiveProjection::open_pins(&path, &enrolled, &mut meter()).unwrap();
+            }
+        }
+        let blockers = blockers.expect("pin projection did not finish");
+        let view = graph.frozen(&enrolled.projection, &mut meter()).unwrap();
+        let witness = view.pin_witness(serial, &mut meter()).unwrap();
+        assert_eq!(witness.is_some(), expected_live);
+        let mut marker = view.initialize_mark(&mark_path, &mut meter()).unwrap();
+        let mut complete = false;
+        for _ in 0..10_000 {
+            if matches!(
+                view.mark_step(&mut marker, ADVANCING_BUDGET, &mut meter())
+                    .progress
+                    .unwrap(),
+                Progress::Complete
+            ) {
+                complete = true;
+                break;
+            }
+        }
+        assert!(complete);
+        let marked = view
+            .object_witness(&marker, resolver, &mut meter())
+            .unwrap();
+        if let Some(witness) = witness {
+            assert_eq!(witness.resolver, resolver);
+            assert_eq!(marked, Witness::Witnessed);
+            let target = ObjectId::from_bytes(witness.promise.0.to_be_bytes());
+            assert_eq!(
+                view.object_witness(&marker, target, &mut meter()).unwrap(),
+                Witness::Witnessed
+            );
+            assert_ne!(witness.gate.0, 0);
+        } else {
+            assert_eq!(marked, Witness::NoWitness);
+        }
+        drop(marker);
+        drop(graph);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "positive_pin_mark_child"])
+            .env("PIGIRON_PIN_MARK_SOURCE", source.path())
+            .env("PIGIRON_PIN_MARK_GENERATION", generation.to_string())
+            .env("PIGIRON_PIN_MARK_SERIAL", serial.to_string())
+            .env(
+                "PIGIRON_PIN_MARK_RESOLVER",
+                u64::from_be_bytes(resolver.to_bytes()).to_string(),
+            )
+            .env("PIGIRON_PIN_MARK_BLOCKERS", blockers.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "generation {generation} cold pin check failed:\n{}\n{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr),
+        );
+        assert_eq!(store.snapshot().unwrap().as_ref(), Some(head));
+        for scratch in [&path, &mark_path] {
+            assert!(!std::fs::read(scratch)
+                .unwrap()
+                .windows(entropy.len())
+                .any(|bytes| bytes == entropy));
+        }
+    };
+    let points = checkpoint_points::points(&source.path());
+    scan(&pinned, 1, true);
+    assert_eq!(checkpoint_points::points(&source.path()), points);
+    let mut group = open_consumer(&store, &pinned, LINEAGE).unwrap();
+    assert!(release_resolver(&mut group, ORIGIN, &pin).unwrap());
+    let issued = group
+        .read_bounded(
+            &PointKey {
+                space: Space::Root,
+                key: ISSUED_KEY.to_vec(),
+            },
+            17,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(decode_issued(&issued), Some(serial.get()));
+    publish(group, "retired", Vec::new());
+    let retired = store.snapshot().unwrap().unwrap();
+    scan(&retired, 2, false);
+}

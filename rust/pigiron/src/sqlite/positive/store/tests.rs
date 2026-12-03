@@ -373,3 +373,5 @@ fn persisted_cursor_width_and_version_overflow_fail_before_publication() {
         None
     );
 }
+
+mod pin_policy;

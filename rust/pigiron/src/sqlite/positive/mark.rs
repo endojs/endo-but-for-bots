@@ -98,6 +98,18 @@ impl Frozen<'_> {
             .next_issue(self.binding, after, meter)
     }
 
+    /// Return redacted historical evidence for one selected resolver pin.
+    pub fn pin_witness(
+        &self,
+        serial: std::num::NonZeroU128,
+        meter: &mut Meter,
+    ) -> StepResult<Option<super::PinWitness>> {
+        require_frozen(self.projection, self.binding, meter)?;
+        self.projection
+            .scratch
+            .pin_witness(self.binding, serial, meter)
+    }
+
     /// Prepay the fixed native marker setup separately from marker transition work.
     pub fn initialize_mark(&self, path: &Path, meter: &mut Meter) -> StepResult<PositiveMark> {
         self.prepare_workspace(path, CREATE_OPERATIONS, meter)?;

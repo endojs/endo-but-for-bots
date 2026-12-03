@@ -20,9 +20,9 @@ pub(crate) mod closures;
 mod derived;
 mod private_classes;
 #[cfg(feature = "checkpoint-transfer")]
-pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
+pub(crate) use closures::{transfer_closure_entry, CLOSURE_PREFIX};
 mod compartment;
-pub(crate) use closures::{arrow_this_key, MAX_CLOSURE_BYTES};
+pub(crate) use closures::{arrow_this_key, closure_key, MAX_CLOSURE_BYTES};
 pub use compartment::admit_guest_compartment;
 pub(crate) use compartment::is_guest_compartment;
 mod consumer_delivery;
@@ -1286,7 +1286,7 @@ struct Vm<'a, G: StoreGroup> {
     output_bytes: u32,
 }
 
-fn global_identity_key(global: ObjectId) -> PointKey {
+pub(crate) fn global_identity_key(global: ObjectId) -> PointKey {
     PointKey {
         space: Space::Root,
         key: [b"script-global-identity/".as_slice(), &global.to_bytes()].concat(),
