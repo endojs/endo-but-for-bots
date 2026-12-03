@@ -76,6 +76,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                         self.charge_units(units.len())?;
                     }
                 }
+                if matches!(live.iterator.next, Value::BigInt(_)) {
+                    use crate::heap::continuation::{pattern_key, FOR_OF_PREFIX_BYTES};
+                    let point = pattern_key(id, patterns.len() as u32);
+                    self.meter_bigint_iterator_write(&point, &live.iterator, FOR_OF_PREFIX_BYTES)?;
+                }
                 patterns.push(SuspendedPattern::Open(SuspendedLoop {
                     acquire_offset: layout.byte_offset,
                     adapted: false,
@@ -130,9 +135,25 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut records = Vec::with_capacity(site.active_patterns.len());
         for (index, layout) in site.active_patterns.iter().enumerate() {
             self.charge(1)?;
-            let encoded = self
-                .heap
-                .continuation_pattern(id, index as u32, layout.byte_offset)?;
+            let encoded = if self.profile.supports_bigint_primitive() {
+                use crate::heap::{
+                    continuation::{pattern_key, FOR_OF_PREFIX_BYTES},
+                    promise::MAX_VALUE_BYTES,
+                    Heap,
+                };
+                let point = pattern_key(id, index as u32);
+                let record = self
+                    .read_bigint_record(
+                        &point,
+                        FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
+                        |bytes| crate::vm::bigint::bigint_iterator_width(bytes, 5),
+                    )?
+                    .ok_or_else(|| invalid_code("missing suspended binding iterator"))?;
+                Heap::<G>::decode_pattern_slot(record, layout.byte_offset)?
+            } else {
+                self.heap
+                    .continuation_pattern(id, index as u32, layout.byte_offset)?
+            };
             let iterator = match encoded {
                 Some(bytes) if layout.may_be_open => {
                     if !id.is_generator() {

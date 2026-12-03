@@ -3774,6 +3774,7 @@ dependencies = [
 name = "pigiron"
 version = "0.1.0"
 dependencies = [
+ "pigiron-bigint-representation",
  "pigiron-closure-record",
  "pigiron-consumer-pin-codec",
  "pigiron-fuel-balance",
@@ -3809,6 +3810,17 @@ dependencies = [
  "pigiron-switch-plan",
  "rusqlite",
  "serde_json",
+]
+
+[[package]]
+name = "pigiron-bigint-arithmetic"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-bigint-representation"
+version = "0.0.0"
+dependencies = [
+ "pigiron-bigint-arithmetic",
 ]
 
 [[package]]

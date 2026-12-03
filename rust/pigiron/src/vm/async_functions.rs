@@ -311,6 +311,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             if let Some(Value::String(units)) = &close.value {
                 self.charge_units(units.len())?;
             }
+            if let Some(value) = &close.value {
+                self.meter_retained_value(value)?;
+                self.meter_bigint_point_write(&async_close_key(id), value, 10)?;
+            }
             changes.push(close.async_close_change(id)?);
         }
         match (registration, scheduled) {
@@ -417,7 +421,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .then_some(site.active_classes.len() as u32),
             ..header
         };
-        self.charge_capture_slots(id.is_generator())?;
+        self.charge_capture_slots(id)?;
         let pattern_state = if id.is_generator() {
             None
         } else {
@@ -433,6 +437,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             let adapted = matches!(&live.record, LoopRecord::AsyncIterator(_, true));
             match live.record {
                 LoopRecord::ForOf(iterator) | LoopRecord::AsyncIterator(iterator, _) => {
+                    if matches!(iterator.next, Value::BigInt(_)) {
+                        use crate::heap::continuation::{for_of_key, FOR_OF_PREFIX_BYTES};
+                        let point = for_of_key(id, loops.len() as u32);
+                        self.meter_bigint_iterator_write(&point, &iterator, FOR_OF_PREFIX_BYTES)?;
+                    }
                     loops.push(SuspendedLoop {
                         acquire_offset: layout.byte_offset,
                         adapted,
@@ -628,7 +637,66 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(spreads)
     }
 
-    fn charge_capture_slots(&mut self, generator: bool) -> VmResult<()> {
+    fn read_continuation_required_value(&mut self, id: SuspensionId, slot: u32) -> VmResult<Value> {
+        use crate::heap::{continuation::value_key, promise::MAX_VALUE_BYTES};
+        let point = value_key(id, slot);
+        let bytes = self
+            .read_bigint_value_point(&point, MAX_VALUE_BYTES, 0)?
+            .ok_or_else(|| invalid_code("missing async frame value"))?;
+        Ok(self.heap.suspension_value(id, &bytes)?)
+    }
+
+    fn read_continuation_optional_value(
+        &mut self,
+        id: SuspensionId,
+        slot: u32,
+    ) -> VmResult<Option<Value>> {
+        use crate::heap::{continuation::value_key, promise::MAX_VALUE_BYTES};
+        let point = value_key(id, slot);
+        let record = self
+            .read_bigint_value_point(&point, 1 + MAX_VALUE_BYTES, 1)?
+            .ok_or_else(|| invalid_code("missing async optional frame value"))?;
+        Ok(self.heap.decode_optional_frame_value(id, &record)?)
+    }
+
+    fn charge_capture_slots(&mut self, id: SuspensionId) -> VmResult<()> {
+        use crate::heap::continuation::{operand_key, pending_key, value_key};
+        let generator = id.is_generator();
+        let width = |value: Option<&Value>| match value {
+            Some(Value::BigInt(payload)) => 1 + payload.len(),
+            _ => 0,
+        };
+        let mut bigint_capture = 0u64;
+        let mut append = |key: crate::store::PointKey, value_width: usize, framing: usize| {
+            if value_width != 0 {
+                // Retained logical slot, encoding, and staged point body.
+                bigint_capture += (key.key.len() + 3 * value_width + framing) as u64;
+            }
+        };
+        if matches!(self.frame.receiver, Value::BigInt(_)) {
+            append(value_key(id, 0), width(Some(&self.frame.receiver)), 0);
+        }
+        for (index, value) in self.frame.operands.iter().enumerate() {
+            if matches!(value, Value::BigInt(_)) {
+                append(operand_key(id, index as u32), width(Some(value)), 0);
+            }
+        }
+        if let Some(value @ Value::BigInt(_)) = self.frame.completion.as_ref() {
+            append(value_key(id, 1), width(Some(value)), 1);
+        }
+        for (index, value) in self.frame.saved_completions.iter().enumerate() {
+            if let Some(value @ Value::BigInt(_)) = value {
+                let slot = (2 + self.frame.operands.len() + index) as u32;
+                append(value_key(id, slot), width(Some(value)), 1);
+            }
+        }
+        for (index, pending) in self.frame.protected.pending.iter().enumerate() {
+            if let Some(value @ Value::BigInt(_)) = pending.value.as_ref() {
+                append(pending_key(id, index as u32), width(Some(value)), 10);
+            }
+        }
+        self.charge(bigint_capture)?;
+
         fn string_len(value: Option<&Value>) -> usize {
             match value {
                 Some(Value::String(units)) => units.len(),
@@ -699,7 +767,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         if is_close {
             self.charge(1)?;
         }
-        let close = if self.profile.supports_async_iteration() {
+        let close = if self.profile.supports_bigint_primitive() && is_close {
+            let offset = crate::heap::continuation::PENDING_PREFIX_BYTES + 1;
+            let point = async_close_key(id);
+            self.read_bigint_value_point(
+                &point,
+                offset + crate::heap::promise::MAX_VALUE_BYTES,
+                offset,
+            )?
+        } else if self.profile.supports_async_iteration() {
             self.heap.continuation_close_record(id, is_close)?
         } else {
             None
@@ -758,10 +834,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             result: header.result,
         });
         let (value, fulfilled) = match completion {
-            Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
-            Completion::Reject(id) => (self.heap.promise_value(id)?, false),
+            Completion::Fulfill(id) => (self.read_promise_value(id)?, true),
+            Completion::Reject(id) => (self.read_promise_value(id)?, false),
         };
         self.check_value_reference(&value)?;
+        self.charge_frame_tombstones(id.into(), &frame)?;
         let mut changes = resume.consume_changes();
         changes.extend(ownership);
         let pending_close = if let AsyncResumeMode::Close { acquire, kind } = mode {
@@ -772,7 +849,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             )?;
             self.check_frame_value(Some(&value), false)?;
             self.charge(1)?;
-            changes.push(Change::Delete(async_close_key(id)));
+            let point = async_close_key(id);
+            if matches!(value, Value::BigInt(_)) {
+                self.charge(point.key.len() as u64)?;
+            }
+            changes.push(Change::Delete(point));
             Some(PendingCompletion {
                 region: acquire,
                 kind,
@@ -935,7 +1016,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             None
         } else {
             self.charge(1)?;
-            let receiver = self.heap.continuation_receiver(id)?;
+            let receiver = if self.profile.supports_bigint_primitive() {
+                self.read_continuation_required_value(id, 0)?
+            } else {
+                self.heap.continuation_receiver(id)?
+            };
             self.check_frame_value(Some(&receiver), generator)?;
             self.check_arrow_receiver(header.callee, function, &receiver)?;
             Some(receiver)
@@ -1059,14 +1144,22 @@ impl<G: StoreGroup> Vm<'_, G> {
             Some(receiver) => receiver,
             None => {
                 self.charge(1)?;
-                let receiver = self.heap.continuation_receiver(id)?;
+                let receiver = if self.profile.supports_bigint_primitive() {
+                    self.read_continuation_required_value(id, 0)?
+                } else {
+                    self.heap.continuation_receiver(id)?
+                };
                 self.check_frame_value(Some(&receiver), generator)?;
                 receiver
             }
         };
         let saved = if generator {
             self.charge(1)?;
-            let saved = self.heap.continuation_completion(id)?;
+            let saved = if self.profile.supports_bigint_primitive() {
+                self.read_continuation_optional_value(id, 1)?
+            } else {
+                self.heap.continuation_completion(id)?
+            };
             if site.requires_empty_completion && saved.is_some() {
                 return Err(invalid_code(
                     "generator start has a saved statement completion",
@@ -1087,7 +1180,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             .peekable();
         for slot in 0..header.operand_count {
             self.charge(1)?;
-            let value = self.heap.continuation_operand(id, slot)?;
+            let value = if self.profile.supports_bigint_primitive() {
+                self.read_continuation_required_value(id, 2 + slot)?
+            } else {
+                self.heap.continuation_operand(id, slot)?
+            };
             if private_receivers.next_if_eq(&(slot as usize)).is_some() {
                 check_expression_operand(ExpressionOperandKind::PrivateLogicalReceiver, &value)?;
                 self.authenticate_private_value(&value)?;
@@ -1100,7 +1197,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             Some(saved) => saved,
             None => {
                 self.charge(1)?;
-                let saved = self.heap.continuation_completion(id)?;
+                let saved = if self.profile.supports_bigint_primitive() {
+                    self.read_continuation_optional_value(id, 1)?
+                } else {
+                    self.heap.continuation_completion(id)?
+                };
                 self.check_frame_value(saved.as_ref(), generator)?;
                 saved
             }
@@ -1108,16 +1209,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut saved_completions = Vec::with_capacity(site.saved_completion_count);
         for slot in 0..header.saved_completion_count {
             self.charge(1)?;
-            let value = self
-                .heap
-                .continuation_saved_completion(id, header.operand_count, slot)?;
+            let value = if self.profile.supports_bigint_primitive() {
+                self.read_continuation_optional_value(id, 2 + header.operand_count + slot)?
+            } else {
+                self.heap
+                    .continuation_saved_completion(id, header.operand_count, slot)?
+            };
             self.check_frame_value(value.as_ref(), generator)?;
             saved_completions.push(value);
         }
         let mut pending = Vec::with_capacity(pending_count as usize);
         for index in 0..pending_count {
             self.charge(1)?;
-            let slot = self.heap.continuation_pending(id, index)?;
+            let slot = if self.profile.supports_bigint_primitive() {
+                use crate::heap::{
+                    continuation::{pending_key, PENDING_PREFIX_BYTES},
+                    promise::MAX_VALUE_BYTES,
+                };
+                let point = pending_key(id, index);
+                let offset = PENDING_PREFIX_BYTES + 1;
+                let record = self
+                    .read_bigint_value_point(&point, offset + MAX_VALUE_BYTES, offset)?
+                    .ok_or_else(|| invalid_code("missing async pending completion"))?;
+                self.heap.decode_pending_frame_value(id, &record)?
+            } else {
+                self.heap.continuation_pending(id, index)?
+            };
             self.check_frame_value(slot.value.as_ref(), generator)?;
             pending.push(slot);
         }
@@ -1141,12 +1258,25 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut iterators = Vec::with_capacity(header.loop_count as usize);
         for (slot, layout) in (0..).zip(for_of_layouts) {
             self.charge(1)?; // Loop point, including eventual deletion
-            let record = self.heap.continuation_loop(
-                id,
-                slot,
-                layout.byte_offset,
-                layout.kind == LoopKind::ForAwait,
-            )?;
+            let async_loop = layout.kind == LoopKind::ForAwait;
+            let record = if self.profile.supports_bigint_primitive() {
+                use crate::heap::{
+                    continuation::{for_of_key, FOR_OF_PREFIX_BYTES},
+                    promise::MAX_VALUE_BYTES,
+                };
+                let point = for_of_key(id, slot);
+                let bytes = self
+                    .read_bigint_record(
+                        &point,
+                        FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
+                        |bytes| super::bigint::bigint_iterator_width(bytes, 5),
+                    )?
+                    .ok_or_else(|| invalid_code("missing async iterator frame"))?;
+                Heap::<G>::decode_open_iterator(bytes, layout.byte_offset, async_loop)?
+            } else {
+                self.heap
+                    .continuation_loop(id, slot, layout.byte_offset, async_loop)?
+            };
             if !generator {
                 self.charge(1)?;
             }
@@ -1322,6 +1452,52 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(((frame, ownership), context))
     }
 
+    pub(super) fn charge_frame_tombstones(
+        &mut self,
+        id: SuspensionId,
+        frame: &Frame,
+    ) -> VmResult<()> {
+        use crate::heap::continuation::{pending_key, value_key};
+        if !self.profile.supports_bigint_primitive() {
+            return Ok(());
+        }
+        let values = [Some(&frame.receiver), frame.completion.as_ref()]
+            .into_iter()
+            .chain(frame.operands.iter().map(Some))
+            .chain(frame.saved_completions.iter().map(Option::as_ref));
+        for (slot, value) in values.enumerate() {
+            if matches!(value, Some(Value::BigInt(_))) {
+                let point = value_key(id, slot as u32);
+                self.charge(point.key.len() as u64)?;
+            }
+        }
+        for (slot, iterator) in frame
+            .loops
+            .iter()
+            .filter_map(|live| live.record.iterator())
+            .enumerate()
+        {
+            let point = crate::heap::continuation::for_of_key(id, slot as u32);
+            self.meter_bigint_tombstone(&point, [&iterator.iterator, &iterator.next])?;
+        }
+        for (slot, pattern) in frame.patterns.iter().enumerate() {
+            if !pattern.iterator.done {
+                let point = crate::heap::continuation::pattern_key(id, slot as u32);
+                self.meter_bigint_tombstone(
+                    &point,
+                    [&pattern.iterator.iterator, &pattern.iterator.next],
+                )?;
+            }
+        }
+        for (slot, completion) in frame.protected.pending.iter().enumerate() {
+            if matches!(completion.value, Some(Value::BigInt(_))) {
+                let point = pending_key(id, slot as u32);
+                self.charge(point.key.len() as u64)?;
+            }
+        }
+        Ok(())
+    }
+
     fn check_arrow_receiver(
         &mut self,
         callee: ObjectId,
@@ -1334,6 +1510,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         } else if function.is_arrow {
             let captured = self.read_arrow_this(callee)?;
+            self.charge_bigint_equality(receiver, &captured)?;
             let matches = match (receiver, &captured) {
                 (Value::String(left), Value::String(right)) => {
                     self.charge_units(left.len().min(right.len()))?;
@@ -1383,6 +1560,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             if let Value::String(units) = value {
                 self.charge_units(units.len())?;
             }
+            self.meter_retained_value(value)?;
             self.check_frame_reference(value, generator)?;
         }
         Ok(())

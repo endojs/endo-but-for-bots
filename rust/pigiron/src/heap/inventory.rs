@@ -153,9 +153,12 @@ fn value_edge(value: Value) -> Option<PointEdge> {
         }
         Value::Native(native) => Some(PointEdge::Intrinsic(native)),
         Value::Symbol(id) => Some(PointEdge::WellKnownSymbol(id)),
-        Value::Undefined | Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
-            None
-        }
+        Value::Undefined
+        | Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::BigInt(_) => None,
         Value::DynamicSymbol(_) => unreachable!("dynamic Symbols require format 19"),
     }
 }

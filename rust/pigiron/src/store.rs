@@ -194,6 +194,8 @@ pub const REGEXP_FORMAT: &str = "43";
 pub const REGEXP_LOOKAHEAD_FORMAT: &str = "44";
 /// Checkpoint format for the native String code-unit methods.
 pub const STRING_CODE_UNITS_FORMAT: &str = "45";
+/// Checkpoint format for the native BigInt primitive development profile.
+pub const BIGINT_PRIMITIVE_FORMAT: &str = "46";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -243,6 +245,8 @@ pub const REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "43+consumer-invoke-1"
 pub const REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "44+consumer-invoke-1";
 /// String code-unit methods with retained consumer invocation.
 pub const STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "45+consumer-invoke-1";
+/// Native BigInt primitive development profile with retained consumer invocation.
+pub const BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "46+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -292,6 +296,8 @@ pub(crate) const REGEXP_LOOKAHEAD_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-44+consumer-invoke-1";
 pub(crate) const STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-45+consumer-invoke-1";
+pub(crate) const BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-46+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -426,6 +432,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: STRING_CODE_UNITS_FORMAT,
             schedule: STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE,
         },
+        BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: BIGINT_PRIMITIVE_FORMAT,
+            schedule: BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -488,6 +499,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(REGEXP_FORMAT) => REGEXP_FORMAT,
         Some(REGEXP_LOOKAHEAD_FORMAT) => REGEXP_LOOKAHEAD_FORMAT,
         Some(STRING_CODE_UNITS_FORMAT) => STRING_CODE_UNITS_FORMAT,
+        Some(BIGINT_PRIMITIVE_FORMAT) => BIGINT_PRIMITIVE_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -603,6 +615,13 @@ impl ConsumerEnrollment {
     pub fn into_lineage(self) -> [u8; 32] {
         self.0
     }
+}
+
+/// Outcome of a selected read whose body is copied only after approval.
+pub enum PrecopyRead {
+    Missing,
+    Refused,
+    Present(Vec<u8>),
 }
 
 /// A private checkpoint group with a rollback boundary per delivery.
@@ -780,6 +799,10 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
 
+    fn enable_bigint_primitive_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
@@ -939,6 +962,12 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
 
+    fn enable_bigint_primitive_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
     /// Select nullish coalescing at a fresh administrative safe point.
     fn enable_coalescing_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
@@ -982,6 +1011,21 @@ pub trait StoreGroup {
         key: &PointKey,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError>;
+    /// Inspect the selected ordinary point as borrowed storage before copying it.
+    /// The adapter validates the bound and selects the current overlay/revision
+    /// before invoking `approve`. A refusal leaves the group usable for rollback.
+    fn read_bounded_with(
+        &mut self,
+        _key: &PointKey,
+        _max_bytes: usize,
+        _approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<PrecopyRead, StoreError> {
+        Err(problem(
+            StoreErrorKind::UnsupportedFormat,
+            "store group does not support pre-copy point reads",
+        ))
+    }
+
     /// Return a code artifact's exact length in the same view as [Self::read].
     /// An absent artifact returns `None`. The byte limit is inclusive.
     /// Implementations must not load the payload. Invalid keys and oversized

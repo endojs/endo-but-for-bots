@@ -161,12 +161,30 @@ impl<G: StoreGroup> Vm<'_, G> {
             .ok_or(Stop::Resource("promise-identities"))
     }
 
+    pub(super) fn read_promise_value(&mut self, id: ValueId) -> VmResult<Value> {
+        if !self.profile.supports_bigint_primitive() {
+            return Ok(self.heap.promise_value(id)?);
+        }
+        if id.0 == 0 {
+            return Err(invalid_code("invalid promise value identity"));
+        }
+        let point = crate::heap::promise::value_key(id);
+        let record = self
+            .read_bigint_value_point(&point, crate::heap::promise::MAX_VALUE_BYTES, 0)?
+            .ok_or_else(|| invalid_code("missing promise value"))?;
+        Ok(self.heap.decode_promise_value(&record)?)
+    }
+
     pub(super) fn preserve_promise_value(&mut self, value: &Value) -> VmResult<ValueId> {
         self.charge(1)?;
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
         }
         let id = ValueId(self.fresh_promise_identity()?);
+        if let Value::BigInt(payload) = value {
+            let key = crate::heap::promise::value_key(id);
+            self.charge((key.key.len() + 2 * (1 + payload.len())) as u64)?;
+        }
         self.heap.write_promise_value(id, value)?;
         Ok(id)
     }
@@ -620,7 +638,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 receiver,
                 method,
             } => {
-                let receiver = self.heap.promise_value(receiver)?;
+                let receiver = self.read_promise_value(receiver)?;
                 if !matches!(receiver, Value::Native(_) | Value::Object(_)) {
                     return Err(invalid_code("thenable receiver is not an object"));
                 }
@@ -638,8 +656,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             } => {
                 let capability = self.heap.reaction_promise_capability(result)?;
                 let (value, fulfilled) = match completion {
-                    Completion::Fulfill(id) => (self.heap.promise_value(id)?, true),
-                    Completion::Reject(id) => (self.heap.promise_value(id)?, false),
+                    Completion::Fulfill(id) => (self.read_promise_value(id)?, true),
+                    Completion::Reject(id) => (self.read_promise_value(id)?, false),
                 };
                 let (resolve, reject, generic) = match capability {
                     ReactionCapability::Intrinsic(pair) => {

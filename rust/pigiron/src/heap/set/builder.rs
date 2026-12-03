@@ -21,19 +21,23 @@ impl SetBuilder {
             .contains_key(&member_key(self.id, 0, &canonical.0))
     }
 
-    pub(crate) fn append(
+    #[cfg(test)]
+    pub(crate) fn append(&mut self, key: SetValueKey) -> Result<(), SetHeapError> {
+        self.metered_append(key, &mut |_| true)
+    }
+
+    pub(crate) fn metered_append(
         &mut self,
-        SetValueKey(canonical): SetValueKey,
+        key: SetValueKey,
+        debit: &mut dyn FnMut(u64) -> bool,
     ) -> Result<(), SetHeapError> {
         let ordinal = self.metadata.next;
         let next = ordinal
             .checked_add(1)
             .ok_or_else(|| corrupt("private Set positions exhausted"))?;
-        if canonical.len() > MAX_VALUE_BYTES {
+        if key.byte_len() > MAX_VALUE_BYTES {
             return Err(corrupt("private Set order record exceeds point limit").into());
         }
-        let member = member_key(self.id, 0, &canonical);
-        let order = order_key(self.id, 0, ordinal);
         let edits =
             order_index::update(self.metadata.size != 0, ordinal, Mutation::Insert, |node| {
                 self.rows
@@ -43,7 +47,7 @@ impl SetBuilder {
             })
             .map_err(order_error)?;
         let mut new_rows = 2;
-        let mut new_bytes = row_bytes(&member, 8) + row_bytes(&order, canonical.len());
+        let mut new_bytes = 1 + key.member_key_width() + 8 + 1 + ORDER_KEY_BYTES + key.byte_len();
         let masks = edits
             .into_iter()
             .map(|edit| {
@@ -57,6 +61,10 @@ impl SetBuilder {
             })
             .collect::<Vec<_>>();
         self.scratch.grow(new_rows, new_bytes)?;
+        meter_set_insert(&key, &mut CollectionMeter { debit })?;
+        let SetValueKey(canonical) = key;
+        let member = member_key(self.id, 0, &canonical);
+        let order = order_key(self.id, 0, ordinal);
         // The caller has already established uniqueness, with either a
         // captured order selection or an explicit private membership query.
         self.rows.insert(member, ordinal.to_be_bytes().to_vec());

@@ -10,6 +10,7 @@ const MAX_ARRAY_WORK: u32 = 65_536;
 
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn copy_library_value(&mut self, value: &Value) -> VmResult<Value> {
+        self.meter_retained_value(value)?;
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
         }
@@ -274,6 +275,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::String(result))
             }
             "Object.getPrototypeOf" => {
+                if matches!(input, Value::BigInt(_)) {
+                    return Err(Stop::UNSUPPORTED);
+                }
                 if self.profile.has_guest_symbols()
                     && matches!(input, Value::Symbol(_) | Value::DynamicSymbol(_))
                 {
@@ -342,6 +346,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if matches!(input, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
                 }
+                if matches!(input, Value::BigInt(_)) {
+                    return Err(Stop::UNSUPPORTED);
+                }
                 let boxed = self.box_symbol_primitive(input)?;
                 let input = boxed.as_ref().unwrap_or(input);
                 let key = self.binding_property_key(argument(args, 1))?;
@@ -379,6 +386,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let key = self.binding_property_key(input)?;
                 if matches!(receiver, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
+                }
+                if matches!(receiver, Value::BigInt(_)) {
+                    return Err(Stop::UNSUPPORTED);
                 }
                 let boxed = self.box_symbol_primitive(receiver)?;
                 let property =
@@ -492,6 +502,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Object(object))
             }
             "Object" => match argument(args, 0) {
+                Value::BigInt(_) => Err(Stop::UNSUPPORTED),
                 value @ (Value::Number(_) | Value::Bool(_)) if self.profile.has_boxed_scalars() => {
                     self.box_scalar(value)
                 }
@@ -581,6 +592,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                     mapper,
                     &[item, Value::Number(f64::from(index)), receiver.clone()],
                 )?;
+                if let Value::BigInt(payload) = &result {
+                    self.charge((9 + 2 * key.len() + 2 * (1 + payload.len())) as u64)?;
+                }
                 self.heap.set_property(mapped, &key, &result)?;
             }
         }
@@ -763,6 +777,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             {
                 return Err(Stop::TYPE_ERROR);
             }
+            if matches!(input, Value::Object(_)) {
+                self.meter_bigint_property_write(key, &value, writable, enumerable, configurable)?;
+            }
             descriptor(value, writable, enumerable, configurable)
         };
 
@@ -850,6 +867,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 impl<G: StoreGroup> Vm<'_, G> {
     fn descriptor_same_value(&mut self, left: &Value, right: &Value) -> VmResult<bool> {
         self.validate_equality_symbols(left, right, &mut [None; 2])?;
+        self.charge_bigint_equality(left, right)?;
         Ok(match (left, right) {
             (Value::Number(left), Value::Number(right)) => {
                 left.to_bits() == right.to_bits() || left.is_nan() && right.is_nan()

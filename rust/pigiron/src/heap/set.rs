@@ -5,9 +5,9 @@ use pigiron_map_order_index::{self as order_index, Mutation, Node, OrderError};
 use crate::compiler::ScriptProfile;
 use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreGroup};
 
-use super::indexed_map::IndexedValueRecord;
+use super::indexed_map::{CollectionMeter, IndexedValueRecord, MapWorkError};
 use super::promise::MAX_VALUE_BYTES;
-use super::value::encode_map_key;
+use super::value::{encode_map_key, BIGINT_TAG};
 use super::{corrupt, object_change, object_key, u64_record, Heap, Object, ObjectId, Value};
 
 mod builder;
@@ -31,6 +31,8 @@ const MEMBER: u8 = 0x18;
 const ORDER: u8 = 0x19;
 const MASK: u8 = 0x1a;
 const CURSOR: u8 = 0x1b;
+const GENERATION_KEY_BYTES: usize = 1 + 8 + 8;
+const ORDER_KEY_BYTES: usize = GENERATION_KEY_BYTES + 8;
 
 pub(super) fn check_profile(profile: ScriptProfile) -> Result<(), StoreError> {
     if profile.supports_durable_set() {
@@ -156,6 +158,18 @@ impl SetValueKey {
         self.0.len()
     }
 
+    pub(crate) fn bigint_width(&self) -> usize {
+        if self.0.first() == Some(&BIGINT_TAG) {
+            self.0.len()
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn member_key_width(&self) -> usize {
+        GENERATION_KEY_BYTES + self.byte_len()
+    }
+
     pub(crate) fn string_units(&self) -> usize {
         match self.0.split_first() {
             Some((5, units)) => units.len() / 2,
@@ -176,18 +190,29 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         SetData { id, metadata }: SetData,
         canonical: &SetValueKey,
-    ) -> Result<bool, StoreError> {
-        let member = member_key(id, metadata.first, &canonical.0);
-        Ok(self.read_set_member(&member, metadata)?.is_some())
+        debit: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<bool, SetHeapError> {
+        let bigint = canonical.bigint_width() != 0;
+        let mut meter = CollectionMeter { debit };
+        let member = metered_member_key(id, metadata.first, canonical, &mut meter)?;
+        Ok(self
+            .read_set_member(&member, metadata, bigint, &mut meter)?
+            .is_some())
     }
 
     pub(crate) fn set_add_data(
         &mut self,
         SetData { id, mut metadata }: SetData,
-        SetValueKey(canonical): SetValueKey,
+        key: SetValueKey,
+        debit: &mut dyn FnMut(u64) -> bool,
     ) -> Result<(), SetHeapError> {
-        let member = member_key(id, metadata.first, &canonical);
-        if self.read_set_member(&member, metadata)?.is_some() {
+        let bigint_width = key.bigint_width();
+        let mut meter = CollectionMeter { debit };
+        let member = metered_member_key(id, metadata.first, &key, &mut meter)?;
+        if self
+            .read_set_member(&member, metadata, bigint_width != 0, &mut meter)?
+            .is_some()
+        {
             return Ok(());
         }
 
@@ -195,8 +220,14 @@ impl<G: StoreGroup> Heap<'_, G> {
         let next = ordinal
             .checked_add(1)
             .ok_or_else(|| problem(StoreErrorKind::Storage, "Set positions exhausted"))?;
+        let order = order_key(id, metadata.first, ordinal);
+        meter_set_insert(&key, &mut meter)?;
+        let SetValueKey(canonical) = key;
         let mut before = self.set_before_metadata(id, metadata);
         if let Some(before) = &mut before {
+            if bigint_width != 0 {
+                meter.charge(bigint_width)?;
+            }
             before.insert(member.clone(), None);
         }
         let mut changes =
@@ -205,7 +236,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         metadata.size += 1;
         changes.extend([
             Change::Put(member, ordinal.to_be_bytes().to_vec()),
-            Change::Put(order_key(id, metadata.first, ordinal), canonical),
+            Change::Put(order, canonical),
             object_change(id, Object::Set(metadata)),
         ]);
         self.stage_with_set_before(&changes, before)
@@ -215,19 +246,32 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         SetData { id, mut metadata }: SetData,
         canonical: &SetValueKey,
+        debit: &mut dyn FnMut(u64) -> bool,
     ) -> Result<bool, SetHeapError> {
-        let member = member_key(id, metadata.first, &canonical.0);
-        let Some(ordinal) = self.read_set_member(&member, metadata)? else {
+        let bigint_width = canonical.bigint_width();
+        let mut meter = CollectionMeter { debit };
+        let member = metered_member_key(id, metadata.first, canonical, &mut meter)?;
+        let Some(ordinal) =
+            self.read_set_member(&member, metadata, bigint_width != 0, &mut meter)?
+        else {
             return Ok(false);
         };
         let order = order_key(id, metadata.first, ordinal);
-        let order_record = self.group.read_bounded(&order, MAX_VALUE_BYTES)?;
+        let order_record =
+            self.metered_collection_read(&order, MAX_VALUE_BYTES, 0, false, &mut meter)?;
         if order_record.as_deref() != Some(canonical.0.as_slice()) {
             return Err(corrupt("Set order record disagrees with membership").into());
         }
 
         let mut before = self.set_before_metadata(id, metadata);
+        if bigint_width != 0 {
+            meter.charge(member.key.len() + order.key.len())?;
+        }
         if let Some(before) = &mut before {
+            if bigint_width != 0 {
+                // A capture retains the key and before-image after this operation.
+                meter.charge(2 * bigint_width)?;
+            }
             before.insert(member.clone(), Some(ordinal.to_be_bytes().to_vec()));
             before.insert(order.clone(), order_record);
         }
@@ -304,15 +348,23 @@ impl<G: StoreGroup> Heap<'_, G> {
         }))
     }
 
-    pub(crate) fn set_order_value(
+    pub(crate) fn metered_set_order_value(
         &mut self,
         position: SetPosition,
-    ) -> Result<IndexedValueRecord, StoreError> {
+        debit: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<IndexedValueRecord, SetHeapError> {
         let key = order_key(position.id, position.first, position.ordinal);
         let record = self
-            .set_point_read(&key, position.epoch, MAX_VALUE_BYTES)?
+            .metered_set_read(
+                &key,
+                position.epoch,
+                MAX_VALUE_BYTES,
+                0,
+                false,
+                &mut CollectionMeter { debit },
+            )?
             .ok_or_else(|| corrupt("missing Set order record"))?;
-        IndexedValueRecord::new(record, 0, self.script_profile())
+        Ok(IndexedValueRecord::new(record, 0, self.script_profile())?)
     }
 
     pub(crate) fn allocate_set_iterator(
@@ -370,8 +422,11 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         key: &PointKey,
         metadata: SetMetadata,
-    ) -> Result<Option<u64>, StoreError> {
-        decode_member(self.group.read_bounded(key, 8)?.as_deref(), metadata)
+        bigint: bool,
+        meter: &mut CollectionMeter<'_>,
+    ) -> Result<Option<u64>, SetHeapError> {
+        let record = self.metered_collection_read(key, 8, 8, bigint, meter)?;
+        Ok(decode_member(record.as_deref(), metadata)?)
     }
 
     fn set_index_changes(
@@ -456,6 +511,30 @@ fn member_key(id: ObjectId, first: u64, value: &[u8]) -> PointKey {
     point
 }
 
+fn metered_member_key(
+    id: ObjectId,
+    first: u64,
+    key: &SetValueKey,
+    meter: &mut CollectionMeter<'_>,
+) -> Result<PointKey, SetHeapError> {
+    if key.bigint_width() != 0 {
+        meter.charge(key.member_key_width())?;
+    }
+    Ok(member_key(id, first, &key.0))
+}
+
+fn meter_set_insert(
+    key: &SetValueKey,
+    meter: &mut CollectionMeter<'_>,
+) -> Result<(), SetHeapError> {
+    let bigint_width = key.bigint_width();
+    if bigint_width != 0 {
+        meter.charge(key.member_key_width() + 8 + bigint_width)?;
+        meter.charge(ORDER_KEY_BYTES + 2 * bigint_width)?;
+    }
+    Ok(())
+}
+
 fn order_key(id: ObjectId, first: u64, ordinal: u64) -> PointKey {
     let mut point = generation_key(id, ORDER, first);
     point.key.extend(ordinal.to_be_bytes());
@@ -476,23 +555,32 @@ pub(crate) use transfer::validate_transfer;
 
 #[cfg(test)]
 impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn set_order_value(
+        &mut self,
+        position: SetPosition,
+    ) -> Result<IndexedValueRecord, StoreError> {
+        self.metered_set_order_value(position, &mut |_| true)
+            .map_err(unmetered_set_error)
+    }
+
     pub(crate) fn set_size(&mut self, id: ObjectId) -> Result<u64, StoreError> {
         Ok(self.require_set_data(id)?.size())
     }
 
     pub(crate) fn set_has(&mut self, id: ObjectId, value: &Value) -> Result<bool, StoreError> {
         let set = self.require_set_data(id)?;
-        self.set_has_data(set, &SetValueKey::encode(value))
+        self.set_has_data(set, &SetValueKey::encode(value), &mut |_| true)
+            .map_err(unmetered_set_error)
     }
 
     pub(crate) fn set_add(&mut self, id: ObjectId, value: &Value) -> Result<(), SetHeapError> {
         let set = self.require_set_data(id)?;
-        self.set_add_data(set, SetValueKey::encode(value))
+        self.set_add_data(set, SetValueKey::encode(value), &mut |_| true)
     }
 
     pub(crate) fn set_delete(&mut self, id: ObjectId, value: &Value) -> Result<bool, SetHeapError> {
         let set = self.require_set_data(id)?;
-        self.set_delete_data(set, &SetValueKey::encode(value))
+        self.set_delete_data(set, &SetValueKey::encode(value), &mut |_| true)
     }
 
     pub(crate) fn set_clear(&mut self, id: ObjectId) -> Result<(), SetHeapError> {
@@ -503,3 +591,11 @@ impl<G: StoreGroup> Heap<'_, G> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+fn unmetered_set_error(error: SetHeapError) -> StoreError {
+    match error {
+        SetHeapError::Store(error) => error,
+        other => panic!("unexpected unmetered Set error: {other:?}"),
+    }
+}

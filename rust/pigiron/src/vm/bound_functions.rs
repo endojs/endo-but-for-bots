@@ -2,7 +2,11 @@
 
 use crate::{
     heap::{
-        bound_function::{bound_value_width, MAX_BOUND_ARGUMENTS, MAX_BOUND_ARGUMENT_BYTES},
+        bound_function::{
+            bound_capture_key, bound_capture_key_width, bound_value_width, MAX_BOUND_ARGUMENTS,
+            MAX_BOUND_ARGUMENT_BYTES,
+        },
+        promise::MAX_VALUE_BYTES,
         ObjectId, Value, MAX_STRING_UNITS,
     },
     store::StoreGroup,
@@ -69,9 +73,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         for _ in 0..5 {
             self.charge(1)?;
         }
-        for value in [target, receiver].into_iter().chain(captures) {
+        for (index, value) in [target, receiver].into_iter().chain(captures).enumerate() {
             self.charge(1)?;
             self.charge_bound_string(value)?;
+            if let Value::BigInt(payload) = value {
+                let width = 1 + payload.len();
+                self.charge((bound_capture_key_width(index >= 2) + 3 * width) as u64)?;
+            }
         }
         Ok(Value::Object(self.heap.allocate_bound_function(
             constructible,
@@ -129,6 +137,20 @@ impl<G: StoreGroup> Vm<'_, G> {
         result
     }
 
+    fn read_bigint_bound_capture(
+        &mut self,
+        id: ObjectId,
+        index: Option<u32>,
+    ) -> VmResult<(Value, usize)> {
+        let key = bound_capture_key(id, index);
+        let record = self
+            .read_bigint_value_point(&key, MAX_VALUE_BYTES, 0)?
+            .ok_or_else(|| invalid_code("missing bound function capture"))?;
+        let (value, width, _) = self.heap.decode_bound_value(&record)?;
+        self.meter_retained_value(&value)?;
+        Ok((value, width))
+    }
+
     fn forward_bound(
         &mut self,
         mut id: ObjectId,
@@ -163,7 +185,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let mut remaining = header.bytes as usize;
                 for index in 0..header.count {
                     self.charge(1)?;
-                    let (value, width) = self.heap.bound_argument(id, index)?;
+                    let (value, width) = if self.profile.supports_bigint_primitive() {
+                        self.read_bigint_bound_capture(id, Some(index))?
+                    } else {
+                        self.heap.bound_argument(id, index)?
+                    };
                     remaining = remaining
                         .checked_sub(width)
                         .ok_or_else(|| invalid_code("bound argument byte count exceeded"))?;
@@ -188,7 +214,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             let receiver = if new_target.is_none() {
                 self.charge(1)?;
-                let receiver = self.heap.bound_receiver(id)?;
+                let receiver = if self.profile.supports_bigint_primitive() {
+                    self.read_bigint_bound_capture(id, None)?.0
+                } else {
+                    self.heap.bound_receiver(id)?
+                };
                 self.charge_bound_string(&receiver)?;
                 receiver
             } else {

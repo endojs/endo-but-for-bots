@@ -1,5 +1,6 @@
 //! Trusted Script source lowering for the current guest execution milestone.
 
+pub(crate) mod bigint_literal;
 mod lexer;
 mod protected;
 mod regexp_literal;
@@ -8,7 +9,7 @@ pub use protected::*;
 pub use regexp_literal::VerifiedRegExpLiteral;
 mod parser;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use lexer::Lexer;
 use parser::Parser;
@@ -68,6 +69,7 @@ pub enum ScriptProfile {
     RegExp43 = 43,
     RegExpLookahead44 = 44,
     StringCodeUnits45 = 45,
+    BigIntPrimitive46 = 46,
 }
 
 impl ScriptProfile {
@@ -118,8 +120,13 @@ impl ScriptProfile {
             43 => Self::RegExp43,
             44 => Self::RegExpLookahead44,
             45 => Self::StringCodeUnits45,
+            46 => Self::BigIntPrimitive46,
             _ => return None,
         })
+    }
+
+    pub const fn supports_bigint_primitive(self) -> bool {
+        self.includes(Self::BigIntPrimitive46)
     }
 
     // Each Script artifact ABI inherits every feature of the previous ABI.
@@ -377,6 +384,7 @@ impl ScriptProfile {
             Self::RegExp43 => "pigiron-script-work-43",
             Self::RegExpLookahead44 => "pigiron-script-work-44",
             Self::StringCodeUnits45 => "pigiron-script-work-45",
+            Self::BigIntPrimitive46 => "pigiron-script-work-46",
         }
     }
 }
@@ -384,6 +392,8 @@ impl ScriptProfile {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CompileError {
     Syntax,
+    /// A lexical error proved by the strict NumericLiteral grammar.
+    NumericLiteralSyntax,
     /// A parse error proved by the recognized destructuring assignment grammar.
     AssignmentPatternSyntax,
     /// A parse error proved by the recognized template grammar.
@@ -655,6 +665,7 @@ pub enum Op {
     Null,
     Bool(bool),
     Number(f64),
+    BigInt(Arc<[u8]>),
     String(Vec<u16>),
     RegExpLiteral(VerifiedRegExpLiteral),
     This,
@@ -987,6 +998,7 @@ pub struct ScriptProgram {
     template_offsets: Vec<Vec<u32>>,
     derived_arrow_sites: Vec<Option<DerivedArrowSite>>,
     class_element_indexes: ClassElementIndexes,
+    bigint_literal_width: u64,
 }
 
 /// Verified lexical creation site and explicit derived constructor of an arrow.
@@ -1100,9 +1112,18 @@ impl ScriptProgram {
         suspensions: BTreeMap<usize, SuspensionMap>,
         protected: Vec<Protection>,
     ) -> Self {
+        let bigint_literal_width = ops
+            .iter()
+            .chain(functions.iter().flat_map(|function| &function.ops))
+            .filter_map(|op| match op {
+                Op::BigInt(payload) => Some(bigint_literal::operand_width(payload.len())),
+                _ => None,
+            })
+            .sum();
         Self {
             ops,
             functions,
+            bigint_literal_width,
             identity: None,
             source_digest: None,
             profile,
@@ -1512,6 +1533,10 @@ impl ScriptProgram {
             .flatten()
     }
 
+    pub fn bigint_literal_width(&self) -> u64 {
+        self.bigint_literal_width
+    }
+
     pub fn ops(&self) -> &[Op] {
         &self.ops
     }
@@ -1528,8 +1553,9 @@ pub fn compile_script_for_profile(
     if source.len() > MAX_SOURCE_BYTES {
         return Err(CompileError::SourceLimit);
     }
-    let lexer =
-        Lexer::new(source).with_private_identifiers(profile.supports_private_class_elements());
+    let lexer = Lexer::new(source)
+        .with_private_identifiers(profile.supports_private_class_elements())
+        .with_bigint(profile.supports_bigint_primitive());
     let parser = if profile.has_regexp() {
         Parser::new_regexp(source, lexer, profile)
     } else {
@@ -1539,11 +1565,9 @@ pub fn compile_script_for_profile(
         )
     };
     let (ops, functions, protected) = parser.script()?;
-    Ok(ScriptProgram::from_parts(
-        ops,
-        functions,
-        profile,
-        BTreeMap::new(),
-        protected,
-    ))
+    let program = ScriptProgram::from_parts(ops, functions, profile, BTreeMap::new(), protected);
+    if program.bigint_literal_width() > bigint_literal::MAX_BIGINT_LITERAL_WIDTH {
+        return Err(CompileError::SourceLimit);
+    }
+    Ok(program)
 }

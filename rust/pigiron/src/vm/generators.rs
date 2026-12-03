@@ -239,6 +239,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.charge_units(units.len())?;
                 }
             }
+            let point = crate::heap::continuation::generator_key(b"delegate/", object, None);
+            self.meter_bigint_iterator_write(&point, delegate, 4)?;
             changes.push(generator_delegate_change(
                 object,
                 &delegate.iterator,
@@ -286,6 +288,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             delegate,
             mut changes,
         } = self.read_generator(*object, status)?;
+
+        self.charge_frame_tombstones(SuspensionId::Generator(*object), &frame)?;
+        if let Some(delegate) = &delegate {
+            let point = crate::heap::continuation::generator_key(b"delegate/", *object, None);
+            self.meter_bigint_tombstone(&point, [&delegate.iterator, &delegate.next])?;
+        }
 
         if status == GeneratorStatus::Start && !matches!(method, GeneratorMethod::Next) {
             changes.push(Heap::<G>::generator_status_change(
@@ -366,7 +374,18 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.restore_activation(id, layout, &program, site, |_| Ok(()))?;
         let delegate = if delegated {
             self.charge(1)?;
-            let (iterator, next) = self.heap.generator_delegate(object)?;
+            let (iterator, next) = if self.profile.supports_bigint_primitive() {
+                let point = crate::heap::continuation::generator_key(b"delegate/", object, None);
+                let max = 4 + 2 * crate::heap::promise::MAX_VALUE_BYTES;
+                let record = self
+                    .read_bigint_record(&point, max, |bytes| {
+                        super::bigint::bigint_iterator_width(bytes, 0)
+                    })?
+                    .ok_or_else(|| invalid_code("missing generator delegate"))?;
+                self.heap.decode_generator_delegate(&record)?
+            } else {
+                self.heap.generator_delegate(object)?
+            };
             self.check_frame_value(Some(&iterator), true)?;
             self.check_frame_value(Some(&next), true)?;
             Some(IteratorRecord {

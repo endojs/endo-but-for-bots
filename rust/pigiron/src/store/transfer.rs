@@ -235,6 +235,23 @@ impl StoreGroup for TransferView<'_> {
         Ok(value.cloned())
     }
 
+    fn read_bounded_with(
+        &mut self,
+        point: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<super::PrecopyRead, StoreError> {
+        use super::PrecopyRead;
+        match self.points.get(point) {
+            None => Ok(PrecopyRead::Missing),
+            Some(value) if value.len() > max_bytes => {
+                Err(corrupt("transfer point exceeds its byte limit"))
+            }
+            Some(value) if approve(value) => Ok(PrecopyRead::Present(value.clone())),
+            Some(_) => Ok(PrecopyRead::Refused),
+        }
+    }
+
     fn finish_delivery(&mut self) -> Result<(), StoreError> {
         Err(read_only())
     }
@@ -270,6 +287,57 @@ fn parse_consumer_lineage(lineage: &str) -> Result<[u8; 32], StoreError> {
         *out = (digit(pair[0]) << 4) | digit(pair[1]);
     }
     Ok(decoded)
+}
+
+fn validate_transfer_point(
+    key: &PointKey,
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    if key.space == Space::Heap
+        && matches!(key.key.as_slice(), [1, _, _, _, _, _, _, _, _])
+        && record.first() == Some(&crate::heap::CONSTRUCTIBLE_CLOSURE_TAG)
+    {
+        if !profile.has_promise_methods() || record != [crate::heap::CONSTRUCTIBLE_CLOSURE_TAG] {
+            return Err(corrupt(
+                "invalid constructible closure metadata in transfer",
+            ));
+        }
+        crate::heap::ObjectId::read(&key.key[1..])?;
+    }
+    crate::heap::validate_native_error_transfer_point(key, record, profile)?;
+    validate_string_iterator_transfer_point(key, record, profile)?;
+    crate::heap::validate_boxed_scalar_transfer_point(key, record, profile)?;
+    Ok(())
+}
+
+fn validate_profile_points(
+    points: &BTreeMap<PointKey, Vec<u8>>,
+    format: &str,
+    enrolled_lineage: &str,
+    profile: ScriptProfile,
+) -> Result<(), StoreError> {
+    for (key, record) in points {
+        validate_transfer_point(key, record, profile)?;
+    }
+    crate::heap::regexp::validate_points(points, profile, |source, flags| {
+        crate::regexp::validate_stored_pattern(profile, source, flags)
+    })?;
+    crate::heap::arguments::validate_transfer(points, profile)?;
+    crate::heap::promise_finally::validate_transfer(points, profile)?;
+    let mut view = TransferView::new(points, format, enrolled_lineage)?;
+    crate::heap::promise_combinators::validate_transfer(points, profile, &mut view)?;
+    crate::heap::async_from_sync::validate_transfer(points, profile, &mut view)?;
+    crate::heap::async_generators::validate_transfer(points, profile, &mut view)?;
+    check_artifacts(points, profile)?.validate(points, profile, &mut view)?;
+    crate::heap::generator_transfer::validate_transfer(points, profile, &mut view)?;
+    crate::heap::class_transfer::validate_transfer(points, profile, &mut view)?;
+    crate::heap::template_literals::validate_transfer(points, profile)?;
+    crate::heap::for_in::validate_transfer(points, profile)?;
+    crate::heap::symbol::validate_transfer(points, profile)?;
+    crate::heap::bound_function::validate_transfer(points, profile)?;
+    crate::heap::validate_set_transfer(points, profile)?;
+    Ok(())
 }
 
 impl LogicalCheckpoint {
@@ -323,6 +391,15 @@ impl LogicalCheckpoint {
     pub(crate) fn validate_generator_export(&self) -> Result<(), StoreError> {
         let profile = profile_for_format(&self.head.format_version)
             .ok_or_else(|| corrupt("unknown transfer checkpoint format"))?;
+        if profile.supports_bigint_primitive() {
+            check_history(&self.head, &self.history)?;
+            return validate_profile_points(
+                &self.points,
+                &self.head.format_version,
+                &self.lineage,
+                profile,
+            );
+        }
         let mut view = TransferView::new(&self.points, &self.head.format_version, &self.lineage)?;
         crate::heap::regexp::validate_points(&self.points, profile, |source, flags| {
             crate::regexp::validate_stored_pattern(profile, source, flags)
@@ -399,43 +476,11 @@ impl LogicalCheckpoint {
                 key: bytes(point)?,
             };
             let record = bytes(data)?;
-            if key.space == Space::Heap
-                && matches!(key.key.as_slice(), [1, _, _, _, _, _, _, _, _])
-                && record.first() == Some(&crate::heap::CONSTRUCTIBLE_CLOSURE_TAG)
-            {
-                if !profile.has_promise_methods()
-                    || record != [crate::heap::CONSTRUCTIBLE_CLOSURE_TAG]
-                {
-                    return Err(corrupt(
-                        "invalid constructible closure metadata in transfer",
-                    ));
-                }
-                crate::heap::ObjectId::read(&key.key[1..])?;
-            }
-            crate::heap::validate_native_error_transfer_point(&key, &record, profile)?;
-            validate_string_iterator_transfer_point(&key, &record, profile)?;
-            crate::heap::validate_boxed_scalar_transfer_point(&key, &record, profile)?;
             if points.insert(key, record).is_some() {
                 return Err(corrupt("duplicate transfer point"));
             }
         }
-        crate::heap::regexp::validate_points(&points, profile, |source, flags| {
-            crate::regexp::validate_stored_pattern(profile, source, flags)
-        })?;
-        crate::heap::arguments::validate_transfer(&points, profile)?;
-        crate::heap::promise_finally::validate_transfer(&points, profile)?;
-        let mut view = TransferView::new(&points, &head.format_version, enrolled_lineage)?;
-        crate::heap::promise_combinators::validate_transfer(&points, profile, &mut view)?;
-        crate::heap::async_from_sync::validate_transfer(&points, profile, &mut view)?;
-        crate::heap::async_generators::validate_transfer(&points, profile, &mut view)?;
-        check_artifacts(&points, profile)?.validate(&points, profile, &mut view)?;
-        crate::heap::generator_transfer::validate_transfer(&points, profile, &mut view)?;
-        crate::heap::class_transfer::validate_transfer(&points, profile, &mut view)?;
-        crate::heap::template_literals::validate_transfer(&points, profile)?;
-        crate::heap::for_in::validate_transfer(&points, profile)?;
-        crate::heap::symbol::validate_transfer(&points, profile)?;
-        crate::heap::bound_function::validate_transfer(&points, profile)?;
-        crate::heap::validate_set_transfer(&points, profile)?;
+        validate_profile_points(&points, &head.format_version, enrolled_lineage, profile)?;
         let mut batches = BTreeMap::new();
         for entry in list(&image["batches"])? {
             let (revision, outputs) = tuple(entry)?;

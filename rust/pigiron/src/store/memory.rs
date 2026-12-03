@@ -18,7 +18,8 @@ use super::{
     ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
     ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
     ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
-    BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
+    BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
+    BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
     BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
     COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -674,6 +675,19 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_bigint_primitive_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -750,6 +764,10 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_string_code_units_format(&mut self) -> Result<(), StoreError> {
         self.select_format(STRING_CODE_UNITS_FORMAT)
+    }
+
+    fn enable_bigint_primitive_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BIGINT_PRIMITIVE_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
@@ -864,6 +882,42 @@ impl StoreGroup for MemoryGroup<'_> {
                     "point record exceeds encoded length bound",
                 )),
                 value => Ok(value.cloned()),
+            }
+        };
+        if result.is_err() {
+            self.abort();
+        }
+        result
+    }
+
+    fn read_bounded_with(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<super::PrecopyRead, StoreError> {
+        use super::PrecopyRead;
+
+        self.assert_open();
+        let result = {
+            let image = self.store.image.borrow();
+            let value = match self
+                .delivery
+                .as_ref()
+                .and_then(|delivery| delivery.records.get(key))
+                .or_else(|| self.sealed.get(key))
+            {
+                Some(value) => value.as_ref(),
+                None => image.records.get(key),
+            };
+            match value {
+                None => Ok(PrecopyRead::Missing),
+                Some(value) if value.len() > max_bytes => Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "point record exceeds encoded length bound",
+                )),
+                Some(value) if approve(value) => Ok(PrecopyRead::Present(value.clone())),
+                Some(_) => Ok(PrecopyRead::Refused),
             }
         };
         if result.is_err() {

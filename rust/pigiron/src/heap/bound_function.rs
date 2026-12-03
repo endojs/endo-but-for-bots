@@ -49,6 +49,7 @@ impl BoundArguments {
 pub(crate) fn bound_value_width(value: &Value) -> usize {
     match value {
         Value::String(units) => 1 + 2 * units.len(),
+        Value::BigInt(payload) => 1 + payload.len(),
         _ => encode_capture(value).len(),
     }
 }
@@ -80,6 +81,22 @@ fn point(id: ObjectId, slot: u8, index: Option<u32>) -> PointKey {
 
 pub(super) fn header_key(id: ObjectId) -> PointKey {
     point(id, HEADER, None)
+}
+
+pub(crate) fn bound_capture_key(id: ObjectId, argument: Option<u32>) -> PointKey {
+    point(
+        id,
+        if argument.is_some() {
+            ARGUMENT
+        } else {
+            RECEIVER
+        },
+        argument,
+    )
+}
+
+pub(crate) fn bound_capture_key_width(is_argument: bool) -> usize {
+    KEY_PREFIX.len() + 9 + 4 * usize::from(is_argument)
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
@@ -208,7 +225,14 @@ impl<G: StoreGroup> Heap<'_, G> {
             .group
             .read_bounded(&key, MAX_VALUE_BYTES)?
             .ok_or_else(|| corrupt("missing bound function capture"))?;
-        let value = decode_capture(&record, self.script_profile())?;
+        self.decode_bound_value(&record)
+    }
+
+    pub(crate) fn decode_bound_value(
+        &mut self,
+        record: &[u8],
+    ) -> Result<(Value, usize, Option<ObjectKind>), StoreError> {
+        let value = decode_capture(record, self.script_profile())?;
         let kind = match value {
             Value::Object(id) => Some(self.kind(id)?),
             Value::Native(Native::ByteOut { identity, tag }) => {

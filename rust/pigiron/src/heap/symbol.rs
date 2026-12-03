@@ -306,8 +306,11 @@ fn validate_passive_value(
                 _ => None,
             };
             if let Some(value) = object_only_value {
-                if value.first() == Some(&super::value::DYNAMIC_SYMBOL_TAG) {
-                    return Err(corrupt("dynamic Symbol in an object-only transfer field"));
+                if matches!(
+                    value.first(),
+                    Some(&super::value::DYNAMIC_SYMBOL_TAG | &super::value::BIGINT_TAG)
+                ) {
+                    return Err(corrupt("primitive in an object-only transfer field"));
                 }
                 validate_encoded_reference(points, profile, value)?;
             }
@@ -319,18 +322,79 @@ fn validate_passive_value(
     if key.starts_with(super::promise::VALUE_PREFIX) || key.starts_with(b"script-arrow-this/") {
         validate_encoded_reference(points, profile, data)?;
     } else if key.starts_with(b"script-lexical/") || key.starts_with(b"script-scope/") {
-        if let [2 | 3, value @ ..] = data {
-            validate_encoded_reference(points, profile, value)?;
+        match data {
+            [2 | 3, value @ ..] if !value.is_empty() => {
+                validate_encoded_reference(points, profile, value)?;
+            }
+            [0 | 1] => (),
+            _ if profile.supports_bigint_primitive() => {
+                return Err(corrupt("invalid lexical cell framing in transfer"));
+            }
+            _ => (),
         }
-    } else if key.starts_with(b"script-async-value/") {
+    } else if key.starts_with(b"script-async-value/")
+        || key.starts_with(b"script-generator-value/")
+        || key.starts_with(b"script-async-generator-value/")
+    {
         let value = match data {
             [1, value @ ..] => value,
             _ => data,
         };
         validate_encoded_reference(points, profile, value)?;
-    } else if key.starts_with(b"script-async-pending/") {
-        if let Some([1, value @ ..]) = data.get(9..) {
+    } else if key.starts_with(b"script-async-pending/")
+        || key.starts_with(b"script-generator-pending/")
+        || key.starts_with(b"script-async-generator-pending/")
+        || key.starts_with(super::continuation::ASYNC_CLOSE_PREFIX)
+        || key.starts_with(b"script-async-generator-close/")
+    {
+        if let Some([1, value @ ..]) = data.get(super::continuation::PENDING_PREFIX_BYTES..) {
             validate_encoded_reference(points, profile, value)?;
+        }
+    } else if key.starts_with(b"script-async-generator-request/") {
+        if let Some(value) = data.get(9..) {
+            validate_encoded_reference(points, profile, value)?;
+        }
+    } else if key.starts_with(b"script-generator-delegate/") {
+        validate_iterator_references(points, profile, data)?;
+    } else if [
+        b"script-async-for-of/".as_slice(),
+        b"script-generator-for-of/",
+        b"script-async-generator-for-of/",
+        b"script-async-binding-iterator/",
+        b"script-generator-binding-iterator/",
+        b"script-async-generator-binding-iterator/",
+        b"script-async-generator-delegate/",
+    ]
+    .iter()
+    .any(|prefix| key.starts_with(prefix))
+    {
+        if let Some(values) = data.get(5..) {
+            validate_iterator_references(points, profile, values)?;
+        }
+    } else if key.starts_with(super::spread::SPREAD_ENTRY_PREFIX) {
+        if let Some(value) = data.get(4..) {
+            validate_encoded_reference(points, profile, value)?;
+        }
+    } else if key.starts_with(super::spread::SPREAD_CALLEE_PREFIX)
+        || key.starts_with(super::spread::SPREAD_RECEIVER_PREFIX)
+    {
+        validate_encoded_reference(points, profile, data)?;
+    }
+    Ok(())
+}
+
+#[cfg(any(feature = "browser-cli", test))]
+fn validate_iterator_references(
+    points: &BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+    data: &[u8],
+) -> Result<(), StoreError> {
+    if let Ok((iterator, next)) = super::continuation::generator_delegate_payload(data) {
+        if iterator.first() == Some(&super::value::BIGINT_TAG) {
+            return Err(corrupt("BigInt in an iterator object transfer field"));
+        }
+        if next.first() == Some(&super::value::BIGINT_TAG) {
+            validate_encoded_reference(points, profile, next)?;
         }
     }
     Ok(())
@@ -439,7 +503,7 @@ pub(crate) fn validate_transfer(
     #[cfg(feature = "browser-cli")]
     {
         super::property_index::validate_dynamic_property_transfer(points, profile)?;
-        super::indexed_map::validate_dynamic_map_transfer(points, profile)?;
+        super::indexed_map::validate_profiled_map_transfer(points, profile)?;
     }
     Ok(())
 }

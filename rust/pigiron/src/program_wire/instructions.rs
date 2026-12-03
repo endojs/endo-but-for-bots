@@ -1,6 +1,7 @@
 //! Operand codecs shared by the trusted compiler and untrusted artifact reader.
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
 use crate::compiler::{
+    bigint_literal::{operand_width, MAX_BIGINT_LITERAL_WIDTH, MAX_BIGINT_PAYLOAD},
     Binary, Binding, BindingMode, ClassName, Op, PatternAssignmentReference, ScriptProfile,
     SpreadKind, TransferKind, Unary, UpdateMode, VerifiedRegExpLiteral,
     MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
@@ -98,6 +99,56 @@ fn number_key(n: f64) -> Vec<u8> {
     key.extend_from_slice(&bits.to_le_bytes());
     key
 }
+// req: BIGINT-GUEST-CODE-1, BIGINT-GUEST-BOUNDS-1
+pub(super) fn validate_bigint_payload(payload: &[u8]) -> Result<(), WireError> {
+    if payload.len() > MAX_BIGINT_PAYLOAD {
+        return Err(WireError::Bounds);
+    }
+    match payload {
+        [0] | [0, 1..=255, ..] => Ok(()),
+        _ => Err(WireError::Format),
+    }
+}
+
+fn bigint_key(payload: &[u8]) -> Vec<u8> {
+    let mut key = vec![3];
+    count(&mut key, payload.len());
+    key.extend_from_slice(payload);
+    key
+}
+
+#[derive(Default)]
+pub(super) struct BigIntOperands<'a> {
+    pub(super) width: u64,
+    pending: Vec<(usize, &'a [u8])>,
+}
+
+impl<'a> BigIntOperands<'a> {
+    pub(super) fn starting_at(width: u64) -> Self {
+        Self {
+            width,
+            pending: Vec::new(),
+        }
+    }
+
+    fn defer(&mut self, index: usize, payload: &'a [u8]) -> Result<(), WireError> {
+        validate_bigint_payload(payload)?;
+        self.width = self
+            .width
+            .checked_add(operand_width(payload.len()))
+            .filter(|&width| width <= MAX_BIGINT_LITERAL_WIDTH)
+            .ok_or(WireError::Bounds)?;
+        self.pending.push((index, payload));
+        Ok(())
+    }
+
+    pub(super) fn materialize(self, ops: &mut [Op]) {
+        for (index, payload) in self.pending {
+            ops[index] = Op::BigInt(payload.into());
+        }
+    }
+}
+
 pub(super) fn text_key(units: impl Iterator<Item = u16>) -> Vec<u8> {
     let mut key = vec![2, 0, 0, 0, 0];
     for unit in units {
@@ -114,6 +165,10 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
         match op {
             Number(n) => {
                 keys.insert(number_key(*n));
+            }
+            BigInt(payload) => {
+                validate_bigint_payload(payload)?;
+                keys.insert(bigint_key(payload));
             }
             Define(s) | ObjectLiteralDefine(s) | String(s) => {
                 keys.insert(text_key(s.iter().copied()));
@@ -256,7 +311,10 @@ pub(super) fn encode_code(
         }
         offsets.push(bytes.len() as u32);
         let tag = match op {
-            Number(_) | String(_) => 1,
+            BigInt(_) if !profile.supports_bigint_primitive() => {
+                return Err(WireError::Incompatible);
+            }
+            Number(_) | BigInt(_) | String(_) => 1,
             Undefined => 0x10,
             Null => 0x11,
             Bool(false) => 0x12,
@@ -403,6 +461,7 @@ pub(super) fn encode_code(
         bytes.push(tag);
         match op {
             Number(x) => bytes.extend_from_slice(&table[&number_key(*x)].to_le_bytes()),
+            BigInt(payload) => bytes.extend_from_slice(&table[&bigint_key(payload)].to_le_bytes()),
             RegExpLiteral(literal) => {
                 count(&mut bytes, literal.body().len());
                 bytes.push(literal.flags().len() as u8);
@@ -755,17 +814,33 @@ pub(super) fn decode_code(
     decode_code_metered(code, table, remaining, profile, &mut fuel)
 }
 
-pub(super) fn decode_code_metered(
+#[cfg(test)]
+fn decode_code_metered(
     code: &[u8],
     table: &[&[u8]],
     remaining: &mut usize,
     profile: ScriptProfile,
+    fuel: &mut u64,
+) -> Result<(Vec<Op>, Vec<u32>), WireError> {
+    let mut bigints = BigIntOperands::default();
+    let (mut ops, offsets) =
+        decode_code_deferred(code, table, remaining, profile, fuel, &mut bigints)?;
+    bigints.materialize(&mut ops);
+    Ok((ops, offsets))
+}
+
+pub(super) fn decode_code_deferred<'a>(
+    code: &[u8],
+    table: &[&'a [u8]],
+    remaining: &mut usize,
+    profile: ScriptProfile,
     regexp_fuel: &mut u64,
+    bigints: &mut BigIntOperands<'a>,
 ) -> Result<(Vec<Op>, Vec<u32>), WireError> {
     let mut ops = Vec::new();
     let mut offsets = Vec::new();
     let mut r = Reader(code);
-    let constant = |r: &mut Reader| -> Result<&[u8], WireError> {
+    let constant = |r: &mut Reader| -> Result<&'a [u8], WireError> {
         table
             .get(r.u32()? as usize)
             .copied()
@@ -783,6 +858,14 @@ pub(super) fn decode_code_metered(
                 match key[0] {
                     1 => Op::Number(f64::from_le_bytes(key[1..].try_into().unwrap())),
                     2 => Op::String(read_string(key, remaining)?),
+                    3 if profile.supports_bigint_primitive() => {
+                        let mut framed = Reader(&key[1..]);
+                        let payload = framed.section()?.0;
+                        framed.end()?;
+                        bigints.defer(ops.len(), payload)?;
+                        // The complete artifact is checked before copying any BigInt operand.
+                        Op::Undefined
+                    }
                     _ => return Err(WireError::Format),
                 }
             }

@@ -5,7 +5,7 @@ use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreG
 
 use super::map::entry_record;
 use super::promise::MAX_VALUE_BYTES;
-use super::value::encode_map_key;
+use super::value::{encode_map_key, encoded_value_width, BIGINT_TAG};
 use super::{
     corrupt, decode_value_for_profile, object_change, object_key, u64_record, Heap, Object,
     ObjectId, Value,
@@ -116,7 +116,193 @@ impl IndexedValueRecord {
     }
 }
 
+pub(crate) enum MapOp {
+    Get,
+    Has,
+    Set,
+    Delete,
+}
+
+#[derive(Debug)]
+pub(crate) enum MapWorkError {
+    Store(StoreError),
+    Fuel,
+}
+
+impl From<StoreError> for MapWorkError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+#[cfg(test)]
+fn unmetered_map_error(error: MapWorkError) -> StoreError {
+    match error {
+        MapWorkError::Store(error) => error,
+        MapWorkError::Fuel => unreachable!("unmetered Map read"),
+    }
+}
+
+pub(super) struct CollectionMeter<'a> {
+    pub(super) debit: &'a mut dyn FnMut(u64) -> bool,
+}
+
+impl CollectionMeter<'_> {
+    pub(super) fn read(
+        &mut self,
+        body: &[u8],
+        value_offset: usize,
+        bigint_key: bool,
+    ) -> Result<(), MapWorkError> {
+        let bigint_width = if body.get(value_offset) == Some(&BIGINT_TAG) {
+            body.len() - value_offset
+        } else {
+            0
+        };
+        if bigint_key || bigint_width != 0 {
+            self.charge(body.len() + bigint_width)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn charge(&mut self, work: usize) -> Result<(), MapWorkError> {
+        if !(self.debit)(work as u64) {
+            return Err(MapWorkError::Fuel);
+        }
+        Ok(())
+    }
+}
+
 impl<G: StoreGroup> Heap<'_, G> {
+    /// The native BigInt tuple uses the same entry, order, and mask points as
+    /// earlier profiles. Only selected BigInt-bearing points add width tariffs.
+    pub(crate) fn metered_map(
+        &mut self,
+        op: MapOp,
+        id: ObjectId,
+        key: &Value,
+        value: &Value,
+        debit: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<Value, MapWorkError> {
+        let mut meter = CollectionMeter { debit };
+        let mut metadata = self.indexed_map_metadata(id)?;
+        let big_key = matches!(key, Value::BigInt(_));
+        let key_width = encoded_value_width(key);
+        if big_key {
+            meter.charge(key_width)?;
+        }
+        let canonical_key = encode_map_key(key);
+        let entry = entry_key(id, metadata.first, &canonical_key);
+        if big_key {
+            meter.charge(entry.key.len())?;
+        }
+        let selected =
+            self.metered_collection_read(&entry, 8 + MAX_VALUE_BYTES, 8, big_key, &mut meter)?;
+        let selected = selected
+            .map(|record| self.decode_map_entry(record, metadata))
+            .transpose()?;
+        let big_value = matches!(value, Value::BigInt(_));
+        let value_width = encoded_value_width(value);
+        match (op, selected) {
+            (MapOp::Get, Some((_, entry))) => Ok(entry.decode()?),
+            (MapOp::Get, None) => Ok(Value::Undefined),
+            (MapOp::Has, hit) => {
+                if let Some((_, entry)) = hit {
+                    entry.validate()?;
+                    return Ok(Value::Bool(true));
+                }
+                Ok(Value::Bool(false))
+            }
+            (MapOp::Set, hit) => {
+                if let Some((_, previous)) = &hit {
+                    previous.validate()?;
+                }
+                if big_key || big_value {
+                    meter.charge(
+                        usize::from(big_key) * key_width
+                            + usize::from(big_value) * value_width
+                            + entry.key.len()
+                            + 8
+                            + value_width,
+                    )?;
+                }
+                if let Some((ordinal, _)) = hit {
+                    self.stage(&[Change::Put(entry, entry_record(ordinal, value))])?;
+                } else {
+                    let ordinal = metadata.next;
+                    let order = position_key(id, metadata.first, ordinal);
+                    if big_key {
+                        meter.charge(key_width + order.key.len() + key_width)?;
+                    }
+                    let next = ordinal.checked_add(1).ok_or_else(|| {
+                        problem(StoreErrorKind::Storage, "Map positions exhausted")
+                    })?;
+                    let mut changes =
+                        self.map_index_changes(id, metadata, ordinal, Mutation::Insert)?;
+                    metadata.next = next;
+                    metadata.size += 1;
+                    changes.extend([
+                        Change::Put(entry, entry_record(ordinal, value)),
+                        Change::Put(order, canonical_key),
+                        object_change(id, Object::IndexedMap(metadata)),
+                    ]);
+                    self.stage(&changes)?;
+                }
+                Ok(Value::Object(id))
+            }
+            (MapOp::Delete, Some((ordinal, value))) => {
+                value.validate()?;
+                let order = position_key(id, metadata.first, ordinal);
+                if self
+                    .metered_collection_read(&order, MAX_VALUE_BYTES, 0, false, &mut meter)?
+                    .as_deref()
+                    != Some(canonical_key.as_slice())
+                {
+                    return Err(corrupt("Map order key disagrees with entry").into());
+                }
+                if big_key || value.value_bytes().first() == Some(&BIGINT_TAG) {
+                    meter.charge(entry.key.len())?;
+                }
+                if big_key {
+                    meter.charge(order.key.len())?;
+                }
+                let mut changes =
+                    self.map_index_changes(id, metadata, ordinal, Mutation::Delete)?;
+                metadata.size -= 1;
+                changes.extend([
+                    Change::Delete(entry),
+                    Change::Delete(order),
+                    object_change(id, Object::IndexedMap(metadata)),
+                ]);
+                self.stage(&changes)?;
+                Ok(Value::Bool(true))
+            }
+            (MapOp::Delete, None) => Ok(Value::Bool(false)),
+        }
+    }
+
+    pub(super) fn metered_collection_read(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        value_offset: usize,
+        bigint_key: bool,
+        meter: &mut CollectionMeter<'_>,
+    ) -> Result<Option<Vec<u8>>, MapWorkError> {
+        use crate::store::PrecopyRead;
+        if !self.script_profile().supports_bigint_primitive() {
+            return Ok(self.group.read_bounded(key, max_bytes)?);
+        }
+        let hit = self.group.read_bounded_with(key, max_bytes, &mut |body| {
+            meter.read(body, value_offset, bigint_key).is_ok()
+        })?;
+        match hit {
+            PrecopyRead::Missing => Ok(None),
+            PrecopyRead::Refused => Err(MapWorkError::Fuel),
+            PrecopyRead::Present(body) => Ok(Some(body)),
+        }
+    }
+
     pub(super) fn is_indexed_map_format(&self) -> bool {
         self.script_profile().has_indexed_maps()
     }
@@ -246,36 +432,66 @@ impl<G: StoreGroup> Heap<'_, G> {
         }))
     }
 
+    pub(crate) fn metered_map_order_key(
+        &mut self,
+        position: MapPosition,
+        debit: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<IndexedValueRecord, MapWorkError> {
+        let order = position_key(position.id, position.metadata.first, position.ordinal);
+        let record = self
+            .metered_collection_read(
+                &order,
+                MAX_VALUE_BYTES,
+                0,
+                false,
+                &mut CollectionMeter { debit },
+            )?
+            .ok_or_else(|| corrupt("missing Map order record"))?;
+        Ok(IndexedValueRecord::new(record, 0, self.script_profile())?)
+    }
+
+    /// Read the point entry after processing and validating the selected order key.
+    pub(crate) fn metered_map_order_value(
+        &mut self,
+        position: MapPosition,
+        key_record: &IndexedValueRecord,
+        debit: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<IndexedValueRecord, MapWorkError> {
+        let key = key_record.value_bytes();
+        let big_key = key.first() == Some(&BIGINT_TAG);
+        let mut meter = CollectionMeter { debit };
+        if big_key {
+            // Reuse the canonical bytes from the order record and prepay the full probe key.
+            meter.charge(key.len() + 17)?;
+        }
+        let entry = entry_key(position.id, position.metadata.first, key);
+        let body = self
+            .metered_collection_read(&entry, 8 + MAX_VALUE_BYTES, 8, big_key, &mut meter)?
+            .ok_or_else(|| corrupt("missing Map entry for order record"))?;
+        let (entry_ordinal, value) = self.decode_map_entry(body, position.metadata)?;
+        if entry_ordinal != position.ordinal {
+            return Err(corrupt("Map entry position disagrees with order record").into());
+        }
+        Ok(value)
+    }
+
+    #[cfg(test)]
     pub(crate) fn map_order_key(
         &mut self,
         position: MapPosition,
     ) -> Result<IndexedValueRecord, StoreError> {
-        let order = position_key(position.id, position.metadata.first, position.ordinal);
-        let record = self
-            .group
-            .read_bounded(&order, MAX_VALUE_BYTES)?
-            .ok_or_else(|| corrupt("missing Map order record"))?;
-        IndexedValueRecord::new(record, 0, self.script_profile())
+        self.metered_map_order_key(position, &mut |_| true)
+            .map_err(unmetered_map_error)
     }
 
-    /// Read the point entry after processing and validating the selected order key.
+    #[cfg(test)]
     pub(crate) fn map_order_value(
         &mut self,
         position: MapPosition,
         key_record: &IndexedValueRecord,
     ) -> Result<IndexedValueRecord, StoreError> {
-        let entry = entry_key(
-            position.id,
-            position.metadata.first,
-            key_record.value_bytes(),
-        );
-        let (entry_ordinal, value) = self
-            .read_indexed_map_entry(&entry, position.metadata)?
-            .ok_or_else(|| corrupt("missing Map entry for order record"))?;
-        if entry_ordinal != position.ordinal {
-            return Err(corrupt("Map entry position disagrees with order record"));
-        }
-        Ok(value)
+        self.metered_map_order_value(position, key_record, &mut |_| true)
+            .map_err(unmetered_map_error)
     }
 
     fn indexed_map_metadata(&mut self, id: ObjectId) -> Result<MapMetadata, StoreError> {
@@ -296,13 +512,21 @@ impl<G: StoreGroup> Heap<'_, G> {
         let Some(record) = self.group.read_bounded(entry, 8 + MAX_VALUE_BYTES)? else {
             return Ok(None);
         };
+        self.decode_map_entry(record, metadata).map(Some)
+    }
+
+    fn decode_map_entry(
+        &self,
+        record: Vec<u8>,
+        metadata: MapMetadata,
+    ) -> Result<(u64, IndexedValueRecord), StoreError> {
         let Some(ordinal) = record.get(..8) else {
             return Err(corrupt("truncated Map entry"));
         };
         let ordinal = u64_record(ordinal)?;
         metadata.validate_position(ordinal)?;
         let value = IndexedValueRecord::new(record, 8, self.script_profile())?;
-        Ok(Some((ordinal, value)))
+        Ok((ordinal, value))
     }
 
     fn read_map_mask(
@@ -392,10 +616,10 @@ fn mask_key(id: ObjectId, first: u64, node: Node) -> PointKey {
 #[cfg(test)]
 mod tests;
 
-/// Dynamic Map keys are projected in both the entry and ordinal order record.
+/// Profiled Map keys are projected in both the entry and ordinal order record.
 /// Include retired generations retained by Map.clear in explicit image checks.
 #[cfg(feature = "browser-cli")]
-pub(super) fn validate_dynamic_map_transfer(
+pub(super) fn validate_profiled_map_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
 ) -> Result<(), StoreError> {
@@ -414,15 +638,12 @@ pub(super) fn validate_dynamic_map_transfer(
             Some(4) => (Some(record.as_slice()), None),
             _ => continue,
         };
-        let has_dynamic_key = key.is_some_and(|key| key.first() == Some(&DYNAMIC));
-        let has_dynamic_value = value.is_some_and(|value| value.first() == Some(&DYNAMIC));
-        if !has_dynamic_key && !has_dynamic_value {
+        let profiled = |value: &[u8]| matches!(value.first(), Some(&DYNAMIC | &BIGINT_TAG));
+        if !key.is_some_and(profiled) && !value.is_some_and(profiled) {
             continue;
         }
         if !profile.has_guest_symbols() {
-            return Err(corrupt(
-                "dynamic Symbol Map reference requires checkpoint format 19",
-            ));
+            return Err(corrupt("profiled Map reference outside selected format"));
         }
         let owner = ObjectId::read(
             point

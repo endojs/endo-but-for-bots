@@ -51,8 +51,9 @@ pub(crate) use boxed_scalar::validate_transfer_point as validate_boxed_scalar_tr
 pub(crate) use boxed_scalar::BoxedScalarData;
 pub use bytes::Uint8View;
 pub(crate) use compartment::{compartment_key, GuestCompartment};
+pub(crate) use indexed_map::{MapOp, MapWorkError};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
-pub(crate) use property::{OwnProperty, SymbolKey};
+pub(crate) use property::{OwnProperty, PropertyReadWork, SymbolKey};
 pub(crate) use property_index::OwnKey;
 #[cfg(feature = "browser-cli")]
 pub(crate) use set::validate_transfer as validate_set_transfer;
@@ -65,7 +66,10 @@ pub(crate) use string_iterator::validate_transfer_point as validate_string_itera
 pub(crate) use string_object::{
     string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
 };
-pub use value::{decode_value, encode_value, DynamicSymbolId, ErrorKind, Native, ObjectId, Value};
+pub(crate) use value::BIGINT_TAG;
+pub use value::{
+    decode_value, encode_value, BigInt, DynamicSymbolId, ErrorKind, Native, ObjectId, Value,
+};
 pub(crate) use value::{decode_value_for_profile, encoded_value_width};
 
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup};
@@ -565,11 +569,22 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         Ok(self.object(id)?.kind())
     }
 
+    fn check_value_profile(&self, value: &Value) -> Result<(), StoreError> {
+        if matches!(value, Value::BigInt(_)) && !self.script_profile().supports_bigint_primitive() {
+            return Err(problem(
+                StoreErrorKind::UnsupportedFormat,
+                "BigInt requires a compatible heap format",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn get_root(&mut self, name: &str) -> Result<Value, StoreError> {
         self.read_value(root_key(name))
     }
 
     pub fn set_root(&mut self, name: &str, value: &Value) -> Result<(), StoreError> {
+        self.check_value_profile(value)?;
         self.stage(&[Change::Put(root_key(name), encode_value(value))])
     }
 
@@ -606,6 +621,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         name: &[u16],
         value: &Value,
     ) -> Result<(), StoreError> {
+        self.check_value_profile(value)?;
         let object = self.object(id)?;
         if let Object::Array(length) = object {
             if is_length(name) {

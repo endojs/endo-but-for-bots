@@ -199,6 +199,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(Stop::TYPE_ERROR);
         }
+        if matches!(value, Value::BigInt(_)) {
+            return Err(Stop::UNSUPPORTED);
+        }
         let boxed = self.box_symbol_primitive(value)?;
         let keys = self.binding_key_snapshot(boxed.as_ref().unwrap_or(value), enumerable_only)?;
         let length = keys.len();

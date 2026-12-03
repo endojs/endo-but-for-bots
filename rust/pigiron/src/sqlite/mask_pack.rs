@@ -31,6 +31,10 @@ fn corrupt(message: &str) -> StoreError {
     problem(StoreErrorKind::Corrupt, message)
 }
 
+pub(super) fn is_packed_address(point: &PointKey) -> bool {
+    address(point).is_some()
+}
+
 fn address(point: &PointKey) -> Option<(Key, usize)> {
     if point.space != Space::Heap {
         return None;

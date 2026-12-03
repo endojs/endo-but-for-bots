@@ -37,7 +37,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("invalid async generator frame Code role"));
         }
         let close_key = key(b"-close/", id.0, &[]);
-        let close_record = self.asyncgen_read(close_key, 10 + MAX_VALUE_BYTES)?;
+        let close_record =
+            if self.profile.supports_bigint_primitive() && stored.mode == Mode::LoopClose {
+                self.charge(1)?;
+                self.read_bigint_value_point(&close_key, 10 + MAX_VALUE_BYTES, 10)?
+            } else {
+                self.asyncgen_read(close_key, 10 + MAX_VALUE_BYTES)?
+            };
         let (site, close) = if stored.mode == Mode::LoopClose {
             let (site, selection) = async_frame_site(
                 program,
@@ -146,8 +152,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         let offset = stored.layout.offset;
         let close_key = key(b"-close/", id.0, &[]);
         let (site, close) = self.asyncgen_frame_site(id, stored, &program)?;
-        let delegate_record =
-            self.asyncgen_read(key(b"-delegate/", id.0, &[]), 9 + 2 * MAX_VALUE_BYTES)?;
+        let delegate_point = key(b"-delegate/", id.0, &[]);
+        let limit = 9 + 2 * MAX_VALUE_BYTES;
+        let delegate_record = if self.profile.supports_bigint_primitive() {
+            self.charge(1)?;
+            self.read_bigint_record(&delegate_point, limit, |bytes| {
+                crate::vm::bigint::bigint_iterator_width(bytes, 5)
+            })?
+        } else {
+            self.asyncgen_read(delegate_point, limit)?
+        };
         let delegate = match (delegated(stored.mode), delegate_record) {
             (true, Some(bytes)) => {
                 let encoded = Heap::<G>::decode_open_iterator(bytes, offset, true)?;
@@ -324,6 +338,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut restored = self.asyncgen_restore(generator, header, Some(stored))?;
         let result = self.asyncgen_completion_value(completion)?;
         self.bind_async_generator_job_script(job.active_script)?;
+        self.charge_async_generator_tombstones(id, &restored)?;
         header.activation = ContinuationId(0);
         restored.changes.push(header.change(generator));
         self.charge(1 + restored.changes.len() as u64)?;
@@ -359,7 +374,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Completion::Fulfill(id) => (id, true),
             Completion::Reject(id) => (id, false),
         };
-        let value = self.heap.promise_value(id)?;
+        let value = self.read_promise_value(id)?;
         self.check_frame_value(Some(&value), true)?;
         Ok(if fulfilled {
             Ok(value)

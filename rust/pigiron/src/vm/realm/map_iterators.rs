@@ -1,7 +1,16 @@
 //! Native Map traversal and clear.
 
 use super::{ObjectId, ObjectKind, Stop, StoreGroup, Value, Vm, VmResult};
-use crate::heap::{MapIterationKind, MapIteratorCursor};
+use crate::heap::{MapIterationKind, MapIteratorCursor, MapWorkError};
+
+impl From<MapWorkError> for Stop {
+    fn from(error: MapWorkError) -> Self {
+        match error {
+            MapWorkError::Store(error) => Self::Store(error),
+            MapWorkError::Fuel => Self::Fuel,
+        }
+    }
+}
 
 impl<G: StoreGroup> Vm<'_, G> {
     fn map_receiver(&mut self, receiver: &Value) -> VmResult<ObjectId> {
@@ -88,14 +97,22 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Ok(None);
         };
         self.charge(1)?;
-        let key_record = self.heap.map_order_key(position)?;
+        let fuel = &mut self.fuel;
+        let key_record = self
+            .heap
+            .metered_map_order_key(position, &mut |work| Self::debit(fuel, work).is_ok())?;
         self.charge_units(key_record.string_units())?;
         let key = key_record.decode()?;
         if let Value::DynamicSymbol(symbol) = key {
             self.validate_dynamic_symbol(symbol)?;
         }
         let value = if include_value {
-            let record = self.heap.map_order_value(position, &key_record)?;
+            let fuel = &mut self.fuel;
+            let record = self
+                .heap
+                .metered_map_order_value(position, &key_record, &mut |work| {
+                    Self::debit(fuel, work).is_ok()
+                })?;
             self.charge_units(record.string_units())?;
             record.decode()?
         } else {

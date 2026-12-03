@@ -28,11 +28,11 @@ pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
     ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE,
     ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE, ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
-    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
-    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
-    DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
-    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE,
+    BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
+    CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
+    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -69,6 +69,7 @@ mod regexp;
 mod regexp_exec;
 #[cfg(feature = "conformance-cli")]
 pub use realm::native_errors::thrown_native_error_type;
+mod bigint;
 mod spread;
 mod super_reference;
 mod symbols;
@@ -88,7 +89,8 @@ use crate::{
         MAX_STRING_UNITS,
     },
     program_wire::{
-        execution_profile, initialize_profile, resolve_for_profile, ProgramError, ScriptProfile,
+        execution_profile, initialize_profile, read_granted_code, resolve_for_profile,
+        ProgramError, ScriptProfile, WireError,
     },
     store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup},
 };
@@ -587,6 +589,20 @@ pub fn create_string_code_units_compartment(
     )
 }
 
+/// Provision a native compartment with the profile 46 BigInt primitive.
+pub fn create_bigint_primitive_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::BigIntPrimitive46,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,
@@ -812,8 +828,8 @@ fn evaluate_delivery(
     result
 }
 
-fn execute_granted_delivery(
-    group: &mut impl StoreGroup,
+fn execute_granted_delivery<G: StoreGroup>(
+    group: &mut G,
     compartment: u64,
     source: &str,
     budget: u64,
@@ -825,7 +841,30 @@ fn execute_granted_delivery(
     if source.len() > crate::compiler::MAX_SOURCE_BYTES {
         return Ok((DeliveryProgress::Rejected, None));
     }
-    let program = match resolve_for_profile(group, compartment, source, profile) {
+    let mut fuel = FuelAccounting {
+        schedule: profile.schedule(),
+        initial: budget,
+        consumed: 0,
+        remaining: budget,
+    };
+    let mut depleted = false;
+    let code = if profile.supports_bigint_primitive() {
+        read_granted_code(group, compartment, source, profile).and_then(|code| {
+            code.verify_with_bigint_debit(profile, |bytes| {
+                if Vm::<G>::debit(&mut fuel, bytes).is_err() {
+                    depleted = true;
+                    return Err(WireError::Bounds);
+                }
+                Ok(())
+            })
+        })
+    } else {
+        resolve_for_profile(group, compartment, source, profile)
+    };
+    if depleted {
+        return Ok((DeliveryProgress::FuelExhausted { fuel }, None));
+    }
+    let program = match code {
         Ok(program) => Rc::new(program),
         Err(ProgramError::Ungranted) => return Ok((DeliveryProgress::Rejected, None)),
         Err(ProgramError::Store(error)) => return Err(error),
@@ -853,12 +892,7 @@ fn execute_granted_delivery(
         reflect_list: Default::default(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         meter_artifact_loads: false,
-        fuel: FuelAccounting {
-            schedule: profile.schedule(),
-            initial: budget,
-            consumed: 0,
-            remaining: budget,
-        },
+        fuel,
         profile,
         script_association: promises::ActiveScript::Unbound {
             code: identity,
@@ -955,6 +989,7 @@ impl From<crate::heap::SetHeapError> for Stop {
         match error {
             crate::heap::SetHeapError::Store(error) => Self::Store(error),
             crate::heap::SetHeapError::ScratchLimit => Self::Resource("set-composition-scratch"),
+            crate::heap::SetHeapError::Fuel => Self::Fuel,
         }
     }
 }
@@ -1183,6 +1218,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn push(&mut self, value: Value) -> VmResult<()> {
+        self.meter_retained_value(&value)?;
+        self.push_prepaid(value)
+    }
+
+    fn push_prepaid(&mut self, value: Value) -> VmResult<()> {
         if self.frame.operands.len() == STACK_LIMIT {
             return Err(Stop::Resource("operands"));
         }
@@ -1208,7 +1248,8 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn read_cell(&mut self, key: PointKey) -> VmResult<Option<Cell>> {
-        read_point(self.heap.group(), key, MAX_CELL_BYTES)?
+        let record = self.read_bigint_value_point(&key, MAX_CELL_BYTES, 1)?;
+        record
             .map(|data| Cell::decode(&data, self.profile).map_err(Stop::from))
             .transpose()
     }
@@ -1349,6 +1390,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         if let Some((key, mut cell)) = target {
             cell.assign(value, initialize)?;
+            self.meter_cell_write(&key, &cell)?;
             self.heap
                 .group()
                 .stage(&[Change::Put(key, cell.encode())], &[])?;
@@ -1438,6 +1480,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::Null => Value::Null,
             Op::Bool(value) => Value::Bool(*value),
             Op::Number(value) => Value::Number(*value),
+            Op::BigInt(payload) => {
+                self.charge_bigint_width(payload)?;
+                Value::BigInt(crate::heap::BigInt::from_shared(payload.clone())?)
+            }
             Op::String(value) => {
                 self.charge_units(value.len())?;
                 Value::String(value.clone())
@@ -1898,7 +1944,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::SetCompletion => {
-                self.frame.completion = Some(self.pop()?);
+                let value = self.pop()?;
+                self.meter_retained_value(&value)?;
+                self.frame.completion = Some(value);
                 return Ok(Instruction::Next);
             }
             Op::ReturnScript => {
@@ -2077,7 +2125,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
         };
-        self.push(value)?;
+        if matches!(op, Op::BigInt(_) | Op::Unary(crate::compiler::Unary::Minus)) {
+            self.push_prepaid(value)?;
+        } else {
+            self.push(value)?;
+        }
         Ok(Instruction::Next)
     }
 }

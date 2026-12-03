@@ -488,8 +488,12 @@ impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_value(&mut self, id: ValueId) -> Result<Value, StoreError> {
         require_nonzero(id.0)?;
         let record = self.required_promise_record(value_key(id), MAX_VALUE_BYTES)?;
+        self.decode_promise_value(&record)
+    }
+
+    pub(crate) fn decode_promise_value(&mut self, record: &[u8]) -> Result<Value, StoreError> {
         let profile = self.script_profile();
-        let value = decode_value_for_profile(&record, profile)?;
+        let value = decode_value_for_profile(record, profile)?;
         match value {
             Value::Object(object) => {
                 self.kind(object)?;
@@ -748,7 +752,7 @@ fn capability_key(id: CapabilityId) -> PointKey {
     script_point(b"script-promise-capability/", id.0.to_be_bytes())
 }
 
-pub(super) fn value_key(id: ValueId) -> PointKey {
+pub(crate) fn value_key(id: ValueId) -> PointKey {
     script_point(VALUE_PREFIX, id.0.to_be_bytes())
 }
 

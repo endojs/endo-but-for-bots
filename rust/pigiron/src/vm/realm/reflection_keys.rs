@@ -209,6 +209,9 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
+        if matches!(target, Value::BigInt(_)) {
+            return Err(Stop::UNSUPPORTED);
+        }
         let selection = if names {
             KeySelection::Names
         } else {

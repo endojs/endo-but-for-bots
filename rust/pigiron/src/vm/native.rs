@@ -625,6 +625,26 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if let Value::DynamicSymbol(symbol) = key {
                     self.validate_dynamic_symbol(*symbol)?;
                 }
+                if self.profile == crate::compiler::ScriptProfile::BigIntPrimitive46 {
+                    use crate::heap::{MapOp, MapWorkError};
+                    let op = match native {
+                        Native::MapGet => MapOp::Get,
+                        Native::MapHas => MapOp::Has,
+                        Native::MapSet => MapOp::Set,
+                        Native::MapDelete => MapOp::Delete,
+                        _ => unreachable!(),
+                    };
+                    let fuel = &mut self.fuel;
+                    return self
+                        .heap
+                        .metered_map(op, *id, key, argument(args, 1), &mut |work| {
+                            Self::debit(fuel, work).is_ok()
+                        })
+                        .map_err(|error| match error {
+                            MapWorkError::Store(error) => Stop::Store(error),
+                            MapWorkError::Fuel => Stop::Fuel,
+                        });
+                }
                 match native {
                     Native::MapGet => Ok(self.heap.map_get(*id, key)?),
                     Native::MapHas => Ok(Value::Bool(self.heap.map_has(*id, key)?)),
@@ -734,6 +754,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Null => "[object Null]",
             Value::Bool(_) => "[object Boolean]",
             Value::Number(_) => "[object Number]",
+            Value::BigInt(_) => return Err(Stop::UNSUPPORTED),
             Value::String(_) => "[object String]",
             Value::Symbol(_) | Value::DynamicSymbol(_) => "[object Symbol]",
             value
@@ -1044,7 +1065,18 @@ impl<G: StoreGroup> Vm<'_, G> {
                             if let Value::DynamicSymbol(symbol) = key {
                                 self.validate_dynamic_symbol(symbol)?;
                             }
-                            self.heap.map_set(map, &key, &value)?;
+                            if self.profile.supports_bigint_primitive() {
+                                let fuel = &mut self.fuel;
+                                self.heap.metered_map(
+                                    crate::heap::MapOp::Set,
+                                    map,
+                                    &key,
+                                    &value,
+                                    &mut |work| Self::debit(fuel, work).is_ok(),
+                                )?;
+                            } else {
+                                self.heap.map_set(map, &key, &value)?;
+                            }
                         }
                     }
                     _ => return Err(Stop::TYPE_ERROR),

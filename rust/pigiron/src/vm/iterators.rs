@@ -36,9 +36,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         let pair = self.heap.allocate_array(2)?;
         self.charge(1)?;
-        self.heap.set_property(pair, &key_units("0"), key)?;
+        self.write_iterator_data(pair, "0", key)?;
         self.charge(1)?;
-        self.heap.set_property(pair, &key_units("1"), value)?;
+        self.write_iterator_data(pair, "1", value)?;
         Ok(Value::Object(pair))
     }
 
@@ -46,12 +46,31 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         let object = self.heap.allocate(ObjectKind::Ordinary)?;
         self.charge(1)?;
-        self.heap
-            .set_property(object, &key_units("value"), &value)?;
+        self.write_iterator_data(object, "value", &value)?;
         self.charge(1)?;
         self.heap
             .set_property(object, &key_units("done"), &Value::Bool(done))?;
         Ok(Value::Object(object))
+    }
+
+    fn write_iterator_data(
+        &mut self,
+        id: crate::heap::ObjectId,
+        name: &str,
+        value: &Value,
+    ) -> VmResult<()> {
+        let units = key_units(name);
+        if matches!(value, Value::BigInt(_)) {
+            let key = PropertyKey::String(units);
+            self.meter_bigint_property_write(&key, value, true, true, true)?;
+            let PropertyKey::String(units) = key else {
+                unreachable!()
+            };
+            self.heap.set_property(id, &units, value)?;
+        } else {
+            self.heap.set_property(id, &units, value)?;
+        }
+        Ok(())
     }
 
     pub(super) fn iterator_get_method(

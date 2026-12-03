@@ -147,11 +147,12 @@ use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT,
     ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT,
-    BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
-    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT,
-    DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
-    FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    BASE_CLASSES_FORMAT, BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT,
+    BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT,
+    DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT,
+    EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT,
+    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
@@ -204,6 +205,7 @@ const ASYNC_ITERATION_HEADER: [u8; 12] = [2, 0, 40, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASSIGNMENT_PATTERNS_HEADER: [u8; 12] = [2, 0, 42, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REGEXP_HEADER: [u8; 12] = [2, 0, 43, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REGEXP_LOOKAHEAD_HEADER: [u8; 12] = [2, 0, 44, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const BIGINT_PRIMITIVE_HEADER: [u8; 12] = [2, 0, 46, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -517,6 +519,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         REGEXP_FORMAT => ScriptProfile::RegExp43,
         REGEXP_LOOKAHEAD_FORMAT => ScriptProfile::RegExpLookahead44,
         STRING_CODE_UNITS_FORMAT => ScriptProfile::StringCodeUnits45,
+        BIGINT_PRIMITIVE_FORMAT => ScriptProfile::BigIntPrimitive46,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -574,6 +577,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::StringCodeUnits45) => {
             group.enable_string_code_units_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::BigIntPrimitive46) => {
+            group.enable_bigint_primitive_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -650,6 +656,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::RegExp43 => &REGEXP_HEADER,
         ScriptProfile::RegExpLookahead44 => &REGEXP_LOOKAHEAD_HEADER,
         ScriptProfile::StringCodeUnits45 => &STRING_CODE_UNITS_HEADER,
+        ScriptProfile::BigIntPrimitive46 => &BIGINT_PRIMITIVE_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -1034,6 +1041,9 @@ fn encode_with_proofs(
     source: &[u8; 32],
     wire_depths: Option<&[u16]>,
 ) -> Result<(Vec<u8>, ArtifactIndexes), WireError> {
+    if program.bigint_literal_width() > crate::compiler::bigint_literal::MAX_BIGINT_LITERAL_WIDTH {
+        return Err(WireError::Bounds);
+    }
     let bodies = std::iter::once((
         &[][..],
         program.ops(),
@@ -1389,6 +1399,15 @@ fn decode_artifact(
     bytes: &[u8],
     expected: Option<ScriptProfile>,
 ) -> Result<ScriptProgram, WireError> {
+    decode_artifact_with_bigint_debit(bytes, expected, |_| Ok(()))
+}
+
+// req: BIGINT-GUEST-CODE-1, BIGINT-GUEST-BOUNDS-1
+fn decode_artifact_with_bigint_debit(
+    bytes: &[u8],
+    expected: Option<ScriptProfile>,
+    debit: impl FnOnce(u64) -> Result<(), WireError>,
+) -> Result<ScriptProgram, WireError> {
     let (profile, source, mut r) = read_envelope(bytes, |id| {
         let profile = ScriptProfile::from_id(id)?;
         if expected.is_some_and(|expected| expected != profile) {
@@ -1411,6 +1430,10 @@ fn decode_artifact(
             2 => {
                 let n = constants.u32()? as usize;
                 constants.take(n.checked_mul(2).ok_or(WireError::Bounds)?)?;
+            }
+            3 if profile.supports_bigint_primitive() => {
+                let payload = constants.section()?.0;
+                instructions::validate_bigint_payload(payload)?;
             }
             _ => return Err(WireError::Format),
         }
@@ -1563,6 +1586,8 @@ fn decode_artifact(
     let mut depths = Vec::with_capacity(entries);
     let mut total = 0;
     let mut regexp_fuel = crate::regexp::TRUSTED_EVENT_LIMIT;
+    let mut bigint_width = 0;
+    let mut bigint_bodies = Vec::new();
     let mut protected = Vec::new();
     for (
         index,
@@ -1592,13 +1617,19 @@ fn decode_artifact(
         {
             return Err(WireError::Format);
         }
-        let (ops, offsets) = instructions::decode_code_metered(
+        let mut bigint_operands = instructions::BigIntOperands::starting_at(bigint_width);
+        let (ops, offsets) = instructions::decode_code_deferred(
             &code[range],
             &table,
             &mut remaining,
             profile,
             &mut regexp_fuel,
+            &mut bigint_operands,
         )?;
+        bigint_width = bigint_operands.width;
+        if profile.supports_bigint_primitive() {
+            bigint_bodies.push(bigint_operands);
+        }
         total += ops.len();
         if total > MAX_OPS {
             return Err(WireError::Bounds);
@@ -1653,6 +1684,14 @@ fn decode_artifact(
                 inherits_home,
                 class_role,
             });
+        }
+    }
+    if profile.supports_bigint_primitive() {
+        debit(bigint_width)?;
+        for (operands, ops) in bigint_bodies.into_iter().zip(
+            std::iter::once(&mut script).chain(functions.iter_mut().map(|entry| &mut entry.ops)),
+        ) {
+            operands.materialize(ops);
         }
     }
     let program = ScriptProgram::from_parts(script, functions, profile, BTreeMap::new(), protected);
@@ -1793,11 +1832,34 @@ pub(crate) struct GrantedCode {
 }
 
 impl GrantedCode {
-    pub(crate) fn verify(self, profile: ScriptProfile) -> Result<ScriptProgram, ProgramError> {
+    pub(crate) fn identity(&self) -> [u8; 32] {
+        self.id
+    }
+
+    /// Authenticate this source binding and the exact artifact bytes before
+    /// reusing an already-paid executable in the current delivery.
+    pub(crate) fn authenticate(&self) -> Result<(), ProgramError> {
         if self.bytes.get(24..56) != Some(&self.digest[..]) || sha256(&self.bytes) != self.id {
             return Err(ProgramError::MissingCode);
         }
-        Ok(load_for_profile(&self.bytes, profile)?)
+        Ok(())
+    }
+
+    pub(crate) fn verify(self, profile: ScriptProfile) -> Result<ScriptProgram, ProgramError> {
+        self.verify_with_bigint_debit(profile, |_| Ok(()))
+    }
+
+    pub(crate) fn verify_with_bigint_debit(
+        self,
+        profile: ScriptProfile,
+        debit: impl FnOnce(u64) -> Result<(), WireError>,
+    ) -> Result<ScriptProgram, ProgramError> {
+        self.authenticate()?;
+        Ok(decode_artifact_with_bigint_debit(
+            &self.bytes,
+            Some(profile),
+            debit,
+        )?)
     }
 }
 
@@ -1885,6 +1947,15 @@ pub(crate) fn resolve_identity_for_profile(
     id: &[u8; 32],
     profile: ScriptProfile,
 ) -> Result<ScriptProgram, ProgramError> {
+    resolve_identity_with_bigint_debit(group, id, profile, |_| Ok(()))
+}
+
+pub(crate) fn resolve_identity_with_bigint_debit(
+    group: &mut impl StoreGroup,
+    id: &[u8; 32],
+    profile: ScriptProfile,
+    debit: impl FnOnce(u64) -> Result<(), WireError>,
+) -> Result<ScriptProgram, ProgramError> {
     if execution_profile(group)? != profile {
         return Err(WireError::Incompatible.into());
     }
@@ -1894,7 +1965,11 @@ pub(crate) fn resolve_identity_for_profile(
     if sha256(&code) != *id {
         return Err(ProgramError::MissingCode);
     }
-    Ok(load_for_profile(&code, profile)?)
+    Ok(decode_artifact_with_bigint_debit(
+        &code,
+        Some(profile),
+        debit,
+    )?)
 }
 
 #[cfg(test)]

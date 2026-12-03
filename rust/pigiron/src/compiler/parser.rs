@@ -686,7 +686,8 @@ impl<'a> Parser<'a> {
             self.statement_list(Scope::Script)
                 .map_err(|error| match self.token() {
                     Token::LexicalError(lexical)
-                        if matches!(lexical, SourceLimit) || matches!(error, Syntax) =>
+                        if matches!(lexical, SourceLimit | CompileError::NumericLiteralSyntax)
+                            || matches!(error, Syntax) =>
                     {
                         lexical.clone()
                     }
@@ -705,6 +706,14 @@ impl<'a> Parser<'a> {
             Vec::new()
         };
         Ok((self.ops, self.functions, tables))
+    }
+
+    fn bigint_name(&self, literal: &super::bigint_literal::BigIntLiteral) -> Parsed<Vec<u16>> {
+        self.regexp_source
+            .as_ref()
+            .expect("BigInt profiles use the incremental lexer")
+            .lexer
+            .bigint_name(literal)
     }
 
     fn token(&self) -> &Token {
@@ -3096,7 +3105,11 @@ impl<'a> Parser<'a> {
                     {
                         self.formal_identifier(parameters, names)?
                     }
-                    Token::Name(..) | Token::String(..) | Token::Number(..) | Token::Punct("[") => {
+                    Token::Name(..)
+                    | Token::String(..)
+                    | Token::Number(..)
+                    | Token::BigInt(..)
+                    | Token::Punct("[") => {
                         if self.eat("[") {
                             self.expression_with_in(2)?;
                             self.expect("]")?;
@@ -3464,6 +3477,7 @@ impl<'a> Parser<'a> {
             self.token(),
             Token::Name(..)
                 | Token::PrivateName(_)
+                | Token::BigInt(_)
                 | Token::Number(_)
                 | Token::String(_)
                 | Token::TemplateStart(_)
@@ -3500,6 +3514,9 @@ impl<'a> Parser<'a> {
         match self.next() {
             Token::PrivateName(_) | Token::InvalidPrivateName => Err(ClassSyntax),
             Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
+            Token::BigInt(literal) => {
+                Expr::new(Form::Literal(Op::BigInt(literal.payload.clone())), 0)
+            }
             Token::String(units) => Expr::new(Form::Literal(Op::String(units)), 0),
             Token::TemplateStart(Some(segment)) => self.template(None, segment),
             Token::TemplateStart(None) | Token::TemplateResume(None) => Err(TemplateSyntax),
@@ -4073,6 +4090,7 @@ impl<'a> Parser<'a> {
                     Token::Name(..)
                         | Token::PrivateName(_)
                         | Token::String(_)
+                        | Token::BigInt(_)
                         | Token::Number(_)
                         | Token::Punct("[" | "*")
                 )
@@ -4127,6 +4145,7 @@ impl<'a> Parser<'a> {
                 Some(name),
             ),
             Token::String(key) => (LiteralName::Static(key), None),
+            Token::BigInt(literal) => (LiteralName::Static(self.bigint_name(&literal)?), None),
             Token::Number(number) if has_methods => (
                 LiteralName::Static(
                     crate::number::decimal(number, self.profile)

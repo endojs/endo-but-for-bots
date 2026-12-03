@@ -5,7 +5,9 @@ use std::{mem, rc::Rc};
 use crate::{
     compiler::{strict_binding_name, ScriptProfile, MAX_SOURCE_BYTES},
     heap::{Native, ObjectKind, OwnKey, Value},
-    program_wire::{read_artifact_len, read_granted_code, resolve_grant, ProgramError},
+    program_wire::{
+        read_artifact_len, read_granted_code, resolve_grant, GrantedCode, ProgramError, WireError,
+    },
     store::StoreGroup,
     syntax::{identifier_part, identifier_start},
 };
@@ -141,10 +143,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge_units(code.bytes.len())?;
             code
         };
-        let program = Rc::new(
-            code.verify(self.profile)
-                .map_err(|_| invalid_code("invalid admitted compartment Script"))?,
-        );
+        let program = self.compartment_program(code)?;
         let code = program
             .identity()
             .ok_or_else(|| invalid_code("missing admitted compartment Script identity"))?;
@@ -168,5 +167,35 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.frame = caller;
         self.script_association = caller_script;
         completion
+    }
+
+    fn compartment_program(
+        &mut self,
+        code: GrantedCode,
+    ) -> VmResult<Rc<crate::compiler::ScriptProgram>> {
+        let invalid = |_| invalid_code("invalid admitted compartment Script");
+        if !self.profile.supports_bigint_primitive() {
+            return code.verify(self.profile).map(Rc::new).map_err(invalid);
+        }
+
+        // Only programs verified and charged by this delivery are in the
+        // cache. Authenticate the current source binding even on a hit.
+        if let Some(program) = self.code_cache.get(&code.identity()) {
+            code.authenticate().map_err(invalid)?;
+            return Ok(Rc::clone(program));
+        }
+
+        let mut depleted = false;
+        let program = code.verify_with_bigint_debit(self.profile, |width| {
+            if self.charge(width).is_err() {
+                depleted = true;
+                return Err(WireError::Bounds);
+            }
+            Ok(())
+        });
+        if depleted {
+            return Err(Stop::Fuel);
+        }
+        program.map(Rc::new).map_err(invalid)
     }
 }

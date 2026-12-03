@@ -104,10 +104,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         generator: ObjectId,
         ordinal: u64,
     ) -> VmResult<(Request, IntrinsicCapability)> {
-        let data = self.asyncgen_required(
-            key(b"-request/", object_word(generator), &ordinal.to_be_bytes()),
-            9 + MAX_VALUE_BYTES,
-        )?;
+        let point = key(b"-request/", object_word(generator), &ordinal.to_be_bytes());
+        let data = if self.profile.supports_bigint_primitive() {
+            self.charge(1)?;
+            self.read_bigint_value_point(&point, 9 + MAX_VALUE_BYTES, 9)?
+                .ok_or_else(|| invalid_code("missing async generator request"))?
+        } else {
+            self.asyncgen_required(point, 9 + MAX_VALUE_BYTES)?
+        };
         let request = Request::decode(&data, self.profile)?;
         self.check_frame_value(Some(&request.value), true)?;
         let reverse =
@@ -134,6 +138,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let (request, pair) = self.asyncgen_request_at(generator, header.head)?;
         self.charge(1)?;
+        if matches!(request.value, Value::BigInt(_)) {
+            let key = key(
+                b"-request/",
+                object_word(generator),
+                &header.head.to_be_bytes(),
+            );
+            self.charge(key.key.len() as u64)?;
+        }
         let mut changes = request.deletions(generator, header.head).to_vec();
         changes.push(Heap::<G>::delete_promise_capability_change(
             request.capability,
@@ -142,6 +154,24 @@ impl<G: StoreGroup> Vm<'_, G> {
         changes.push(header.change(generator));
         self.asyncgen_stage(&changes)?;
         Ok((request, pair))
+    }
+
+    fn charge_async_generator_tombstones(
+        &mut self,
+        id: ContinuationId,
+        restored: &Restored,
+    ) -> VmResult<()> {
+        self.charge_frame_tombstones(SuspensionId::AsyncGenerator(id), &restored.frame)?;
+        if let Some((delegate, _)) = &restored.delegate {
+            self.meter_bigint_tombstone(
+                &key(b"-delegate/", id.0, &[]),
+                [&delegate.iterator, &delegate.next],
+            )?;
+        }
+        if let Some(close) = &restored.close {
+            self.meter_bigint_tombstone(&key(b"-close/", id.0, &[]), close.value.iter())?;
+        }
+        Ok(())
     }
 
     fn asyncgen_resolve(
@@ -270,6 +300,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .take()
                 .ok_or_else(|| invalid_code("missing async generator entry to discard"))?;
             self.charge(1)?;
+            self.charge_async_generator_tombstones(header.activation, &entry)?;
             header.state = State::Completed;
             header.activation = ContinuationId(0);
             entry.changes.push(header.change(generator));
@@ -313,9 +344,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             value: input,
             capability,
         };
+        if matches!(request.value, Value::BigInt(_)) {
+            let point = key(b"-request/", object_word(generator), &ordinal.to_be_bytes());
+            self.meter_retained_value(&request.value)?;
+            self.meter_bigint_point_write(&point, &request.value, 9)?;
+        }
         let mut changes = request.changes(generator, ordinal).to_vec();
         if let Some(restored) = &mut restored {
             self.charge(1)?;
+            self.charge_async_generator_tombstones(header.activation, restored)?;
             changes.append(&mut restored.changes);
             header.activation = ContinuationId(0);
             header.state = if original_state == State::SuspendedStart && kind != Kind::Normal {
@@ -423,25 +460,29 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.charge_units(units.len())?;
                 }
             }
+            let point = key(b"-delegate/", activation.0, &[]);
+            self.meter_bigint_iterator_write(&point, delegate, 9)?;
             let data = SuspendedLoop {
                 acquire_offset: site.byte_offset,
                 iterator: delegate.iterator.clone(),
                 next: delegate.next.clone(),
                 adapted: *adapted,
             };
-            changes.push(Change::Put(
-                key(b"-delegate/", activation.0, &[]),
-                data.encode()?,
-            ));
+            changes.push(Change::Put(point, data.encode()?));
         }
         if let Some(close) = close {
             if let Some(Value::String(units)) = &close.value {
                 self.charge_units(units.len())?;
             }
+            let point = key(b"-close/", activation.0, &[]);
+            if let Some(value) = &close.value {
+                self.meter_retained_value(value)?;
+                self.meter_bigint_point_write(&point, value, 10)?;
+            }
             let Change::Put(_, bytes) = close.async_close_change(activation)? else {
                 unreachable!()
             };
-            changes.push(Change::Put(key(b"-close/", activation.0, &[]), bytes));
+            changes.push(Change::Put(point, bytes));
         }
         header.activation = activation;
         header.state = if awaited.is_some() {

@@ -72,6 +72,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             _ => 0,
         };
         self.charge(1 + units)?;
+        if let Value::BigInt(bytes) = element {
+            self.charge_bigint_width(bytes)?;
+        }
         let key = SetValueKey::encode(element);
         if let Value::DynamicSymbol(symbol) = element {
             self.validate_dynamic_symbol(*symbol)?;
@@ -80,13 +83,19 @@ impl<G: StoreGroup> Vm<'_, G> {
             SetPointOperation::Has => 2,
             SetPointOperation::Add | SetPointOperation::Delete => 4,
         })?;
+        let fuel = &mut self.fuel;
+        let mut debit = |work| Self::debit(fuel, work).is_ok();
         match operation {
             SetPointOperation::Add => {
-                self.heap.set_add_data(set, key)?;
+                self.heap.set_add_data(set, key, &mut debit)?;
                 Ok(receiver.clone())
             }
-            SetPointOperation::Delete => Ok(Value::Bool(self.heap.set_delete_data(set, &key)?)),
-            SetPointOperation::Has => Ok(Value::Bool(self.heap.set_has_data(set, &key)?)),
+            SetPointOperation::Delete => Ok(Value::Bool(
+                self.heap.set_delete_data(set, &key, &mut debit)?,
+            )),
+            SetPointOperation::Has => {
+                Ok(Value::Bool(self.heap.set_has_data(set, &key, &mut debit)?))
+            }
         }
     }
 
@@ -166,7 +175,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Ok(None);
         };
         self.charge(1)?;
-        let record = self.heap.set_order_value(position)?;
+        let fuel = &mut self.fuel;
+        let record = self
+            .heap
+            .metered_set_order_value(position, &mut |work| Self::debit(fuel, work).is_ok())?;
         self.charge_units(record.string_units())?;
         let element = record.decode()?;
         if let Value::DynamicSymbol(symbol) = element {

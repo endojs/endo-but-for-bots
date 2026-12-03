@@ -13,6 +13,16 @@ use super::*;
 pub(crate) enum SetHeapError {
     Store(StoreError),
     ScratchLimit,
+    Fuel,
+}
+
+impl From<MapWorkError> for SetHeapError {
+    fn from(error: MapWorkError) -> Self {
+        match error {
+            MapWorkError::Store(error) => Self::Store(error),
+            MapWorkError::Fuel => Self::Fuel,
+        }
+    }
 }
 
 impl From<StoreError> for SetHeapError {
@@ -304,20 +314,24 @@ impl CaptureJournal {
         epoch: u64,
         limit: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
+        match self.prior(point, epoch)? {
+            Some(former) => Ok(former.as_ref().cloned()),
+            None => group.read_bounded(point, limit),
+        }
+    }
+
+    fn prior(&self, point: &PointKey, epoch: u64) -> Result<Option<&Option<Vec<u8>>>, StoreError> {
         let (key, _) = scope_key(point).ok_or_else(|| corrupt("invalid captured Set point"))?;
         let scope = self
             .scopes
             .get(&key)
             .filter(|scope| scope.captures.contains(&epoch))
             .ok_or_else(|| corrupt("inactive Set capture"))?;
-        if let Some((_, former)) = scope
+        Ok(scope
             .points
             .get(point)
             .and_then(|versions| versions.range(epoch..).next())
-        {
-            return Ok(former.clone());
-        }
-        group.read_bounded(point, limit)
+            .map(|(_, former)| former))
     }
 }
 
@@ -335,14 +349,33 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.set_captures.release(capture);
     }
 
+    pub(crate) fn metered_captured_set_has(
+        &mut self,
+        capture: &SetCapture,
+        canonical: &SetValueKey,
+        debit: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<bool, SetHeapError> {
+        let mut meter = CollectionMeter { debit };
+        let point = metered_member_key(capture.id, capture.metadata.first, canonical, &mut meter)?;
+        let record = self.metered_set_read(
+            &point,
+            Some(capture.epoch),
+            8,
+            8,
+            canonical.bigint_width() != 0,
+            &mut meter,
+        )?;
+        Ok(decode_member(record.as_deref(), capture.metadata)?.is_some())
+    }
+
+    #[cfg(test)]
     pub(crate) fn captured_set_has(
         &mut self,
         capture: &SetCapture,
         canonical: &SetValueKey,
     ) -> Result<bool, StoreError> {
-        let point = member_key(capture.id, capture.metadata.first, &canonical.0);
-        let record = self.set_point_read(&point, Some(capture.epoch), 8)?;
-        Ok(decode_member(record.as_deref(), capture.metadata)?.is_some())
+        self.metered_captured_set_has(capture, canonical, &mut |_| true)
+            .map_err(unmetered_set_error)
     }
 
     pub(crate) fn captured_set_successor(
@@ -351,6 +384,29 @@ impl<G: StoreGroup> Heap<'_, G> {
         next: u64,
     ) -> Result<Option<SetPosition>, StoreError> {
         self.set_view_successor(capture.id, capture.metadata, Some(capture.epoch), next)
+    }
+
+    pub(super) fn metered_set_read(
+        &mut self,
+        point: &PointKey,
+        epoch: Option<u64>,
+        limit: usize,
+        value_offset: usize,
+        bigint_key: bool,
+        meter: &mut CollectionMeter<'_>,
+    ) -> Result<Option<Vec<u8>>, SetHeapError> {
+        if let Some(epoch) = epoch {
+            if let Some(former) = self.set_captures.prior(point, epoch)? {
+                if let Some(body) = former {
+                    if body.len() > limit {
+                        return Err(corrupt("captured Set point exceeds read bound").into());
+                    }
+                    meter.read(body, value_offset, bigint_key)?;
+                }
+                return Ok(former.as_ref().cloned());
+            }
+        }
+        Ok(self.metered_collection_read(point, limit, value_offset, bigint_key, meter)?)
     }
 
     pub(super) fn set_point_read(

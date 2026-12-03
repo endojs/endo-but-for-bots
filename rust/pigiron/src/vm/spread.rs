@@ -12,6 +12,12 @@ use crate::{
 
 use super::{invalid_code, key_units, Change, Stop, StoreGroup, Value, Vm, VmResult};
 
+struct LoadedSpread<'a> {
+    entries: &'a [(u32, Value)],
+    receiver: &'a Value,
+    callee: &'a Value,
+}
+
 pub(super) struct ActiveSpread {
     pub(super) id: u64,
     pub(super) header: SpreadHeader,
@@ -59,6 +65,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         for value in values {
             self.charge(1)?;
             self.charge_spread_string(value)?;
+        }
+        for (value, prefix) in [
+            (callee.as_ref(), SPREAD_CALLEE_PREFIX),
+            (receiver.as_ref(), SPREAD_RECEIVER_PREFIX),
+        ] {
+            if let Some(value @ Value::BigInt(_)) = value {
+                self.meter_bigint_point_write(&spread_key(prefix, id, None), value, 0)?;
+            }
         }
         let header = SpreadHeader {
             begin: byte_offset,
@@ -153,6 +167,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         self.charge_spread_string(value)?;
         self.charge(1)?;
+        if matches!(value, Value::BigInt(_)) {
+            let key = spread_key(SPREAD_ENTRY_PREFIX, id, Some(header.entries - 1));
+            self.meter_bigint_point_write(&key, value, 4)?;
+        }
         self.heap.append_spread(id, header, index, value)?;
         self.frame
             .spreads
@@ -192,7 +210,17 @@ impl<G: StoreGroup> Vm<'_, G> {
         remaining: &mut usize,
     ) -> VmResult<(Option<u32>, Value)> {
         self.charge(1)?;
-        let record = self.heap.read_spread_point(id, prefix, entry)?;
+        let record = if self.profile.supports_bigint_primitive() {
+            let offset = 4 * usize::from(entry.is_some());
+            self.read_bigint_value_point(
+                &spread_key(prefix, id, entry),
+                offset + MAX_SPREAD_VALUE_BYTES,
+                offset,
+            )?
+            .ok_or_else(|| invalid_code("missing spread Value"))?
+        } else {
+            self.heap.read_spread_point(id, prefix, entry)?
+        };
         let (index, record) = if entry.is_some() {
             let Some((index, value)) = record.split_at_checked(4) else {
                 return Err(invalid_code("short spread entry"));
@@ -257,28 +285,33 @@ impl<G: StoreGroup> Vm<'_, G> {
         if remaining != 0 {
             return Err(invalid_code("spread Value byte total mismatch"));
         }
+        let loaded = Some(LoadedSpread {
+            entries: &entries,
+            receiver: &receiver,
+            callee: &callee,
+        });
         if header.kind == SpreadKind::Array {
             self.charge(1)?;
             let array = self.heap.allocate_array(header.next)?;
-            for (index, value) in entries {
+            for (index, value) in &entries {
                 self.charge(1)?;
-                if !self.heap.define_data_property(
-                    array,
-                    &key_units(&index.to_string()),
-                    &value,
-                    true,
-                    true,
-                    true,
-                )? {
+                let key = key_units(&index.to_string());
+                if let Value::BigInt(payload) = value {
+                    self.charge((9 + 2 * key.len() + 2 * (1 + payload.len())) as u64)?;
+                }
+                if !self
+                    .heap
+                    .define_data_property(array, &key, value, true, true, true)?
+                {
                     return Err(invalid_code("fresh spread Array rejected an entry"));
                 }
             }
-            self.retire_spread(id, header)?;
+            self.retire_spread(id, header, loaded)?;
             return Ok(Value::Object(array));
         }
         self.charge(u64::from(header.entries))?;
+        self.retire_spread(id, header, loaded)?;
         let args: Vec<_> = entries.into_iter().map(|(_, value)| value).collect();
-        self.retire_spread(id, header)?;
         match header.kind {
             SpreadKind::Call => self.call(&receiver, &callee, &args),
             SpreadKind::Construct => self.construct(&callee, &args),
@@ -295,28 +328,79 @@ impl<G: StoreGroup> Vm<'_, G> {
             destination.is_none_or(|target| !(spread.begin < target && target <= spread.end))
         }) {
             let spread = self.frame.spreads.pop().expect("active spread");
-            self.retire_spread(spread.id, spread.header)?;
+            self.retire_spread(spread.id, spread.header, None)?;
         }
         Ok(())
     }
 
-    fn retire_spread(&mut self, id: u64, header: SpreadHeader) -> VmResult<()> {
+    fn discard_spread_point(
+        &mut self,
+        point: crate::store::PointKey,
+        offset: usize,
+        loaded: Option<&Value>,
+    ) -> VmResult<Change> {
+        use crate::store::PrecopyRead;
+
+        self.charge(1)?;
+        if self.profile.supports_bigint_primitive() {
+            let bigint = if let Some(value) = loaded {
+                matches!(value, Value::BigInt(_))
+            } else {
+                // Abrupt unwinding only needs the tag of this owned record.
+                // Decline the copy regardless of the tag. Ordinary completion
+                // decodes each Value before retiring it.
+                let mut bigint = false;
+                let mut visited = false;
+                let outcome = self.heap.group().read_bounded_with(
+                    &point,
+                    offset + MAX_SPREAD_VALUE_BYTES,
+                    &mut |bytes| {
+                        visited = bytes.get(offset).is_some();
+                        bigint = bytes.get(offset) == Some(&crate::heap::BIGINT_TAG);
+                        false
+                    },
+                )?;
+                if !matches!(outcome, PrecopyRead::Refused) || !visited {
+                    return Err(invalid_code("missing or truncated retiring spread Value"));
+                }
+                bigint
+            };
+            if bigint {
+                self.charge(point.key.len() as u64)?;
+            }
+        }
+        Ok(Change::Delete(point))
+    }
+
+    fn retire_spread(
+        &mut self,
+        id: u64,
+        header: SpreadHeader,
+        loaded: Option<LoadedSpread<'_>>,
+    ) -> VmResult<()> {
         let mut changes = Vec::with_capacity(header.entries as usize + 3);
         for entry in 0..header.entries {
-            self.charge(1)?;
-            changes.push(Change::Delete(spread_key(
-                SPREAD_ENTRY_PREFIX,
-                id,
-                Some(entry),
-            )));
+            let point = spread_key(SPREAD_ENTRY_PREFIX, id, Some(entry));
+            let value = loaded
+                .as_ref()
+                .map(|values| &values.entries[entry as usize].1);
+            changes.push(self.discard_spread_point(point, 4, value)?);
         }
         if header.kind == SpreadKind::Call {
-            self.charge(1)?;
-            changes.push(Change::Delete(spread_key(SPREAD_RECEIVER_PREFIX, id, None)));
+            let point = spread_key(SPREAD_RECEIVER_PREFIX, id, None);
+            changes.push(self.discard_spread_point(
+                point,
+                0,
+                loaded.as_ref().map(|values| values.receiver),
+            )?);
         }
         if matches!(header.kind, SpreadKind::Call | SpreadKind::Construct) {
-            self.charge(1)?;
-            changes.push(Change::Delete(spread_key(SPREAD_CALLEE_PREFIX, id, None)));
+            let point = spread_key(SPREAD_CALLEE_PREFIX, id, None);
+            changes.push(self.discard_spread_point(
+                point,
+                0,
+                loaded.as_ref().map(|values| values.callee),
+            )?);
         }
         self.charge(1)?;
         changes.push(Change::Delete(spread_key(SPREAD_BUILDER_PREFIX, id, None)));

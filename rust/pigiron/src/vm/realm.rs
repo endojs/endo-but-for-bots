@@ -148,6 +148,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Null | Value::Undefined => Err(Stop::TYPE_ERROR),
             Value::Object(_) | Value::Native(_) => Ok(value.clone()),
             Value::String(units) => self.box_string(units),
+            Value::BigInt(_) => Err(Stop::UNSUPPORTED),
             Value::DynamicSymbol(_) => self.box_symbol(value),
             Value::Symbol(_) if self.profile.has_guest_symbols() => self.box_symbol(value),
             Value::Number(_) | Value::Bool(_) if self.profile.has_boxed_scalars() => {
@@ -415,9 +416,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Object(id) => {
                 let PropertyKey::String(key) = key else {
-                    return Ok(self
-                        .heap
-                        .own_symbol_property(*id, key.symbol_key().unwrap())?);
+                    let symbol = key.symbol_key().unwrap();
+                    if self.profile.supports_bigint_primitive() {
+                        let fuel = &mut self.fuel;
+                        return self.heap.own_symbol_property_metered(*id, symbol, |work| {
+                            if let crate::heap::PropertyReadWork::BigIntBytes(bytes) = work {
+                                Self::debit(fuel, bytes as u64)?;
+                            }
+                            Ok(())
+                        });
+                    }
+                    return Ok(self.heap.own_symbol_property(*id, symbol)?);
                 };
                 match self.checked_kind(*id)? {
                     ObjectKind::Uint8Array
@@ -433,11 +442,18 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     _ => {}
                 }
-                if meter_strings {
+                let meter_bigint = self.profile.supports_bigint_primitive();
+                if meter_strings || meter_bigint {
+                    use crate::heap::PropertyReadWork;
                     let fuel = &mut self.fuel;
-                    self.heap.own_property_with_string_meter(*id, key, |units| {
-                        Self::debit(fuel, (units as u64).div_ceil(64))
-                    })
+                    self.heap
+                        .own_property_metered(*id, key, meter_bigint, |work| match work {
+                            PropertyReadWork::StringUnits(units) if meter_strings => {
+                                Self::debit(fuel, (units as u64).div_ceil(64))
+                            }
+                            PropertyReadWork::BigIntBytes(bytes) => Self::debit(fuel, bytes as u64),
+                            _ => Ok(()),
+                        })
                 } else {
                     Ok(self.heap.own_property(*id, key)?)
                 }
@@ -509,6 +525,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
             current = Cow::Owned(match current.as_ref() {
+                Value::BigInt(_) => return Err(Stop::UNSUPPORTED),
                 primitive
                     if matches!(primitive, Value::String(_))
                         || self.profile.has_object_rest_spread()
@@ -740,6 +757,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         {
             return Err(Stop::TYPE_ERROR);
         }
+        self.meter_bigint_property_write(key, value, true, true, true)?;
         let accepted = match key {
             PropertyKey::String(units) => self
                 .heap
@@ -760,6 +778,25 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
+    pub(in crate::vm) fn meter_bigint_property_write(
+        &mut self,
+        key: &PropertyKey,
+        value: &Value,
+        writable: bool,
+        enumerable: bool,
+        configurable: bool,
+    ) -> VmResult<()> {
+        let Value::BigInt(payload) = value else {
+            return Ok(());
+        };
+        let key_width = match key {
+            PropertyKey::String(units) => 9 + 2 * units.len(),
+            _ => key.symbol_key().unwrap().stored_width(),
+        };
+        let descriptor = usize::from(!(writable && enumerable && configurable)) * 2;
+        self.charge((key_width + descriptor + 2 * (1 + payload.len())) as u64)
+    }
+
     fn write_receiver_data(
         &mut self,
         id: ObjectId,
@@ -772,6 +809,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let enumerable = own.is_none_or(OwnProperty::enumerable);
         let configurable = own.is_none_or(OwnProperty::configurable);
+        self.meter_bigint_property_write(key, value, true, enumerable, configurable)?;
         let accepted = match key {
             PropertyKey::String(key)
                 if is_key(key, "length") && self.checked_kind(id)? == ObjectKind::Array =>
@@ -818,11 +856,20 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge_symbol_box(receiver)?;
             return Ok(());
         }
-        if self
-            .binding_own_property_validated(receiver, key)?
-            .is_some_and(|own| !own.configurable())
-        {
-            return Err(Stop::TYPE_ERROR);
+        if matches!(receiver, Value::BigInt(_)) {
+            return Err(Stop::UNSUPPORTED);
+        }
+        if let Some(own) = self.binding_own_property_validated(receiver, key)? {
+            if !own.configurable() {
+                return Err(Stop::TYPE_ERROR);
+            }
+            if matches!(own.into_data(), Some(Value::BigInt(_))) {
+                let width = match key {
+                    PropertyKey::String(units) => 9 + 2 * units.len(),
+                    _ => key.symbol_key().unwrap().stored_width(),
+                };
+                self.charge(width as u64)?;
+            }
         }
         match (receiver, key) {
             (Value::Object(id), key) if key.symbol_key().is_some() => {

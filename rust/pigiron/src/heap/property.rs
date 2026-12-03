@@ -31,6 +31,16 @@ pub(crate) enum SymbolKey {
     Dynamic(super::DynamicSymbolId),
 }
 
+impl SymbolKey {
+    pub(crate) fn stored_width(self) -> usize {
+        9 + match self {
+            Self::WellKnown(symbol) if symbol.name() == "species" => 0,
+            Self::WellKnown(symbol) => symbol.name().len(),
+            Self::Dynamic(_) => 8,
+        }
+    }
+}
+
 impl From<SymbolId> for SymbolKey {
     fn from(symbol: SymbolId) -> Self {
         Self::WellKnown(symbol)
@@ -76,6 +86,24 @@ pub(super) fn validate_descriptor_references(
         }
     }
     Ok(())
+}
+
+pub(crate) enum PropertyReadWork {
+    StringUnits(usize),
+    BigIntBytes(usize),
+}
+
+fn bigint_data_width(record: &[u8]) -> usize {
+    let tag = super::value::BIGINT_TAG;
+    match record {
+        [first, ..] if *first == tag => record.len(),
+        [DATA_DESCRIPTOR_TAG, _, value @ ..] | [FUNCTION_METADATA_TAG, value @ ..]
+            if value.first() == Some(&tag) =>
+        {
+            value.len()
+        }
+        _ => 0,
+    }
 }
 
 pub(crate) enum OwnProperty {
@@ -478,6 +506,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     /// Install trusted conformance data under the well-known Symbol.species.
     pub fn set_species_fixture(&mut self, id: ObjectId, value: &Value) -> Result<(), StoreError> {
+        self.check_value_profile(value)?;
         self.kind(id)?;
         let key = species_key(id);
         if matches!(
@@ -548,15 +577,38 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     fn read_own_property(&mut self, key: PointKey) -> Result<Option<OwnProperty>, StoreError> {
-        self.read_own_property_with_string_meter(key, |_| Ok(()))
+        self.read_own_property_metered(key, false, |_| Ok(()))
     }
 
-    fn read_own_property_with_string_meter<E: From<StoreError>>(
+    fn read_own_property_metered<E: From<StoreError>>(
         &mut self,
         key: PointKey,
-        meter: impl FnOnce(usize) -> Result<(), E>,
+        meter_bigint: bool,
+        mut meter: impl FnMut(PropertyReadWork) -> Result<(), E>,
     ) -> Result<Option<OwnProperty>, E> {
-        let record = if self.is_bindings_format() {
+        use crate::store::PrecopyRead;
+
+        let record = if meter_bigint {
+            let mut failure = None;
+            let read = self
+                .group
+                .read_bounded_with(&key, MAX_PROPERTY_BYTES, &mut |body| {
+                    let width = bigint_data_width(body);
+                    if width != 0 {
+                        failure = meter(PropertyReadWork::BigIntBytes(body.len() + width)).err();
+                    }
+                    failure.is_none()
+                })?;
+            match read {
+                PrecopyRead::Missing => None,
+                PrecopyRead::Refused => {
+                    return Err(failure.unwrap_or_else(|| {
+                        corrupt("point refused without a debit failure").into()
+                    }))
+                }
+                PrecopyRead::Present(body) => Some(body),
+            }
+        } else if self.is_bindings_format() {
             self.group.read_bounded(&key, MAX_PROPERTY_BYTES)?
         } else {
             self.read(key)?
@@ -568,7 +620,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         | [FUNCTION_METADATA_TAG, 5, units @ ..]
         | [DATA_DESCRIPTOR_TAG, _, 5, units @ ..] = record.as_slice()
         {
-            meter(units.len() / 2)?;
+            meter(PropertyReadWork::StringUnits(units.len() / 2))?;
         }
         Ok(Some(OwnProperty::decode(&record, self.script_profile())?))
     }
@@ -591,7 +643,20 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         id: ObjectId,
         name: &[u16],
-        meter: impl FnOnce(usize) -> Result<(), E>,
+        mut meter: impl FnMut(usize) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
+        self.own_property_metered(id, name, false, |work| match work {
+            PropertyReadWork::StringUnits(units) => meter(units),
+            PropertyReadWork::BigIntBytes(_) => unreachable!("BigInt meter disabled"),
+        })
+    }
+
+    pub(crate) fn own_property_metered<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        meter_bigint: bool,
+        mut meter: impl FnMut(PropertyReadWork) -> Result<(), E>,
     ) -> Result<Option<OwnProperty>, E> {
         let object = self.object(id)?;
         if let super::Object::Array(length) = object {
@@ -611,12 +676,13 @@ impl<G: StoreGroup> Heap<'_, G> {
                     ..
                 } = &property
                 {
-                    meter(units.len())?;
+                    meter(PropertyReadWork::StringUnits(units.len()))?;
                 }
                 return Ok(Some(property));
             }
         }
-        let property = self.read_own_property_with_string_meter(property_key(id, name), meter)?;
+        let property =
+            self.read_own_property_metered(property_key(id, name), meter_bigint, meter)?;
         if let Some(OwnProperty::Accessor { get, set, .. }) = &property {
             self.check_accessors(get.iter().chain(set.iter()))?;
         }
@@ -655,6 +721,20 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Option<OwnProperty>, StoreError> {
         self.kind(id)?;
         self.checked_own_property(symbol_key(id, symbol.into()))
+    }
+
+    pub(crate) fn own_symbol_property_metered<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolKey,
+        meter: impl FnMut(PropertyReadWork) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
+        self.kind(id)?;
+        let property = self.read_own_property_metered(symbol_key(id, symbol), true, meter)?;
+        if let Some(OwnProperty::Accessor { get, set, .. }) = &property {
+            self.check_accessors(get.iter().chain(set.iter()))?;
+        }
+        Ok(property)
     }
 
     pub(crate) fn own_symbol_enumerable(

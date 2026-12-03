@@ -25,7 +25,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Boolean" => Value::Bool(args.first().is_some_and(truthy)),
             "Number" => Value::Number(match args.first() {
                 Some(value) => {
-                    let number = self.number(value)?;
+                    let number = self.numeric_number(value, false)?;
                     if number.is_nan() {
                         f64::from_bits(CANONICAL_NAN)
                     } else {

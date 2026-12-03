@@ -2,6 +2,9 @@ use crate::syntax::{
     identifier_part, identifier_start, identifier_unit, line_terminator, whitespace,
 };
 
+use std::{cell::RefCell, rc::Rc};
+
+use super::bigint_literal::{BigIntLiteral, SourceBudget};
 use super::CompileError::{self, ClassSyntax, SourceLimit, Syntax, Unsupported};
 
 #[derive(Clone, Debug)]
@@ -13,6 +16,7 @@ pub(super) enum Token {
     InvalidPrivateName,
     LexicalError(CompileError),
     Number(f64),
+    BigInt(Rc<BigIntLiteral>),
     String(Vec<u16>),
     Punct(&'static str),
     // None records a terminal lexical error at this template boundary.
@@ -48,6 +52,7 @@ pub(super) struct Lexeme {
 pub(super) struct Lexer<'a> {
     rest: &'a str,
     source_len: usize,
+    bigints: Option<Rc<RefCell<SourceBudget>>>,
     templates: bool,
     interpolations: Vec<usize>,
     private_identifiers: bool,
@@ -58,6 +63,7 @@ impl<'a> Lexer<'a> {
         Self {
             rest,
             source_len: rest.len(),
+            bigints: None,
             templates: false,
             interpolations: Vec::new(),
             private_identifiers: false,
@@ -67,6 +73,19 @@ impl<'a> Lexer<'a> {
     pub(super) fn with_private_identifiers(mut self, enabled: bool) -> Self {
         self.private_identifiers = enabled;
         self
+    }
+
+    pub(super) fn with_bigint(mut self, enabled: bool) -> Self {
+        self.bigints = enabled.then(Rc::default);
+        self
+    }
+
+    pub(super) fn bigint_name(&self, literal: &BigIntLiteral) -> Result<Vec<u16>, CompileError> {
+        self.bigints
+            .as_ref()
+            .expect("BigInt token requires the source budget")
+            .borrow_mut()
+            .static_name(literal)
     }
 
     pub(super) fn with_templates(mut self, enabled: bool) -> Self {
@@ -234,7 +253,10 @@ impl<'a> Lexer<'a> {
         if ch.is_ascii_digit()
             || (ch == '.' && self.rest.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
         {
-            return self.number();
+            return self.number().map_err(|error| match error {
+                Syntax if self.bigints.is_some() => CompileError::NumericLiteralSyntax,
+                _ => error,
+            });
         }
         if matches!(ch, '\'' | '"') {
             self.take();
@@ -353,6 +375,20 @@ impl<'a> Lexer<'a> {
             return Err(Syntax);
         }
         let digits = &start[..start.len() - self.rest.len()];
+        if let (Some(budget), Some(tail)) = (&self.bigints, self.rest.strip_prefix('n')) {
+            if radix == 10 && digits.contains(['.', 'e', 'E'])
+                || tail
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| identifier_start(ch) || ch.is_ascii_digit() || ch == '\\')
+            {
+                return Err(Syntax);
+            }
+            let offset = self.source_len - start.len();
+            let literal = budget.borrow_mut().literal(offset, digits, radix)?;
+            self.rest = tail;
+            return Ok(Token::BigInt(literal));
+        }
         if self
             .peek()
             .is_some_and(|ch| identifier_start(ch) || ch.is_ascii_digit() || ch == '\\')

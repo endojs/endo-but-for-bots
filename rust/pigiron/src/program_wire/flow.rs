@@ -197,9 +197,9 @@ pub(super) fn verify(
 pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     use Op::*;
     Ok(match op {
-        Undefined | Null | Bool(_) | Number(_) | String(_) | RegExpLiteral(_) | This
-        | LoadNewTarget | Object | Array(_) | Load(_) | TemplateObject(_) | ForOfHeadName(_)
-        | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
+        Undefined | Null | Bool(_) | Number(_) | BigInt(_) | String(_) | RegExpLiteral(_)
+        | This | LoadNewTarget | Object | Array(_) | Load(_) | TemplateObject(_)
+        | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
         Initialize(_)
         | Store(_)
         | Unary(_)

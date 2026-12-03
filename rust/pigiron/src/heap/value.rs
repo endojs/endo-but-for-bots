@@ -260,12 +260,56 @@ impl Native {
     }
 }
 
+/// Immutable signed magnitude in the canonical checkpoint representation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BigInt(std::sync::Arc<[u8]>);
+
+impl BigInt {
+    fn validate(payload: &[u8]) -> Result<(), StoreError> {
+        if payload.len() > crate::compiler::bigint_literal::MAX_BIGINT_PAYLOAD {
+            return Err(corrupt("oversized BigInt Value payload"));
+        }
+        pigiron_bigint_representation::view_payload(payload)
+            .map(|_| ())
+            .map_err(|_| corrupt("noncanonical BigInt Value payload"))
+    }
+
+    /// Read a sign byte and minimal big-endian magnitude. Validate before copying.
+    pub fn from_payload(payload: &[u8]) -> Result<Self, StoreError> {
+        Self::validate(payload)?;
+        Ok(Self(payload.into()))
+    }
+
+    pub(crate) fn from_shared(payload: std::sync::Arc<[u8]>) -> Result<Self, StoreError> {
+        Self::validate(&payload)?;
+        Ok(Self(payload))
+    }
+
+    pub(crate) fn negated(&self) -> Self {
+        if self.len() == 1 {
+            return self.clone();
+        }
+        let mut result = self.to_vec();
+        result[0] ^= 1;
+        Self(result.into())
+    }
+}
+
+impl std::ops::Deref for BigInt {
+    type Target = [u8];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Undefined,
     Null,
     Bool(bool),
     Number(f64),
+    BigInt(BigInt),
     String(Vec<u16>),
     Object(ObjectId),
     Native(Native),
@@ -296,10 +340,12 @@ pub(super) fn is_manifest_native_reference(record: &[u8]) -> bool {
 }
 const SYMBOL_TAG: u8 = 11;
 pub(super) const DYNAMIC_SYMBOL_TAG: u8 = 12;
+pub(crate) const BIGINT_TAG: u8 = 13;
 
 #[cfg(any(feature = "browser-cli", test))]
 pub(super) fn is_profiled_transfer_reference(record: &[u8]) -> bool {
-    is_manifest_native_reference(record) || record.first() == Some(&DYNAMIC_SYMBOL_TAG)
+    is_manifest_native_reference(record)
+        || matches!(record.first(), Some(&DYNAMIC_SYMBOL_TAG | &BIGINT_TAG))
 }
 
 fn manifest_name(bytes: &[u8]) -> Result<&str, StoreError> {
@@ -339,6 +385,10 @@ pub fn encode_value(value: &Value) -> Vec<u8> {
         Value::Number(number) => {
             record.push(4);
             record.extend(encode_number(*number));
+        }
+        Value::BigInt(payload) => {
+            record.push(BIGINT_TAG);
+            record.extend_from_slice(payload);
         }
         Value::String(string) => {
             record.push(5);
@@ -408,6 +458,7 @@ pub(crate) fn encoded_value_width(value: &Value) -> usize {
         Value::Undefined | Value::Null | Value::Bool(_) => 1,
         Value::Number(_) | Value::Object(_) | Value::DynamicSymbol(_) => 9,
         Value::String(units) => 1 + 2 * units.len(),
+        Value::BigInt(payload) => 1 + payload.len(),
         Value::Symbol(id) => 1 + id.name().len(),
         Value::Native(native) => match native {
             Native::ByteOut { .. } => 14,
@@ -510,6 +561,9 @@ pub(crate) fn decode_value_for_profile(
         })),
         [DYNAMIC_SYMBOL_TAG, id @ ..] if profile.has_guest_symbols() => {
             Ok(Value::DynamicSymbol(DynamicSymbolId::read(id)?))
+        }
+        [BIGINT_TAG, payload @ ..] if profile == ScriptProfile::BigIntPrimitive46 => {
+            BigInt::from_payload(payload).map(Value::BigInt)
         }
         [SYMBOL_TAG, name @ ..] => manifest
             .symbol(manifest_name(name)?)

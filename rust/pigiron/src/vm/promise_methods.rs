@@ -86,8 +86,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 callback,
                 constructor,
             } => {
-                let callback = self.heap.promise_value(callback)?;
-                let constructor = self.heap.promise_value(constructor)?;
+                let callback = self.read_promise_value(callback)?;
+                let constructor = self.read_promise_value(constructor)?;
                 if !self.is_callable(&callback)? || !self.is_constructor(&constructor)? {
                     return Err(invalid_code("invalid Promise finally wrapper captures"));
                 }
@@ -99,7 +99,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.invoke_promise_then(&promise, &[continuation])
             }
             FinallyCapture::Continuation { reject, original } => {
-                let original = self.heap.promise_value(original)?;
+                let original = self.read_promise_value(original)?;
                 if reject {
                     Err(Stop::Throw(original))
                 } else {

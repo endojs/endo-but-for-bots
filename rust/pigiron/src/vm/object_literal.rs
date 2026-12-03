@@ -260,6 +260,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
         }
+        if let Value::BigInt(payload) = value {
+            let key_width = match key {
+                CopyKey::String(units) => 9 + 2 * units.len(),
+                CopyKey::Symbol(symbol) => symbol.stored_width(),
+            };
+            self.charge((key_width + 2 * (1 + payload.len())) as u64)?;
+        }
         let defined = match key {
             CopyKey::String(units) => self
                 .heap

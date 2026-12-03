@@ -195,6 +195,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<()> {
         self.charge(1)?;
         let cell = Cell { mutable, value };
+        self.meter_cell_write(&key, &cell)?;
         self.heap
             .group()
             .stage(&[Change::Put(key, cell.encode())], &[])?;
@@ -217,6 +218,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .read_cell(key.clone())?
             .ok_or_else(|| invalid_code("missing resolved binding"))?;
         cell.assign(value, false)?;
+        self.meter_cell_write(&key, &cell)?;
         self.heap
             .group()
             .stage(&[Change::Put(key, cell.encode())], &[])?;
@@ -228,7 +230,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         mode: UpdateMode,
         value: &Value,
     ) -> VmResult<(Value, Value)> {
-        let old = self.number(value)?;
+        let old = self.numeric_number(value, false)?;
         let next = match mode {
             UpdateMode::PrefixIncrement | UpdateMode::PostfixIncrement => old + 1.0,
             UpdateMode::PrefixDecrement | UpdateMode::PostfixDecrement => old - 1.0,

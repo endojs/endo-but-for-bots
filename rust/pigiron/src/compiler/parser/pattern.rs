@@ -441,6 +441,7 @@ impl Parser<'_> {
             ),
             Token::String(units) => (PropertyName::String(units), None),
             Token::Number(value) => (PropertyName::Number(value), None),
+            Token::BigInt(literal) => (PropertyName::String(self.bigint_name(&literal)?), None),
             Token::Punct("[") => {
                 let expression = self.expression_with_in(2)?;
                 self.expect("]")?;

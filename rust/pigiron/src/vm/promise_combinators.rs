@@ -198,9 +198,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         if slot.owner(aggregate.kind, element.role) != Some(function) {
             return Err(invalid_code("invalid Promise combinator element owner"));
         }
-        let result = self.heap.promise_value(aggregate.result)?;
-        let resolve = self.heap.promise_value(aggregate.resolve)?;
-        let reject = self.heap.promise_value(aggregate.reject)?;
+        let result = self.read_promise_value(aggregate.result)?;
+        let resolve = self.read_promise_value(aggregate.resolve)?;
+        let reject = self.read_promise_value(aggregate.reject)?;
         if !matches!(result, Value::Object(_) | Value::Native(_))
             || !self.is_callable(&resolve)?
             || !self.is_callable(&reject)?

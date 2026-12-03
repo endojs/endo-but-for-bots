@@ -8,6 +8,7 @@ use super::{Heap, Object, ObjectId, Value};
 
 impl<G: StoreGroup> Heap<'_, G> {
     pub fn map_get(&mut self, id: ObjectId, key: &Value) -> Result<Value, StoreError> {
+        self.check_value_profile(key)?;
         if self.is_indexed_map_format() {
             return self.indexed_map_get(id, key);
         }
@@ -22,6 +23,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn map_has(&mut self, id: ObjectId, key: &Value) -> Result<bool, StoreError> {
+        self.check_value_profile(key)?;
         if self.is_indexed_map_format() {
             return self.indexed_map_has(id, key);
         }
@@ -42,6 +44,8 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn map_set(&mut self, id: ObjectId, key: &Value, value: &Value) -> Result<(), StoreError> {
+        self.check_value_profile(key)?;
+        self.check_value_profile(value)?;
         if self.is_indexed_map_format() {
             return self.indexed_map_set(id, key, value);
         }
@@ -70,6 +74,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub fn map_delete(&mut self, id: ObjectId, key: &Value) -> Result<bool, StoreError> {
+        self.check_value_profile(key)?;
         if self.is_indexed_map_format() {
             return self.indexed_map_delete(id, key);
         }

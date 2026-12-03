@@ -85,8 +85,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn number_power(&mut self, base: &Value, exponent: &Value) -> VmResult<Value> {
-        let base = self.metered_number(base)?;
-        let exponent = self.metered_number(exponent)?;
+        let (base, exponent) = self.numeric_pair(base, exponent, true, false)?;
         self.charge(1)?;
         let bits = pigiron_number_power::exponentiate(base.to_bits(), exponent.to_bits());
         Ok(Value::Number(f64::from_bits(bits)))

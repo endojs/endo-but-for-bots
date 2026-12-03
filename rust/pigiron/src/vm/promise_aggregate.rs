@@ -75,7 +75,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn read_promise_capture(&mut self, id: Option<ValueId>) -> VmResult<Value> {
         match id {
             Some(id) => {
-                let value = self.heap.promise_value(id)?;
+                let value = self.read_promise_value(id)?;
                 if value == Value::Undefined {
                     return Err(invalid_code("invalid undefined Promise executor capture"));
                 }
@@ -318,7 +318,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(invalid_code("invalid filled Promise aggregate slot owner"));
             }
             let value = value.ok_or_else(|| invalid_code("unfilled Promise aggregate slot"))?;
-            let value = self.heap.promise_value(value)?;
+            let value = self.read_promise_value(value)?;
             if let Value::String(units) = &value {
                 self.charge_units(units.len())?;
             }

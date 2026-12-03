@@ -13,6 +13,7 @@ pub(super) fn truthy(value: &Value) -> bool {
         Value::Undefined | Value::Null => false,
         Value::Bool(value) => *value,
         Value::Number(value) => *value != 0.0 && !value.is_nan(),
+        Value::BigInt(payload) => payload.len() != 1,
         Value::String(value) => !value.is_empty(),
         Value::Object(_) | Value::Native(_) | Value::Symbol(_) | Value::DynamicSymbol(_) => true,
     }
@@ -24,6 +25,7 @@ fn primitive_type(value: &Value, profile: ScriptProfile) -> Value {
         Value::Null | Value::Object(_) => "object",
         Value::Bool(_) => "boolean",
         Value::Number(_) => "number",
+        Value::BigInt(_) => "bigint",
         Value::String(_) => "string",
         Value::Symbol(_) | Value::DynamicSymbol(_) => "symbol",
         Value::Native(native) if native.is_callable(profile) => "function",
@@ -111,6 +113,7 @@ fn strict_equal(left: &Value, right: &Value) -> bool {
         (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => true,
         (Value::Bool(a), Value::Bool(b)) => a == b,
         (Value::Number(a), Value::Number(b)) => a == b,
+        (Value::BigInt(a), Value::BigInt(b)) => a == b,
         (Value::String(a), Value::String(b)) => a == b,
         (Value::Object(a), Value::Object(b)) => a == b,
         (Value::Native(a), Value::Native(b)) => a == b,
@@ -209,6 +212,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Bool(false) => key_units("false"),
             Value::Bool(true) => key_units("true"),
             Value::Number(number) => key_units(&crate::number::decimal(*number, self.profile)),
+            Value::BigInt(payload) => self.bigint_decimal(payload)?,
             Value::String(units) => {
                 self.charge_units(units.len())?;
                 units.clone()
@@ -228,6 +232,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::Null | Value::Bool(false) => 0.0,
             Value::Bool(true) => 1.0,
             Value::Number(number) => *number,
+            Value::BigInt(_) => return Err(Stop::TYPE_ERROR),
             Value::String(units) => {
                 self.charge_units(units.len())?;
                 number_from_string(units)
@@ -245,13 +250,22 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn unary(&mut self, operator: Unary, value: &Value) -> VmResult<Value> {
         Ok(match operator {
             Unary::BitNot => {
-                let number = self.metered_number(value)?;
+                let number = self.numeric_number(value, true)?;
                 self.charge(1)?;
                 Value::Number(f64::from(!to_uint32(number) as i32))
             }
             Unary::Not => Value::Bool(!truthy(value)),
             Unary::Plus => Value::Number(self.number(value)?),
-            Unary::Minus => Value::Number(-self.number(value)?),
+            Unary::Minus => {
+                let primitive = self.primitive(value, false)?;
+                match primitive.as_ref() {
+                    Value::BigInt(payload) => {
+                        self.charge_bigint_width(payload)?;
+                        Value::BigInt(payload.negated())
+                    }
+                    number => Value::Number(-self.number(number)?),
+                }
+            }
             Unary::Void => Value::Undefined,
             Unary::Typeof => self.type_of(value)?,
         })
@@ -289,10 +303,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             if let (Value::String(a), Value::String(b)) = (left, right) {
                 self.charge_units(a.len().min(b.len()))?;
             }
+            self.charge_bigint_equality(left, right)?;
             return Ok(strict_equal(left, right));
         }
         match (left, right) {
             (Value::Null, Value::Undefined) | (Value::Undefined, Value::Null) => Ok(true),
+            (Value::BigInt(_), Value::Number(_) | Value::String(_))
+            | (Value::Number(_) | Value::String(_), Value::BigInt(_)) => Err(Stop::UNSUPPORTED),
             (Value::Number(_), Value::String(_)) | (Value::String(_), Value::Number(_)) => {
                 Ok(self.number(left)? == self.number(right)?)
             }
@@ -319,9 +336,11 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn equality_object_coercion(&self, value: &Value) -> bool {
-        matches!(value, Value::Number(_) | Value::String(_))
-            || (self.profile.has_guest_symbols()
-                && matches!(value, Value::Symbol(_) | Value::DynamicSymbol(_)))
+        matches!(
+            value,
+            Value::Number(_) | Value::String(_) | Value::BigInt(_)
+        ) || (self.profile.has_guest_symbols()
+            && matches!(value, Value::Symbol(_) | Value::DynamicSymbol(_)))
     }
 
     pub(super) fn binary(
@@ -338,6 +357,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut seen = [None; 2];
         if matches!(operator, Binary::StrictEqual | Binary::StrictNotEqual) {
             self.validate_equality_symbols(left, right, &mut seen)?;
+            self.charge_bigint_equality(left, right)?;
         }
         Ok(match operator {
             Binary::Instanceof => Value::Bool(self.instance_of(left, right)?),
@@ -362,10 +382,20 @@ impl<G: StoreGroup> Vm<'_, G> {
                     left.extend(right);
                     Value::String(left)
                 } else {
-                    Value::Number(self.number(&left)? + self.number(&right)?)
+                    let (left, right) = self.numeric_pair(&left, &right, false, false)?;
+                    Value::Number(left + right)
                 }
             }
-            Binary::Subtract => Value::Number(self.number(left)? - self.number(right)?),
+            Binary::Subtract | Binary::Multiply | Binary::Divide | Binary::Remainder => {
+                let (left, right) = self.numeric_pair(left, right, false, false)?;
+                Value::Number(match operator {
+                    Binary::Subtract => left - right,
+                    Binary::Multiply => left * right,
+                    Binary::Divide => left / right,
+                    Binary::Remainder => left % right,
+                    _ => unreachable!("numeric operator"),
+                })
+            }
             Binary::Exponentiate => return self.number_power(left, right),
             Binary::BitAnd
             | Binary::BitOr
@@ -373,8 +403,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             | Binary::ShiftLeft
             | Binary::ShiftRight
             | Binary::UnsignedShiftRight => {
-                let left = self.metered_number(left)?;
-                let right = self.metered_number(right)?;
+                let (left, right) = self.numeric_pair(
+                    left,
+                    right,
+                    true,
+                    matches!(operator, Binary::UnsignedShiftRight),
+                )?;
                 self.charge(1)?;
                 let left = to_uint32(left);
                 let right = to_uint32(right);
@@ -392,9 +426,6 @@ impl<G: StoreGroup> Vm<'_, G> {
                 };
                 Value::Number(f64::from(result))
             }
-            Binary::Multiply => Value::Number(self.number(left)? * self.number(right)?),
-            Binary::Divide => Value::Number(self.number(left)? / self.number(right)?),
-            Binary::Remainder => Value::Number(self.number(left)? % self.number(right)?),
             Binary::Less | Binary::LessEqual | Binary::Greater | Binary::GreaterEqual => {
                 let left = self.primitive(left, false)?;
                 let right = self.primitive(right, false)?;
@@ -402,6 +433,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                     (Value::String(a), Value::String(b)) => {
                         self.charge_units(a.len().min(b.len()))?;
                         Some(a.cmp(b))
+                    }
+                    (Value::BigInt(_), Value::String(_)) | (Value::String(_), Value::BigInt(_)) => {
+                        return Err(Stop::UNSUPPORTED);
+                    }
+                    (Value::BigInt(_), _) | (_, Value::BigInt(_)) => {
+                        // Other primitives still run their required ToNumeric, including
+                        // Symbol's TypeError, before reaching BigInt comparison.
+                        self.numeric(left.as_ref(), false)?;
+                        self.numeric(right.as_ref(), false)?;
+                        return Err(Stop::UNSUPPORTED);
                     }
                     _ => self.number(&left)?.partial_cmp(&self.number(&right)?),
                 };

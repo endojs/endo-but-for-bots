@@ -14,6 +14,7 @@ conformance-cli = ["dep:serde_json"]
 browser-cli = ["dep:serde_json"]
 
 [dependencies]
+pigiron-bigint-representation = { path = "gen/bigint-representation" }
 pigiron-closure-record = { path = "gen/closure-record" }
 pigiron-consumer-pin-codec = { path = "gen/consumer-pin-codec" }
 pigiron-fuel-balance = { path = "gen/fuel-balance" }

@@ -12,7 +12,10 @@ use crate::{
         method_home::method_home_key,
         ObjectId, ObjectKind, Value, MAX_STRING_UNITS,
     },
-    program_wire::{read_artifact_len, resolve_identity_for_profile, ProgramError},
+    program_wire::{
+        read_artifact_len, resolve_identity_for_profile, resolve_identity_with_bigint_debit,
+        ProgramError, WireError,
+    },
     store::{Change, PointKey, Space, StoreError, StoreGroup},
 };
 
@@ -370,10 +373,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     self.charge_units(length)?;
                 }
-                changes.push(Change::Put(
-                    arrow_this_key(id),
-                    encode_value(&self.frame.receiver),
-                ));
+                let key = arrow_this_key(id);
+                if let Value::BigInt(payload) = &self.frame.receiver {
+                    self.charge((key.key.len() + 2 * (1 + payload.len())) as u64)?;
+                }
+                changes.push(Change::Put(key, encode_value(&self.frame.receiver)));
             }
         }
         if let Some(program) = &program {
@@ -867,10 +871,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                     Some(args.get(index).cloned().unwrap_or(Value::Undefined))
                 },
             };
-            changes.push(Change::Put(
-                scoped_key(parameter_scope, name),
-                cell.encode(),
-            ));
+            let key = scoped_key(parameter_scope, name);
+            self.meter_cell_write(&key, &cell)?;
+            changes.push(Change::Put(key, cell.encode()));
         }
         if needs_arguments && !strict_arguments {
             if self.profile.has_bindings() {
@@ -903,6 +906,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Some(super::generators::Activation::new(id, closure.function));
         }
         if function.formals.is_some() {
+            for argument in args {
+                self.meter_retained_value(argument)?;
+            }
             frame.formal_arguments = Some(super::patterns::FormalArguments {
                 values: args.to_vec(),
                 cursor: 0,
@@ -1088,7 +1094,8 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn read_arrow_this(&mut self, id: ObjectId) -> VmResult<Value> {
         self.charge(1)?;
-        let record = read_point(self.heap.group(), arrow_this_key(id), MAX_ARROW_THIS_BYTES)?
+        let record = self
+            .read_bigint_value_point(&arrow_this_key(id), MAX_ARROW_THIS_BYTES, 0)?
             .ok_or_else(|| invalid_code("missing arrow receiver"))?;
         // Meter the UTF-16 copy using the encoded length before decoding.
         if let [5, units @ ..] = record.as_slice() {
@@ -1136,8 +1143,23 @@ impl<G: StoreGroup> Vm<'_, G> {
             let len = read_artifact_len(self.heap.group(), &code).map_err(invalid_artifact)?;
             self.charge(len as u64)?;
         }
-        let program = resolve_identity_for_profile(self.heap.group(), &code, self.profile)
-            .map_err(invalid_artifact)?;
+        let fuel = &mut self.fuel;
+        let mut depleted = false;
+        let program = if self.profile.supports_bigint_primitive() {
+            resolve_identity_with_bigint_debit(self.heap.group(), &code, self.profile, |width| {
+                if Self::debit(fuel, width).is_err() {
+                    depleted = true;
+                    return Err(WireError::Bounds);
+                }
+                Ok(())
+            })
+        } else {
+            resolve_identity_for_profile(self.heap.group(), &code, self.profile)
+        };
+        if depleted {
+            return Err(Stop::Fuel);
+        }
+        let program = program.map_err(invalid_artifact)?;
         let program = Rc::new(program);
         self.code_cache.insert(code, Rc::clone(&program));
         Ok(program)
@@ -1181,14 +1203,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(Stop::Resource("string-code-units"));
             }
             self.charge(1 + (units as u64).div_ceil(64))?;
-            let defined = self.heap.define_data_property(
-                id,
-                &super::key_units(&index.to_string()),
-                value,
-                true,
-                true,
-                true,
-            )?;
+            let key = super::key_units(&index.to_string());
+            if let Value::BigInt(payload) = value {
+                self.charge((9 + 2 * key.len() + 2 * (1 + payload.len())) as u64)?;
+            }
+            let defined = self
+                .heap
+                .define_data_property(id, &key, value, true, true, true)?;
             if !defined {
                 return Err(invalid_code("arguments object rejected index definition"));
             }

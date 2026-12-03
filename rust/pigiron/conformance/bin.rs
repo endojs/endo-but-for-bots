@@ -15,12 +15,12 @@ use pigiron::{
         create_arguments_object_compartment, create_array_methods_compartment,
         create_assignment_patterns_compartment, create_async_generators_compartment,
         create_async_iteration_compartment, create_base_classes_compartment,
-        create_binding_pattern_compartment, create_bitwise_compartment,
-        create_bound_functions_compartment, create_boxed_scalars_compartment,
-        create_coalescing_compartment, create_derived_classes_compartment,
-        create_durable_set_compartment, create_exact_math_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
-        create_generators_compartment, create_guest_symbols_compartment,
+        create_bigint_primitive_compartment, create_binding_pattern_compartment,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_boxed_scalars_compartment, create_coalescing_compartment,
+        create_derived_classes_compartment, create_durable_set_compartment,
+        create_exact_math_compartment, create_exponentiation_compartment,
+        create_for_in_compartment, create_generators_compartment, create_guest_symbols_compartment,
         create_native_errors_compartment, create_new_target_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
         create_optional_chains_and_logical_assignment_compartment,
@@ -50,6 +50,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
     compile_artifact_for_profile(source, profile).map_err(|error| match error {
         ProgramError::Compile(
             CompileError::ArrowSyntax
+            | CompileError::NumericLiteralSyntax
             | CompileError::BindingSyntax
             | CompileError::AssignmentPatternSyntax
             | CompileError::SwitchSyntax
@@ -290,6 +291,9 @@ fn create_compartment(
         ScriptProfile::StringCodeUnits45 => {
             create_string_code_units_compartment(group, compartment, &[])
         }
+        ScriptProfile::BigIntPrimitive46 => {
+            create_bigint_primitive_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -350,6 +354,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(43) => ScriptProfile::RegExp43,
         Some(value) if value.as_u64() == Some(44) => ScriptProfile::RegExpLookahead44,
         Some(value) if value.as_u64() == Some(45) => ScriptProfile::StringCodeUnits45,
+        Some(value) if value.as_u64() == Some(46) => ScriptProfile::BigIntPrimitive46,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
@@ -416,6 +421,56 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_literal_errors_retain_parse_phase_in_profile_46() {
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        let unsupported = json!({"status":"unimplemented"});
+        let normal = json!({"status":"normal","phase":"parse","harnessEvaluated":0});
+        let parse = |profile, source| {
+            run(&json!({
+                "scriptProfile": profile,
+                "source": source,
+                "negativePhase": "parse",
+                "harness": ["throw 42;"],
+            }))
+        };
+        for source in [
+            "00n;",
+            "0_0n;",
+            "0b_1n;",
+            "0b2n;",
+            "0b12n;",
+            "0o8n;",
+            "0xGn;",
+            "1__2n;",
+            "1_n;",
+            "1.0n;",
+            "1e0n;",
+            "1N;",
+            "1nx;",
+            "1n2;",
+            r"1n\u0061;",
+            "`${00n}`;",
+        ] {
+            assert!(
+                matches!(
+                    compile_artifact_for_profile(source, ScriptProfile::BigIntPrimitive46),
+                    Err(ProgramError::Compile(CompileError::NumericLiteralSyntax))
+                ),
+                "{source}"
+            );
+            assert_eq!(parse(46, source), Err(syntax.clone()), "{source}");
+        }
+        for source in ["0b1_01n;", "0x00n;", ".1;", "1.e2;", "/00n/;", "'0b2n';"] {
+            assert_eq!(parse(46, source), Ok(normal.clone()), "{source}");
+        }
+        for source in ["1n;", "00n;", "0b2n;"] {
+            assert_eq!(parse(45, source), Err(unsupported.clone()), "{source}");
+        }
+        assert_eq!(parse(46, "#!/bin/js\n1n;"), Err(unsupported));
+    }
 
     #[test]
     fn cover_grammar_keeps_await_early_errors_and_deferred_class_keys_distinct() {

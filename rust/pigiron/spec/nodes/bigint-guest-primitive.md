@@ -33,7 +33,9 @@ Browser qualification requires separate evidence of parity and typed interchange
   The suffix is lowercase n. Reject adjacent, initial and terminal separators,
   decimal leading-zero forms, fractions, exponent forms, and the ECMAScript
   forbidden IdentifierStart and DecimalDigit follow set.
-  Preserve strict lexical errors and independently enforce compiler admission bounds.
+  Preserve proved NumericLiteral lexical errors through native conformance admission
+  as parse SyntaxError before the harness. Preserve inherited predecessor outcomes
+  and distinguish unsupported syntax and compiler admission bounds.
   The sign remains a separate unary operator.
   Where the inherited grammar admits LiteralPropertyName as NumericLiteral,
   accept a BigInt literal and use the exact decimal string of its NumericValue.

@@ -53,9 +53,9 @@ const OBJECT_LITERAL_SLOT_BYTES: usize = 16;
 const OBJECT_LITERAL_OWNER_BYTES: usize = 12;
 const SPREAD_SLOT_BYTES: usize = 12;
 const FOR_IN_SLOT_BYTES: usize = 12;
-const FOR_OF_PREFIX_BYTES: usize = 9;
+pub(crate) const FOR_OF_PREFIX_BYTES: usize = 9;
 pub(crate) const MAX_FOR_OF_LOOPS: u32 = 256;
-const PENDING_PREFIX_BYTES: usize = 9;
+pub(crate) const PENDING_PREFIX_BYTES: usize = 9;
 const MAX_SCOPES: u32 = 256 + 1 + 256;
 const MAX_OPERANDS: u32 = 1_024;
 const MAX_COMPLETIONS: u32 = 1_024;
@@ -992,7 +992,14 @@ impl<G: StoreGroup> Heap<'_, G> {
             generator_key(b"delegate/", id, None),
             4 + 2 * MAX_VALUE_BYTES,
         )?;
-        let (iterator, next) = generator_delegate_payload(&point)?;
+        self.decode_generator_delegate(&point)
+    }
+
+    pub(crate) fn decode_generator_delegate(
+        &mut self,
+        point: &[u8],
+    ) -> Result<(Value, Value), StoreError> {
+        let (iterator, next) = generator_delegate_payload(point)?;
         let iterator = self.generator_delegate_value(iterator)?;
         if !matches!(iterator, Value::Object(_) | Value::Native(_)) {
             return Err(corrupt("generator delegate iterator is not an object"));
@@ -1128,7 +1135,15 @@ impl<G: StoreGroup> Heap<'_, G> {
             pending_key(id, index),
             PENDING_PREFIX_BYTES + 1 + MAX_VALUE_BYTES,
         )?;
-        let (region, kind) = pending_selector(&record)?;
+        self.decode_pending_frame_value(id, &record)
+    }
+
+    pub(crate) fn decode_pending_frame_value(
+        &mut self,
+        id: SuspensionId,
+        record: &[u8],
+    ) -> Result<PendingCompletion, StoreError> {
+        let (region, kind) = pending_selector(record)?;
         let value = self.decode_optional_frame_value(id, &record[PENDING_PREFIX_BYTES..])?;
         let pending = PendingCompletion {
             region,
@@ -1273,6 +1288,13 @@ impl<G: StoreGroup> Heap<'_, G> {
             pattern_key(id, index),
             FOR_OF_PREFIX_BYTES + 2 * MAX_VALUE_BYTES,
         )?;
+        Self::decode_pattern_slot(record, offset)
+    }
+
+    pub(crate) fn decode_pattern_slot(
+        record: Vec<u8>,
+        offset: u32,
+    ) -> Result<Option<EncodedLoop>, StoreError> {
         if let [offset_bytes @ .., 1] = record.as_slice() {
             if offset_bytes.len() == 4 && u32_record(offset_bytes)? == offset {
                 return Ok(None);
@@ -1440,7 +1462,11 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.decode_optional_frame_value(id, &record)
     }
 
-    fn suspension_value(&mut self, id: SuspensionId, record: &[u8]) -> Result<Value, StoreError> {
+    pub(crate) fn suspension_value(
+        &mut self,
+        id: SuspensionId,
+        record: &[u8],
+    ) -> Result<Value, StoreError> {
         if matches!(id, SuspensionId::AsyncGenerator(_)) {
             self.canonical_frame_value(record)
         } else {
@@ -1448,7 +1474,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
     }
 
-    fn decode_optional_frame_value(
+    pub(crate) fn decode_optional_frame_value(
         &mut self,
         id: SuspensionId,
         record: &[u8],
@@ -1754,11 +1780,11 @@ fn suspension_slot(suffix: &[u8], id: SuspensionId, slot: u32) -> PointKey {
     }
 }
 
-pub(super) fn operand_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(crate) fn operand_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     value_key(id, 2 + index)
 }
 
-fn value_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(crate) fn value_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(b"value/", id.into(), index)
 }
 
@@ -1766,11 +1792,11 @@ fn scope_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(b"scope/", id.into(), index)
 }
 
-fn pending_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(crate) fn pending_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(b"pending/", id.into(), index)
 }
 
-fn pattern_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(crate) fn pattern_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(b"binding-iterator/", id.into(), index)
 }
 
@@ -1799,7 +1825,7 @@ pub(crate) fn for_in_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(b"for-in/", id.into(), index)
 }
 
-fn for_of_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(crate) fn for_of_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(b"for-of/", id.into(), index)
 }
 

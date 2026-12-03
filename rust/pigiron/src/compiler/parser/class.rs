@@ -76,6 +76,7 @@ fn is_property_name(token: &Token) -> bool {
         Token::Name(..)
             | Token::PrivateName(_)
             | Token::String(_)
+            | Token::BigInt(_)
             | Token::Number(_)
             | Token::Punct("[")
     )
@@ -486,6 +487,7 @@ impl Parser<'_> {
             Token::LexicalError(error) => return Err(error),
             Token::Name(name, _) => LiteralName::Static(name.encode_utf16().collect()),
             Token::String(name) => LiteralName::Static(name),
+            Token::BigInt(literal) => LiteralName::Static(self.bigint_name(&literal)?),
             Token::Number(number) => LiteralName::Static(
                 crate::number::decimal(number, self.profile)
                     .encode_utf16()

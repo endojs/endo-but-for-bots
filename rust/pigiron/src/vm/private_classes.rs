@@ -737,11 +737,7 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn read_private_element(&mut self, key: &PointKey) -> VmResult<Option<PrivateElement>> {
         self.charge(1)?;
-        let Some(bytes) = self
-            .heap
-            .group()
-            .read_bounded(key, MAX_PRIVATE_ELEMENT_BYTES)?
-        else {
+        let Some(bytes) = self.read_bigint_value_point(key, MAX_PRIVATE_ELEMENT_BYTES, 1)? else {
             return Ok(None);
         };
         if bytes.first() == Some(&0) {
@@ -762,6 +758,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Err(Stop::Resource("string-code-units"));
             }
             self.charge(width as u64)?;
+            self.meter_bigint_point_write(&key, value, 1)?;
         }
         self.heap
             .group()

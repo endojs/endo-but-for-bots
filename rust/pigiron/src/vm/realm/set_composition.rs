@@ -209,6 +209,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             _ => 0,
         };
         self.charge(1 + units.div_ceil(16))?; // E
+        if let Value::BigInt(bytes) = value {
+            self.charge_bigint_width(bytes)?;
+        }
         Ok(SetValueKey::encode(value))
     }
 
@@ -233,7 +236,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Ok(None);
         };
         self.charge(1)?; // R
-        let record = self.heap.set_order_value(position)?;
+        let fuel = &mut self.fuel;
+        let record = self
+            .heap
+            .metered_set_order_value(position, &mut |work| Self::debit(fuel, work).is_ok())?;
         self.charge_units(record.string_units())?;
         let element = record.decode()?;
         if let Value::DynamicSymbol(symbol) = element {
@@ -250,7 +256,8 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn append_set_builder(&mut self, builder: &mut SetBuilder, key: SetValueKey) -> VmResult<()> {
         self.charge(4)?; // W
-        Ok(builder.append(key)?)
+        let fuel = &mut self.fuel;
+        Ok(builder.metered_append(key, &mut |work| Self::debit(fuel, work).is_ok())?)
     }
 
     fn finish_set_builder(&mut self, builder: SetBuilder) -> VmResult<Value> {
@@ -260,7 +267,10 @@ impl<G: StoreGroup> Vm<'_, G> {
     fn charge_live_set_has(&mut self, receiver: ObjectId, key: &SetValueKey) -> VmResult<bool> {
         self.charge(2)?; // P
         let live = self.live_set(receiver)?;
-        Ok(self.heap.set_has_data(live, key)?)
+        let fuel = &mut self.fuel;
+        Ok(self
+            .heap
+            .set_has_data(live, key, &mut |work| Self::debit(fuel, work).is_ok())?)
     }
 
     fn difference_has(&mut self, capture: &SetCapture, record: &SetRecord<'_>) -> VmResult<Value> {
@@ -282,7 +292,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             if self.set_has_call(record, &element)? {
                 let key = self.encode_set_composition_key(&element)?;
                 self.charge(2)?; // P
-                if !builder.has(&key) {
+                if self.builder_needs_key(&builder, &key)? {
                     self.append_set_builder(&mut builder, key)?;
                 }
             }
@@ -296,12 +306,19 @@ impl<G: StoreGroup> Vm<'_, G> {
         while let Some(key) = self.set_key_step(&mut iterator)? {
             if self.charge_live_set_has(receiver, &key)? {
                 self.charge(2)?; // P
-                if !builder.has(&key) {
+                if self.builder_needs_key(&builder, &key)? {
                     self.append_set_builder(&mut builder, key)?;
                 }
             }
         }
         self.finish_set_builder(builder)
+    }
+
+    fn builder_needs_key(&mut self, builder: &SetBuilder, key: &SetValueKey) -> VmResult<bool> {
+        if key.bigint_width() != 0 {
+            self.charge(key.member_key_width() as u64)?;
+        }
+        Ok(!builder.has(key))
     }
 
     fn compare_set_has(
@@ -347,8 +364,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut delta = SetDelta::new(self.heap.set_scratch());
         while let Some(key) = self.set_key_step(&mut iterator)? {
             self.charge(2)?; // P
+            self.charge(key.bigint_width() as u64)?;
+            let fuel = &mut self.fuel;
             let present = delta.append_positions.contains_key(&key)
-                || (!delta.excluded.contains(&key) && self.heap.captured_set_has(capture, &key)?);
+                || (!delta.excluded.contains(&key)
+                    && self
+                        .heap
+                        .metered_captured_set_has(capture, &key, &mut |work| {
+                            Self::debit(fuel, work).is_ok()
+                        })?);
             let (remove, append) = match method {
                 Difference => (present, false),
                 Union => (false, !present),
@@ -360,9 +384,13 @@ impl<G: StoreGroup> Vm<'_, G> {
             };
             if remove {
                 self.charge(2)?; // D
+                if !delta.append_positions.contains_key(&key) {
+                    self.charge(key.bigint_width() as u64)?;
+                }
                 delta.remove(key)?;
             } else if append {
                 self.charge(2)?; // D
+                self.charge((2 * key.bigint_width()) as u64)?;
                 delta.append(key)?;
             }
         }
@@ -375,6 +403,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         while let Some(element) = self.set_order_step(capture.id(), Some(capture), &mut next)? {
             let key = self.encode_set_composition_key(&element)?;
             self.charge(2)?; // P
+            self.charge(key.bigint_width() as u64)?;
             if !delta.excluded.contains(&key) {
                 self.append_set_builder(&mut builder, key)?;
             }

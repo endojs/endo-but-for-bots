@@ -26,9 +26,10 @@ use crate::store::{
     ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
-    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT,
+    BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BOXED_SCALARS_FORMAT,
+    COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
     DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_FORMAT,
     DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
     EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
@@ -486,6 +487,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | REGEXP_FORMAT
         | REGEXP_LOOKAHEAD_FORMAT
         | STRING_CODE_UNITS_FORMAT
+        | BIGINT_PRIMITIVE_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -871,6 +873,50 @@ impl SqliteStore {
                 "point record exceeds encoded length bound",
             )),
             hit => Ok(hit.flatten()),
+        }
+    }
+
+    fn read_plain_bounded_with(
+        &self,
+        connection: &Connection,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<crate::store::PrecopyRead, StoreError> {
+        use crate::store::PrecopyRead;
+        use rusqlite::types::ValueRef;
+
+        let mut statement = connection
+            .prepare_cached(self.layout.table(key).bounded())
+            .map_err(database_error)?;
+        let max_bytes = i64::try_from(max_bytes).unwrap_or(i64::MAX);
+        let selected = statement
+            .query_row(params![key.space as u8, key.key, max_bytes], |row| {
+                let result = match row.get_ref(0)? {
+                    ValueRef::Null => None,
+                    ValueRef::Blob(bytes) if approve(bytes) => {
+                        Some(PrecopyRead::Present(bytes.to_vec()))
+                    }
+                    ValueRef::Blob(_) => Some(PrecopyRead::Refused),
+                    _ => return Err(rusqlite::Error::InvalidQuery),
+                };
+                Ok(result)
+            })
+            .optional();
+        self.note_statement(&statement);
+        let hit = selected.map_err(database_error)?;
+        let copied = match &hit {
+            Some(Some(PrecopyRead::Present(bytes))) => bytes.len(),
+            _ => 0,
+        };
+        self.note_read_access(u64::from(hit.is_some()), 1 + key.key.len() + copied);
+        match hit {
+            None => Ok(PrecopyRead::Missing),
+            Some(Some(hit)) => Ok(hit),
+            Some(None) => Err(problem(
+                StoreErrorKind::Corrupt,
+                "point record exceeds encoded length bound",
+            )),
         }
     }
 
@@ -1576,6 +1622,16 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_bigint_primitive_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -1654,6 +1710,10 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(STRING_CODE_UNITS_FORMAT)
     }
 
+    fn enable_bigint_primitive_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BIGINT_PRIMITIVE_FORMAT)
+    }
+
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
     }
@@ -1714,6 +1774,24 @@ impl StoreGroup for SqliteGroup<'_> {
             });
         }
         self.apply(|connection| store.read_plain_bounded_record(connection, key, max_bytes))
+    }
+
+    fn read_bounded_with(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<crate::store::PrecopyRead, StoreError> {
+        let store = self.store;
+        self.apply(|connection| {
+            if matches!(store.layout, Layout::PackedSet) && mask_pack::is_packed_address(key) {
+                return Err(problem(
+                    StoreErrorKind::UnsupportedFormat,
+                    "pre-copy point reads require an ordinary point",
+                ));
+            }
+            store.read_plain_bounded_with(connection, key, max_bytes, approve)
+        })
     }
 
     fn read_artifact_len(
