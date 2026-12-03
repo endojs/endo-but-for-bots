@@ -62,6 +62,98 @@ unrelated release features. Keep diagnostic harness runs separate from official
 results. Supplemental Wasm evidence starts after the native official and direct
 controls have been reviewed.
 
+## Native Test262 results
+
+The native release adapters ran on Darwin arm64 with a five-second timeout per case.
+The predecessor profile 37 adapter, candidate profile 38 adapter and retained profile
+37 mode used the same runner, selector policy and pinned corpus.
+The shared runner and policy SHA-256 is
+`04f46536338252102bd81ec012e3671d9e57ebffea5816f9b9a025c4fae9c43f`.
+The predecessor adapter SHA-256 is
+`89fc7bd0ffe011e3055ae0e05bea4f5cf0148fe8b97652495bf4201a29086029`, and the candidate adapter SHA-256 is
+`b75486d5e0f8589f893e2d715746eaa4f3b8a21c36e06098194976ecb94b19da`.
+The frozen input manifest covers 433 paths and has SHA-256
+`4dafe1a91655d211dc7f05311155cbfe31b7d41ee6c4d6d69fcac6ed2a442812`.
+The manifest includes the Rust and Cargo inputs, runner, selector policy and case table.
+
+### Official focused runs
+
+| Exact 4,167 selected strict IDs | Passed | Failed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 37, original harness | 0 | 0 | 7 | 4,160 |
+| Profile 38, original harness | 728 | 2 | 2,434 | 1,003 |
+
+All 728 selected parse negatives now produce the expected parse-phase `SyntaxError`
+before harness evaluation.
+The 2,419 evaluation cases that reach the original harness complete `assert.js`
+and throw a runtime `TypeError` in `sta.js`.
+Its strict assignment to `Test262Error.prototype.toString` collides with the
+locked inherited property before the test body runs.
+Seven identifier controls still exceed the 65,536-byte source limit.
+Eight additional identifier cases now reach the inherited 8,192-token limit.
+Member logical assignment, destructuring assignment, optional chaining and async
+generator execution retain their independent admission gates.
+
+The corpus includes four Unicode 17.0 private-identifier positives.
+The inherited [Unicode 16.0 identifier tables](strict-parse-slice.md) govern both
+ordinary and private identifier spellings.
+Unicode 17.0 was released in September 2025, after the June 2025 edition of
+[ECMA-262 §12.7](https://262.ecma-international.org/16.0/index.html#sec-names-and-keywords).
+Its identifier clause permits implementations to recognize later Unicode additions.
+See the [Unicode 17.0 release](https://www.unicode.org/versions/Unicode17.0.0/).
+The original `part-unicode-17.0.0-class-escaped.js` and
+`start-unicode-17.0.0-class.js` strict cases receive a parse `SyntaxError` in
+profile 38, which the runner records as failed.
+The unescaped identifier part case remains unimplemented, and the escaped start case
+still exceeds the source byte limit.
+
+### Separate own-method diagnostic
+
+| Exact 4,167 selected strict IDs | Passed | Failed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 37, own-method diagnostic | 0 | 0 | 7 | 4,160 |
+| Profile 38, own-method diagnostic | 2,217 | 74 | 869 | 1,007 |
+
+The diagnostic defines an own `toString` method in `sta.js`.
+It reaches 1,489 normal test-body completions and repeats the 728 expected parse results.
+The 854 new diagnostic harness errors occur in `propertyHelper.js`, which references
+the unavailable `Function` global.
+Four additional cases become unimplemented when `nativeFunctionMatcher.js` requires a
+regular expression.
+The 72 runtime body failures break down into 36 indirect eval assertions, 16 attempts to
+replace the locked Array iterator, eight uses of the unavailable `Proxy` global,
+eight calls to the unavailable `Reflect.has` method and four calls to unavailable
+legacy accessor lookup methods.
+Separate native controls reproduce each inherited limitation under both profiles.
+The two pinned Unicode-table failures and 15 source-limit errors are also present
+in this diagnostic.
+
+### Full inventory and retained profile
+
+| Full inventory | Passed | Failed | Harness error | Unimplemented | Unclassified | Excluded |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Profile 37 and retained 37 | 1,109 | 0 | 24,587 | 12,467 | 614 | 64,942 |
+| Profile 38 | 1,853 | 2 | 27,024 | 9,284 | 614 | 64,942 |
+
+Every retained profile 37 row, including its adapter reply, matches the predecessor
+replay and the prior profile 37 report for all 103,719 IDs.
+The full inventory includes 50,262 strict IDs.
+The official comparison changes 3,183 rows, with 3,157 focused IDs and 26 outside
+the shard.
+Every previously passing row retains its exact result.
+Fifteen outside-shard cases now certify parse errors for malformed or non-initial
+hashbangs.
+One outside-shard case certifies the parse error for a bare hash in a function body.
+Nine outside-shard SpiderMonkey `PrivateName` staging cases and one field-order case
+exercise untagged private syntax.
+A direct native parse replay accepts these ten under profile 38.
+Their official runs reach the same `sta.js` runtime `TypeError` as the focused cases.
+
+The official row comparison and diagnostic triage SHA-256 values are
+`c39f6c353dd7da8437c04d5a7c214787f1142ec54eb4d0691dd691e41f2c69ae` and
+`52306f2a30c76ecf8870558e5df2d6b802b25ceb30761b5bea854133f92163e5`, respectively.
+The full and focused official replays use the original checked-in bodies and harness.
+
 ## Independent native language vectors
 
 Run each program in a fresh locked strict environment and assert the listed result.
