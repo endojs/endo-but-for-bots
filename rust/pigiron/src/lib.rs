@@ -7,6 +7,7 @@ pub mod heap;
 mod number;
 pub mod program_wire;
 mod realm_manifest;
+mod regexp;
 pub mod store;
 pub mod syntax;
 pub mod vm;

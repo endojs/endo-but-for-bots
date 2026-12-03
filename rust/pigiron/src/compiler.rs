@@ -2,8 +2,10 @@
 
 mod lexer;
 mod protected;
+mod regexp_literal;
 pub(crate) use parser::{strict_binding_name, strict_reference_name};
 pub use protected::*;
+pub use regexp_literal::VerifiedRegExpLiteral;
 mod parser;
 
 use std::collections::BTreeMap;
@@ -63,6 +65,7 @@ pub enum ScriptProfile {
     AsyncIteration = 40,
     AsyncGenerators = 41,
     AssignmentPatterns = 42,
+    RegExp43 = 43,
 }
 
 impl ScriptProfile {
@@ -110,6 +113,7 @@ impl ScriptProfile {
             40 => Self::AsyncIteration,
             41 => Self::AsyncGenerators,
             42 => Self::AssignmentPatterns,
+            43 => Self::RegExp43,
             _ => return None,
         })
     }
@@ -276,8 +280,14 @@ impl ScriptProfile {
         self.includes(Self::AssignmentPatterns)
     }
 
+    pub const fn has_regexp(self) -> bool {
+        self.includes(Self::RegExp43)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_async_generators() {
+        if self.has_regexp() {
+            crate::realm_manifest::RealmManifest::V18
+        } else if self.supports_async_generators() {
             crate::realm_manifest::RealmManifest::V17
         } else if self.supports_reflect_call() {
             crate::realm_manifest::RealmManifest::V16
@@ -358,6 +368,7 @@ impl ScriptProfile {
             Self::AsyncIteration => "pigiron-script-work-40",
             Self::AsyncGenerators => "pigiron-script-work-41",
             Self::AssignmentPatterns => "pigiron-script-work-42",
+            Self::RegExp43 => "pigiron-script-work-43",
         }
     }
 }
@@ -405,6 +416,12 @@ pub enum CompileError {
     /// An early error proved by the public base class grammar.
     ClassSyntax,
     GeneratorSyntax,
+    /// A lexical, flags, or pattern error proved by the RegExp frontend.
+    RegExpSyntax,
+    /// A RegExp pattern whose validity or execution is outside this profile.
+    RegExpUnsupported,
+    /// A trusted RegExp leaf returned an impossible result.
+    RegExpInvariant,
     Unsupported,
     SourceLimit,
 }
@@ -631,6 +648,7 @@ pub enum Op {
     Bool(bool),
     Number(f64),
     String(Vec<u16>),
+    RegExpLiteral(VerifiedRegExpLiteral),
     This,
     LoadNewTarget,
     EnterScope(Vec<Binding>),
@@ -1502,10 +1520,17 @@ pub fn compile_script_for_profile(
     if source.len() > MAX_SOURCE_BYTES {
         return Err(CompileError::SourceLimit);
     }
-    let tokens = Lexer::new(source)
-        .with_private_identifiers(profile.supports_private_class_elements())
-        .tokenize(profile.supports_template_literals())?;
-    let (ops, functions, protected) = Parser::new(tokens, profile).script()?;
+    let lexer =
+        Lexer::new(source).with_private_identifiers(profile.supports_private_class_elements());
+    let parser = if profile.has_regexp() {
+        Parser::new_regexp(source, lexer, profile)
+    } else {
+        Parser::new(
+            lexer.tokenize(profile.supports_template_literals())?,
+            profile,
+        )
+    };
+    let (ops, functions, protected) = parser.script()?;
     Ok(ScriptProgram::from_parts(
         ops,
         functions,

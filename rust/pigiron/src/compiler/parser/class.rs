@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{
     strict_binding_name, ClassName, ClassRole, ClassSyntax,
     CompileError::{ArrowSyntax, BindingSyntax, GeneratorSyntax, ObjectMethodSyntax},
-    Expr, Form, FunctionFlavor, LiteralName, MethodKind, Op, Parsed, Parser, Scope, Syntax, Token,
-    Unsupported,
+    Expr, Form, FunctionFlavor, LiteralName, MethodKind, Op, Parsed, Parser, Probe, Scope, Syntax,
+    Token, Unsupported,
 };
 
 pub(super) struct ClassDefinition {
@@ -88,7 +88,7 @@ fn class_error(error: super::CompileError) -> super::CompileError {
     }
 }
 
-impl Parser {
+impl Parser<'_> {
     pub(super) fn class_binding(&mut self) -> Parsed<String> {
         match self.next() {
             Token::Name(name, _)
@@ -326,19 +326,22 @@ impl Parser {
             return (MethodKind::Ordinary, FunctionFlavor::Generator, false);
         }
         if let Token::Name(name, false) = self.token() {
+            // Finish inspecting the fixed lookahead before the computed-name
+            // production extends the token buffer.
             let next = &self.tokens[self.offset + 1];
-            let accessor = is_property_name(&next.token)
+            let next_same_line = !next.line_break;
+            let async_name =
+                is_property_name(&next.token) || matches!(next.token, Token::Punct("*"));
+            let accessor_name = is_property_name(&next.token);
+            let name = name.clone();
+            let accessor = accessor_name
                 && (!self.profile.supports_public_class_elements()
-                    || !next.line_break
+                    || next_same_line
                     || self.class_method_after_name(self.offset + 1));
             let prefix = match name.as_str() {
                 "get" if accessor => Some((MethodKind::Getter, FunctionFlavor::Ordinary)),
                 "set" if accessor => Some((MethodKind::Setter, FunctionFlavor::Ordinary)),
-                "async"
-                    if !next.line_break
-                        && (is_property_name(&next.token)
-                            || matches!(next.token, Token::Punct("*"))) =>
-                {
+                "async" if next_same_line && async_name => {
                     Some((MethodKind::Ordinary, FunctionFlavor::Async))
                 }
                 _ => None,
@@ -353,7 +356,12 @@ impl Parser {
     }
 
     // A line break only ends a field if it cannot continue as an accessor.
-    fn class_method_after_name(&self, start: usize) -> bool {
+    fn class_method_after_name(&mut self, start: usize) -> bool {
+        if self.regexp_source.is_some() && matches!(self.tokens[start].token, Token::Punct("[")) {
+            return self
+                .delimiter_lookahead(start, Probe::ComputedName)
+                .is_some_and(|end| end.punct == Some("("));
+        }
         if !matches!(self.tokens[start].token, Token::Punct("[")) {
             return matches!(self.tokens[start + 1].token, Token::Punct("("));
         }

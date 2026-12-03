@@ -1,0 +1,451 @@
+use std::{
+    env, fs,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use rusqlite::params;
+
+use crate::{
+    heap::{regexp::LAST_INDEX, Heap, ObjectKind, Value},
+    store::{Change, NextHead, PointKey, Publication, Space, StoreGroup},
+};
+
+use super::*;
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let dir = env::temp_dir().join(format!(
+                "pigiron-regexp-proof-{}-{}",
+                std::process::id(),
+                SERIAL.fetch_add(1, Ordering::Relaxed),
+            ));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("create fixture: {error}"),
+            }
+        }
+    }
+
+    fn db(&self) -> PathBuf {
+        self.0.join("heap.sqlite")
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn generate(group: &mut impl StoreGroup, another: usize) -> ObjectId {
+    group.begin_delivery().unwrap();
+    let mut heap = Heap::new(group);
+    let mut id = None;
+    for _ in 0..=another {
+        let reservation = heap.reserve_regexp(Value::Null).unwrap();
+        let created = heap.install_regexp(reservation, &[0x61], b"ig").unwrap();
+        heap.set_property(created, LAST_INDEX, &Value::Number(0.0))
+            .unwrap();
+        id.get_or_insert(created);
+    }
+    for _ in 0..another {
+        heap.allocate(ObjectKind::Ordinary).unwrap();
+    }
+    group.finish_delivery().unwrap();
+    id.unwrap()
+}
+
+fn commit(group: impl StoreGroup, revision: &str) -> Publication {
+    let format_version = group.checkpoint_format().into();
+    group.commit(
+        NextHead {
+            revision: revision.into(),
+            format_version,
+            consumer: vec![],
+        },
+        &[],
+    )
+}
+
+fn fixture(another: usize) -> (Fixture, ObjectId) {
+    let fixture = Fixture::new();
+    let store = SqliteStore::open(fixture.db()).unwrap();
+    let mut group = store.begin(None).unwrap();
+    group.enable_regexp_format().unwrap();
+    let id = generate(&mut group, another);
+    assert!(matches!(commit(group, "base"), Publication::Committed(_)));
+    (fixture, id)
+}
+
+fn companion(prefix: &[u8], id: ObjectId) -> PointKey {
+    PointKey {
+        space: Space::Heap,
+        key: [prefix, &id.to_bytes()].concat(),
+    }
+}
+
+fn descriptor(id: ObjectId, tag: u8, property_tag: Option<u8>) -> PointKey {
+    let mut key = object_key(id, tag);
+    key.key.extend(property_tag);
+    key.key
+        .extend(LAST_INDEX.iter().flat_map(|unit| unit.to_be_bytes()));
+    key
+}
+
+fn slot(id: ObjectId, position: u64) -> PointKey {
+    let mut key = object_key(id, 11);
+    key.key.extend(position.to_be_bytes());
+    key
+}
+
+fn allocation() -> PointKey {
+    PointKey {
+        space: Space::Allocation,
+        key: b"object".to_vec(),
+    }
+}
+
+fn assert_rejected(publication: Publication) {
+    assert!(
+        matches!(publication, Publication::Failed(ref error) if error.kind == StoreErrorKind::Corrupt),
+        "{publication:?}"
+    );
+}
+
+#[test]
+fn clean_open_and_last_index_publication_are_constant_with_unrelated_instances() {
+    let mut baseline = None;
+    for unrelated in [0, 128] {
+        let (fixture, id) = fixture(unrelated);
+        let store = SqliteStore::open(fixture.db()).unwrap();
+        let opened = store.work();
+        let opened_schema = store.regexp_schema_work();
+        let mut group = store.begin(Some("base")).unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        heap.set_property(id, LAST_INDEX, &Value::Number(7.0))
+            .unwrap();
+        group.finish_delivery().unwrap();
+        assert!(matches!(commit(group, "item"), Publication::Committed(_)));
+        let published = store.work();
+        let published_schema = store.regexp_schema_work();
+        assert_eq!(opened_schema.statements, 4);
+        assert_eq!(published_schema.statements, 8);
+        assert!(opened_schema.vm_steps > 0 && opened.vm_steps > opened_schema.vm_steps);
+        assert!(published_schema.vm_steps > 0 && published.vm_steps > published_schema.vm_steps);
+        assert_eq!(opened.fullscan_steps, 0);
+        assert_eq!(published.fullscan_steps, 0);
+        if let Some(previous) = baseline {
+            assert_eq!(
+                (opened, published, opened_schema, published_schema),
+                previous
+            );
+        }
+        baseline = Some((opened, published, opened_schema, published_schema));
+        println!(
+            "{unrelated} unrelated RegExps: open {opened:?} RegExp schema {opened_schema:?}; \
+             publication {published:?} RegExp schema {published_schema:?}"
+        );
+    }
+}
+
+#[test]
+fn ordinary_property_insert_and_overwrite_work_by_profile() {
+    const PROPERTIES: u64 = 100;
+    let mut observed = Vec::new();
+    for reg_exp in [false, true] {
+        let fixture = Fixture::new();
+        let store = SqliteStore::open(fixture.db()).unwrap();
+        let mut group = store.begin(None).unwrap();
+        if reg_exp {
+            group.enable_regexp_format().unwrap();
+        } else {
+            group.enable_assignment_patterns_format().unwrap();
+        }
+        let owner = Heap::for_initialization(&mut group)
+            .allocate(ObjectKind::Ordinary)
+            .unwrap();
+        assert!(matches!(commit(group, "base"), Publication::Committed(_)));
+
+        let store = SqliteStore::open(fixture.db()).unwrap();
+        let mut group = store.begin(Some("base")).unwrap();
+        let mut writes = Vec::new();
+        for value in [11.0, 22.0] {
+            group.begin_delivery().unwrap();
+            let before = store.work();
+            let mut heap = Heap::new(&mut group);
+            for index in 0..PROPERTIES {
+                let key = format!("property{index}")
+                    .encode_utf16()
+                    .collect::<Vec<_>>();
+                heap.set_property(owner, &key, &Value::Number(value))
+                    .unwrap();
+            }
+            let after = store.work();
+            assert_eq!(after.fullscan_steps, before.fullscan_steps);
+            let steps = after.vm_steps - before.vm_steps;
+            assert!(steps > 0);
+            writes.push((after.written_records - before.written_records, steps));
+            group.finish_delivery().unwrap();
+        }
+        let format = group.checkpoint_format().to_owned();
+        let before = store.work();
+        assert!(matches!(
+            commit(group, "written"),
+            Publication::Committed(_)
+        ));
+        let after = store.work();
+        let commit_steps = after.vm_steps - before.vm_steps;
+        assert_eq!(after.fullscan_steps, before.fullscan_steps);
+        println!(
+            "profile {format}, {PROPERTIES} ordinary writes: insert {:?}, overwrite {:?}; \
+             publication {commit_steps} VM steps (insert and overwrite report records, VM steps)",
+            writes[0], writes[1],
+        );
+        observed.push(writes);
+    }
+    for (prior, current) in observed[0].iter().zip(&observed[1]) {
+        assert_eq!(prior.0, current.0);
+    }
+}
+
+#[test]
+fn rejected_publications_preserve_the_previous_verified_head() {
+    let (fixture, id) = fixture(1);
+    let store = SqliteStore::open(fixture.db()).unwrap();
+    let source = companion(regexp::SOURCE_PREFIX, id);
+    let header = companion(regexp::HEADER_PREFIX, id);
+    let last_index = descriptor(id, 2, None);
+    let enumerable = descriptor(id, 22, None);
+    let position = descriptor(id, 12, Some(2));
+    let index = object_key(id, 10);
+    let mut duplicate = 1_u64.to_be_bytes().to_vec();
+    duplicate.extend([2]);
+    duplicate.extend(LAST_INDEX.iter().flat_map(|unit| unit.to_be_bytes()));
+    let malformed_key = PointKey {
+        key: [source.key.as_slice(), &[0]].concat(),
+        ..source.clone()
+    };
+    let other_space = PointKey {
+        space: Space::Root,
+        ..source.clone()
+    };
+    for change in [
+        Change::Put(header, vec![1; 15]),
+        Change::Put(source.clone(), vec![0, b'(']),
+        Change::Put(source, vec![0; 131_073]),
+        Change::Put(last_index, vec![0x0a, 7, 0]),
+        Change::Put(enumerable, vec![1]),
+        Change::Delete(position),
+        Change::Delete(slot(id, 0)),
+        Change::Put(slot(id, 1), duplicate),
+        Change::Put(index, vec![0; 16]),
+        Change::Delete(object_key(id, 1)),
+        Change::Put(malformed_key, vec![]),
+        Change::Put(other_space, vec![]),
+        Change::Put(allocation(), 1_u64.to_be_bytes().to_vec()),
+        Change::Delete(allocation()),
+    ] {
+        let mut group = store.begin(Some("base")).unwrap();
+        group.stage_group(&[change]).unwrap();
+        assert_rejected(commit(group, "forged"));
+        assert_eq!(store.snapshot().unwrap().unwrap().revision, "base");
+    }
+    SqliteStore::open(fixture.db()).unwrap();
+}
+
+#[test]
+fn rolling_back_a_savepoint_discards_dirty_owners_and_the_frontier_worklist() {
+    let (fixture, id) = fixture(0);
+    let store = SqliteStore::open(fixture.db()).unwrap();
+    let mut group = store.begin(Some("base")).unwrap();
+    group.begin_delivery().unwrap();
+    group
+        .stage(
+            &[
+                Change::Put(companion(regexp::SOURCE_PREFIX, id), vec![0, b'(']),
+                Change::Delete(allocation()),
+            ],
+            &[],
+        )
+        .unwrap();
+    group.discard_delivery().unwrap();
+    assert!(matches!(
+        commit(group, "rollback"),
+        Publication::Committed(_)
+    ));
+    let reopened = SqliteStore::open(fixture.db()).unwrap();
+    assert_eq!(reopened.snapshot().unwrap().unwrap().revision, "rollback");
+}
+
+#[test]
+fn frontier_changes_are_checked_even_with_no_regexp_objects() {
+    let fixture = Fixture::new();
+    let store = SqliteStore::open(fixture.db()).unwrap();
+    let mut group = store.begin(None).unwrap();
+    group.enable_regexp_format().unwrap();
+    group
+        .stage_group(&[Change::Put(allocation(), vec![0; 7])])
+        .unwrap();
+    assert_rejected(commit(group, "invalid"));
+    let mut group = store.begin(None).unwrap();
+    group.enable_regexp_format().unwrap();
+    group
+        .stage_group(&[Change::Put(allocation(), 8_u64.to_be_bytes().to_vec())])
+        .unwrap();
+    assert!(matches!(
+        commit(group, "frontier"),
+        Publication::Committed(_)
+    ));
+    let mut group = store.begin(Some("frontier")).unwrap();
+    for value in [25_u64, 7] {
+        group
+            .stage_group(&[Change::Put(allocation(), value.to_be_bytes().to_vec())])
+            .unwrap();
+    }
+    assert_rejected(commit(group, "backward"));
+    SqliteStore::open(fixture.db()).unwrap();
+}
+
+#[test]
+fn deleting_a_complete_unreferenced_instance_preserves_the_validation_proof() {
+    let (fixture, id) = fixture(0);
+    let store = SqliteStore::open(fixture.db()).unwrap();
+    let mut group = store.begin(Some("base")).unwrap();
+    let delete = [
+        object_key(id, 1),
+        companion(regexp::HEADER_PREFIX, id),
+        companion(regexp::SOURCE_PREFIX, id),
+        descriptor(id, 2, None),
+        descriptor(id, 22, None),
+        descriptor(id, 12, Some(2)),
+        object_key(id, 10),
+        object_key(id, 7),
+        slot(id, 0),
+    ]
+    .map(Change::Delete);
+    group.stage_group(&delete).unwrap();
+    assert!(matches!(
+        commit(group, "removed"),
+        Publication::Committed(_)
+    ));
+    SqliteStore::open(fixture.db()).unwrap();
+}
+
+#[test]
+fn out_of_band_edits_invalidate_existing_handles_and_cold_open() {
+    let edits = [
+        "UPDATE pigiron_record SET value = X'0028' WHERE space = 1 AND key = ?1",
+        "UPDATE pigiron_record SET space = 0 WHERE space = 1 AND key = ?1",
+        "UPDATE pigiron_record SET key = CAST(key || X'00' AS BLOB) WHERE space = 1 AND key = ?1",
+        "UPDATE pigiron_record SET key = X'ff' WHERE space = 1 AND key = ?1",
+        "DELETE FROM pigiron_record WHERE space = 1 AND key = ?1",
+        // Restore the original bytes. The direct SQL transaction has no proof for
+        // this edit, even when it leaves a semantically valid snapshot.
+        "UPDATE pigiron_record SET value = value WHERE space = 1 AND key = ?1",
+    ];
+    for sql in edits {
+        let (fixture, id) = fixture(0);
+        let store = SqliteStore::open(fixture.db()).unwrap();
+        let raw = Connection::open(fixture.db()).unwrap();
+        raw.execute(sql, [companion(regexp::SOURCE_PREFIX, id).key])
+            .unwrap();
+        let error = store
+            .begin(Some("base"))
+            .err()
+            .expect("dirty head accepted");
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert_eq!(store.snapshot().unwrap_err().kind, StoreErrorKind::Corrupt);
+        assert_corrupt_open(&fixture);
+    }
+    for sql in [
+        "UPDATE pigiron_meta SET version = '42'",
+        "UPDATE pigiron_meta SET revision = 'other'",
+        "DROP TRIGGER pigiron_regexp_update",
+        "DELETE FROM pigiron_regexp_dirty",
+    ] {
+        let (fixture, _) = fixture(0);
+        Connection::open(fixture.db())
+            .unwrap()
+            .execute(sql, [])
+            .unwrap();
+        assert_corrupt_open(&fixture);
+    }
+    {
+        let (fixture, _) = fixture(0);
+        let raw = Connection::open(fixture.db()).unwrap();
+        raw.execute("INSERT INTO pigiron_record VALUES (0, X'ff', X'0061')", [])
+            .unwrap();
+        SqliteStore::open(fixture.db()).unwrap();
+        raw.execute(
+            "UPDATE pigiron_record SET space = 1, key = ?1 WHERE space = 0 AND key = X'ff'",
+            [companion(
+                regexp::SOURCE_PREFIX,
+                ObjectId::from_bytes(2_u64.to_be_bytes()),
+            )
+            .key],
+        )
+        .unwrap();
+        assert_corrupt_open(&fixture);
+    }
+    let (fixture, id) = fixture(0);
+    let raw = Connection::open(fixture.db()).unwrap();
+    raw.execute(
+        "INSERT OR REPLACE INTO pigiron_record VALUES (1, ?1, ?2)",
+        params![object_key(id, 1).key, [1u8]],
+    )
+    .unwrap();
+    assert_corrupt_open(&fixture);
+}
+
+fn assert_corrupt_open(fixture: &Fixture) {
+    let error = SqliteStore::open(fixture.db())
+        .err()
+        .expect("invalid SQLite checkpoint reopened");
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+}
+
+#[cfg(feature = "browser-cli")]
+#[test]
+fn native_typed_import_requires_full_validation_before_sealing_the_proof() {
+    use crate::vm::{initialize_consumer_for_profile, Lineage};
+
+    let source = Fixture::new();
+    let destination = Fixture::new();
+    let source_store = SqliteStore::open(source.db()).unwrap();
+    let destination_store = SqliteStore::open(destination.db()).unwrap();
+    let lineage = "2b".repeat(32);
+    let mut group = source_store.begin(None).unwrap();
+    initialize_consumer_for_profile(&mut group, Lineage::new([43; 32]), ScriptProfile::RegExp43)
+        .unwrap();
+    let id = generate(&mut group, 0);
+    assert!(matches!(commit(group, "image"), Publication::Committed(_)));
+
+    let image = source_store.export_transfer(&lineage).unwrap();
+    let mut forged = source_store.export_transfer(&lineage).unwrap();
+    forged
+        .points
+        .insert(companion(regexp::SOURCE_PREFIX, id), vec![0, b'(']);
+    assert_eq!(
+        destination_store
+            .import_transfer(&forged, &lineage)
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Corrupt
+    );
+    assert!(destination_store.snapshot().unwrap().is_none());
+
+    destination_store.import_transfer(&image, &lineage).unwrap();
+    let reopened = SqliteStore::open(destination.db()).unwrap();
+    assert_eq!(reopened.snapshot().unwrap().unwrap().revision, "image");
+    assert_eq!(
+        reopened.export_transfer(&lineage).unwrap().to_json(),
+        image.to_json()
+    );
+}

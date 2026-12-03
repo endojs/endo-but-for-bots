@@ -218,6 +218,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Ordinary | ObjectKind::Arguments => {
                 self.realm_intrinsic("Object.prototype")
             }
+            ObjectKind::RegExp => self.realm_intrinsic("RegExp.prototype"),
             ObjectKind::Generator => self.realm_intrinsic("Generator.prototype"),
             ObjectKind::Array => self.realm_intrinsic("Array.prototype"),
             ObjectKind::ArrayIterator => self.realm_intrinsic("ArrayIteratorPrototype"),

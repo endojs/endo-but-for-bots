@@ -1,12 +1,16 @@
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     mem,
+    rc::Rc,
 };
 
 use pigiron_switch_plan::{plan_switch, Clause, PlanError, Step};
 
+use crate::syntax::{identifier_part, identifier_unit};
+
 use super::{
-    lexer::{DirectiveToken, Lexeme, TemplateToken, Token},
+    lexer::{DirectiveToken, Lexeme, Lexer, TemplateToken, Token},
     Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
         self, ArrowSyntax, AsyncIterationSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax,
@@ -305,9 +309,12 @@ struct ProtectionLowering {
     destinations: BTreeMap<u32, (ScopeAnchor, usize)>,
 }
 
-pub(super) struct Parser {
+pub(super) struct Parser<'a> {
+    regexp_source: Option<RegExpSource<'a>>,
+    probing: bool,
     tokens: Vec<Lexeme>,
     closing_parens: Vec<Option<usize>>,
+    closing_delimiters: Vec<Option<ProbeEnd>>,
     profile: ScriptProfile,
     private_names: Vec<PrivateNames>,
     offset: usize,
@@ -337,7 +344,64 @@ pub(super) struct Parser {
     tables: Vec<Protection>,
 }
 
-impl Parser {
+#[derive(Clone)]
+struct RegExpSource<'a> {
+    text: &'a str,
+    units: Rc<[u16]>,
+    // One entry per UTF-8 character boundary, sorted in both dimensions.
+    boundaries: Rc<[(usize, usize)]>,
+    lexer: Lexer<'a>,
+    active_slash: Option<usize>,
+    token_base: usize,
+    fuel: u64,
+    lookahead: Rc<RefCell<BTreeMap<(usize, Probe, u16), Option<ProbeEnd>>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Probe {
+    Formals,
+    AsyncFormals,
+    Assignment,
+    Binding,
+    ComputedName,
+}
+
+#[derive(Clone, Copy)]
+struct ProbeEnd {
+    punct: Option<&'static str>,
+    loop_delimiter: Option<PatternLoop>,
+    line_break: bool,
+}
+
+impl RegExpSource<'_> {
+    fn unit_offset(&self, byte: usize) -> usize {
+        let index = self
+            .boundaries
+            .binary_search_by_key(&byte, |&(byte, _)| byte)
+            .expect("token starts on a UTF-8 boundary");
+        self.boundaries[index].1
+    }
+}
+
+impl ProbeEnd {
+    fn from_lexeme(lexeme: &Lexeme) -> Self {
+        Self {
+            punct: match lexeme.token {
+                Token::Punct(punct) => Some(punct),
+                Token::TemplateStart(_) => Some("`"),
+                _ => None,
+            },
+            loop_delimiter: match &lexeme.token {
+                Token::Name(name, false) if name == "of" => Some(PatternLoop::Of),
+                Token::Name(name, false) if name == "in" => Some(PatternLoop::In),
+                _ => None,
+            },
+            line_break: lexeme.line_break,
+        }
+    }
+}
+
+impl<'a> Parser<'a> {
     pub fn new(tokens: Vec<Lexeme>, profile: ScriptProfile) -> Self {
         let mut closing_parens = vec![None; tokens.len()];
         if profile.has_bindings() {
@@ -355,8 +419,11 @@ impl Parser {
             }
         }
         Self {
+            regexp_source: None,
+            probing: false,
             tokens,
             closing_parens,
+            closing_delimiters: Vec::new(),
             profile,
             private_names: Vec::new(),
             offset: 0,
@@ -387,8 +454,243 @@ impl Parser {
         }
     }
 
+    pub fn new_regexp(source: &'a str, lexer: Lexer<'a>, profile: ScriptProfile) -> Self {
+        let mut parser = Self::new(Vec::new(), profile);
+        let mut unit = 0;
+        let mut boundaries = Vec::new();
+        for (byte, ch) in source.char_indices() {
+            boundaries.push((byte, unit));
+            unit += ch.len_utf16();
+        }
+        boundaries.push((source.len(), unit));
+        parser.regexp_source = Some(RegExpSource {
+            text: source,
+            units: source.encode_utf16().collect(),
+            boundaries: boundaries.into(),
+            lexer: lexer.with_templates(true),
+            active_slash: None,
+            token_base: 0,
+            fuel: crate::regexp::TRUSTED_EVENT_LIMIT,
+            lookahead: Rc::default(),
+        });
+        parser.fill();
+        parser
+    }
+
+    fn fill(&mut self) {
+        let Some(source) = &mut self.regexp_source else {
+            return;
+        };
+        while self.tokens.len() <= self.offset + 2 {
+            self.closing_delimiters.push(None);
+            let previous = (self.tokens.len() > self.offset)
+                .then(|| &self.tokens[self.tokens.len() - 1].token);
+            let token = match previous {
+                Some(
+                    Token::End
+                    | Token::LexicalError(_)
+                    | Token::InvalidPrivateName
+                    | Token::TemplateStart(None)
+                    | Token::TemplateResume(None),
+                ) => Token::End,
+                _ if source.active_slash.is_some() => Token::End,
+                _ if source.token_base + self.tokens.len() >= 8192 => {
+                    Token::LexicalError(SourceLimit)
+                }
+                _ => match source.lexer.lexeme() {
+                    Ok(lexeme) => {
+                        if matches!(lexeme.token, Token::Punct("/" | "/=")) {
+                            source.active_slash = Some(self.tokens.len());
+                        }
+                        self.tokens.push(lexeme);
+                        continue;
+                    }
+                    Err(error) => Token::LexicalError(error),
+                },
+            };
+            self.tokens.push(Lexeme {
+                token,
+                line_break: false,
+                directive_token: DirectiveToken::Other,
+                start: source.text.len(),
+                end: source.text.len(),
+            });
+        }
+    }
+
+    fn fork_probe(&self, start: usize) -> Self {
+        let mut source = self.regexp_source.clone().expect("RegExp parser source");
+        source.active_slash = source.active_slash.map(|offset| offset - start);
+        source.token_base += start;
+        let mut probe = Self::new(Vec::new(), self.profile);
+        probe.regexp_source = Some(source);
+        probe.tokens = self.tokens[start..].to_vec();
+        probe.closing_delimiters = self.closing_delimiters[start..].to_vec();
+        probe.probing = true;
+
+        // The cover parser needs the enclosing grammar parameters. Give its
+        // declarations and lowering their own arenas. No instruction or
+        // function lowered before this cover expression can be referenced by it.
+        probe.nesting = self.nesting;
+        probe.function_depth = self.function_depth;
+        probe.new_target_allowed = self.new_target_allowed;
+        probe.super_allowed = self.super_allowed;
+        probe.derived_receiver = self.derived_receiver;
+        probe.class_arguments_forbidden = self.class_arguments_forbidden;
+        probe.static_await_forbidden = self.static_await_forbidden;
+        probe.synthetic_home = self.synthetic_home;
+        probe.await_allowed = self.await_allowed;
+        probe.formal_await_forbidden = self.formal_await_forbidden;
+        probe.yield_allowed = self.yield_allowed;
+        probe.formal_yield_forbidden = self.formal_yield_forbidden;
+        probe.in_allowed = self.in_allowed;
+        probe.for_target = self.for_target;
+        if !self.private_names.is_empty() {
+            // Uses can be recorded here. The real parse will validate them
+            // against the enclosing class declarations.
+            probe.private_names.push(PrivateNames::default());
+        }
+        probe
+    }
+
+    // Run the actual cover production on isolated parser state when delimiter
+    // lookahead reaches a slash. The eventual parse consumes the literal and
+    // performs its admission once, in source order.
+    fn probe_end(&self, start: usize, kind: Probe) -> Option<ProbeEnd> {
+        let source = self.regexp_source.as_ref()?;
+        let context = u16::from(self.await_allowed)
+            | u16::from(self.yield_allowed) << 1
+            | u16::from(self.formal_await_forbidden) << 2
+            | u16::from(self.formal_yield_forbidden) << 3
+            | u16::from(self.in_allowed) << 4
+            | u16::from(self.for_target) << 5
+            | u16::from(self.new_target_allowed) << 6
+            | u16::from(self.super_allowed) << 7
+            | u16::from(self.static_await_forbidden) << 8
+            | u16::from(self.class_arguments_forbidden) << 9
+            | u16::from(self.derived_receiver) << 10
+            | u16::from(!self.private_names.is_empty()) << 11
+            | u16::from(self.synthetic_home) << 12;
+        let key = (self.tokens[start].start, kind, context);
+        if let Some(result) = source.lookahead.borrow().get(&key) {
+            return *result;
+        }
+        // Install a sentinel before descent. A nested cover probe cannot
+        // re-enter this same production at the same source boundary.
+        source.lookahead.borrow_mut().insert(key, None);
+        let mut probe = self.fork_probe(start);
+        let result = probe
+            .nested(|probe| match kind {
+                Probe::Formals | Probe::AsyncFormals => {
+                    probe.expect("(")?;
+                    probe.await_allowed |= kind == Probe::AsyncFormals;
+                    probe.formal_await_forbidden |= probe.await_allowed;
+                    probe.formal_yield_forbidden |= probe.yield_allowed;
+                    probe.formal_parameters(true, None)?;
+                    Ok(())
+                }
+                Probe::Assignment => probe.assignment_pattern(&mut None).map(|_| ()),
+                Probe::Binding => probe.binding_pattern().map(|_| ()),
+                Probe::ComputedName => {
+                    probe.expect("[")?;
+                    probe.expression_with_in(2)?;
+                    probe.expect("]")
+                }
+            })
+            .ok()
+            .map(|()| ProbeEnd::from_lexeme(&probe.tokens[probe.offset]));
+        source.lookahead.borrow_mut().insert(key, result);
+        result
+    }
+
+    // Fill delimiter lookahead with ordinary tokens until a slash makes the
+    // remainder depend on the grammar. Brackets inside literals are opaque.
+    fn delimiter_lookahead(&mut self, start: usize, kind: Probe) -> Option<ProbeEnd> {
+        if let Some(end) = self.closing_delimiters[start] {
+            return Some(end);
+        }
+        let saved = self.offset;
+        let mut open = Vec::new();
+        let mut cursor = start;
+        let result = loop {
+            self.offset = cursor;
+            self.fill();
+            match self.token() {
+                Token::Punct("(" | "[" | "{") => open.push(cursor),
+                Token::Punct(")" | "]" | "}") => {
+                    let Some(open_at) = open.pop() else {
+                        break None;
+                    };
+                    let end = ProbeEnd::from_lexeme(&self.tokens[cursor + 1]);
+                    self.closing_delimiters[open_at] = Some(end);
+                    if open.is_empty() {
+                        break Some(end);
+                    }
+                }
+                Token::End | Token::LexicalError(_) => break None,
+                Token::Punct("/" | "/=") => {
+                    self.offset = saved;
+                    break self.probe_end(start, kind);
+                }
+                _ => (),
+            }
+            cursor += 1;
+        };
+        self.offset = saved;
+        result
+    }
+
+    fn regexp_literal(&mut self) -> Parsed<Expr> {
+        let source = self.regexp_source.as_mut().expect("RegExp parser source");
+        let lexeme = &mut self.tokens[self.offset];
+        let position = source.unit_offset(lexeme.start);
+        let suffix = &source.units[position..];
+        let mut meter = pigiron_regexp_frontend::Meter::new(source.fuel, None);
+        let literal = super::regexp_literal::scan(suffix, &mut meter)
+            .map_err(super::regexp_literal::source_error)?;
+        let end = source
+            .boundaries
+            .binary_search_by_key(&(position + literal.end as usize), |&(_, unit)| unit)
+            .map_err(|_| CompileError::RegExpInvariant)?;
+        let end = source.boundaries[end].0;
+        let after_literal = &source.text[end..];
+        // The leaf stops before a backslash. A Unicode identifier escape at
+        // this exact boundary is a forbidden flag escape in Script.
+        if after_literal.starts_with('\\')
+            && identifier_unit(after_literal).is_some_and(|(ch, _)| identifier_part(ch))
+        {
+            return Err(CompileError::RegExpSyntax);
+        }
+        let body = &suffix[literal.body.start as usize..literal.body.end as usize];
+        let flags = &suffix[literal.flags.start as usize..literal.flags.end as usize];
+        let (op, matcher_spent) = if self.probing {
+            (Op::Undefined, 0)
+        } else {
+            let (verified, spent) = super::regexp_literal::compile_scanned(body, flags, &mut meter);
+            (
+                Op::RegExpLiteral(verified.map_err(super::regexp_literal::source_error)?),
+                spent,
+            )
+        };
+        source.fuel -= meter.spent() + matcher_spent;
+        lexeme.end = end;
+        source.lexer.finish_regexp(after_literal);
+        self.next();
+        Expr::new(Form::Literal(op), 0)
+    }
+
     pub fn script(mut self) -> Parsed<(Vec<Op>, Vec<Function>, Vec<Protection>)> {
-        if self.statement_list(Scope::Script)? || self.protected_profile() {
+        let statements =
+            self.statement_list(Scope::Script)
+                .map_err(|error| match self.token() {
+                    Token::LexicalError(lexical)
+                        if matches!(lexical, SourceLimit) || matches!(error, Syntax) =>
+                    {
+                        lexical.clone()
+                    }
+                    _ => error,
+                })?;
+        if statements || self.protected_profile() {
             self.ops.push(Op::ReturnScript);
         }
         if self.unsupported_pattern || self.unsupported_field_suspension {
@@ -408,10 +710,19 @@ impl Parser {
     }
 
     fn next(&mut self) -> Token {
-        let token = mem::replace(&mut self.tokens[self.offset].token, Token::End);
-        if !matches!(token, Token::End) {
-            self.offset += 1;
+        if matches!(self.token(), Token::End | Token::LexicalError(_)) {
+            return self.token().clone();
         }
+        let token = mem::replace(&mut self.tokens[self.offset].token, Token::End);
+        if let Some(source) = &mut self.regexp_source {
+            if source.active_slash == Some(self.offset) {
+                source.active_slash = None;
+                self.tokens.truncate(self.offset + 1);
+                self.closing_delimiters.truncate(self.offset + 1);
+            }
+        }
+        self.offset += 1;
+        self.fill();
         token
     }
 
@@ -2599,7 +2910,30 @@ impl Parser {
     /// Use the arrow token to resolve the cover grammar before consuming a head.
     /// Parenthesized expressions and async calls without that token stay on the
     /// ordinary expression path.
-    fn arrow_head(&self) -> Parsed<Option<bool>> {
+    fn arrow_head(&mut self) -> Parsed<Option<bool>> {
+        if self.regexp_source.is_some() {
+            if let Some(arrow) = self.regexp_arrow_after(self.offset, Probe::Formals) {
+                return if arrow.line_break {
+                    Err(Syntax)
+                } else {
+                    Ok(Some(false))
+                };
+            }
+            if self.is("async") {
+                let start = self.offset + 1;
+                let line_break = self.tokens[start].line_break;
+                let paren = matches!(self.tokens[start].token, Token::Punct("("));
+                if let Some(arrow) = self.regexp_arrow_after(start, Probe::AsyncFormals) {
+                    if paren && line_break || !line_break && arrow.line_break {
+                        return Err(Syntax);
+                    }
+                    if !line_break {
+                        return Ok(Some(true));
+                    }
+                }
+            }
+            return Ok(None);
+        }
         let followed_by_arrow = |start: usize| {
             let end = match self.tokens.get(start)?.token {
                 Token::Name(..) => start,
@@ -2634,6 +2968,22 @@ impl Parser {
             }
         }
         Ok(None)
+    }
+
+    fn regexp_arrow_after(&mut self, start: usize, kind: Probe) -> Option<ProbeEnd> {
+        let end = match self.tokens[start].token {
+            Token::Name(..) => ProbeEnd::from_lexeme(&self.tokens[start + 1]),
+            Token::Punct("(")
+                if matches!(
+                    self.tokens[start + 1].token,
+                    Token::Name(..) | Token::Punct("[" | "{" | "..." | ")")
+                ) =>
+            {
+                self.delimiter_lookahead(start, kind)?
+            }
+            _ => return None,
+        };
+        (end.punct == Some("=>")).then_some(end)
     }
 
     fn arrow(&mut self, is_async: bool) -> Parsed<Expr> {
@@ -2884,6 +3234,21 @@ impl Parser {
             {
                 return Err(CoalescingSyntax);
             }
+            if matches!(
+                operator,
+                Infix::Binary(Binary::Divide) | Infix::Assign(Some(Binary::Divide))
+            ) {
+                if let Some(source) = &mut self.regexp_source {
+                    let lexeme = &self.tokens[self.offset];
+                    let start = source.unit_offset(lexeme.start);
+                    super::regexp_literal::verify_division(
+                        &source.units[start..],
+                        lexeme.end - lexeme.start,
+                        &mut source.fuel,
+                    )
+                    .map_err(super::regexp_literal::source_error)?;
+                }
+            }
             self.next();
             let exponentiation = matches!(operator, Infix::Binary(Binary::Exponentiate));
             if exponentiation && left.is_ungrouped_unary() {
@@ -3092,17 +3457,18 @@ impl Parser {
             return Err(GeneratorSyntax);
         }
         let delegate = self.eat("*");
+        let starts_operand = matches!(
+            self.token(),
+            Token::Name(..)
+                | Token::PrivateName(_)
+                | Token::Number(_)
+                | Token::String(_)
+                | Token::TemplateStart(_)
+                | Token::Punct("(" | "{" | "[" | "+" | "-" | "!" | "~" | "++" | "--" | "/")
+        ) || self.profile.has_regexp() && self.is("/=");
         let operand = if delegate
             || !followed_by_line_break
-                && matches!(
-                    self.token(),
-                    Token::Name(..)
-                        | Token::PrivateName(_)
-                        | Token::Number(_)
-                        | Token::String(_)
-                        | Token::TemplateStart(_)
-                        | Token::Punct("(" | "{" | "[" | "+" | "-" | "!" | "~" | "++" | "--" | "/")
-                )
+                && starts_operand
                 && !(self.is("in") || self.is("instanceof"))
         {
             let operand = self.expression(2).map_err(|error| match error {
@@ -3125,6 +3491,9 @@ impl Parser {
     }
 
     fn prefix(&mut self) -> Parsed<Expr> {
+        if self.regexp_source.is_some() && matches!(self.token(), Token::Punct("/" | "/=")) {
+            return self.regexp_literal();
+        }
         match self.next() {
             Token::PrivateName(_) | Token::InvalidPrivateName => Err(ClassSyntax),
             Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
@@ -4529,4 +4898,64 @@ fn reserved(name: &str) -> bool {
             | "with"
             | "yield"
     )
+}
+
+#[cfg(test)]
+mod regexp_lookahead_tests {
+    use super::*;
+
+    #[test]
+    fn repeated_cover_probes_copy_only_the_unconsumed_slice() {
+        for sites in [4, 512] {
+            let text = "(a = /a/);".repeat(sites);
+            let mut parser = Parser::new_regexp(&text, Lexer::new(&text), ScriptProfile::RegExp43);
+            for index in 0..sites {
+                let start = parser.offset;
+                assert_eq!(start, index * 6);
+                assert!(parser.arrow_head().unwrap().is_none());
+                let probe = parser.fork_probe(start);
+                assert_eq!(probe.tokens.len(), 6);
+                assert_eq!(probe.regexp_source.unwrap().token_base, start);
+                assert!(probe.ops.is_empty());
+                assert!(probe.functions.is_empty());
+                let value = parser.expression(1).unwrap();
+                parser.lower(value);
+                parser.expect(";").unwrap();
+            }
+            assert_eq!(parser.ops.len(), sites * 2);
+        }
+    }
+
+    #[test]
+    fn nested_groups_with_a_literal_need_no_arrow_cover_probes() {
+        let depth = 32;
+        let text = format!("{} /a/ {}", "(".repeat(depth), ")".repeat(depth));
+        let mut parser = Parser::new_regexp(&text, Lexer::new(&text), ScriptProfile::RegExp43);
+        let value = parser.expression(1).unwrap();
+        assert!(matches!(value.form, Form::Literal(Op::RegExpLiteral(_))));
+        assert!(parser.regexp_source.unwrap().lookahead.borrow().is_empty());
+    }
+
+    #[test]
+    fn token_limit_remains_administrative_inside_a_class() {
+        let text = format!("{}class C {{}}", ";".repeat(8190));
+        assert_eq!(
+            super::super::compile_script_for_profile(&text, ScriptProfile::RegExp43).unwrap_err(),
+            SourceLimit,
+        );
+    }
+
+    #[test]
+    fn one_slash_free_walk_records_nested_delimiter_matches() {
+        for depth in [4, 48] {
+            let text = format!("{}a{}", "(".repeat(depth), ")".repeat(depth));
+            let mut parser = Parser::new_regexp(&text, Lexer::new(&text), ScriptProfile::RegExp43);
+            assert!(parser.delimiter_lookahead(0, Probe::Formals).is_some());
+            assert_eq!(parser.closing_delimiters.iter().flatten().count(), depth);
+            for start in 0..depth {
+                assert!(parser.delimiter_lookahead(start, Probe::Formals).is_some());
+            }
+            assert_eq!(parser.closing_delimiters.iter().flatten().count(), depth);
+        }
+    }
 }

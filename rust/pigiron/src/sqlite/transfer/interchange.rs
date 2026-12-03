@@ -173,6 +173,14 @@ impl SqliteStore {
     ) -> Result<(), StoreError> {
         require_format(&checkpoint.head)?;
         checkpoint.validate_consumer_records(enrolled_lineage)?;
+        let regexp_profile = crate::sqlite::regexp::profile(&checkpoint.head.format_version);
+        if let Some(profile) = regexp_profile {
+            crate::heap::regexp::validate_points(
+                &checkpoint.points,
+                profile,
+                crate::regexp::validate_stored_pattern,
+            )?;
+        }
         let mut connection = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         configure_writer(&connection, false)?;
         let transaction = connection
@@ -252,6 +260,10 @@ impl SqliteStore {
             }
         }
         let head = &checkpoint.head;
+        if regexp_profile.is_some() {
+            // The logical image was fully validated before any writes above.
+            crate::sqlite::regexp::install(&transaction)?;
+        }
         let rows = transaction
             .execute(
                 "UPDATE pigiron_meta SET revision = ?1, frontier = ?2, consumer = ?3, version = ?4 WHERE id = 1",
@@ -260,6 +272,9 @@ impl SqliteStore {
             .map_err(database_error)?;
         if rows != 1 {
             return Err(corrupt("import did not update the SQLite head"));
+        }
+        if regexp_profile.is_some() {
+            self.seal_regexp_proof(&transaction, &head.format_version, &head.revision)?;
         }
         transaction.commit().map_err(database_error)
     }

@@ -34,6 +34,7 @@ pub(crate) mod promise_combinators;
 pub(crate) mod promise_finally;
 mod property;
 mod property_index;
+pub(crate) mod regexp;
 mod set;
 pub(crate) mod spread;
 mod string_iterator;
@@ -90,6 +91,7 @@ pub enum ObjectKind {
     SetIterator,
     StringIterator,
     Generator,
+    RegExp,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -130,12 +132,14 @@ enum Object {
     StringIterator,
     Generator(GeneratorStatus),
     AsyncGenerator,
+    RegExp,
 }
 
 impl Object {
     fn kind(self) -> ObjectKind {
         match self {
             Self::Ordinary | Self::DerivedScope | Self::AsyncGenerator => ObjectKind::Ordinary,
+            Self::RegExp => ObjectKind::RegExp,
             Self::Arguments => ObjectKind::Arguments,
             Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
@@ -166,6 +170,7 @@ impl Object {
         match self {
             Self::Ordinary => vec![1],
             Self::AsyncGenerator => vec![async_generators::OBJECT_TAG],
+            Self::RegExp => vec![regexp::OBJECT_TAG],
             Self::DerivedScope => vec![derived::DERIVED_SCOPE_TAG],
             Self::Arguments => vec![ARGUMENTS_OBJECT_TAG],
             Self::Generator(status) => vec![0x1a, status as u8],
@@ -215,6 +220,7 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [regexp::OBJECT_TAG] if profile.has_regexp() => Ok(Self::RegExp),
             [async_generators::OBJECT_TAG] if profile.supports_async_generators() => Ok(Self::AsyncGenerator),
             [ARGUMENTS_OBJECT_TAG] if profile.supports_arguments_object() => Ok(Self::Arguments),
             [derived::DERIVED_SCOPE_TAG] if profile.supports_derived_classes() => {
@@ -474,6 +480,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
                 return Err(corrupt("arguments object requires checkpoint format 36"));
             }
             ObjectKind::Generator => return Err(corrupt("missing generator status")),
+            ObjectKind::RegExp => return Err(corrupt("missing RegExp slots")),
             ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
             ObjectKind::BooleanWrapper => return Err(corrupt("missing BooleanData")),
             ObjectKind::NumberWrapper => return Err(corrupt("missing NumberData")),

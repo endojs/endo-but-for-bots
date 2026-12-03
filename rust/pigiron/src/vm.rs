@@ -36,8 +36,8 @@ pub use consumer_delivery::{
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
-    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
-    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    REGEXP_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -64,6 +64,8 @@ mod promises;
 mod protected;
 mod realm;
 mod reflect_call;
+mod regexp;
+mod regexp_exec;
 #[cfg(feature = "conformance-cli")]
 pub use realm::native_errors::thrown_native_error_type;
 mod spread;
@@ -545,6 +547,15 @@ pub fn create_assignment_patterns_compartment(
         endowments,
         ScriptProfile::AssignmentPatterns,
     )
+}
+
+/// Provision a compartment with the profile 43 realm.
+pub fn create_regexp_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::RegExp43)
 }
 
 /// Provision a compartment with durable guest Symbols.
@@ -1402,6 +1413,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.charge_units(value.len())?;
                 Value::String(value.clone())
             }
+            Op::RegExpLiteral(literal) => self.regexp_literal(literal.body(), literal.flags())?,
             Op::TemplateToString => {
                 let value = self.pop()?;
                 let primitive = self.primitive(&value, true)?;

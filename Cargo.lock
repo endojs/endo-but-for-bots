@@ -3786,6 +3786,7 @@ dependencies = [
  "pigiron-intrinsic-manifest-v15",
  "pigiron-intrinsic-manifest-v16",
  "pigiron-intrinsic-manifest-v17",
+ "pigiron-intrinsic-manifest-v18",
  "pigiron-intrinsic-manifest-v3",
  "pigiron-intrinsic-manifest-v4",
  "pigiron-intrinsic-manifest-v5",
@@ -3799,6 +3800,9 @@ dependencies = [
  "pigiron-object-descriptors",
  "pigiron-promise-codec",
  "pigiron-promise-jobs",
+ "pigiron-regexp-case-data",
+ "pigiron-regexp-frontend",
+ "pigiron-regexp-matcher",
  "pigiron-switch-plan",
  "rusqlite",
  "serde_json",
@@ -3877,6 +3881,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-intrinsic-manifest-v18"
+version = "0.0.0"
+dependencies = [
+ "pigiron-intrinsic-manifest-v17",
+]
+
+[[package]]
 name = "pigiron-intrinsic-manifest-v3"
 version = "0.0.0"
 dependencies = [
@@ -3950,6 +3961,24 @@ dependencies = [
 
 [[package]]
 name = "pigiron-promise-jobs"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-regexp-case-data"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-matcher",
+]
+
+[[package]]
+name = "pigiron-regexp-frontend"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-matcher",
+]
+
+[[package]]
+name = "pigiron-regexp-matcher"
 version = "0.0.0"
 
 [[package]]

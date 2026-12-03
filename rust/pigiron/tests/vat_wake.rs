@@ -30,6 +30,7 @@ use pigiron::store::{
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT,
     MAP_ITERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
+    REGEXP_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
@@ -38,7 +39,8 @@ use pigiron::vm::{
     create_iterator_compartment, create_map_iteration_compartment,
     create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
-    create_reflect_call_compartment, run_delivery, DeliveryProgress, Endowment,
+    create_reflect_call_compartment, create_regexp_compartment, run_delivery, DeliveryProgress,
+    Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -286,6 +288,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_assignment_patterns_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::AssignmentPatterns
         }
+        REGEXP_FORMAT => {
+            create_regexp_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::RegExp43
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -312,6 +318,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ASYNC_ITERATION_FORMAT
             | ASYNC_GENERATORS_FORMAT
             | ASSIGNMENT_PATTERNS_FORMAT
+            | REGEXP_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -380,6 +387,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ASYNC_ITERATION_FORMAT
             | ASYNC_GENERATORS_FORMAT
             | ASSIGNMENT_PATTERNS_FORMAT
+            | REGEXP_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1030,17 +1038,12 @@ fn cold_bound_map_lookup_reads_the_same_records_at_both_scales() {
 fn cold_bound_object_map_current_profile_at_two_scales() {
     // Advance this current-release fixture when its checkpoint tuple changes.
     // Keep the profile 13 case as the historical control.
+    let mut schema_baseline = None;
     for size in [1_024, 1_000_000] {
         let fixture = Fixture::new();
-        fixture.profile_child("seed-objects", size, 0, "seed", ASSIGNMENT_PATTERNS_FORMAT);
+        fixture.profile_child("seed-objects", size, 0, "seed", REGEXP_FORMAT);
         let (value, marker) = fixture.expected(size / 2);
-        let result = fixture.profile_child(
-            "bound-object-hit",
-            size,
-            0,
-            "found",
-            ASSIGNMENT_PATTERNS_FORMAT,
-        );
+        let result = fixture.profile_child("bound-object-hit", size, 0, "found", REGEXP_FORMAT);
         check_output(&result, &marker.to_le_bytes());
         assert_eq!(
             result
@@ -1053,10 +1056,18 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             .find_map(|line| line.strip_prefix("bound object wake "))
             .unwrap();
         assert_eq!(
-            counts, "reads=134 bytes=7143 fuel=68 sqlite_records=116 sqlite_bytes=7356",
+            counts, "reads=134 bytes=7143 fuel=68 sqlite_records=117 sqlite_bytes=7371",
             "bounded logical and SQLite wake work at {size}",
         );
-        println!("profile {ASSIGNMENT_PATTERNS_FORMAT} bound Map.get at {size}: {counts}");
+        let schema = result
+            .lines()
+            .find_map(|line| line.strip_prefix("adapter publish RegExp schema "))
+            .unwrap();
+        if let Some(previous) = &schema_baseline {
+            assert_eq!(schema, previous, "fixed schema-catalog work at {size}");
+        }
+        schema_baseline = Some(schema.to_owned());
+        println!("profile {REGEXP_FORMAT} bound Map.get at {size}: {counts}; {schema}");
     }
 }
 
@@ -1328,6 +1339,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                 | ASYNC_ITERATION_FORMAT
                 | ASYNC_GENERATORS_FORMAT
                 | ASSIGNMENT_PATTERNS_FORMAT
+                | REGEXP_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1365,6 +1377,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                     | ASYNC_ITERATION_FORMAT
                     | ASYNC_GENERATORS_FORMAT
                     | ASSIGNMENT_PATTERNS_FORMAT
+                    | REGEXP_FORMAT
             ) {
                 17
             } else {
@@ -1769,6 +1782,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             ASSIGNMENT_PATTERNS_FORMAT,
             ScriptProfile::AssignmentPatterns,
         ),
+        REGEXP_FORMAT => (REGEXP_FORMAT, ScriptProfile::RegExp43),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -1831,6 +1845,12 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         fuel.consumed, adapter.read_records, adapter.read_bytes
     );
     println!("adapter publish released syscall {adapter:?}");
+    if format == REGEXP_FORMAT {
+        println!(
+            "adapter publish RegExp schema {:?}",
+            store.regexp_schema_work()
+        );
+    }
     println!("identity {}", hex(&trace.selected.unwrap().to_bytes()));
     println!("payload {}", hex(&batch[0].payload));
 }
@@ -1917,6 +1937,12 @@ fn cold_guest_child() {
     let before = store.snapshot().unwrap().unwrap();
     assert_eq!(before.format_version, format);
     println!("adapter open {:?}", store.work());
+    if format == REGEXP_FORMAT && mode == "bound-object-hit" {
+        println!(
+            "adapter open RegExp schema {:?}",
+            store.regexp_schema_work()
+        );
+    }
     if matches!(mode.as_str(), "update" | "update-warm") {
         update_child(
             &store,

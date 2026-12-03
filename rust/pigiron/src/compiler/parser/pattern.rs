@@ -1,5 +1,5 @@
 use super::{
-    strict_binding_name, Expr, FunctionFlavor, FunctionKind, Lexeme, Parsed, Parser, Token,
+    strict_binding_name, Expr, FunctionFlavor, FunctionKind, Lexeme, Parsed, Parser, Probe, Token,
 };
 use super::{
     ArrowSyntax, Binary, BindingMode, BindingSyntax, BitwiseSyntax, CoalescingSyntax,
@@ -144,19 +144,29 @@ impl Element {
     }
 }
 
-impl Parser {
+impl Parser<'_> {
     pub(super) fn starts_binding_pattern(&self) -> bool {
         self.profile.has_patterns() && matches!(self.token(), Token::Punct("[" | "{"))
     }
 
-    pub(super) fn pattern_loop(&self) -> Option<PatternLoop> {
+    pub(super) fn pattern_loop(&mut self) -> Option<PatternLoop> {
         if !self.profile.has_patterns() {
             return None;
         }
-        self.pattern_delimiter(self.offset + 1)
+        self.pattern_delimiter_for(self.offset + 1, Probe::Binding)
     }
 
-    pub(super) fn pattern_delimiter(&self, start: usize) -> Option<PatternLoop> {
+    pub(super) fn pattern_delimiter(&mut self, start: usize) -> Option<PatternLoop> {
+        self.pattern_delimiter_for(start, Probe::Assignment)
+    }
+
+    fn pattern_delimiter_for(&mut self, start: usize, kind: Probe) -> Option<PatternLoop> {
+        if self.regexp_source.is_some() {
+            if !matches!(self.tokens.get(start)?.token, Token::Punct("[" | "{")) {
+                return None;
+            }
+            return self.delimiter_lookahead(start, kind)?.loop_delimiter;
+        }
         match &self.tokens.get(self.cover_pattern_end(start)? + 1)?.token {
             Token::Name(name, false) if name == "of" => Some(PatternLoop::Of),
             Token::Name(name, false) if name == "in" => Some(PatternLoop::In),
@@ -164,7 +174,13 @@ impl Parser {
         }
     }
 
-    pub(super) fn starts_assignment_pattern(&self) -> bool {
+    pub(super) fn starts_assignment_pattern(&mut self) -> bool {
+        if self.regexp_source.is_some() {
+            return matches!(self.token(), Token::Punct("[" | "{"))
+                && self
+                    .delimiter_lookahead(self.offset, Probe::Assignment)
+                    .is_some_and(|end| end.punct == Some("="));
+        }
         self.cover_pattern_end(self.offset)
             .and_then(|end| self.tokens.get(end + 1))
             .is_some_and(|token| matches!(token.token, Token::Punct("=")))
@@ -285,7 +301,13 @@ impl Parser {
         }
     }
 
-    fn starts_nested_assignment_pattern(&self) -> bool {
+    fn starts_nested_assignment_pattern(&mut self) -> bool {
+        if self.regexp_source.is_some() {
+            return matches!(self.token(), Token::Punct("[" | "{"))
+                && !self
+                    .delimiter_lookahead(self.offset, Probe::Assignment)
+                    .is_some_and(|end| matches!(end.punct, Some("." | "?." | "[" | "(" | "`")));
+        }
         matches!(self.token(), Token::Punct("[" | "{"))
             && !self
                 .cover_pattern_end(self.offset)

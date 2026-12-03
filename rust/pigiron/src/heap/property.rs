@@ -46,7 +46,7 @@ impl From<super::DynamicSymbolId> for SymbolKey {
 pub(super) const STRING_PROPERTY_PREFIX: u8 = 2;
 const ENUMERABLE_PREFIX: u8 = 22;
 const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
-const PROTOTYPE_PREFIX: u8 = 7;
+pub(super) const PROTOTYPE_PREFIX: u8 = 7;
 const SYMBOL_PREFIX: u8 = 8;
 pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 pub(super) const ARRAY_LENGTH_PREFIX: u8 = 13;
@@ -736,7 +736,11 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.stage(&[Change::Delete(object_key(id, PROTOTYPE_PREFIX))])
     }
 
-    fn check_prototype(&mut self, id: ObjectId, prototype: &Value) -> Result<(), StoreError> {
+    pub(super) fn check_prototype(
+        &mut self,
+        id: ObjectId,
+        prototype: &Value,
+    ) -> Result<(), StoreError> {
         match prototype {
             Value::Object(prototype_id) if *prototype_id != id => {
                 self.kind(*prototype_id)?;
@@ -1076,7 +1080,7 @@ pub(super) fn push_own_property(
     changes.push(Change::Put(key, record));
 }
 
-fn enumerable_key(mut key: PointKey) -> PointKey {
+pub(super) fn enumerable_key(mut key: PointKey) -> PointKey {
     key.key[0] = ENUMERABLE_PREFIX;
     key
 }

@@ -154,12 +154,14 @@ use crate::store::{
     NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT,
+    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
     SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
     UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
-use instructions::{collect_constants, decode_code, encode_code};
+#[cfg(test)]
+use instructions::decode_code;
+use instructions::{collect_constants, encode_code};
 use std::collections::BTreeMap;
 
 const MAX_BYTES: usize = 1 << 20;
@@ -200,6 +202,7 @@ const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_HEADER: [u8; 12] =
     [2, 0, 39, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_ITERATION_HEADER: [u8; 12] = [2, 0, 40, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASSIGNMENT_PATTERNS_HEADER: [u8; 12] = [2, 0, 42, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const REGEXP_HEADER: [u8; 12] = [2, 0, 43, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
@@ -509,6 +512,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         ASYNC_ITERATION_FORMAT => ScriptProfile::AsyncIteration,
         ASYNC_GENERATORS_FORMAT => ScriptProfile::AsyncGenerators,
         ASSIGNMENT_PATTERNS_FORMAT => ScriptProfile::AssignmentPatterns,
+        REGEXP_FORMAT => ScriptProfile::RegExp43,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -560,6 +564,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::AssignmentPatterns) => {
             group.enable_assignment_patterns_format()
         }
+        (ScriptProfile::Core, ScriptProfile::RegExp43) => group.enable_regexp_format(),
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -632,6 +637,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::AsyncIteration => &ASYNC_ITERATION_HEADER,
         ScriptProfile::AsyncGenerators => &ASYNC_GENERATORS_HEADER,
         ScriptProfile::AssignmentPatterns => &ASSIGNMENT_PATTERNS_HEADER,
+        ScriptProfile::RegExp43 => &REGEXP_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -1544,6 +1550,7 @@ fn decode_artifact(
     let mut template_offsets = Vec::new();
     let mut depths = Vec::with_capacity(entries);
     let mut total = 0;
+    let mut regexp_fuel = crate::regexp::TRUSTED_EVENT_LIMIT;
     let mut protected = Vec::new();
     for (
         index,
@@ -1573,7 +1580,13 @@ fn decode_artifact(
         {
             return Err(WireError::Format);
         }
-        let (ops, offsets) = decode_code(&code[range], &table, &mut remaining, profile)?;
+        let (ops, offsets) = instructions::decode_code_metered(
+            &code[range],
+            &table,
+            &mut remaining,
+            profile,
+            &mut regexp_fuel,
+        )?;
         total += ops.len();
         if total > MAX_OPS {
             return Err(WireError::Bounds);

@@ -17,6 +17,7 @@ use pigiron_intrinsic_manifest_v14 as v14;
 use pigiron_intrinsic_manifest_v15 as v15;
 use pigiron_intrinsic_manifest_v16 as v16;
 use pigiron_intrinsic_manifest_v17 as v17;
+use pigiron_intrinsic_manifest_v18 as v18;
 
 pub(crate) use v1::{Dispatch, Key, SymbolId};
 pub(crate) use v10::ScalarSlot;
@@ -51,6 +52,7 @@ pub(crate) enum RealmManifest {
     V15,
     V16,
     V17,
+    V18,
 }
 
 // Each generated version owns its edge types. Convert only the requested row into the
@@ -205,6 +207,7 @@ metadata_types!(v14);
 metadata_types!(v15);
 metadata_types!(v16);
 metadata_types!(v17);
+metadata_types!(v18);
 
 macro_rules! selected_view {
     ($manifest:expr, |$view:ident| $query:expr) => {
@@ -277,6 +280,10 @@ macro_rules! selected_view {
                 use v17 as $view;
                 $query
             }
+            RealmManifest::V18 => {
+                use v18 as $view;
+                $query
+            }
         }
     };
 }
@@ -295,6 +302,7 @@ impl RealmManifest {
             Self::V15 => v15::scalar_slot(v15::intrinsic(id.name())?),
             Self::V16 => v16::scalar_slot(v16::intrinsic(id.name())?),
             Self::V17 => v17::scalar_slot(v17::intrinsic(id.name())?),
+            Self::V18 => v18::scalar_slot(v18::intrinsic(id.name())?),
             _ => None,
         }
     }

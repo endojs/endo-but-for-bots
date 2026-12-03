@@ -27,7 +27,7 @@ use pigiron::{
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_reflection_keys_compartment,
-        create_set_composition_compartment, create_spread_compartment,
+        create_regexp_compartment, create_set_composition_compartment, create_spread_compartment,
         create_string_iterator_compartment, create_template_literals_compartment,
         create_uint8array_iteration_compartment, evaluate, DeliveryProgress, Evaluation,
         GuestError,
@@ -64,6 +64,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             | CompileError::ClassSyntax
             | CompileError::NewTargetSyntax
             | CompileError::TemplateSyntax
+            | CompileError::RegExpSyntax
             | CompileError::DuplicateProtoSetter { .. },
         ) => early_error(),
         ProgramError::Compile(CompileError::Syntax | CompileError::Unsupported) => {
@@ -75,6 +76,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
                 json!({"status":"unimplemented"})
             }
         }
+        ProgramError::Compile(CompileError::RegExpUnsupported) => json!({"status":"unimplemented"}),
         ProgramError::Compile(CompileError::SourceLimit) => harness_error("source limit"),
         ProgramError::Wire(WireError::Bounds) => harness_error("artifact limit"),
         error => harness_error(format!("Script compilation failed: {error:?}")),
@@ -280,6 +282,7 @@ fn create_compartment(
         ScriptProfile::AssignmentPatterns => {
             create_assignment_patterns_compartment(group, compartment, &[])
         }
+        ScriptProfile::RegExp43 => create_regexp_compartment(group, compartment, &[]),
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -337,6 +340,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(40) => ScriptProfile::AsyncIteration,
         Some(value) if value.as_u64() == Some(41) => ScriptProfile::AsyncGenerators,
         Some(value) if value.as_u64() == Some(42) => ScriptProfile::AssignmentPatterns,
+        Some(value) if value.as_u64() == Some(43) => ScriptProfile::RegExp43,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
@@ -403,6 +407,38 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regexp_parse_errors_are_certified_before_harness_execution() {
+        for (source, result) in [
+            (
+                "if (false) /(/;",
+                json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0}),
+            ),
+            (
+                "function dormant() { return /a/ii; }",
+                json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0}),
+            ),
+            (
+                r"$DONOTEVALUATE(); /./\u0067;",
+                json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0}),
+            ),
+            (r"/(?=a)/ \u0067;", json!({"status":"unimplemented"})),
+            ("if (false) /(?=a)/;", json!({"status":"unimplemented"})),
+            ("if (false) /(?<name>/;", json!({"status":"unimplemented"})),
+        ] {
+            assert_eq!(
+                run(&json!({
+                    "scriptProfile": 43,
+                    "negativePhase": "parse",
+                    "source": source,
+                    "harness": ["throw new Error('harness ran');"]
+                })),
+                Err(result),
+                "{source}",
+            );
+        }
+    }
 
     #[test]
     fn harness_and_test_share_only_their_cases_realm() {
@@ -474,6 +510,19 @@ mod tests {
             run(&request),
             Err(harness_error("unsupported Script profile"))
         );
+    }
+
+    #[test]
+    fn regexp_manifest_requires_explicit_profile_43() {
+        let mut request = json!({
+            "harness": [],
+            "source": "if (typeof RegExp !== 'function') throw 1;"
+        });
+        assert_eq!(run(&request).unwrap()["status"], "throw");
+        request["scriptProfile"] = json!(42);
+        assert_eq!(run(&request).unwrap()["status"], "throw");
+        request["scriptProfile"] = json!(43);
+        assert_eq!(run(&request).unwrap()["status"], "normal");
     }
 
     #[test]

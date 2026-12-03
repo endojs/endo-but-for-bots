@@ -318,6 +318,39 @@ pub(super) fn initial_index(id: ObjectId, keys: &[PointKey], changes: &mut Vec<C
     }
 }
 
+/// The first, nonconfigurable property retains ordinal and position zero.
+pub(super) fn first_property_index_keys(id: ObjectId, key: &PointKey) -> [PointKey; 3] {
+    [
+        object_key(id, COUNT),
+        slot_key(id, 0),
+        position_key(id, &key_suffix(key)),
+    ]
+}
+
+pub(super) fn validate_first_property_index(
+    id: ObjectId,
+    key: &PointKey,
+    read: &mut impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+) -> Result<(), StoreError> {
+    let [meta, slot, position] = first_property_index_keys(id, key);
+    let index = read(&meta, 16)?.ok_or_else(|| corrupt("missing own key index metadata"))?;
+    let (count, next) = index
+        .split_at_checked(8)
+        .ok_or_else(|| corrupt("truncated own key index metadata"))?;
+    let count = u64_record(count)?;
+    if count == 0 || count > u64_record(next)? {
+        return Err(corrupt("invalid own key index metadata"));
+    }
+    let ordinal = 0_u64.to_be_bytes();
+    let expected = [ordinal.as_slice(), &key_suffix(key)].concat();
+    if read(&slot, expected.len())?.as_deref() != Some(expected.as_slice())
+        || read(&position, 8)?.as_deref() != Some(&ordinal)
+    {
+        return Err(corrupt("invalid first own property index"));
+    }
+    Ok(())
+}
+
 fn key_suffix(key: &PointKey) -> Vec<u8> {
     let mut suffix = vec![key.key[0]];
     suffix.extend_from_slice(&key.key[9..]);

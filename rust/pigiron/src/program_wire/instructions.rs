@@ -2,8 +2,8 @@
 use super::{count, Reader, WireError, MAX_CONSTANTS, MAX_OPS};
 use crate::compiler::{
     Binary, Binding, BindingMode, ClassName, Op, PatternAssignmentReference, ScriptProfile,
-    SpreadKind, TransferKind, Unary, UpdateMode, MAX_TAGGED_TEMPLATE_SEGMENTS,
-    MAX_UNTAGGED_TEMPLATE_SEGMENTS,
+    SpreadKind, TransferKind, Unary, UpdateMode, VerifiedRegExpLiteral,
+    MAX_TAGGED_TEMPLATE_SEGMENTS, MAX_UNTAGGED_TEMPLATE_SEGMENTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -354,6 +354,8 @@ pub(super) fn encode_code(
             AsyncGeneratorYield => 0x89,
             AsyncGeneratorDelegate => 0x8a,
             AsyncGeneratorReturn => 0x8b,
+            RegExpLiteral(_) if profile.has_regexp() => 0x8c,
+            RegExpLiteral(_) => return Err(WireError::Incompatible),
             LoadNewTarget => 0x75,
             DerivedClassBegin { .. } => 0x76,
             DerivedClassHeritage => 0x77,
@@ -401,6 +403,13 @@ pub(super) fn encode_code(
         bytes.push(tag);
         match op {
             Number(x) => bytes.extend_from_slice(&table[&number_key(*x)].to_le_bytes()),
+            RegExpLiteral(literal) => {
+                count(&mut bytes, literal.body().len());
+                bytes.push(literal.flags().len() as u8);
+                for unit in literal.body().iter().chain(literal.flags()) {
+                    bytes.extend_from_slice(&unit.to_le_bytes());
+                }
+            }
             String(s) | Define(s) | ObjectLiteralDefine(s) => {
                 bytes.extend_from_slice(&table[&text_key(s.iter().copied())].to_le_bytes())
             }
@@ -709,11 +718,48 @@ pub(super) fn template_concat_parts(n: u32) -> Result<usize, WireError> {
     Ok(2 * n as usize - 1)
 }
 
+fn read_regexp_literal(
+    r: &mut Reader<'_>,
+    fuel: &mut u64,
+) -> Result<VerifiedRegExpLiteral, WireError> {
+    let body = usize::try_from(r.u32()?).map_err(|_| WireError::Bounds)?;
+    let flags = usize::from(r.byte()?);
+    if body == 0 {
+        return Err(WireError::Format);
+    }
+    if body > crate::heap::MAX_STRING_UNITS || flags > 8 {
+        return Err(WireError::Bounds);
+    }
+    let bytes = body
+        .checked_add(flags)
+        .and_then(|len| len.checked_mul(2))
+        .ok_or(WireError::Bounds)?;
+    let units: Vec<_> = r
+        .take(bytes)?
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let (body, flags) = units.split_at(body);
+    VerifiedRegExpLiteral::verify(body, flags, fuel)
+}
+
+#[cfg(test)]
 pub(super) fn decode_code(
     code: &[u8],
     table: &[&[u8]],
     remaining: &mut usize,
     profile: ScriptProfile,
+) -> Result<(Vec<Op>, Vec<u32>), WireError> {
+    let mut fuel = crate::regexp::TRUSTED_EVENT_LIMIT;
+    decode_code_metered(code, table, remaining, profile, &mut fuel)
+}
+
+pub(super) fn decode_code_metered(
+    code: &[u8],
+    table: &[&[u8]],
+    remaining: &mut usize,
+    profile: ScriptProfile,
+    regexp_fuel: &mut u64,
 ) -> Result<(Vec<Op>, Vec<u32>), WireError> {
     let mut ops = Vec::new();
     let mut offsets = Vec::new();
@@ -1117,6 +1163,10 @@ pub(super) fn decode_code(
             0x89 if profile.supports_async_generators() => Op::AsyncGeneratorYield,
             0x8a if profile.supports_async_generators() => Op::AsyncGeneratorDelegate,
             0x8b if profile.supports_async_generators() => Op::AsyncGeneratorReturn,
+            0x8c if profile.has_regexp() => {
+                Op::RegExpLiteral(read_regexp_literal(&mut r, regexp_fuel)?)
+            }
+            0x8c => return Err(WireError::Incompatible),
             0x32..=0x84 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
@@ -1157,6 +1207,45 @@ pub(super) fn decode_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const REGEXP_IG: [u8; 12] = [0x8c, 1, 0, 0, 0, 2, b'a', 0, b'i', 0, b'g', 0];
+
+    #[test]
+    fn regexp_immediate_bytes_are_never_branch_targets() {
+        let mut code = vec![0x26, 5, 0, 0, 0];
+        code.extend_from_slice(&REGEXP_IG);
+        code.push(0x2f);
+        let profile = ScriptProfile::RegExp43;
+        assert!(decode_code(&code, &[], &mut 0, profile).is_ok());
+        for immediate in 6..17 {
+            code[1] = immediate;
+            assert_eq!(
+                decode_code(&code, &[], &mut 0, profile).unwrap_err(),
+                WireError::ControlFlow,
+            );
+        }
+        for end in 1..REGEXP_IG.len() {
+            assert_eq!(
+                decode_code(&REGEXP_IG[..end], &[], &mut 0, profile).unwrap_err(),
+                WireError::Format,
+            );
+        }
+    }
+
+    #[test]
+    fn regexp_verification_debits_a_shared_frontend_and_matcher_budget() {
+        // Five Lex events, two Flag events, Decode, Consume, Emit,
+        // Project, ValidateTerm, and BuildTerm.
+        let profile = ScriptProfile::RegExp43;
+        let mut fuel = 25;
+        assert!(decode_code_metered(&REGEXP_IG, &[], &mut 0, profile, &mut fuel).is_ok());
+        assert_eq!(fuel, 12);
+        assert_eq!(
+            decode_code_metered(&REGEXP_IG, &[], &mut 0, profile, &mut fuel).unwrap_err(),
+            WireError::Bounds,
+        );
+        assert_eq!(fuel, 0);
+    }
 
     #[test]
     fn object_method_opcodes_keep_portable_indices_and_modes() {

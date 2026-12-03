@@ -33,12 +33,16 @@ pigiron-intrinsic-manifest-v14 = { path = "gen/intrinsic-manifest-v14" }
 pigiron-intrinsic-manifest-v15 = { path = "gen/intrinsic-manifest-v15" }
 pigiron-intrinsic-manifest-v16 = { path = "gen/intrinsic-manifest-v16" }
 pigiron-intrinsic-manifest-v17 = { path = "gen/intrinsic-manifest-v17" }
+pigiron-intrinsic-manifest-v18 = { path = "gen/intrinsic-manifest-v18" }
 pigiron-map-order-index = { path = "gen/map-order-index" }
 pigiron-number-power = { path = "gen/number-power" }
 pigiron-number-radix-text = { path = "gen/number-radix-text" }
 pigiron-object-descriptors = { path = "gen/object-descriptors" }
 pigiron-promise-codec = { path = "gen/promise-codec" }
 pigiron-promise-jobs = { path = "gen/promise-jobs" }
+pigiron-regexp-case-data = { path = "gen/regexp-case-data" }
+pigiron-regexp-frontend = { path = "gen/regexp-frontend" }
+pigiron-regexp-matcher = { path = "gen/regexp-matcher" }
 pigiron-switch-plan = { path = "gen/switch-plan" }
 serde_json = { version = "1", optional = true }
 

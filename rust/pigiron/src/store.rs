@@ -189,6 +189,8 @@ pub const ASYNC_ITERATION_FORMAT: &str = "40";
 pub const ASYNC_GENERATORS_FORMAT: &str = "41";
 /// Checkpoint format for assignment patterns.
 pub const ASSIGNMENT_PATTERNS_FORMAT: &str = "42";
+/// Checkpoint format for the RegExp Script profile.
+pub const REGEXP_FORMAT: &str = "43";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -234,6 +236,7 @@ pub const ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "40+consumer-
 pub const ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "41+consumer-invoke-1";
 /// Assignment patterns with retained consumer invocation.
 pub const ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "42+consumer-invoke-1";
+pub const REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "43+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -278,6 +281,7 @@ pub(crate) const ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-41+consumer-invoke-1";
 pub(crate) const ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-42+consumer-invoke-1";
+pub(crate) const REGEXP_CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-43+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -397,6 +401,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: ASSIGNMENT_PATTERNS_FORMAT,
             schedule: ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE,
         },
+        REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: REGEXP_FORMAT,
+            schedule: REGEXP_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -456,6 +465,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(ASYNC_ITERATION_FORMAT) => ASYNC_ITERATION_FORMAT,
         Some(ASYNC_GENERATORS_FORMAT) => ASYNC_GENERATORS_FORMAT,
         Some(ASSIGNMENT_PATTERNS_FORMAT) => ASSIGNMENT_PATTERNS_FORMAT,
+        Some(REGEXP_FORMAT) => REGEXP_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -735,6 +745,10 @@ pub trait StoreGroup {
     fn enable_assignment_patterns_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select RegExp at a fresh administrative safe point.
+    fn enable_regexp_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -876,6 +890,10 @@ pub trait StoreGroup {
     fn enable_assignment_patterns_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select RegExp and retained invocation on a fresh group.
+    fn enable_regexp_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

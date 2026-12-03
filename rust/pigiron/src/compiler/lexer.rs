@@ -4,13 +4,14 @@ use crate::syntax::{
 
 use super::CompileError::{self, ClassSyntax, SourceLimit, Syntax, Unsupported};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Token {
     End,
     Name(String, bool),
     PrivateName(String),
     // Terminal lexical error, deferred so an earlier unsupported token can win.
     InvalidPrivateName,
+    LexicalError(CompileError),
     Number(f64),
     String(Vec<u16>),
     Punct(&'static str),
@@ -19,7 +20,7 @@ pub(super) enum Token {
     TemplateResume(Option<TemplateToken>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct TemplateToken {
     pub cooked: Option<Vec<u16>>,
     pub raw: Vec<u16>,
@@ -34,7 +35,7 @@ pub(super) enum DirectiveToken {
     UseStrict,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Lexeme {
     pub token: Token,
     pub line_break: bool,
@@ -43,8 +44,12 @@ pub(super) struct Lexeme {
     pub end: usize,
 }
 
+#[derive(Clone)]
 pub(super) struct Lexer<'a> {
     rest: &'a str,
+    source_len: usize,
+    templates: bool,
+    interpolations: Vec<usize>,
     private_identifiers: bool,
 }
 
@@ -52,6 +57,9 @@ impl<'a> Lexer<'a> {
     pub fn new(rest: &'a str) -> Self {
         Self {
             rest,
+            source_len: rest.len(),
+            templates: false,
+            interpolations: Vec::new(),
             private_identifiers: false,
         }
     }
@@ -61,81 +69,96 @@ impl<'a> Lexer<'a> {
         self
     }
 
+    pub(super) fn with_templates(mut self, enabled: bool) -> Self {
+        self.templates = enabled;
+        self
+    }
+
+    pub(super) fn lexeme(&mut self) -> Result<Lexeme, CompileError> {
+        let trivia = self.trivia();
+        let start = self.rest;
+        let (line_break, token) = match (trivia, self.peek()) {
+            (Err(Syntax), _) if !self.interpolations.is_empty() => {
+                (false, Token::TemplateResume(None))
+            }
+            (Err(error), _) => return Err(error),
+            (Ok(line_break), Some('`')) if self.templates => {
+                self.take();
+                let segment = self.template();
+                if segment.as_ref().is_some_and(|segment| !segment.tail) {
+                    self.interpolations.push(0);
+                }
+                (line_break, Token::TemplateStart(segment))
+            }
+            (Ok(line_break), Some('}')) if self.interpolations.last() == Some(&0) => {
+                self.take();
+                let segment = self.template();
+                if segment.as_ref().is_some_and(|segment| segment.tail) {
+                    self.interpolations.pop();
+                }
+                (line_break, Token::TemplateResume(segment))
+            }
+            (Ok(line_break), None) if !self.interpolations.is_empty() => {
+                (line_break, Token::TemplateResume(None))
+            }
+            (Ok(line_break), _) => {
+                let token = match self.token(self.templates, start.len() == self.source_len) {
+                    Ok(token) => token,
+                    Err(ClassSyntax) => Token::InvalidPrivateName,
+                    Err(Syntax) if !self.interpolations.is_empty() => Token::TemplateResume(None),
+                    Err(error) => return Err(error),
+                };
+                if let Some(depth) = self.interpolations.last_mut() {
+                    match token {
+                        Token::Punct("{") => *depth += 1,
+                        Token::Punct("}") => *depth -= 1,
+                        _ => {}
+                    }
+                }
+                (line_break, token)
+            }
+        };
+        let directive_token = match token {
+            Token::String(_)
+                if matches!(
+                    &start[..start.len() - self.rest.len()],
+                    r#""use strict""# | "'use strict'"
+                ) =>
+            {
+                DirectiveToken::UseStrict
+            }
+            Token::String(_) => DirectiveToken::String,
+            Token::Punct(";") => DirectiveToken::Semicolon,
+            _ => DirectiveToken::Other,
+        };
+        Ok(Lexeme {
+            token,
+            line_break,
+            directive_token,
+            start: self.source_len - start.len(),
+            end: self.source_len - self.rest.len(),
+        })
+    }
+
+    // A slash cannot alter template interpolation nesting. Skip its verified
+    // spelling in one step so its opaque body never enters the template lexer.
+    pub(super) fn finish_regexp(&mut self, suffix: &'a str) {
+        self.rest = suffix;
+    }
+
     pub fn tokenize(mut self, templates: bool) -> Result<Vec<Lexeme>, CompileError> {
+        self.templates = templates;
         let mut tokens = Vec::new();
-        let source_len = self.rest.len();
-        let mut interpolations: Vec<usize> = Vec::new();
         loop {
-            let trivia = self.trivia();
-            let start = self.rest;
-            let (line_break, token) = match (trivia, self.peek()) {
-                (Err(Syntax), _) if !interpolations.is_empty() => {
-                    (false, Token::TemplateResume(None))
-                }
-                (Err(error), _) => return Err(error),
-                (Ok(line_break), Some('`')) if templates => {
-                    self.take();
-                    let segment = self.template();
-                    if segment.as_ref().is_some_and(|segment| !segment.tail) {
-                        interpolations.push(0);
-                    }
-                    (line_break, Token::TemplateStart(segment))
-                }
-                (Ok(line_break), Some('}')) if interpolations.last() == Some(&0) => {
-                    self.take();
-                    let segment = self.template();
-                    if segment.as_ref().is_some_and(|segment| segment.tail) {
-                        interpolations.pop();
-                    }
-                    (line_break, Token::TemplateResume(segment))
-                }
-                (Ok(line_break), None) if !interpolations.is_empty() => {
-                    (line_break, Token::TemplateResume(None))
-                }
-                (Ok(line_break), _) => {
-                    let token = match self.token(templates, start.len() == source_len) {
-                        Ok(token) => token,
-                        Err(ClassSyntax) => Token::InvalidPrivateName,
-                        Err(Syntax) if !interpolations.is_empty() => Token::TemplateResume(None),
-                        Err(error) => return Err(error),
-                    };
-                    if let Some(depth) = interpolations.last_mut() {
-                        match token {
-                            Token::Punct("{") => *depth += 1,
-                            Token::Punct("}") => *depth -= 1,
-                            _ => {}
-                        }
-                    }
-                    (line_break, token)
-                }
-            };
-            let directive_token = match token {
-                Token::String(_)
-                    if matches!(
-                        &start[..start.len() - self.rest.len()],
-                        r#""use strict""# | "'use strict'"
-                    ) =>
-                {
-                    DirectiveToken::UseStrict
-                }
-                Token::String(_) => DirectiveToken::String,
-                Token::Punct(";") => DirectiveToken::Semicolon,
-                _ => DirectiveToken::Other,
-            };
-            let done = matches!(token, Token::End);
+            let lexeme = self.lexeme()?;
+            let done = matches!(lexeme.token, Token::End);
             let terminal_error = matches!(
-                token,
+                lexeme.token,
                 Token::TemplateStart(None)
                     | Token::TemplateResume(None)
                     | Token::InvalidPrivateName
             );
-            tokens.push(Lexeme {
-                token,
-                line_break,
-                directive_token,
-                start: source_len - start.len(),
-                end: source_len - self.rest.len(),
-            });
+            tokens.push(lexeme);
             if done {
                 return Ok(tokens);
             }
@@ -149,8 +172,8 @@ impl<'a> Lexer<'a> {
                     token: Token::End,
                     line_break: false,
                     directive_token: DirectiveToken::Other,
-                    start: source_len,
-                    end: source_len,
+                    start: self.source_len,
+                    end: self.source_len,
                 });
                 return Ok(tokens);
             }

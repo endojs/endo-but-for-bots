@@ -43,6 +43,7 @@ use crate::store::{
     PROMISE_FORMAT, PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
     REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
+    REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
     STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -53,6 +54,7 @@ pub use crate::heap::inventory::{classify_point, PointEdge, PointRole};
 
 mod inventory;
 mod mask_pack;
+mod regexp;
 mod transfer;
 
 pub use inventory::{
@@ -279,7 +281,18 @@ pub struct SqliteWork {
     pub read_bytes: u64,
     pub written_records: u64,
     pub written_bytes: u64,
+    /// Includes the steps separately reported by `regexp_schema_work`.
     pub vm_steps: u64,
+    /// Excludes full scans of SQLite's schema catalog during RegExp validation.
+    pub fullscan_steps: u64,
+}
+
+/// Work spent inspecting the SQLite schema for native RegExp validation.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SqliteRegexpSchemaWork {
+    pub statements: u64,
+    pub vm_steps: u64,
+    /// SQLite full-scan steps over the schema catalog only.
     pub fullscan_steps: u64,
 }
 
@@ -290,6 +303,7 @@ pub struct SqliteStore {
     reader: Connection,
     layout: Layout,
     work: Cell<SqliteWork>,
+    regexp_schema_work: Cell<SqliteRegexpSchemaWork>,
 }
 
 /// A private writer. Dropping a live group closes its connection and rolls it back.
@@ -467,6 +481,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | ASYNC_ITERATION_FORMAT
         | ASYNC_GENERATORS_FORMAT
         | ASSIGNMENT_PATTERNS_FORMAT
+        | REGEXP_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -590,6 +605,7 @@ impl SqliteStore {
             reader: connection,
             layout: Layout::Shared,
             work: Cell::default(),
+            regexp_schema_work: Cell::default(),
         };
         store.layout = store.read_transaction(|transaction| {
             if application(transaction)? != APPLICATION {
@@ -600,14 +616,16 @@ impl SqliteStore {
             }
             check_format(transaction)?;
             check_schema(transaction, "pigiron_meta", META)?;
-            if store
-                .read_head(transaction)?
+            let head = store.read_head(transaction)?;
+            if head
+                .as_ref()
                 .is_some_and(|head| consumer_format(&head.format_version).is_some())
             {
                 transfer::check_history_schema(transaction)?;
             }
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
-            Layout::check(transaction)
+            let layout = Layout::check(transaction)?;
+            Ok(layout)
         })?;
         Ok(store)
     }
@@ -625,6 +643,14 @@ impl SqliteStore {
     }
 
     fn read_head(&self, connection: &Connection) -> Result<Option<Head>, StoreError> {
+        let head = self.read_head_unchecked(connection)?;
+        self.check_regexp_proof(connection, head.as_ref())?;
+        Ok(head)
+    }
+
+    // The publishing writer has already checked its original head and may
+    // have a dirty journal inside its own uncommitted transaction.
+    fn read_head_unchecked(&self, connection: &Connection) -> Result<Option<Head>, StoreError> {
         let mut statement = connection
             .prepare_cached(READ_HEAD)
             .map_err(database_error)?;
@@ -770,6 +796,10 @@ impl SqliteStore {
         self.work.get()
     }
 
+    pub fn regexp_schema_work(&self) -> SqliteRegexpSchemaWork {
+        self.regexp_schema_work.get()
+    }
+
     fn note_read(&self, bytes: usize) {
         self.note_read_access(1, bytes);
     }
@@ -792,6 +822,19 @@ impl SqliteStore {
         let mut work = self.work.get();
         work.vm_steps += statement.reset_status(StatementStatus::VmStep) as u32 as u64;
         work.fullscan_steps += statement.reset_status(StatementStatus::FullscanStep) as u32 as u64;
+        self.work.set(work);
+    }
+
+    fn note_regexp_schema_statement(&self, statement: &rusqlite::Statement<'_>) {
+        let vm_steps = statement.reset_status(StatementStatus::VmStep) as u32 as u64;
+        let fullscan_steps = statement.reset_status(StatementStatus::FullscanStep) as u32 as u64;
+        let mut schema = self.regexp_schema_work.get();
+        schema.statements += 1;
+        schema.vm_steps += vm_steps;
+        schema.fullscan_steps += fullscan_steps;
+        self.regexp_schema_work.set(schema);
+        let mut work = self.work.get();
+        work.vm_steps += vm_steps;
         self.work.set(work);
     }
 
@@ -913,6 +956,9 @@ impl SqliteGroup<'_> {
         let occupied = self.apply(|connection| layout.occupied(connection))?;
         if occupied {
             return Err(incompatible_format());
+        }
+        if regexp::profile(format).is_some() {
+            self.apply(regexp::install)?;
         }
         self.format = format;
         Ok(())
@@ -1119,7 +1165,7 @@ impl SqliteGroup<'_> {
         next: &NextHead,
         retire: &[String],
     ) -> Result<(), StoreError> {
-        if revision(self.store.read_head(connection)?.as_ref()) != expected {
+        if revision(self.store.read_head_unchecked(connection)?.as_ref()) != expected {
             return Err(problem(
                 StoreErrorKind::Conflict,
                 "publication expected a different checkpoint",
@@ -1133,6 +1179,10 @@ impl SqliteGroup<'_> {
                 StoreErrorKind::Storage,
                 "invalid publication metadata",
             ));
+        }
+        if let Some(profile) = regexp::profile(&next.format_version) {
+            self.store
+                .validate_regexp_publication(connection, profile)?;
         }
         let initial = self
             .expected
@@ -1205,6 +1255,10 @@ impl SqliteGroup<'_> {
             (next.revision.len() + frontier.len() + next.consumer.len() + next.format_version.len())
                 as u64,
         );
+        if regexp::profile(&next.format_version).is_some() {
+            self.store
+                .seal_regexp_proof(connection, &next.format_version, &next.revision)?;
+        }
         Ok(())
     }
 }
@@ -1491,6 +1545,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_regexp_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1558,6 +1619,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_assignment_patterns_format(&mut self) -> Result<(), StoreError> {
         self.select_format(ASSIGNMENT_PATTERNS_FORMAT)
+    }
+    fn enable_regexp_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(REGEXP_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

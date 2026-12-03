@@ -261,6 +261,7 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::AssignmentPatterns => {
             group.enable_assignment_patterns_consumer_message_delivery_format()?
         }
+        ScriptProfile::RegExp43 => group.enable_regexp_consumer_message_delivery_format()?,
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

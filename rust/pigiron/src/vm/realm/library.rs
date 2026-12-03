@@ -30,6 +30,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let input = argument(args, 0);
         match id.name() {
+            "RegExp" => self.construct_regexp(&manifest_object(id), None, args),
+            "RegExp.get [@@species]" => self.copy_library_value(receiver),
+            "RegExp.prototype.exec" => self.regexp_exec(receiver, args),
+            "RegExp.prototype.get dotAll" => self.regexp_flag(receiver, b's'),
+            "RegExp.prototype.get flags" => self.regexp_flags(receiver),
+            "RegExp.prototype.get global" => self.regexp_flag(receiver, b'g'),
+            "RegExp.prototype.get hasIndices" => self.regexp_flag(receiver, b'd'),
+            "RegExp.prototype.get ignoreCase" => self.regexp_flag(receiver, b'i'),
+            "RegExp.prototype.get multiline" => self.regexp_flag(receiver, b'm'),
+            "RegExp.prototype.get source" => self.regexp_source(receiver),
+            "RegExp.prototype.get sticky" => self.regexp_flag(receiver, b'y'),
+            "RegExp.prototype.get unicode" => self.regexp_flag(receiver, b'u'),
+            "RegExp.prototype.get unicodeSets" => self.regexp_flag(receiver, b'v'),
+            "RegExp.prototype.test" => self.regexp_test(receiver, args),
+            "RegExp.prototype.toString" => self.regexp_to_string(receiver),
             "Promise.prototype.catch" => self.promise_catch(receiver, input),
             "Promise.prototype.finally" => self.promise_finally(receiver, input),
             "Promise.resolve" => self.promise_static_resolve(receiver, input),
@@ -464,6 +479,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .distinct_native_target(&manifest_object(id), new_target)
             .then_some(new_target);
         match id.name() {
+            "RegExp" => self.construct_regexp(&manifest_object(id), Some(new_target), args),
             "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
             "Set" => self.construct_set(Some(new_target), argument(args, 0)),
             "Object" if target.is_some() => {

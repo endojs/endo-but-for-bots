@@ -85,7 +85,8 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::SymbolWrapper
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
-        | ObjectKind::Promise => 2,
+        | ObjectKind::Promise
+        | ObjectKind::RegExp => 2,
         ObjectKind::Uint8Array
         | ObjectKind::Error(_)
         | ObjectKind::ArrayIterator
@@ -758,6 +759,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 | ObjectKind::StringIterator
                 | ObjectKind::Generator => "[object Object]",
                 ObjectKind::Arguments => "[object Arguments]",
+                ObjectKind::RegExp => "[object RegExp]",
                 ObjectKind::Promise => "[object Promise]",
                 ObjectKind::Error(_) => "[object Error]",
                 ObjectKind::Map => "[object Map]",
