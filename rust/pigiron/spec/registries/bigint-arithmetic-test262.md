@@ -63,3 +63,60 @@ Include any changed outcomes outside the focused set.
 Confirm profile 45 and retained native controls under their own selectors.
 Record counts and changed IDs with causal phase and preserve the full denominator.
 The candidate has no release-selection, browser or conformance-rate claim.
+
+## Native arithmetic and restart results
+
+The arithmetic implementation at `99df5abd1` passed 13 directed Rust tests
+across `bigint_arithmetic`, `bigint_arithmetic_checkpoint` and
+`bigint_arithmetic_references`.
+Two additional entries in these test binaries are child-process entry points invoked
+by the restart checks.
+The tests exercise exact signed arithmetic, wide results, measured debit boundaries,
+abrupt conversions, retained private and super receivers, and publication after rollback.
+The SQLite checks save nested compound references across `await`, reopen in another
+process, and compare their state, effects and strict final writes with uninterrupted execution.
+
+The [cold SQLite Map fixture](../../tests/support/README.md#cold-bound-map-lookup-in-native-profile-47)
+used one entry read, one selected value body, zero unrelated value bodies and 68 guest
+fuel units at both 1,024 and 1,000,000 object keys, through normal publication.
+
+In the official focused run the unchanged harness stops before all 40 eligible strict
+bodies on both profiles.
+The 40 sloppy variants keep their original exclusion.
+The separately recorded `--diagnose-own-method` run reaches 29 completed bodies and
+11 unimplemented outcomes on profile 47.
+On profile 46 the same diagnostic reaches eight completed bodies, 27 unimplemented
+outcomes and five failed assertions.
+Those five are the property-key conversion controls for addition, subtraction,
+multiplication, division and remainder. All five complete on profile 47.
+The eleven remaining diagnostic originals exercise the object-wrapper path for BigInt.
+The diagnostic uses a modified harness and supplies no official passes.
+
+| Frozen native input or report | SHA-256 |
+| --- | --- |
+| Native executable | `ed866f8cefee12a34ad6d009b0b83b2ff74b805d08d618ce3ea414141e88f2da` |
+| Selector and policy | `d89d3be3cce2106b2802ae60e7a9a80cac6260953904e6deab8fd1dfd5a0f17b` |
+| Official focused profile 46 | `f04d95b9ae8e396eda9012e32c385e1b14ae1557ab4246ed0ddc43d063ee457e` |
+| Official focused profile 47 | `76cbdcc2e826217ec9d475cbc52dac5fb1b2057a3346d897814f76ed423a1715` |
+| Own-method diagnostic profile 46 | `ea744393c8ea381c3cdf9f5e8d43fdd93ed491d8bc8af4f37ccf688a08710b30` |
+| Own-method diagnostic profile 47 | `40965c2a1fe61dcc6b9217c3b4772146bcc8cd9a12038a401f9d2bfe23e5f871` |
+| Official unsharded profile 45 | `ea3607ebb37ea83620a2fd6b09a4cfd5f45fdbdd55a5695636f046b91b55369c` |
+| Official unsharded profile 46 | `609487f87bd8f3ca88546e79cdb9cd62ce757f0ca574ccd0682aadabbd746ac2` |
+| Official unsharded profile 47 | `f989cf530b017068b8384fb0722189241b4b869553702dbf30e58a2df7b5e1de` |
+
+The final native executable produced identical case records for profiles 46 and 47 across
+all 103,719 paths and variants. Each reported 2,633 passed, 15 failed, 33,438 harness
+errors, 2,077 unimplemented, 64,942 excluded and 614 unclassified.
+The profile 45 replay matched its previous case records exactly.
+The profile 46 replay recorded the source-limit harness error on
+`test/language/expressions/left-shift/S11.7.1_A4_T4.js#strict`.
+The prior unsharded run had timed out on that case, and its two isolated replays
+had both produced the same source-limit error.
+
+The locked all-features native Rust run passed 1,149 tests in 163 test targets
+with 45 ignored entries, counting each Cargo test target once.
+It included the current and historical cold SQLite Map fixtures.
+The PigIron library and binaries passed native Clippy with warnings denied
+and dependency linting disabled. The broader lint invocation also linted generated
+dependencies and reported collapsible conditionals in the retained lookahead matcher.
+The browser CLI library compiled for wasm32-unknown-unknown.
