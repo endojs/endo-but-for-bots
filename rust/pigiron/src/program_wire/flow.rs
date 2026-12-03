@@ -153,6 +153,7 @@ pub(super) fn verify(
             | SuperReference(_)
             | SuperGet(_)
             | SuperFinish(_)
+            | LogicalMemberBranch { .. }
             | GetMemberReference
             | SetMemberReference
             | TemplateToString
@@ -195,6 +196,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         | MakeFunction(_) | UpdateName(..) => (0, 1),
         Initialize(_) | Store(_) | Unary(_) | Key | Await | Yield | YieldDelegate
         | JumpIfNotNullish(_) | TemplateToString => (1, 1),
+        LogicalMemberBranch { .. } => (1, 0),
         TemplateConcat(n) => (super::instructions::template_concat_parts(*n)?, 1),
         Get | Delete | Define(_) | Binary(_) | UpdateMember(_) => (2, 1),
         Set => (3, 1),

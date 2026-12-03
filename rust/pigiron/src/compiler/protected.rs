@@ -43,6 +43,7 @@ pub enum ExpressionOperandKind {
     PropertyKey,
     MemberReceiver,
     MemberKey,
+    PrivateLogicalReceiver,
     SuperClassSnapshot,
     DerivedSuperReceiver,
     RawSuperBase,

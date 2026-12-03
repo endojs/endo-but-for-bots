@@ -151,6 +151,11 @@ pub(super) fn encode_code(
     let mut offsets = Vec::new();
     let mut jumps = Vec::new();
     for op in ops {
+        if matches!(op, LogicalMemberBranch { .. })
+            && !profile.supports_optional_chains_and_logical_assignment()
+        {
+            return Err(WireError::Incompatible);
+        }
         if matches!(op, TemplateToString | TemplateConcat(_) | TemplateObject(_))
             && !profile.supports_template_literals()
         {
@@ -292,6 +297,7 @@ pub(super) fn encode_code(
             PrivateSet { .. } => 0x81,
             PrivateIn(_) => 0x82,
             PrivateUpdate { .. } => 0x83,
+            LogicalMemberBranch { .. } => 0x84,
             LoadNewTarget => 0x75,
             DerivedClassBegin { .. } => 0x76,
             DerivedClassHeritage => 0x77,
@@ -427,6 +433,14 @@ pub(super) fn encode_code(
             PatternResolve(mode, name) => {
                 bytes.push(u8::from(*mode == BindingMode::Assign));
                 bytes.extend_from_slice(&table[&text_key(name.encode_utf16())].to_le_bytes());
+            }
+            LogicalMemberBranch { mode, target } => {
+                if *mode > 8 {
+                    return Err(WireError::Format);
+                }
+                bytes.push(*mode);
+                jumps.push((bytes.len(), *target as usize));
+                count(&mut bytes, 0);
             }
             Jump(target)
             | JumpIfTrue(target)
@@ -1007,7 +1021,13 @@ pub(super) fn decode_code(
                     },
                 }
             }
-            0x32..=0x83 => return Err(WireError::Incompatible),
+            0x84 if profile.supports_optional_chains_and_logical_assignment() => {
+                Op::LogicalMemberBranch {
+                    mode: read_mode(&mut r, 8)?,
+                    target: r.u32()?,
+                }
+            }
+            0x32..=0x84 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);
@@ -1028,6 +1048,7 @@ pub(super) fn decode_code(
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
             | Op::JumpIfNotNullish(target)
+            | Op::LogicalMemberBranch { target, .. }
             | Op::ForInAcquire(target)
             | Op::ForOfAcquire(target)
             | Op::PatternAcquire(target)

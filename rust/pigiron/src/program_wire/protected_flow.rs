@@ -2,6 +2,7 @@
 mod bindings;
 mod dead_private;
 mod expressions;
+mod logical_members;
 mod pattern_states;
 mod private_intervals;
 use std::{
@@ -82,6 +83,7 @@ struct Structure<'a> {
     super_consumers: BTreeMap<usize, usize>,
     super_spread_finishes: BTreeSet<usize>,
     super_heads: Vec<Option<usize>>,
+    logical_members: logical_members::LogicalMembers,
     body: usize,
     generator_start: Option<usize>,
 }
@@ -182,6 +184,7 @@ impl<'a> Structure<'a> {
             super_consumers: BTreeMap::new(),
             super_spread_finishes: BTreeSet::new(),
             super_heads: vec![None; ops.len()],
+            logical_members: logical_members::LogicalMembers::default(),
             body,
             generator_start,
         };
@@ -272,6 +275,7 @@ impl<'a> Structure<'a> {
         result.check_patterns(ops, context, &depths)?;
         result.check_private_intervals(ops, context, &depths)?;
         result.check_expression_instructions(ops, context)?;
+        result.index_logical_members(ops)?;
         if regions
             .iter()
             .any(|region| result.sequential_entries.contains(&region.end))
@@ -347,11 +351,13 @@ impl<'a> Structure<'a> {
             if let Jump(target)
             | JumpIfFalse(target)
             | JumpIfTrue(target)
-            | JumpIfNotNullish(target) = op
+            | JumpIfNotNullish(target)
+            | LogicalMemberBranch { target, .. } = op
             {
                 let to = *target as usize;
                 if to == 0
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
+                    || result.logical_members.path(to) != result.logical_members.path(pc)
                     || (pc < body) != (to < body)
                     || to == body
                     || generator_start.is_some_and(|start| (pc > start) != (to > start))
@@ -834,6 +840,7 @@ struct Flow<'a> {
 impl Flow<'_> {
     fn edge(&mut self, pc: usize, layout: Layout, tail: usize) -> Result<(), WireError> {
         self.check_extended_reference_depth(pc, layout.expressions)?;
+        self.check_logical_layout(pc, layout, None)?;
         let slot = self.states.get_mut(pc).ok_or(WireError::ControlFlow)?;
         if self.private.pop(layout.private).map(|(_, slot)| slot.begin)
             != self.structure.builder_paths[pc]
@@ -1868,6 +1875,10 @@ pub(super) fn verify(
         layout.operands += give - if matches!(op, Dup | Dup2) { take } else { 0 };
         if falls_through(op) {
             flow.edge(pc + 1, layout, tail)?;
+        }
+        if let LogicalMemberBranch { target, .. } = op {
+            let short = flow.logical_short_layout(pc, layout)?;
+            flow.edge(*target as usize, short, tail)?;
         }
         if let Jump(target) | JumpIfFalse(target) | JumpIfTrue(target) | JumpIfNotNullish(target) =
             op

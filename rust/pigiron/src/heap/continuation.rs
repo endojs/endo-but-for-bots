@@ -30,7 +30,7 @@ pub(crate) fn check_expression_operand(
         RawSuperBase | SuperClassSnapshot => {
             matches!(value, Value::Object(_) | Value::Native(_) | Value::Null)
         }
-        CanonicalSuperBase | DerivedSuperReceiver => {
+        CanonicalSuperBase | DerivedSuperReceiver | PrivateLogicalReceiver => {
             matches!(value, Value::Object(_) | Value::Native(_))
         }
         ForInYield => matches!(value, Value::String(_)),

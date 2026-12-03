@@ -126,6 +126,7 @@ impl Parser {
                         | Form::Delete(..)
                         | Form::DeleteValue(..)
                         | Form::SuperDelete(..)
+                        | Form::DeleteChain(..)
                 )
             {
                 return Err(ClassSyntax);

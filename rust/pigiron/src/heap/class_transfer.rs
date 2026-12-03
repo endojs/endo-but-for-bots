@@ -1,6 +1,7 @@
 //! Enumerate all class records only during explicit checkpoint transfer.
 
 mod private;
+pub(super) use private::validate_private_guest_value;
 use private::PrivateRecords;
 
 use std::{

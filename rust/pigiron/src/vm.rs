@@ -27,6 +27,7 @@ pub use consumer_delivery::{
     CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
     DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
     NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
     SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
@@ -483,6 +484,19 @@ pub fn create_private_class_elements_compartment(
         compartment,
         endowments,
         ScriptProfile::PrivateClassElements,
+    )
+}
+/// Provision a compartment with optional chains and logical assignment.
+pub fn create_optional_chains_and_logical_assignment_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::OptionalChainsAndLogicalAssignment,
     )
 }
 
@@ -1734,6 +1748,31 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .last()
                     .ok_or_else(|| invalid_code("operand underflow"))?;
                 if !matches!(value, Value::Undefined | Value::Null) {
+                    *pc = *target as usize;
+                }
+                return Ok(Instruction::Next);
+            }
+            Op::LogicalMemberBranch { mode, target } => {
+                let references = match mode / 3 {
+                    0 => 2,
+                    1 => 2 + usize::from(self.frame.derived.is_some()),
+                    2 => 1,
+                    _ => return Err(invalid_code("invalid logical member branch mode")),
+                };
+                let operands = &mut self.frame.operands;
+                let floor = operands
+                    .len()
+                    .checked_sub(references + 1)
+                    .ok_or_else(|| invalid_code("logical member operand underflow"))?;
+                let old = operands.pop().expect("checked logical member operands");
+                let write = match mode % 3 {
+                    0 => values::truthy(&old),
+                    1 => !values::truthy(&old),
+                    _ => matches!(old, Value::Undefined | Value::Null),
+                };
+                if !write {
+                    operands.truncate(floor);
+                    operands.push(old);
                     *pc = *target as usize;
                 }
                 return Ok(Instruction::Next);

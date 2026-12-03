@@ -79,6 +79,14 @@ const developmentShard = name => {
       ],
     ],
     [
+      'optional-chains-and-logical-assignment-development',
+      [
+        'optional-chains-and-logical-assignment',
+        '8bbe1fb2ec4fb20a45304bdc7726bb3962d29cc1568876c0dd2e815db55c8a6b',
+        '8defd89a54d6d63fb2f187077955d9c1ea8c7fb83bc46fc94a42feca24a72539',
+      ],
+    ],
+    [
       'private-class-elements-development',
       [
         'private-class-elements',
@@ -633,6 +641,7 @@ const main = async () => {
     '36',
     '37',
     '38',
+    '39',
   ];
   const { values } = parseArgs({
     options: {

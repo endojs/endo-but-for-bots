@@ -195,7 +195,8 @@ fn lexical_scopes(
         if let Op::Jump(target)
         | Op::JumpIfFalse(target)
         | Op::JumpIfTrue(target)
-        | Op::JumpIfNotNullish(target) = op
+        | Op::JumpIfNotNullish(target)
+        | Op::LogicalMemberBranch { target, .. } = op
         {
             if scopes.before.get(*target as usize) != Some(&scopes.before[pc]) {
                 return Err(WireError::ControlFlow);
@@ -535,6 +536,27 @@ pub(super) fn index(
                 })
                 .ok_or(WireError::Format)?;
             indexes.private_uses.insert((entry as u32, pc), use_site);
+        }
+
+        // Compare the resolved lexical authorities before protected-flow
+        // reachability. Equal spellings alone cannot certify a private arm.
+        for (pc, op) in ops.iter().enumerate() {
+            let Op::LogicalMemberBranch {
+                mode: 6..=8,
+                target,
+            } = op
+            else {
+                continue;
+            };
+            let authority = |pc: usize| {
+                pc.checked_sub(1)
+                    .and_then(|access| indexes.private_uses.get(&(entry as u32, access)))
+                    .map(|site| (site.owner, site.ordinal))
+            };
+            let producer = authority(pc).ok_or(WireError::ControlFlow)?;
+            if authority(*target as usize) != Some(producer) {
+                return Err(WireError::ControlFlow);
+            }
         }
 
         for &edge in &creations_by_entry[entry] {

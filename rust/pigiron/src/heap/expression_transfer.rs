@@ -191,7 +191,17 @@ impl<'a> ExpressionTransfer<'a> {
             }
             let value = decode_value_for_profile(bytes, self.profile)?;
             continuation::check_expression_operand(kind, &value)?;
-            validate_transfer_object(self.points, &value, self.profile)?;
+            if kind == crate::compiler::ExpressionOperandKind::PrivateLogicalReceiver {
+                let frontier = super::class_transfer::allocation_frontier(self.points, b"object")?;
+                super::class_transfer::validate_private_guest_value(
+                    self.points,
+                    &value,
+                    self.profile,
+                    frontier,
+                )?;
+            } else {
+                validate_transfer_object(self.points, &value, self.profile)?;
+            }
         }
         self.check_literal_roles(id, &site.active_object_literals)?;
         let mut entries = 0u32;

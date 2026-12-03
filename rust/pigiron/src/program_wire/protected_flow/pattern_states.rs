@@ -75,7 +75,8 @@ pub(super) fn derive(
         if let Op::Jump(target)
         | Op::JumpIfFalse(target)
         | Op::JumpIfTrue(target)
-        | Op::JumpIfNotNullish(target) = op
+        | Op::JumpIfNotNullish(target)
+        | Op::LogicalMemberBranch { target, .. } = op
         {
             edge(*target as usize);
         }

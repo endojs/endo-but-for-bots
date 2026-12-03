@@ -59,6 +59,7 @@ pub enum ScriptProfile {
     ArgumentsObject = 36,
     PublicClassElements = 37,
     PrivateClassElements = 38,
+    OptionalChainsAndLogicalAssignment = 39,
 }
 
 impl ScriptProfile {
@@ -102,6 +103,7 @@ impl ScriptProfile {
             36 => Self::ArgumentsObject,
             37 => Self::PublicClassElements,
             38 => Self::PrivateClassElements,
+            39 => Self::OptionalChainsAndLogicalAssignment,
             _ => return None,
         })
     }
@@ -252,6 +254,10 @@ impl ScriptProfile {
         self.includes(Self::PrivateClassElements)
     }
 
+    pub const fn supports_optional_chains_and_logical_assignment(self) -> bool {
+        self.includes(Self::OptionalChainsAndLogicalAssignment)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_reflect_call() {
             crate::realm_manifest::RealmManifest::V16
@@ -328,6 +334,7 @@ impl ScriptProfile {
             Self::ArgumentsObject => "pigiron-script-work-36",
             Self::PublicClassElements => "pigiron-script-work-37",
             Self::PrivateClassElements => "pigiron-script-work-38",
+            Self::OptionalChainsAndLogicalAssignment => "pigiron-script-work-39",
         }
     }
 }
@@ -343,6 +350,10 @@ pub enum CompileError {
     ArrowSyntax,
     /// A parse error proved by the recognized coalescing production.
     CoalescingSyntax,
+    /// A parse error proved by the recognized optional-chain grammar.
+    OptionalChainSyntax,
+    /// A strict early error proved by the recognized logical-assignment grammar.
+    LogicalAssignmentSyntax,
     /// A strict early error in the recognized exponentiation production.
     ExponentiationSyntax,
     /// A strict early error proved by the bitwise grammar.
@@ -535,6 +546,10 @@ pub enum Op {
     JumpIfFalse(u32),
     JumpIfTrue(u32),
     JumpIfNotNullish(u32),
+    LogicalMemberBranch {
+        mode: u8,
+        target: u32,
+    },
     Call(u32),
     Construct(u32),
     PushCompletion,

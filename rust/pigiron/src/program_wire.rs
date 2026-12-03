@@ -145,10 +145,11 @@ use crate::store::{
     DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
     FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-    PRIVATE_CLASS_ELEMENTS_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT,
-    PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
-    REFLECT_CALL_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
-    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
+    PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT,
+    SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
+    UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 use instructions::{collect_constants, decode_code, encode_code};
@@ -188,6 +189,8 @@ const REFLECT_CALL_HEADER: [u8; 12] = [2, 0, 35, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ARGUMENTS_OBJECT_HEADER: [u8; 12] = [2, 0, 36, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const PUBLIC_CLASS_ELEMENTS_HEADER: [u8; 12] = [2, 0, 37, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const PRIVATE_CLASS_ELEMENTS_HEADER: [u8; 12] = [2, 0, 38, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_HEADER: [u8; 12] =
+    [2, 0, 39, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -476,6 +479,9 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         ARGUMENTS_OBJECT_FORMAT => ScriptProfile::ArgumentsObject,
         PUBLIC_CLASS_ELEMENTS_FORMAT => ScriptProfile::PublicClassElements,
         PRIVATE_CLASS_ELEMENTS_FORMAT => ScriptProfile::PrivateClassElements,
+        OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT => {
+            ScriptProfile::OptionalChainsAndLogicalAssignment
+        }
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -514,6 +520,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::PrivateClassElements) => {
             group.enable_private_class_elements_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::OptionalChainsAndLogicalAssignment) => {
+            group.enable_optional_chains_and_logical_assignment_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -581,6 +590,9 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::ArgumentsObject => &ARGUMENTS_OBJECT_HEADER,
         ScriptProfile::PublicClassElements => &PUBLIC_CLASS_ELEMENTS_HEADER,
         ScriptProfile::PrivateClassElements => &PRIVATE_CLASS_ELEMENTS_HEADER,
+        ScriptProfile::OptionalChainsAndLogicalAssignment => {
+            &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_HEADER
+        }
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

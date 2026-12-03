@@ -19,6 +19,7 @@ pub(super) enum Role {
         head: bool,
         derived: bool,
     },
+    PrivateLogicalReceiver,
     SuperCall {
         begin: usize,
     },
@@ -32,9 +33,12 @@ pub(super) enum Role {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct ExpressionSlot {
-    position: usize,
+    pub(super) position: usize,
     pub(super) role: Role,
     extended_references: usize,
+    reference_regions: usize,
+    nearest_logical: Option<usize>,
+    pub(super) logical: Option<usize>,
 }
 
 impl ExpressionSlot {
@@ -171,19 +175,74 @@ impl Flow<'_> {
     }
 
     pub(super) fn push_expression(&mut self, layout: &mut Layout, position: usize, role: Role) {
-        let extended_references = self
+        self.push_expression_role(layout, position, role, None);
+    }
+
+    fn push_expression_role(
+        &mut self,
+        layout: &mut Layout,
+        position: usize,
+        role: Role,
+        logical: Option<usize>,
+    ) {
+        let parent = self
             .expressions
             .pop(layout.expressions)
-            .map_or(0, |(_, slot)| slot.extended_references)
+            .map(|(_, slot)| slot);
+        let extended_references = parent.map_or(0, |slot| slot.extended_references)
             + usize::from(matches!(role, Role::Super { derived: true, .. }));
+        let reference_regions = parent.map_or(0, |slot| slot.reference_regions)
+            + usize::from(matches!(
+                role,
+                Role::Member { .. }
+                    | Role::Super { .. }
+                    | Role::PrivateLogicalReceiver
+                    | Role::Head { .. }
+            ));
+        let nearest_logical = logical.or_else(|| parent.and_then(|slot| slot.nearest_logical));
         layout.expressions = self.expressions.push(
             layout.expressions,
             ExpressionSlot {
                 position,
                 role,
                 extended_references,
+                reference_regions,
+                nearest_logical,
+                logical,
             },
         );
+    }
+
+    pub(super) fn check_logical_layout(
+        &self,
+        pc: usize,
+        layout: Layout,
+        ambient: Option<usize>,
+    ) -> Result<(), WireError> {
+        let expected = self
+            .structure
+            .logical_members
+            .at(pc)
+            .map(|site| site.branch)
+            .or_else(|| self.structure.logical_members.path(pc));
+        let top = self
+            .expressions
+            .pop(layout.expressions)
+            .map(|(_, slot)| slot);
+        if top.and_then(|slot| slot.nearest_logical)
+            != expected.filter(|site| Some(*site) != ambient)
+        {
+            return Err(WireError::ControlFlow);
+        }
+        if let Some(slot) = top.filter(|slot| slot.nearest_logical.is_some()) {
+            if self.structure.region_counts[pc]
+                .checked_add(slot.reference_regions)
+                .is_none_or(|depth| depth > super::MAX_NESTING)
+            {
+                return Err(WireError::Bounds);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn extended_reference_depth(&self, path: usize) -> usize {
@@ -232,7 +291,25 @@ impl Flow<'_> {
                 .checked_sub(ordinary_floor)
                 .is_some_and(|n| n >= width)
         };
+        let setter = self.structure.logical_members.setter(pc);
+        if let Some(site) = setter {
+            let (_, slot) = top.ok_or(WireError::ControlFlow)?;
+            if slot.logical != Some(site.branch) {
+                return Err(WireError::ControlFlow);
+            }
+        }
         match op {
+            PrivateSet { .. } if setter.is_some() => {
+                let (parent, slot) = top.ok_or(WireError::ControlFlow)?;
+                if slot.role != Role::PrivateLogicalReceiver
+                    || slot.position < private_floor
+                    || layout.operands != slot.floor() + 1
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.expressions = parent;
+                Ok(None)
+            }
             ObjectLiteralDefineComputed
             | ObjectLiteralMethod(_)
             | ObjectLiteralMakeNamed(_)
@@ -324,6 +401,7 @@ impl Flow<'_> {
             SetMemberReference => {
                 let (parent, pair) = top.ok_or(WireError::ControlFlow)?;
                 if !matches!(pair.role, Role::Member { .. })
+                    || pair.logical != setter.map(|site| site.branch)
                     || pair.position < private_floor
                     || layout.operands != pair.floor() + 1
                 {
@@ -351,7 +429,9 @@ impl Flow<'_> {
                 };
                 let yielded = !get && *mode == 3;
                 let above = take - 2 - usize::from(derived) - usize::from(yielded);
-                if head != yielded
+                if pair.logical != setter.map(|site| site.branch)
+                    || (setter.is_some() && !canonical)
+                    || head != yielded
                     || required.is_some_and(|required| canonical != required)
                     || pair.position < private_floor
                     || layout.operands != pair.floor() + above
@@ -407,7 +487,32 @@ impl Flow<'_> {
         derived: bool,
     ) -> Result<(), WireError> {
         use Op::*;
+        let site = self.structure.logical_members.producer(pc);
+        if let Some(site) = site {
+            // The protected reference and its old Value must both fit before
+            // interning the producer's role.
+            let give = match site.kind {
+                0 => 3,
+                1 => 3 + usize::from(derived),
+                _ => 1,
+            };
+            if layout
+                .operands
+                .checked_add(give)
+                .is_none_or(|count| count > super::MAX_SLOTS)
+            {
+                return Err(WireError::Bounds);
+            }
+        }
+        let logical = site.map(|site| site.branch);
         match op {
+            PrivateGet(_) if logical.is_some() => {
+                let position = layout
+                    .operands
+                    .checked_sub(1)
+                    .ok_or(WireError::ControlFlow)?;
+                self.push_expression_role(layout, position, Role::PrivateLogicalReceiver, logical);
+            }
             ObjectLiteralKey => {
                 let owner = self
                     .private
@@ -422,7 +527,12 @@ impl Flow<'_> {
                 );
             }
             GetMemberReference => {
-                self.push_expression(layout, layout.operands, Role::Member { prep: pc });
+                self.push_expression_role(
+                    layout,
+                    layout.operands,
+                    Role::Member { prep: pc },
+                    logical,
+                );
             }
             SuperCallBegin { .. } => {
                 self.push_expression(layout, layout.operands, Role::SuperCall { begin: pc });
@@ -447,7 +557,7 @@ impl Flow<'_> {
                 let Role::Super { prep, .. } = pair.role else {
                     return Err(WireError::ControlFlow);
                 };
-                self.push_expression(
+                self.push_expression_role(
                     layout,
                     pair.position,
                     Role::Super {
@@ -456,6 +566,7 @@ impl Flow<'_> {
                         canonical: true,
                         derived,
                     },
+                    logical,
                 );
             }
             SuperHeadBegin | SuperFinish(3) => {
@@ -496,6 +607,7 @@ impl Flow<'_> {
                     result.push((position, MemberReceiver));
                     result.push((position + 1, MemberKey));
                 }
+                Role::PrivateLogicalReceiver => result.push((position, PrivateLogicalReceiver)),
                 Role::SuperCall { .. } => result.push((position, SuperClassSnapshot)),
                 Role::SuperReceiver { .. } => result.push((position, DerivedSuperReceiver)),
                 Role::Super {

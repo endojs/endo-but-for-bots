@@ -10,8 +10,9 @@ use super::{
     Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
         self, ArrowSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax, CoalescingSyntax,
-        ExponentiationSyntax, GeneratorSyntax, NewTargetSyntax, ObjectMethodSyntax, SourceLimit,
-        SwitchSyntax, Syntax, TemplateSyntax, Unsupported,
+        ExponentiationSyntax, GeneratorSyntax, LogicalAssignmentSyntax, NewTargetSyntax,
+        ObjectMethodSyntax, OptionalChainSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax,
+        Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
@@ -50,7 +51,9 @@ enum Form {
     SuperMember(Box<Expr>),
     SuperCall(Vec<ListItem>),
     SuperDelete(Box<Expr>),
-    OptionalChain { private_target: bool },
+    GatedOptionalChain { private_target: bool },
+    OptionalChain(Box<Expr>, Vec<ChainSegment>),
+    DeleteChain(Box<Expr>, Vec<ChainSegment>),
     PrivateIn(Vec<u16>, Box<Expr>),
     Delete(Box<Expr>, Box<Expr>),
     DeleteValue(Box<Expr>),
@@ -71,6 +74,34 @@ enum Form {
     Object(Vec<ObjectProperty>),
     Class(ClassDefinition),
     Array(Vec<ListItem>),
+}
+
+struct ChainSegment {
+    optional: bool,
+    access: ChainAccess,
+}
+
+enum ChainAccess {
+    Member(Expr),
+    Private(Vec<u16>),
+    Call(Vec<ListItem>),
+}
+
+impl ChainAccess {
+    fn depth(&self) -> usize {
+        match self {
+            Self::Member(key) => key.depth,
+            Self::Private(_) => 0,
+            Self::Call(arguments) => arguments.iter().map(ListItem::depth).max().unwrap_or(0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChainConsumer {
+    Value,
+    CallTarget,
+    Delete,
 }
 
 enum LiteralName {
@@ -140,6 +171,7 @@ impl Expr {
                     | Form::Delete(..)
                     | Form::DeleteValue(_)
                     | Form::SuperDelete(_)
+                    | Form::DeleteChain(..)
                     | Form::Await(_)
             )
     }
@@ -747,7 +779,8 @@ impl Parser {
                     relocate(end);
                     relocate(heritage);
                 }
-                Op::Jump(target)
+                Op::LogicalMemberBranch { target, .. }
+                | Op::Jump(target)
                 | Op::JumpIfFalse(target)
                 | Op::JumpIfTrue(target)
                 | Op::JumpIfNotNullish(target)
@@ -1279,6 +1312,7 @@ impl Parser {
                                 IterationTarget::PrivateMember(receiver, name)
                             }
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
+                            Form::OptionalChain(..) if !for_in => return Err(OptionalChainSyntax),
                             Form::Class(_) if !for_in => return Err(ClassSyntax),
                             Form::Template(..) => return Err(TemplateSyntax),
                             Form::Binary(Binary::Exponentiate, ..) if !for_in => {
@@ -2362,6 +2396,7 @@ impl Parser {
         match &target.form {
             Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
             Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => (),
+            Form::OptionalChain(..) => return Err(OptionalChainSyntax),
             Form::Class(_) => return Err(ClassSyntax),
             Form::Template(..) => return Err(TemplateSyntax),
             Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
@@ -2667,6 +2702,14 @@ impl Parser {
                 match &left.form {
                     Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
                     Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => (),
+                    Form::OptionalChain(..) => return Err(OptionalChainSyntax),
+                    _ if matches!(operator, Infix::LogicalAssign(_))
+                        && self
+                            .profile
+                            .supports_optional_chains_and_logical_assignment() =>
+                    {
+                        return Err(LogicalAssignmentSyntax);
+                    }
                     Form::Class(_) => return Err(ClassSyntax),
                     Form::Template(..) => return Err(TemplateSyntax),
                     Form::Literal(Op::LoadNewTarget) => return Err(NewTargetSyntax),
@@ -2683,7 +2726,11 @@ impl Parser {
                     _ => return Err(Syntax),
                 }
             }
-            if matches!(operator, Infix::LogicalAssign(_)) {
+            if matches!(operator, Infix::LogicalAssign(_))
+                && !self
+                    .profile
+                    .supports_optional_chains_and_logical_assignment()
+            {
                 match left.form {
                     Form::Name(_) => {}
                     Form::PrivateMember(..) => {
@@ -2725,7 +2772,12 @@ impl Parser {
                 Infix::Logical(op) => Form::Logical(op, left_box, right_box),
                 Infix::Coalesce => Form::Coalesce(left_box, right_box),
                 Infix::Assign(op) => Form::Assign(op, left_box, right_box),
-                Infix::LogicalAssign(_) if matches!(left_box.form, Form::PrivateMember(..)) => {
+                Infix::LogicalAssign(_)
+                    if !self
+                        .profile
+                        .supports_optional_chains_and_logical_assignment()
+                        && matches!(left_box.form, Form::PrivateMember(..)) =>
+                {
                     Form::Literal(Op::Undefined)
                 }
                 Infix::LogicalAssign(op) => Form::LogicalAssign(op, left_box, right_box),
@@ -2895,9 +2947,18 @@ impl Parser {
                         return match target.form {
                             Form::Name(_) => Err(Syntax),
                             Form::PrivateMember(..)
-                            | Form::OptionalChain {
+                            | Form::GatedOptionalChain {
                                 private_target: true,
                             } => Err(ClassSyntax),
+                            Form::OptionalChain(base, segments) => {
+                                if matches!(
+                                    segments.last().map(|segment| &segment.access),
+                                    Some(ChainAccess::Private(_))
+                                ) {
+                                    return Err(ClassSyntax);
+                                }
+                                Expr::new(Form::DeleteChain(base, segments), target.depth)
+                            }
                             Form::SuperMember(key) => {
                                 Expr::new(Form::SuperDelete(key), target.depth)
                             }
@@ -3033,6 +3094,13 @@ impl Parser {
     }
 
     fn super_member(&mut self) -> Parsed<Expr> {
+        if self
+            .profile
+            .supports_optional_chains_and_logical_assignment()
+            && self.is("?.")
+        {
+            return Err(OptionalChainSyntax);
+        }
         if self.profile.supports_derived_classes() && self.eat("(") {
             if !self.derived_receiver {
                 return Err(ClassSyntax);
@@ -3045,6 +3113,16 @@ impl Parser {
             return Err(ObjectMethodSyntax);
         }
         let key = if self.eat(".") {
+            if self
+                .profile
+                .supports_optional_chains_and_logical_assignment()
+                && matches!(
+                    self.token(),
+                    Token::PrivateName(_) | Token::InvalidPrivateName
+                )
+            {
+                return Err(ClassSyntax);
+            }
             let Token::Name(name, _) = self.next() else {
                 return Err(Syntax);
             };
@@ -3160,6 +3238,16 @@ impl Parser {
                 || self.profile.supports_template_literals())
                 && self.eat("?.")
             {
+                if self
+                    .profile
+                    .supports_optional_chains_and_logical_assignment()
+                {
+                    return if calls {
+                        self.optional_chain(receiver)
+                    } else {
+                        Err(OptionalChainSyntax)
+                    };
+                }
                 // Defer unsupported-feature disposition until the parser has
                 // checked whether the chain constitutes an assignment target.
                 self.unsupported_pattern = true;
@@ -3186,12 +3274,78 @@ impl Parser {
                 }
             } else {
                 return if optional {
-                    Expr::new(Form::OptionalChain { private_target }, receiver.depth)
+                    Expr::new(Form::GatedOptionalChain { private_target }, receiver.depth)
                 } else {
                     Ok(receiver)
                 };
             }
         }
+    }
+
+    // The first optional punctuator has already been consumed. Each segment
+    // belongs to this chain until the next grammar production takes over.
+    fn optional_chain(&mut self, base: Expr) -> Parsed<Expr> {
+        if matches!(&base.form, Form::Name(name) if name == "eval") && self.is("(") {
+            // The reserved intrinsic would be indirect eval in optional call.
+            // Finish syntax and lexical checks before reporting the gate.
+            self.unsupported_pattern = true;
+        }
+        let mut segments = Vec::new();
+        let mut optional = true;
+        let mut dot = false;
+        let mut depth = base.depth;
+        loop {
+            let access = if !dot && self.eat("(") {
+                let arguments = self
+                    .arguments()
+                    .map_err(|error| self.chain_operand_error(error))?;
+                ChainAccess::Call(arguments)
+            } else if !dot && self.eat("[") {
+                let key = self
+                    .expression_with_in(1)
+                    .map_err(|error| self.chain_operand_error(error))?;
+                self.expect("]").map_err(|_| OptionalChainSyntax)?;
+                ChainAccess::Member(key)
+            } else {
+                match self.next() {
+                    Token::Name(name, _) => ChainAccess::Member(Expr::new(
+                        Form::Literal(Op::String(name.encode_utf16().collect())),
+                        0,
+                    )?),
+                    Token::PrivateName(name) => ChainAccess::Private(self.private_name_use(name)?),
+                    Token::InvalidPrivateName => return Err(ClassSyntax),
+                    Token::TemplateStart(_) => return Err(TemplateSyntax),
+                    _ => return Err(OptionalChainSyntax),
+                }
+            };
+            depth = depth.max(access.depth()) + 1;
+            if depth > MAX_NESTING {
+                return Err(SourceLimit);
+            }
+            segments.push(ChainSegment { optional, access });
+
+            optional = self.eat("?.");
+            dot = !optional && self.eat(".");
+            if !optional && !dot {
+                match self.token() {
+                    Token::Punct("[" | "(") => {}
+                    Token::TemplateStart(_) => return Err(TemplateSyntax),
+                    _ => break,
+                }
+            }
+        }
+        Ok(Expr {
+            form: Form::OptionalChain(Box::new(base), segments),
+            depth,
+            grouped: false,
+        })
+    }
+
+    fn chain_operand_error(&self, error: CompileError) -> CompileError {
+        if error == Syntax && matches!(self.token(), Token::End) {
+            return OptionalChainSyntax;
+        }
+        error
     }
 
     fn template(&mut self, tag: Option<Expr>, mut segment: TemplateToken) -> Parsed<Expr> {
@@ -3470,7 +3624,8 @@ impl Parser {
     fn patch(&mut self, index: usize) {
         let next = self.ops.len() as u32;
         match &mut self.ops[index] {
-            Op::Jump(target)
+            Op::LogicalMemberBranch { target, .. }
+            | Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
             | Op::JumpIfNotNullish(target)
@@ -3491,7 +3646,8 @@ impl Parser {
         let finish = self.ops.len() as u32;
         if self.ops[begin + 1..].iter().any(|op| {
             matches!(op, Op::Jump(target) | Op::JumpIfFalse(target) | Op::JumpIfTrue(target)
-                | Op::JumpIfNotNullish(target) if *target == finish)
+                | Op::JumpIfNotNullish(target) | Op::LogicalMemberBranch { target, .. }
+                if *target == finish)
         }) {
             self.ops.push(Op::Nop);
         }
@@ -3499,6 +3655,9 @@ impl Parser {
 
     fn lower_call_target(&mut self, target: Expr) {
         match target.form {
+            Form::OptionalChain(base, segments) => {
+                self.lower_chain(*base, segments, ChainConsumer::CallTarget);
+            }
             Form::Member(receiver, key) => {
                 self.lower(*receiver);
                 self.ops.push(Op::Dup);
@@ -3524,7 +3683,13 @@ impl Parser {
     fn lower(&mut self, expression: Expr) {
         match expression.form {
             Form::Literal(op) => self.ops.push(op),
-            Form::OptionalChain { .. } => self.ops.push(Op::Undefined),
+            Form::GatedOptionalChain { .. } => self.ops.push(Op::Undefined),
+            Form::OptionalChain(base, segments) => {
+                self.lower_chain(*base, segments, ChainConsumer::Value);
+            }
+            Form::DeleteChain(base, segments) => {
+                self.lower_chain(*base, segments, ChainConsumer::Delete);
+            }
             Form::PrivateIn(name, receiver) => {
                 self.lower(*receiver);
                 self.ops.push(Op::PrivateIn(name));
@@ -3754,9 +3919,129 @@ impl Parser {
                 _ => unreachable!("assignment target was checked"),
             },
             Form::LogicalAssign(operator, target, value) => {
-                let Form::Name(name) = target.form else {
-                    unreachable!("logical assignment target was checked");
-                };
+                self.lower_logical_assignment(operator, *target, *value);
+            }
+            Form::Sequence(left, right) => {
+                self.lower(*left);
+                self.ops.push(Op::Pop);
+                self.lower(*right);
+            }
+            Form::Object(properties) => self.lower_object(properties),
+            Form::Class(class) => self.lower_class(class),
+            Form::Array(elements) => self.lower_list(SpreadKind::Array, elements),
+        }
+    }
+
+    fn lower_chain(&mut self, base: Expr, segments: Vec<ChainSegment>, consumer: ChainConsumer) {
+        // Consecutive calls consume plain Values after the first invocation.
+        // Reserve their undefined receivers beneath the chain operands so no
+        // stack shuffle or transient Reference is needed.
+        let call = |segment: &ChainSegment| matches!(segment.access, ChainAccess::Call(_));
+        let mut saved = segments
+            .windows(2)
+            .filter(|pair| call(&pair[0]) && call(&pair[1]))
+            .count()
+            + usize::from(
+                consumer == ChainConsumer::CallTarget && segments.last().is_some_and(call),
+            );
+        let has_saved_receivers = saved != 0;
+        self.ops.extend((0..saved).map(|_| Op::Undefined));
+        let mut segments = segments.into_iter().peekable();
+        if segments.peek().is_some_and(call) {
+            self.lower_call_target(base);
+        } else {
+            self.lower(base);
+        }
+
+        let mut saved_call_receiver = false;
+        let mut short_exits = Vec::new();
+        while let Some(segment) = segments.next() {
+            let is_call = matches!(segment.access, ChainAccess::Call(_));
+            if segment.optional {
+                let proceed = self.jump(Op::JumpIfNotNullish(0));
+                self.ops.push(Op::Pop);
+                if is_call {
+                    self.ops.push(Op::Pop);
+                }
+                if !has_saved_receivers {
+                    self.push_chain_short_result(consumer);
+                }
+                short_exits.push((
+                    saved - usize::from(saved_call_receiver),
+                    self.jump(Op::Jump(0)),
+                ));
+                self.patch(proceed);
+            }
+            let terminal = segments.peek().is_none();
+            let save_receiver = segments
+                .peek()
+                .map_or(consumer == ChainConsumer::CallTarget, call);
+            if saved_call_receiver {
+                saved -= 1;
+            }
+            saved_call_receiver = is_call && save_receiver;
+            match segment.access {
+                ChainAccess::Member(key) => {
+                    if save_receiver {
+                        self.ops.push(Op::Dup);
+                    }
+                    self.lower(key);
+                    self.ops
+                        .push(if terminal && consumer == ChainConsumer::Delete {
+                            Op::Delete
+                        } else {
+                            Op::Get
+                        });
+                }
+                ChainAccess::Private(name) => {
+                    if save_receiver {
+                        self.ops.push(Op::Dup);
+                    }
+                    self.ops.push(Op::PrivateGet(name));
+                }
+                ChainAccess::Call(arguments) => {
+                    self.lower_list(SpreadKind::Call, arguments);
+                    if terminal && consumer == ChainConsumer::Delete {
+                        self.ops.push(Op::Pop);
+                        self.ops.push(Op::Bool(true));
+                    }
+                }
+            }
+        }
+        if !has_saved_receivers {
+            for (_, exit) in short_exits {
+                self.patch(exit);
+            }
+            return;
+        }
+        let done = self.jump(Op::Jump(0));
+        // Saved receivers decrease monotonically on the live path. Share a
+        // pop suffix across short exits with differing live stack depths.
+        let mut cleanup = short_exits.first().expect("optional segment").0;
+        for (remaining, exit) in short_exits {
+            self.ops.extend((remaining..cleanup).map(|_| Op::Pop));
+            self.patch(exit);
+            cleanup = remaining;
+        }
+        self.ops.extend((0..cleanup).map(|_| Op::Pop));
+        self.push_chain_short_result(consumer);
+        self.patch(done);
+    }
+
+    fn push_chain_short_result(&mut self, consumer: ChainConsumer) {
+        self.ops.push(if consumer == ChainConsumer::Delete {
+            Op::Bool(true)
+        } else {
+            Op::Undefined
+        });
+        if consumer == ChainConsumer::CallTarget {
+            self.ops.push(Op::Undefined);
+        }
+    }
+
+    fn lower_logical_assignment(&mut self, operator: LogicalAssignment, target: Expr, value: Expr) {
+        let (kind, setter) = match target.form {
+            Form::Name(name) => {
                 self.ops.push(Op::Load(name.clone()));
                 let test = match operator {
                     LogicalAssignment::And => Op::JumpIfFalse(0),
@@ -3768,19 +4053,43 @@ impl Parser {
                 }
                 let short_circuit = self.jump(test);
                 self.ops.push(Op::Pop);
-                self.lower(*value);
+                self.lower(value);
                 self.ops.push(Op::Store(name));
                 self.patch(short_circuit);
+                return;
             }
-            Form::Sequence(left, right) => {
-                self.lower(*left);
-                self.ops.push(Op::Pop);
-                self.lower(*right);
+            Form::Member(receiver, key) => {
+                self.property(*receiver, *key);
+                self.ops.push(Op::GetMemberReference);
+                (0, Op::SetMemberReference)
             }
-            Form::Object(properties) => self.lower_object(properties),
-            Form::Class(class) => self.lower_class(class),
-            Form::Array(elements) => self.lower_list(SpreadKind::Array, elements),
-        }
+            Form::SuperMember(key) => {
+                self.prepare_super(*key, 0);
+                self.ops.push(Op::SuperGet(2));
+                (1, Op::SuperFinish(0))
+            }
+            Form::PrivateMember(receiver, name) => {
+                self.lower(*receiver);
+                self.ops.push(Op::Dup);
+                self.ops.push(Op::PrivateGet(name.clone()));
+                (2, Op::PrivateSet { name, mode: 0 })
+            }
+            _ => unreachable!("logical assignment target was checked"),
+        };
+        let condition = match operator {
+            LogicalAssignment::And => 0,
+            LogicalAssignment::Or => 1,
+            LogicalAssignment::Nullish => 2,
+        };
+        let branch = self.jump(Op::LogicalMemberBranch {
+            mode: 3 * kind + condition,
+            target: 0,
+        });
+        self.lower(value);
+        // A branched RHS must join before the protected sequential setter.
+        self.ops.push(Op::Nop);
+        self.ops.push(setter);
+        self.patch(branch);
     }
 
     fn lower_object(&mut self, properties: Vec<ObjectProperty>) {

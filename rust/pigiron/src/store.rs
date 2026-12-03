@@ -181,6 +181,8 @@ pub const ARGUMENTS_OBJECT_FORMAT: &str = "36";
 pub const PUBLIC_CLASS_ELEMENTS_FORMAT: &str = "37";
 /// Checkpoint format for private class elements.
 pub const PRIVATE_CLASS_ELEMENTS_FORMAT: &str = "38";
+/// Checkpoint format for optional chains and logical assignment.
+pub const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT: &str = "39";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -217,6 +219,9 @@ pub const ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "36+consumer
 pub const PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "37+consumer-invoke-1";
 /// private class elements with retained consumer invocation.
 pub const PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "38+consumer-invoke-1";
+/// optional chains and logical assignment with retained consumer invocation.
+pub const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str =
+    "39+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -253,6 +258,8 @@ pub(crate) const PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-37+consumer-invoke-1";
 pub(crate) const PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-38+consumer-invoke-1";
+pub(crate) const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-39+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -352,6 +359,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: PRIVATE_CLASS_ELEMENTS_FORMAT,
             schedule: PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE,
         },
+        OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
+            schedule: OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -405,6 +417,9 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(ARGUMENTS_OBJECT_FORMAT) => ARGUMENTS_OBJECT_FORMAT,
         Some(PUBLIC_CLASS_ELEMENTS_FORMAT) => PUBLIC_CLASS_ELEMENTS_FORMAT,
         Some(PRIVATE_CLASS_ELEMENTS_FORMAT) => PRIVATE_CLASS_ELEMENTS_FORMAT,
+        Some(OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT) => {
+            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+        }
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -668,6 +683,10 @@ pub trait StoreGroup {
     fn enable_private_class_elements_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select optional chains and logical assignment at a fresh administrative safe point.
+    fn enable_optional_chains_and_logical_assignment_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -783,6 +802,12 @@ pub trait StoreGroup {
     }
     /// Select private class elements and retained invocation on a fresh group.
     fn enable_private_class_elements_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select optional chains and logical assignment and retained invocation on a fresh group.
+    fn enable_optional_chains_and_logical_assignment_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())

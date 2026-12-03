@@ -244,6 +244,7 @@ impl Parser {
         match target.form {
             Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {}
             Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => {}
+            Form::OptionalChain(..) => return Err(super::OptionalChainSyntax),
             Form::Template(..) => return Err(TemplateSyntax),
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),

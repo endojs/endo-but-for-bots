@@ -1,8 +1,8 @@
 //! Prove private operand shapes even when no executable edge reaches an opener.
 
-use std::collections::{btree_map::Entry, BTreeMap};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
-use crate::compiler::{ClassName, Op};
+use crate::compiler::{BindingMode, BindingReference, ClassName, Op, PatternOperandKind};
 
 use super::{
     falls_through, private_intervals::leaves_private_expression, Flow, Layout, PrivateRole,
@@ -26,13 +26,36 @@ impl Flow<'_> {
             && ops.iter().enumerate().any(|(pc, op)| {
                 self.states[pc].is_none() && matches!(op, Op::SuperGet(_) | Op::SuperFinish(_))
             });
+        let dead_logical_super = !derived
+            && self
+                .structure
+                .logical_members
+                .members()
+                .any(|site| site.kind == 1 && self.states[site.branch].is_none());
         for (pc, op) in ops.iter().enumerate() {
-            let (end, check_reference) = match op {
+            let logical = self
+                .structure
+                .logical_members
+                .producer(pc)
+                .filter(|site| site.kind == 0)
+                .or_else(|| {
+                    self.structure
+                        .logical_members
+                        .producer(pc + 1)
+                        .filter(|site| site.kind == 2)
+                });
+            let (end, check_reference, ordinary_super) = match op {
                 Op::DerivedClassBegin { end, .. } | Op::SuperCallBegin { end } => {
-                    (*end as usize, false)
+                    (*end as usize, false, false)
                 }
-                Op::ClassBegin { end, .. } if public_class_elements => (*end as usize, false),
-                Op::SuperReceiverBegin { end } => (*end as usize, true),
+                Op::ClassBegin { end, .. } if public_class_elements => {
+                    (*end as usize, false, false)
+                }
+                Op::SuperReceiverBegin { end } => (*end as usize, true, false),
+                Op::SuperReference(0) if dead_logical_super && self.states[pc].is_none() => {
+                    (pc, true, true)
+                }
+                _ if logical.is_some() => (logical.unwrap().join, false, false),
                 _ => continue,
             };
             if checked[pc]
@@ -42,6 +65,11 @@ impl Flow<'_> {
                 continue;
             }
             let mut initial = Layout::default();
+            if ordinary_super || logical.is_some_and(|site| site.kind == 2) {
+                initial.operands = 1;
+            } else if logical.is_some() {
+                initial.operands = 2;
+            }
             if matches!(
                 op,
                 Op::ClassBegin {
@@ -71,26 +99,111 @@ impl Flow<'_> {
                 initial.operands = 1;
             }
 
-            // Every synthetic branch points forward. Process in Code order so
-            // all incoming String proofs can meet before any consumer executes.
-            let mut work = BTreeMap::from([(pc, initial)]);
+            // Process in Code order so forward inputs meet before execution.
+            // Same-layout loops inside logical arms can revisit a String proof.
+            let mut layouts = BTreeMap::from([(pc, initial)]);
+            let mut work = BTreeSet::from([pc]);
             let mut saw_end = false;
-            while let Some((index, mut layout)) = work.pop_first() {
+            let mut reference_join = None;
+            let mut pattern_bases = BTreeMap::new();
+            let ambient = self.structure.logical_members.path(pc);
+            let ambient_pattern = self.structure.patterns[pc];
+            while let Some(index) = work.pop_first() {
+                let mut layout = layouts[&index];
                 *self.budget = self.budget.checked_sub(1).ok_or(WireError::Bounds)?;
                 let op = ops.get(index).ok_or(WireError::ControlFlow)?;
-                checked[index] = true;
                 saw_end |= index == end;
                 self.check_extended_reference_depth(index, layout.expressions)?;
-                if leaves_private_expression(op) {
+                self.check_logical_layout(index, layout, ambient)?;
+                if logical.is_some() && index == end || reference_join == Some(index) {
+                    continue;
+                }
+                checked[index] = true;
+                let logical_arm = self.structure.logical_members.path(index) != ambient
+                    && self.structure.logical_members.path(index).is_some();
+                let abrupt = logical_arm
+                    && match op {
+                        Op::Throw | Op::Break(_) | Op::Continue(_) => true,
+                        Op::ReturnFunction => {
+                            layout.references == 0
+                                && (self.structure.paths[index].is_some()
+                                    || self.structure.loops.paths[index].is_some())
+                        }
+                        _ => false,
+                    };
+                let binding_allowed = logical_arm || ordinary_super;
+                let binding = binding_allowed
+                    && matches!(
+                        op,
+                        Op::PatternAcquire(_)
+                            | Op::PatternEnd
+                            | Op::PatternBind
+                            | Op::PatternResolve(BindingMode::Assign, _)
+                    );
+                if leaves_private_expression(op) && !abrupt && !binding {
                     return Err(WireError::ControlFlow);
                 }
                 let (take, mut give, pair) =
                     self.consume_private(index, op, &mut layout, derived)?;
                 self.take_strings(op, &mut layout, take)?;
+                let input = layout.operands;
+                if binding_allowed {
+                    self.take_pattern_operands(op, &mut layout, take)?;
+                }
                 if !matches!(op, Op::Dup | Op::Dup2) {
                     layout.operands -= take;
                 } else {
                     give -= take;
+                }
+                if binding_allowed {
+                    use PatternOperandKind::{CheckedSource, PropertyKey};
+                    if matches!(op, Op::PatternBind) {
+                        layout.references = self
+                            .references
+                            .pop(layout.references)
+                            .ok_or(WireError::ControlFlow)?
+                            .0;
+                    }
+                    let active =
+                        self.structure.patterns[index].filter(|id| Some(*id) != ambient_pattern);
+                    if let Some(id) = active {
+                        let base = *pattern_bases.get(&id).ok_or(WireError::ControlFlow)?;
+                        if !self.retains(layout, base)
+                            || matches!(op, Op::PatternEnd)
+                                && layout.structural() != base.structural()
+                        {
+                            return Err(WireError::ControlFlow);
+                        }
+                    }
+                    match op {
+                        Op::PatternAcquire(_) => {
+                            pattern_bases.insert(index, layout);
+                        }
+                        Op::PatternObject => {
+                            layout.kinds =
+                                self.kinds.push(layout.kinds, (input - 1, CheckedSource));
+                        }
+                        Op::PatternKey | Op::PatternGet(_, true) => {
+                            layout.kinds = self.kinds.push(layout.kinds, (input - 1, PropertyKey));
+                        }
+                        Op::PatternResolve(BindingMode::Assign, _) => {
+                            if self.references.depth(layout.references) >= super::MAX_NESTING {
+                                return Err(WireError::Bounds);
+                            }
+                            layout.references = self.references.push(
+                                layout.references,
+                                BindingReference {
+                                    resolve: index,
+                                    byte_offset: 0,
+                                    explicit_scope: None,
+                                },
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+                if abrupt {
+                    continue;
                 }
                 self.transition_builder(index, op, &mut layout, true)?;
                 // A loop-head reference expires when its protected yield and
@@ -119,11 +232,26 @@ impl Flow<'_> {
                     matches!(slot.role, Role::Super { prep, .. } if prep == end)
                         && !matches!(op, Op::SuperGet(2))
                 });
-                if (!check_reference && index == end) || (check_reference && finished_reference) {
+                if (!check_reference && index == end)
+                    || (check_reference && finished_reference && reference_join.is_none())
+                {
                     continue;
                 }
+                if let Op::LogicalMemberBranch { target, .. } = op {
+                    let target = *target as usize;
+                    if check_reference && self.expressions.pop(layout.expressions).is_some_and(|(_, slot)| {
+                        matches!(slot.role, Role::Super { prep, .. } if prep == end)
+                    }) {
+                        reference_join = Some(target);
+                    }
+                    if !check_reference && target > end {
+                        return Err(WireError::ControlFlow);
+                    }
+                    let short = self.logical_short_layout(index, layout)?;
+                    self.join_dead_edge(&mut layouts, &mut work, target, short)?;
+                }
                 if falls_through(op) || matches!(op, Op::SuperFinish(2)) {
-                    self.join_dead_edge(&mut work, index + 1, layout)?;
+                    self.join_dead_edge(&mut layouts, &mut work, index + 1, layout)?;
                 } else if !matches!(op, Op::Jump(_)) {
                     return Err(WireError::ControlFlow);
                 }
@@ -133,15 +261,23 @@ impl Flow<'_> {
                 | Op::JumpIfNotNullish(target) = op
                 {
                     let target = *target as usize;
-                    if target <= index || !check_reference && target > end {
+                    if (target <= index && !logical_arm) || !check_reference && target > end {
                         return Err(WireError::ControlFlow);
                     }
-                    self.join_dead_edge(&mut work, target, layout)?;
+                    self.join_dead_edge(&mut layouts, &mut work, target, layout)?;
                 }
             }
             if !saw_end {
                 return Err(WireError::ControlFlow);
             }
+        }
+        if self
+            .structure
+            .logical_members
+            .members()
+            .any(|site| self.states[site.branch].is_none() && !checked[site.branch])
+        {
+            return Err(WireError::ControlFlow);
         }
         if dead_reference_tail
             && ops.iter().enumerate().any(|(pc, op)| {
@@ -157,25 +293,31 @@ impl Flow<'_> {
 
     fn join_dead_edge(
         &mut self,
-        work: &mut BTreeMap<usize, Layout>,
+        layouts: &mut BTreeMap<usize, Layout>,
+        work: &mut BTreeSet<usize>,
         pc: usize,
         layout: Layout,
     ) -> Result<(), WireError> {
-        match work.entry(pc) {
+        match layouts.entry(pc) {
             Entry::Vacant(entry) => {
                 entry.insert(layout);
+                work.insert(pc);
             }
             Entry::Occupied(mut entry) => {
                 let prior = entry.get_mut();
                 if prior.structural() != layout.structural() {
                     return Err(WireError::ControlFlow);
                 }
-                prior.strings = Self::join_strings(
+                let strings = Self::join_strings(
                     &mut self.strings,
                     self.budget,
                     prior.strings,
                     layout.strings,
                 )?;
+                if prior.strings != strings {
+                    prior.strings = strings;
+                    work.insert(pc);
+                }
             }
         }
         Ok(())

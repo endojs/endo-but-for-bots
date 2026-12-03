@@ -904,10 +904,22 @@ impl<G: StoreGroup> Vm<'_, G> {
             None
         };
         let mut operands = Vec::with_capacity(site.operand_count);
+        let mut private_receivers = site
+            .expression_operands
+            .iter()
+            .filter_map(|&(position, kind)| {
+                (kind == ExpressionOperandKind::PrivateLogicalReceiver).then_some(position)
+            })
+            .peekable();
         for slot in 0..header.operand_count {
             self.charge(1)?;
             let value = self.heap.continuation_operand(id, slot)?;
-            self.check_frame_value(Some(&value), generator)?;
+            if private_receivers.next_if_eq(&(slot as usize)).is_some() {
+                check_expression_operand(ExpressionOperandKind::PrivateLogicalReceiver, &value)?;
+                self.authenticate_private_value(&value)?;
+            } else {
+                self.check_frame_value(Some(&value), generator)?;
+            }
             operands.push(value);
         }
         let saved = match saved {
@@ -972,6 +984,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         patterns::check_operands(&site, &operands)?;
         for &(position, kind) in &site.expression_operands {
+            if kind == ExpressionOperandKind::PrivateLogicalReceiver {
+                continue;
+            }
             let value = operands
                 .get(position)
                 .ok_or_else(|| invalid_code("missing continuation expression operand"))?;

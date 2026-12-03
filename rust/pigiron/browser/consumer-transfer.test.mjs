@@ -33,6 +33,11 @@ const profiles = {
     'private-class-elements',
     79,
   ],
+  'consumer-invoke-optional-chains-and-logical-assignment': [
+    '39',
+    'optional-chains-and-logical-assignment',
+    83,
+  ],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];

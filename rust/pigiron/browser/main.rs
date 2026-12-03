@@ -19,6 +19,8 @@ use pigiron::{
         ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
         OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+        OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
         PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -42,6 +44,7 @@ use pigiron::{
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_new_target_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_set_composition_compartment,
@@ -404,6 +407,24 @@ const AGGREGATE_ERROR: Fixture = Fixture {
         out(caught === error && caught instanceof AggregateError && list[1] === member
             && caught.cause.back === caught && list.length === 2 ? 38 : 99);
     ",
+};
+
+const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT: Fixture = Fixture {
+    profile: ScriptProfile::OptionalChainsAndLogicalAssignment,
+    format: OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
+    setup: "
+        let finish, holder, selected, probe, keys = 0;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const key = { toString() { keys++; return 'n'; } };
+        selected = { n: 0, method() { return this.n; } };
+        holder = selected;
+        async function write() { holder[key] ||= await gate; out(selected.method?.() === 1 ? 81 : 99); }
+        write();
+        probe = null;
+        out(probe?.[keys++] === undefined && keys === 1 ? 80 : 99);
+    ",
+    settle: "holder = {}; finish(1);",
+    verify: "out(keys === 1 && (selected?.method)() === 1 && holder.n === undefined ? 82 : 99);",
 };
 
 const PRIVATE_CLASS_ELEMENTS: Fixture = Fixture {
@@ -859,6 +880,13 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::PrivateClassElements => {
             create_private_class_elements_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::OptionalChainsAndLogicalAssignment => {
+            create_optional_chains_and_logical_assignment_compartment(
+                &mut group,
+                COMPARTMENT,
+                &endowments,
+            )
+        }
         ScriptProfile::DerivedClasses => {
             create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1121,6 +1149,18 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        class Pending {
+            #n = null;
+            async run() { this.#n ??= await gate; emit(new Uint8Array([this.#n === 42 ? 83 : 99])); }
+        }
+        new Pending().run();
+    }
+";
+
 const CONSUMER_PRIVATE_CLASS_ELEMENTS_SETUP: &str = "
     var reply;
     {
@@ -1294,6 +1334,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_PRIVATE_CLASS_ELEMENTS_SETUP,
             PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_private_class_elements_compartment,
+        ),
+        ScriptProfile::OptionalChainsAndLogicalAssignment => (
+            CONSUMER_OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_SETUP,
+            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_optional_chains_and_logical_assignment_compartment,
         ),
         ScriptProfile::DerivedClasses => (
             CONSUMER_DERIVED_CLASSES_SETUP,
@@ -1504,6 +1549,7 @@ fn main() {
         Some("arguments-object") => &ARGUMENTS_OBJECT,
         Some("public-class-elements") => &PUBLIC_CLASS_ELEMENTS,
         Some("private-class-elements") => &PRIVATE_CLASS_ELEMENTS,
+        Some("optional-chains-and-logical-assignment") => &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
@@ -1527,6 +1573,7 @@ fn main() {
         | ScriptProfile::ArgumentsObject
         | ScriptProfile::PublicClassElements
         | ScriptProfile::PrivateClassElements
+        | ScriptProfile::OptionalChainsAndLogicalAssignment
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1596,6 +1643,7 @@ fn main() {
                             | ScriptProfile::ArgumentsObject
                             | ScriptProfile::PublicClassElements
                             | ScriptProfile::PrivateClassElements
+                            | ScriptProfile::OptionalChainsAndLogicalAssignment
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1725,6 +1773,15 @@ mod native_checkpoint_tests {
             &PRIVATE_CLASS_ELEMENTS,
             "private-class-elements",
             &[&[&[76]], &[&[8], &[77]], &[&[78]]],
+        );
+    }
+
+    #[test]
+    fn optional_chains_and_logical_assignment_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
+            "optional-chains-and-logical-assignment",
+            &[&[&[80]], &[&[8], &[81]], &[&[82]]],
         );
     }
 

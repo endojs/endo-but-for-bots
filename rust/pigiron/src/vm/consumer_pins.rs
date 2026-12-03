@@ -250,6 +250,8 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::PrivateClassElements => {
             group.enable_private_class_elements_consumer_message_delivery_format()?
         }
+        ScriptProfile::OptionalChainsAndLogicalAssignment => group
+            .enable_optional_chains_and_logical_assignment_consumer_message_delivery_format()?,
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

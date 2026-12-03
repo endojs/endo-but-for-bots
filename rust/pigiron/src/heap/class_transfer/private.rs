@@ -39,6 +39,31 @@ struct ScopeRecords {
 #[derive(Default)]
 pub(super) struct PrivateRecords(BTreeMap<ObjectId, ScopeRecords>);
 
+pub(in crate::heap) fn validate_private_guest_value(
+    points: &Points,
+    value: &Value,
+    profile: ScriptProfile,
+    frontier: u64,
+) -> Result<(), StoreError> {
+    if let Value::Object(id) = value {
+        check_object(*id, frontier)?;
+        let metadata = record(points, crate::heap::object_key(*id, 1))?;
+        if metadata.len() > 25
+            || matches!(
+                crate::heap::Object::decode(metadata, true, profile)?,
+                crate::heap::Object::DerivedScope
+            )
+        {
+            return Err(corrupt("invalid private guest object reference"));
+        }
+        return Ok(());
+    }
+    if let Value::Native(Native::ByteOut { identity, .. }) = value {
+        check_object(*identity, frontier)?;
+    }
+    validate_transfer_object(points, value, profile)
+}
+
 impl PrivateRecords {
     pub(super) fn observe(
         &mut self,
@@ -75,25 +100,8 @@ impl PrivateRecords {
                 .insert(offset, member.constructor);
         } else if let Some(suffix) = key_bytes.strip_prefix(PRIVATE_ELEMENT_PREFIX) {
             let (receiver, scope, ordinal) = decode_private_element_key(suffix, profile)?;
-            let validate = |value: &Value| {
-                if let Value::Object(id) = value {
-                    check_object(*id, frontier)?;
-                    let metadata = record(points, crate::heap::object_key(*id, 1))?;
-                    if metadata.len() > 25
-                        || matches!(
-                            crate::heap::Object::decode(metadata, true, profile)?,
-                            crate::heap::Object::DerivedScope
-                        )
-                    {
-                        return Err(corrupt("invalid private guest object reference"));
-                    }
-                    return Ok(());
-                }
-                if let Value::Native(Native::ByteOut { identity, .. }) = value {
-                    check_object(*identity, frontier)?;
-                }
-                validate_transfer_object(points, value, profile)
-            };
+            let validate =
+                |value: &Value| validate_private_guest_value(points, value, profile, frontier);
             validate(&receiver)?;
             let kind = match PrivateElement::decode(data, profile)? {
                 PrivateElement::Field(value) => {
@@ -262,4 +270,23 @@ fn validate_stamps(
         return Err(corrupt("missing private static method or accessor"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::heap::{object_key, Object};
+
+    #[test]
+    fn private_guest_values_exclude_internal_scope_metadata() {
+        let id = ObjectId::from_bytes(1u64.to_be_bytes());
+        let profile = ScriptProfile::OptionalChainsAndLogicalAssignment;
+        for (metadata, admitted) in [(Object::Ordinary, true), (Object::DerivedScope, false)] {
+            let points = Points::from([(object_key(id, 1), metadata.encode())]);
+            assert_eq!(
+                validate_private_guest_value(&points, &Value::Object(id), profile, 1).is_ok(),
+                admitted
+            );
+        }
+    }
 }

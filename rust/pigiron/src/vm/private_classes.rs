@@ -632,7 +632,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
-    fn authenticate_private_value(&mut self, value: &Value) -> VmResult<()> {
+    pub(super) fn authenticate_private_value(&mut self, value: &Value) -> VmResult<()> {
         match value {
             Value::Object(id) => {
                 self.check_class_point_owner(*id)?;

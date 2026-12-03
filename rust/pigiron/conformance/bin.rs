@@ -21,6 +21,7 @@ use pigiron::{
         create_for_in_compartment, create_generators_compartment, create_guest_symbols_compartment,
         create_native_errors_compartment, create_new_target_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
         create_reflect_call_compartment, create_reflection_keys_compartment,
@@ -48,6 +49,8 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             CompileError::ArrowSyntax
             | CompileError::BindingSyntax
             | CompileError::SwitchSyntax
+            | CompileError::OptionalChainSyntax
+            | CompileError::LogicalAssignmentSyntax
             | CompileError::CoalescingSyntax
             | CompileError::BitwiseSyntax
             | CompileError::ExponentiationSyntax
@@ -261,6 +264,9 @@ fn create_compartment(
         ScriptProfile::PrivateClassElements => {
             create_private_class_elements_compartment(group, compartment, &[])
         }
+        ScriptProfile::OptionalChainsAndLogicalAssignment => {
+            create_optional_chains_and_logical_assignment_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -312,6 +318,9 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(36) => ScriptProfile::ArgumentsObject,
         Some(value) if value.as_u64() == Some(37) => ScriptProfile::PublicClassElements,
         Some(value) if value.as_u64() == Some(38) => ScriptProfile::PrivateClassElements,
+        Some(value) if value.as_u64() == Some(39) => {
+            ScriptProfile::OptionalChainsAndLogicalAssignment
+        }
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

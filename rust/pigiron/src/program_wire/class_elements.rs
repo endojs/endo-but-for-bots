@@ -105,6 +105,7 @@ pub(super) fn verify_body(
             || body.last() != Some(&Op::Undefined) || body.iter().any(|op| {
             matches!(op,
                 Op::Jump(to) | Op::JumpIfFalse(to) | Op::JumpIfTrue(to) | Op::JumpIfNotNullish(to)
+                | Op::LogicalMemberBranch { target: to, .. }
                     if *to as usize == body.len()
             )
         })

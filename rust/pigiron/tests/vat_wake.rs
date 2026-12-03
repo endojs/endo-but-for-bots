@@ -27,12 +27,13 @@ use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, S
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
     Head, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, BOUND_FUNCTIONS_FORMAT,
-    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
-    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
+    ITERATORS_FORMAT, MAP_ITERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
+    PRIVATE_CLASS_ELEMENTS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment, create_bound_functions_compartment,
     create_compartment, create_iterator_compartment, create_map_iteration_compartment,
+    create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, run_delivery, DeliveryProgress, Endowment,
 };
@@ -261,6 +262,15 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
                 .unwrap();
             ScriptProfile::PrivateClassElements
         }
+        OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT => {
+            create_optional_chains_and_logical_assignment_compartment(
+                &mut group,
+                COMPARTMENT,
+                &endowments,
+            )
+            .unwrap();
+            ScriptProfile::OptionalChainsAndLogicalAssignment
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -283,6 +293,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ARGUMENTS_OBJECT_FORMAT
             | PUBLIC_CLASS_ELEMENTS_FORMAT
             | PRIVATE_CLASS_ELEMENTS_FORMAT
+            | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -347,6 +358,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ARGUMENTS_OBJECT_FORMAT
             | PUBLIC_CLASS_ELEMENTS_FORMAT
             | PRIVATE_CLASS_ELEMENTS_FORMAT
+            | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1005,7 +1017,7 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             size,
             0,
             "seed",
-            PRIVATE_CLASS_ELEMENTS_FORMAT,
+            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         );
         let (value, marker) = fixture.expected(size / 2);
         let result = fixture.profile_child(
@@ -1013,7 +1025,7 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             size,
             0,
             "found",
-            PRIVATE_CLASS_ELEMENTS_FORMAT,
+            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         );
         check_output(&result, &marker.to_le_bytes());
         assert_eq!(
@@ -1030,7 +1042,7 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             assert_eq!(counts, small, "logical point reads, bytes and guest fuel");
         }
         previous = Some(counts.to_owned());
-        println!("profile {PRIVATE_CLASS_ELEMENTS_FORMAT} bound Map.get at {size}: {counts}");
+        println!("profile {OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT} bound Map.get at {size}: {counts}");
     }
 }
 
@@ -1298,6 +1310,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                 | ARGUMENTS_OBJECT_FORMAT
                 | PUBLIC_CLASS_ELEMENTS_FORMAT
                 | PRIVATE_CLASS_ELEMENTS_FORMAT
+                | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1331,6 +1344,7 @@ impl<G: StoreGroup> Observed<'_, G> {
                     | ARGUMENTS_OBJECT_FORMAT
                     | PUBLIC_CLASS_ELEMENTS_FORMAT
                     | PRIVATE_CLASS_ELEMENTS_FORMAT
+                    | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
             ) {
                 17
             } else {
@@ -1724,6 +1738,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         PRIVATE_CLASS_ELEMENTS_FORMAT => (
             PRIVATE_CLASS_ELEMENTS_FORMAT,
             ScriptProfile::PrivateClassElements,
+        ),
+        OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT => (
+            OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
+            ScriptProfile::OptionalChainsAndLogicalAssignment,
         ),
         format => panic!("unrecognized bound object fixture format {format}"),
     };

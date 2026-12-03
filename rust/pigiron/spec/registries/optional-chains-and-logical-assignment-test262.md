@@ -53,6 +53,89 @@ Selected official cases include these witnesses, whose stable IDs are in the tab
 | CHAIN-EVALUATE-1 | `optional-call-preserves-this.js`, `short-circuiting.js`, `super-property-optional-call.js`, `private-field-after-optional-chain.js` |
 | CHAIN-ASSIGN-1 | `lgcl-or-assignment-operator-namedevaluation-function.js`, `cpn-obj-lit-computed-property-name-from-assignment-expression-coalesce.js` |
 
+## Native Test262 results
+
+The Darwin arm64 release adapters used the pinned corpus and a five-second timeout per case.
+The profile 38 predecessor, profile 39 candidate and retained profile 38 mode used
+identical runner and selector policy bytes with SHA-256
+`b22b42e8eb652610e59cec4c0a16f4a69a8d256dc2050efda0a1422fe587ffd7`.
+The predecessor and candidate adapter digests are
+`b75486d5e0f8589f893e2d715746eaa4f3b8a21c36e06098194976ecb94b19da` and
+`81696317a2cc080ab3e0c8cbfb30be7352beb754a6819311b750052893c0dd5b`, respectively.
+The candidate input manifest contains 435 paths and has SHA-256
+`0d063faee5d0de3ae8fb8d86accdc9c808d3362985bac7461c2bbb2d624c3cbb`.
+
+### Official focused runs
+
+| Exact 164 selected strict IDs | Passed | Failed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 38 | 13 | 0 | 52 | 99 |
+| Profile 39 | 38 | 0 | 120 | 6 |
+
+All 38 parse negatives report parse-phase SyntaxError before harness evaluation.
+The 25 newly passing cases comprise 13 optional-chain grammar errors and 12 invalid
+logical-assignment targets.
+The latter cover strict `eval` and `arguments` and literal and call targets
+for all three logical operators.
+
+The 120 admitted evaluation cases reach a runtime TypeError in the original `sta.js`
+after `assert.js` completes and before the test body runs.
+The strict assignment to `Test262Error.prototype.toString` meets a non-writable
+inherited property in the locked realm.
+Sixty-eight of those cases previously returned unimplemented before harness execution.
+Six evaluation cases remain unimplemented under independent admission rules.
+Three require BigInt literals, one requires indirect eval and one requires asynchronous iteration.
+The sixth is a combined member-expression case that first encounters a named async
+function expression and also contains an async generator and a regular expression.
+
+### Official full and retained runs
+
+| Full inventory of 103,719 records | Passed | Failed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Predecessor profile 38 | 1,853 | 2 | 27,024 | 9,284 |
+| Candidate profile 39 | 1,880 | 2 | 27,110 | 9,171 |
+| Retained profile 38 on the candidate | 1,853 | 2 | 27,024 | 9,284 |
+
+The inventory includes 64,942 exclusions and 614 unclassified records in each run.
+All case records match between the predecessor profile 38 run, the retained profile 38
+run and the original profile 38 inventory report.
+The 113 profile 39 changes include 93 focused records and 20 records outside the shard.
+Two untagged parse negatives now recognize direct and parenthesized call expressions
+as invalid logical-assignment targets.
+Eighteen evaluation cases previously returned unimplemented and now reach the same
+`sta.js` TypeError.
+They comprise 14 SpiderMonkey iterator or Proxy cases with untagged optional operators
+and four staging expressions that cover class heritage, a super element, TDZ access
+under delete, and logical assignment with a computed key.
+The untagged staging `optional-chain.js` remains excluded as a sloppy Script.
+The staging exponentiation case with optional-chain delete remains unclassified
+under the inherited runtime-compilation applicability policy.
+The two unchanged Unicode 17.0 positive cases still receive parse SyntaxError under the
+inherited Unicode 16.0 identifier tables.
+See [the predecessor's results](private-class-elements-test262.md#native-test262-results).
+
+The full predecessor, candidate and retained reports have SHA-256
+`2f3a4c32718df95f60731900de88fe6af4d09f141affbb5b54ac807090c7b9ee`,
+`f5bf8580c0bb29e5e994536d6c4d50d8ed3f29e175a9c77d33127cf6765a6068` and
+`3b8bd1e5ca85824825ddf168fd5245937d47e21eaa883a2492a50aa083cbd80e`, respectively.
+The complete changed-case ledger has SHA-256
+`4f9e25bc03e2ca2547937862d1012f359b9909ee6696956b525740ec7cb2fa31`.
+
+### Separate own-method diagnostic
+
+| Exact 164 selected strict IDs | Passed | Failed | Harness error | Unimplemented |
+| --- | ---: | ---: | ---: | ---: |
+| Profile 38 | 65 | 0 | 0 | 99 |
+| Profile 39 | 157 | 1 | 0 | 6 |
+
+The diagnostic defines an own `toString` method in `sta.js`.
+Profile 39 completes 119 original evaluation bodies and repeats the 38 parse passes.
+The six cases above remain unimplemented.
+The remaining evaluation case, `member-expression-async-identifier.js`,
+assigns to the locked `Promise.prototype` and fails to signal async completion.
+Direct native controls reproduced the prototype-write TypeError in both profiles
+and observed successful profile 39 await of optional chains without prototype mutation.
+
 ## Direct native vectors
 
 Run each in a fresh locked strict Script environment. Compare values, observable
