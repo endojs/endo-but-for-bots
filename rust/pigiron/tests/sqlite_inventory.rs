@@ -9,8 +9,9 @@ use std::{
 };
 
 use pigiron::sqlite::{
-    Change, Head, InventoryBudget, InventoryCursor, InventoryProgress, InventoryStep,
-    InventoryWork, NextHead, PointKey, Publication, Space, SqliteStore, StoreErrorKind,
+    Change, Head, InventoryBudget, InventoryCursor, InventoryPointProgress, InventoryProgress,
+    InventoryStep, InventoryWork, NextHead, PointKey, Publication, Space, SqliteStore,
+    StoreErrorKind,
 };
 use pigiron::{
     store::CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -88,6 +89,82 @@ fn point(step: InventoryStep) -> (InventoryCursor, Vec<u8>) {
         panic!("expected a point");
     };
     (cursor, value)
+}
+
+#[test]
+fn native_inventory_exact_lookup_reserves_key_and_value_across_layouts() {
+    use InventoryPointProgress::{Deferred, Missing, Point};
+
+    for (schema, table, packed) in [
+        (
+            Some(include_str!("support/sqlite-shared.sql")),
+            "pigiron_record",
+            false,
+        ),
+        (
+            Some(include_str!("support/sqlite-split-map.sql")),
+            "pigiron_collection",
+            false,
+        ),
+        (
+            Some(include_str!("support/sqlite-split-map-set.sql")),
+            "pigiron_collection",
+            false,
+        ),
+        (None, "pigiron_collection", true),
+    ] {
+        let fixture = Fixture::new();
+        let connection = fixture.create(schema);
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO {table} VALUES(1, x'0300', zeroblob({LARGE}));
+                 INSERT INTO {table} VALUES(1, x'0301', x'');"
+            ))
+            .unwrap();
+        let store = SqliteStore::open(fixture.path()).unwrap();
+        let head = store.snapshot().unwrap().unwrap();
+        let fixed = 32 + 5 + u64::from(packed) + 9 + 2;
+        let read = |selector, record_operations, logical_bytes| {
+            let key = PointKey {
+                space: Space::Heap,
+                key: vec![3, selector],
+            };
+            let budget = InventoryBudget {
+                record_operations,
+                logical_bytes,
+            };
+            let step = store.inventory_read_point(&head, &key, budget);
+            assert!(step.work.record_operations <= record_operations);
+            assert!(step.work.logical_bytes <= logical_bytes);
+            assert!(step.work.vm_steps <= 200, "{:?}", step.work);
+            assert_eq!(step.work.fullscan_steps, 0);
+            assert_eq!(step.work.sorts, 0);
+            assert_eq!(step.work.autoindex_rows, 0);
+            (step.progress.unwrap(), step.work)
+        };
+        for (operations, bytes) in [(0, u64::MAX), (4, 0)] {
+            assert_eq!(
+                read(0, operations, bytes),
+                (Deferred, InventoryWork::default())
+            );
+        }
+        let (progress, work) = read(2, 4, fixed - 1);
+        assert_eq!(progress, Deferred);
+        assert_eq!(work.record_operations, 2 + u64::from(packed));
+        assert_eq!(work.logical_bytes, fixed - 11);
+        let (progress, work) = read(2, 4, fixed);
+        assert_eq!(progress, Missing);
+        assert_eq!(work.record_operations, 3 + u64::from(packed));
+        assert_eq!(work.logical_bytes, fixed);
+        assert_eq!(read(1, 4, fixed).0, Point(Vec::new()));
+
+        let (progress, work) = read(0, 4, fixed + LARGE as u64 - 1);
+        assert_eq!(progress, Deferred);
+        assert_eq!(work.logical_bytes, fixed);
+        let (progress, work) = read(0, 4, fixed + LARGE as u64);
+        assert!(matches!(progress, Point(value) if value.len() == LARGE));
+        assert_eq!(work.logical_bytes, fixed + LARGE as u64);
+    }
 }
 
 #[test]
@@ -317,6 +394,13 @@ fn native_inventory_bounds_head_bytes_and_rejects_stale_or_nonplain_state() {
     let (same, value) = point(step(&store, &head, None, FULL));
     assert_eq!(same.key(), cursor.key());
     assert!(value.is_empty());
+    assert_eq!(
+        store
+            .inventory_read_point(&head, same.key().unwrap(), FULL)
+            .progress
+            .unwrap(),
+        InventoryPointProgress::Point(Vec::new())
+    );
     assert!(matches!(
         writer.commit(
             NextHead {
@@ -331,6 +415,16 @@ fn native_inventory_bounds_head_bytes_and_rejects_stale_or_nonplain_state() {
     let current = store.snapshot().unwrap().unwrap();
     let (_, value) = point(step(&store, &current, None, FULL));
     assert_eq!(value, [0xdd]);
+    let read = store.inventory_read_point(&head, same.key().unwrap(), FULL);
+    assert_eq!(read.work.record_operations, 2);
+    assert!(matches!(read.progress, Err(error) if error.kind == StoreErrorKind::Stale));
+    assert_eq!(
+        store
+            .inventory_read_point(&current, same.key().unwrap(), FULL)
+            .progress
+            .unwrap(),
+        InventoryPointProgress::Point(vec![0xdd])
+    );
     let wrong_head = Head {
         consumer: Vec::new(),
         ..current.clone()
@@ -354,6 +448,9 @@ fn native_inventory_bounds_head_bytes_and_rejects_stale_or_nonplain_state() {
     assert!(
         matches!(reply.progress, Err(error) if error.kind == StoreErrorKind::UnsupportedFormat)
     );
+    let read = store.inventory_read_point(&current, same.key().unwrap(), FULL);
+    assert_eq!(read.work.record_operations, 3);
+    assert!(matches!(read.progress, Err(error) if error.kind == StoreErrorKind::UnsupportedFormat));
     connection
         .execute_batch(
             "DELETE FROM pigiron_set_mask_pack;
@@ -366,6 +463,9 @@ fn native_inventory_bounds_head_bytes_and_rejects_stale_or_nonplain_state() {
     assert!(
         matches!(reply.progress, Err(error) if error.kind == StoreErrorKind::UnsupportedFormat)
     );
+    let read = store.inventory_read_point(&other, same.key().unwrap(), FULL);
+    assert_eq!(read.work.record_operations, 2);
+    assert!(matches!(read.progress, Err(error) if error.kind == StoreErrorKind::UnsupportedFormat));
     assert_eq!(store.snapshot().unwrap().unwrap(), other);
 }
 

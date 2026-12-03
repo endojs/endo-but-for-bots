@@ -592,6 +592,25 @@ Release qualification still requires the full compartment
 and lockdown surface, broader standard libraries and Test262 coverage, and storage cost
 evidence for every supported adapter.
 
+## Native heap maintenance
+
+`SqliteStore::inventory_read_point` inspects an exact point in a committed plain format 16
+checkpoint under caller-supplied operation and byte limits.
+It distinguishes an absent key from an empty value and defers a payload that exceeds the
+remaining byte allowance.
+The [inventory contract](spec/registries/native-reclamation-checks.md) describes the
+supported SQLite layouts and separate query-work counters.
+
+The [SQLite mark workspace](spec/registries/native-strong-mark-workspace.md) resumes strong
+marking from a private scratch file.
+The embedding supplies the root and edge projection for one immutable snapshot.
+A transition commits its cursor, discovered mark, and pending work together.
+The [native restart test](tests/strong_mark_sqlite.rs) follows guest-created object links,
+interrupts a scratch transaction, and resumes in a fresh process.
+This API establishes positive reachability within the supplied projection.
+Production collection still requires a complete verified projection and safe publication
+of removals under the [reclamation contract](spec/nodes/heap-reclamation.md).
+
 ## Cold browser wake
 
 After building the same native and Wasm browser binaries, run

@@ -68,6 +68,20 @@ pub struct InventoryStep {
     pub work: InventoryWork,
 }
 
+/// Outcome of a bounded exact lookup in the committed point inventory.
+#[derive(Debug, Eq, PartialEq)]
+pub enum InventoryPointProgress {
+    Deferred,
+    Missing,
+    Point(Vec<u8>),
+}
+
+/// The exact lookup's outcome and its work, including work before errors.
+pub struct InventoryPointStep {
+    pub progress: Result<InventoryPointProgress, StoreError>,
+    pub work: InventoryWork,
+}
+
 /// Read-only handle for the private format 16 rowid inventory fixture.
 #[cfg(feature = "conformance-cli")]
 pub struct SqliteInventoryLocatorFixture(pub(super) SqliteStore);
@@ -197,6 +211,64 @@ fn next_record_space(space: Space) -> Option<Space> {
 }
 
 impl SqliteStore {
+    /// Read one exact point in the expected committed snapshot under the same
+    /// format and layout restrictions as [Self::inventory_next].
+    ///
+    /// Four operations and 42 fixed logical bytes plus the conservative head
+    /// contents, input key and full value suffice. An absent point still
+    /// charges its probe, including the supplied key. If the allowance covers
+    /// the probe but the value is too large, the lookup defers without copying
+    /// the value.
+    pub fn inventory_read_point(
+        &self,
+        expected: &Head,
+        point: &PointKey,
+        budget: InventoryBudget,
+    ) -> InventoryPointStep {
+        let mut meter = Meter {
+            budget,
+            work: InventoryWork::default(),
+        };
+        let progress = if !meter.reserve_probe(HEAD_LENGTH_BYTES) {
+            Ok(InventoryPointProgress::Deferred)
+        } else {
+            self.read_transaction(|transaction| {
+                if self
+                    .inventory_head(transaction, expected, None, &mut meter)?
+                    .is_none()
+                    || !self.check_inventory_layout(transaction, &mut meter)?
+                    || !meter.reserve_probe(9 + point.key.len() as u64)
+                {
+                    return Ok(InventoryPointProgress::Deferred);
+                }
+                let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
+                let value = meter.query(
+                    transaction,
+                    self.layout.table(point).bounded(),
+                    |statement| {
+                        statement
+                            .query_row(params![point.space as u8, point.key, remaining], |row| {
+                                row.get::<_, Option<Vec<u8>>>(0)
+                            })
+                            .optional()
+                    },
+                )?;
+                Ok(match value {
+                    Some(Some(value)) => {
+                        meter.work.logical_bytes += value.len() as u64;
+                        InventoryPointProgress::Point(value)
+                    }
+                    Some(None) => InventoryPointProgress::Deferred,
+                    None => InventoryPointProgress::Missing,
+                })
+            })
+        };
+        InventoryPointStep {
+            progress,
+            work: meter.work,
+        }
+    }
+
     /// Read one point or advance across an inventory range boundary in the expected
     /// committed snapshot. Resumption assumes the path still names the same
     /// lineage, whose publisher must use distinct revisions for distinct heads.
@@ -274,6 +346,26 @@ impl SqliteStore {
         Ok(Some(observed))
     }
 
+    // An unissued layout probe defers before any point access.
+    fn check_inventory_layout(
+        &self,
+        transaction: &Connection,
+        meter: &mut Meter,
+    ) -> Result<bool, StoreError> {
+        if matches!(self.layout, Layout::PackedSet) {
+            if !meter.reserve_probe(1) {
+                return Ok(false);
+            }
+            let packed: bool = meter.query(transaction, PACKED_MASK_EXISTS, |statement| {
+                statement.query_row([], |row| row.get(0))
+            })?;
+            if packed {
+                return Err(incompatible_format());
+            }
+        }
+        Ok(true)
+    }
+
     fn inventory_in_snapshot(
         &self,
         transaction: &Connection,
@@ -285,16 +377,8 @@ impl SqliteStore {
         let Some(observed) = self.inventory_head(transaction, expected, checkpoint, meter)? else {
             return Ok(InventoryProgress::Deferred);
         };
-        if matches!(self.layout, Layout::PackedSet) {
-            if !meter.reserve_probe(1) {
-                return Ok(InventoryProgress::Deferred);
-            }
-            let packed: bool = meter.query(transaction, PACKED_MASK_EXISTS, |statement| {
-                statement.query_row([], |row| row.get(0))
-            })?;
-            if packed {
-                return Err(incompatible_format());
-            }
+        if !self.check_inventory_layout(transaction, meter)? {
+            return Ok(InventoryProgress::Deferred);
         }
 
         let table = cursor.map_or(PointTable::Record, |cursor| cursor.table);
@@ -445,6 +529,32 @@ mod tests {
                     )
                 }),
                 "{opcodes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn inventory_exact_lookup_searches_both_columns_of_primary_key() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(super::super::MAP_AND_SET_TABLES.0)
+            .unwrap();
+        connection
+            .execute_batch(super::super::MAP_AND_SET_TABLES.1)
+            .unwrap();
+        for table in [PointTable::Record, PointTable::Collection] {
+            let sql = format!("EXPLAIN QUERY PLAN {}", table.bounded());
+            let detail = connection
+                .prepare(&sql)
+                .unwrap()
+                .query_row(params![Space::Heap as u8, b"point", 0], |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap();
+            assert!(
+                detail.starts_with("SEARCH ")
+                    && detail.ends_with("USING PRIMARY KEY (space=? AND key=?)"),
+                "{detail}"
             );
         }
     }

@@ -3815,6 +3815,7 @@ dependencies = [
  "pigiron-regexp-matcher",
  "pigiron-regexp-matcher-lookahead-v2",
  "pigiron-regexp-matcher-properties-v3",
+ "pigiron-strong-mark",
  "pigiron-switch-plan",
  "rusqlite",
  "serde_json",
@@ -4080,6 +4081,10 @@ dependencies = [
 
 [[package]]
 name = "pigiron-regexp-property-data"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-strong-mark"
 version = "0.0.0"
 
 [[package]]

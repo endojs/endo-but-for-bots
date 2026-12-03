@@ -88,6 +88,23 @@ applicable. Existing baseline success supplies no reclamation qualification.
 - End-to-end workload history, retained outputs and pin lifecycle, exact-budget replay,
   and native Map foreground point access with maintenance pending.
 
+## Metered native point reads
+
+A bounded inventory consumer can read a known logical point directly under its expected
+head. The adapter checks the head and probes the point in one read transaction.
+An older head yields stale once the head check fits the allowance.
+The logical namespace and point key select the physical table in the shared, Map-split
+and Map/Set-split layouts. The packed layout is supported for plain format 16 while its pack
+table is empty, as for the inventory walk. A committed pack blocks this diagnostic.
+
+An exact probe charges one operation, one namespace byte, the complete input key and one
+eight-byte value length even on a miss. It reads a value only when its length fits the
+remaining byte allowance. Missing and deferred are distinct outcomes. Empty values are hits.
+Head and layout checks use the same allowance and instrumentation as an inventory step.
+Check the exact limit and a one-byte-short limit on a large value, a miss, empty values,
+stale heads and both physical tables. A primary-key lookup uses both columns without a
+full scan, sort or automatic index.
+
 ## Measurements
 
 Report recovered and fresh guest publications separately from maintenance publications.

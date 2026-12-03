@@ -9,7 +9,7 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
-native-sqlite = ["dep:rusqlite"]
+native-sqlite = ["dep:rusqlite", "dep:pigiron-strong-mark"]
 conformance-cli = ["dep:serde_json"]
 checkpoint-transfer = []
 browser-cli = ["checkpoint-transfer", "dep:serde_json"]
@@ -60,6 +60,7 @@ pigiron-switch-plan = { path = "gen/switch-plan" }
 serde_json = { version = "1", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pigiron-strong-mark = { path = "gen/strong-mark", optional = true }
 rusqlite = { version = "=0.31.0", features = ["bundled", "backup"], optional = true }
 
 [[bin]]

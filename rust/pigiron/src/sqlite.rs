@@ -67,12 +67,14 @@ pub use crate::heap::inventory::{
 };
 
 mod inventory;
+pub mod mark;
 mod mask_pack;
 mod regexp;
 mod transfer;
 
 pub use inventory::{
-    InventoryBudget, InventoryCursor, InventoryProgress, InventoryStep, InventoryWork,
+    InventoryBudget, InventoryCursor, InventoryPointProgress, InventoryPointStep,
+    InventoryProgress, InventoryStep, InventoryWork,
 };
 #[cfg(feature = "conformance-cli")]
 pub use inventory::{
