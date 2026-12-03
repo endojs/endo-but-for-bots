@@ -2,7 +2,7 @@
 id: native-reclamation-roots
 kind: registry
 target: rust
-depends: [heap, store, heap-reclamation]
+depends: [heap, store, heap-reclamation, bigint-guest-objects]
 affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-COMPAT-1]
 ---
 
@@ -65,6 +65,56 @@ collection's contents and iteration position. Use active membership and required
 state to classify their edges. Resolve a packed Set mask to its logical slots before
 classifying it, including escaped slots stored separately. Charge logical points and native
 pack and spill work under their respective accounting rules.
+
+### Format 57 BigInt wrapper ownership
+
+An offline native source adapter may qualify the exact layout-3 tuples `57` and
+`57+consumer-invoke-1` separately, using each tuple's committed-head proof and the
+profile 57 manifest.
+The bounded logical inventory currently admits format 56 and its consumer tuple.
+An adapter for 57 must explicitly admit its tuples to that walk and hold one source lineage,
+path, layout and complete head across an unbroken walk and all selected validation probes.
+Use the logical Set walk for both tuples and include the consumer's admitted authority roots
+for the consumer tuple.
+The format 16 projection workspace and compact receipts retain their existing wire contracts.
+The generic strong marker consumes the adapter's validated roots and adjacency.
+
+The wrapper object header is exactly byte `22` at a Heap object key consisting of tag `01`
+and a nonzero eight-byte big-endian object identity.
+The object owns exactly one immutable companion at the Execution key
+`script-bigint-wrapper/` followed by the same eight identity bytes.
+Use the runtime wrapper key constructor and BigInt codec.
+The companion body is a single tag `0d` followed by the canonical signed-magnitude BigInt
+payload, at most 131,073 bytes including the tag.
+A marked wrapper retains its header, owned scalar and ordinary object graph, including any
+explicit prototype override and property references.
+The owned scalar supplies no root or outgoing guest identity edge.
+Equal payloads do not alias, and an independently seen companion does not mark its owner.
+
+Check both directions before reporting a complete projection, even for an unmarked wrapper.
+Every wrapper header requires its exact companion, and every key bearing the reserved
+companion prefix requires the Execution namespace, exact nonzero owner spelling, and
+matching wrapper header.
+Check the owner against the committed object allocation frontier.
+Reject missing companions, orphan companions, wrong owner brands or namespaces, malformed
+addresses or headers, wrong Value tags, oversized bodies and noncanonical payloads.
+Within a scan, an inconsistent duplicate logical point also blocks completion.
+For a bounded probe, check framing and width before materializing the body and admit decode
+work under the logical budget.
+If funds are insufficient, defer without installing verified evidence or advancing past the
+unchecked obligation.
+Corruption, a stale head and unclassified inherited families block complete negative
+reachability evidence.
+The profile 57 adapter needs coverage of inherited record and root roles as well as this
+addition before it can claim a complete strong graph.
+Applying this wrapper rule alone supplies no reclamation or sweep authority.
+
+Qualification uses fresh base and consumer checkpoints with a rooted wrapper, an unrooted
+equal-valued wrapper, and an ordinary property edge from a live wrapper.
+Compare exact live ownership with the enumerated points, including canonical zero and a
+maximum-width slot. Exercise each malformed ownership direction, including unreachable
+orphans, and compare exact and one-short logical grants and stale-head behavior.
+Keep the predecessor tuple admission and observations unchanged.
 
 ## Conditional edges
 
