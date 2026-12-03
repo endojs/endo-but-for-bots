@@ -97,6 +97,7 @@ pub const BIGINT_OPERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::BIGINT_OPERATORS_CONSUMER_INVOKE_SCHEDULE;
 pub const OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE;
+pub const JSON_CONSUMER_INVOKE_SCHEDULE: &str = crate::store::JSON_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +181,7 @@ fn execute<G: StoreGroup>(
         aggregate_error_list: Default::default(),
         reflect_list: Default::default(),
         descriptor_keys: Default::default(),
+        json_usage: Default::default(),
         code_cache: BTreeMap::new(),
         meter_artifact_loads: true,
         fuel: *fuel,

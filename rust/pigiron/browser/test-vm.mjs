@@ -194,6 +194,7 @@ const expectedOutputs = {
   'bigint-objects': [[116], [8, 117], [118]],
   'bigint-comparisons': [[119], [8, 120, 121], [122]],
   'bigint-operators': [[119], [8, 42], [122]],
+  json: [[123], [8, 42], [124]],
   'object-descriptors': [[123], [8, 42], [124]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
@@ -265,6 +266,7 @@ const profiles = [
   'bigint-objects',
   'bigint-comparisons',
   'bigint-operators',
+  'json',
   'object-descriptors',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
@@ -303,6 +305,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-bigint-objects', 'bigint-objects'],
   ['consumer-invoke-bigint-comparisons', 'bigint-comparisons'],
   ['consumer-invoke-bigint-operators', 'bigint-operators'],
+  ['consumer-invoke-json', 'json'],
   ['consumer-invoke-object-descriptors', 'object-descriptors'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
@@ -334,6 +337,7 @@ const sqliteScriptProfiles = new Set([
   'bigint-objects',
   'bigint-comparisons',
   'bigint-operators',
+  'json',
   'object-descriptors',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
@@ -428,6 +432,7 @@ const fixtures = new Map(
         'bigint-objects',
         'bigint-comparisons',
         'bigint-operators',
+        'json',
         'object-descriptors',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
@@ -443,6 +448,7 @@ const fixtures = new Map(
       'bigint-objects',
       'bigint-comparisons',
       'bigint-operators',
+      'json',
       'object-descriptors',
     ].includes(profile)
       ? sqlite('scriptSqliteExport', profile)
@@ -590,6 +596,7 @@ try {
           'consumer-invoke-bigint-objects',
           'consumer-invoke-bigint-comparisons',
           'consumer-invoke-bigint-operators',
+          'consumer-invoke-json',
           'consumer-invoke-object-descriptors',
         ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
@@ -639,6 +646,7 @@ try {
             'bigint-objects',
             'bigint-comparisons',
             'bigint-operators',
+            'json',
             'object-descriptors',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
@@ -745,6 +753,7 @@ try {
           'bigint-objects',
           'bigint-comparisons',
           'bigint-operators',
+          'json',
           'object-descriptors',
         ].includes(executionProfile);
         const result = importedIntoSqlite

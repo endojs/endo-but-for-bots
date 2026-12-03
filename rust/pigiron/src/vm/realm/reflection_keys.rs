@@ -1,5 +1,7 @@
 //! Native reflection over the bounded own-key index and virtual shape metadata.
 
+use std::collections::LinkedList;
+
 use super::*;
 use crate::heap::{array_index, string_index, OwnKey};
 
@@ -117,6 +119,115 @@ impl KeySnapshot {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    /// Capture only enumerable own String keys under the current JSON allowance.
+    /// No guest call occurs here. The caller adopts returned entries and their units.
+    pub(in crate::vm) fn bounded_enumerable_string_key_snapshot(
+        &mut self,
+        source: &Value,
+        max_keys: usize,
+        max_units: usize,
+        max_live_bytes: usize,
+    ) -> VmResult<(Vec<PropertyKey>, usize)> {
+        use crate::heap::KeyScanWork;
+
+        self.charge(1)?;
+        let mut result = JsonKeys::new(max_keys, max_units, max_live_bytes);
+        match source {
+            Value::Object(id) => {
+                let shape = self.heap.reflection_key_shape(*id)?;
+                let scan = self
+                    .heap
+                    .bounded_key_scan(*id, MAX_STORED_SLOTS)?
+                    .ok_or(Stop::Resource("json-own-properties"))?;
+                let ordinal_bytes = scan.count * JSON_KEY_ENTRY_BYTES;
+                result.check_bytes(ordinal_bytes)?;
+                let mut ordinals = Vec::with_capacity(scan.count);
+                for position in 0..scan.count {
+                    self.charge(1)?;
+                    let fuel = &mut self.fuel;
+                    let profile = self.profile;
+                    let (ordinal, name) = self.heap.bounded_enumerable_slot(
+                        *id,
+                        &scan,
+                        position,
+                        &shape,
+                        |name| index_key_for_profile(name, profile).is_some(),
+                        |work| match work {
+                            KeyScanWork::Slot {
+                                bytes,
+                                units,
+                                reverse,
+                                enumerable,
+                            } => {
+                                result.check_bytes(
+                                    ordinal_bytes + bytes + 2 * units + reverse + enumerable,
+                                )?;
+                                Self::debit(fuel, bytes.div_ceil(128) as u64)?;
+                                Self::debit(fuel, units.div_ceil(64) as u64)
+                            }
+                            KeyScanWork::Reverse(bytes) | KeyScanWork::Enumerable(bytes) => {
+                                Self::debit(fuel, bytes.div_ceil(128) as u64)?;
+                                Self::debit(fuel, 1)
+                            }
+                        },
+                    )?;
+                    self.charge(1)?;
+                    ordinals.push(Some(ordinal));
+                    if let Some(name) = name {
+                        let width = name.len();
+                        let order =
+                            array_index(&name).map_or(KeyOrder::Ordinal(ordinal), KeyOrder::Index);
+                        result.retain(
+                            order,
+                            width,
+                            ordinal_bytes,
+                            |work| self.charge(work),
+                            || name,
+                        )?;
+                    }
+                }
+                result.check_bytes(ordinal_bytes * 2)?;
+                merge_key_entries(&mut ordinals, |a, b| a <= b, |work| self.charge(work))?;
+                if ordinals.windows(2).any(|pair| pair[0] == pair[1]) {
+                    return Err(invalid_code("duplicate own key ordinal"));
+                }
+                drop(ordinals);
+                result.synthesize(shape.indices, |work| self.charge(work))?;
+            }
+            Value::Native(Native::ByteOut { identity, tag }) => {
+                self.endowment_home(*identity, *tag)?;
+            }
+            Value::Native(native) => {
+                if let Some(id) = manifest_identity(*native) {
+                    for (ordinal, (key, enumerable)) in
+                        self.manifest_descriptor(id)?.own_keys().enumerate()
+                    {
+                        self.charge(1)?;
+                        if let manifest::Key::String(name) = key {
+                            if enumerable {
+                                let width = name.encode_utf16().count();
+                                let order = KeyOrder::Ordinal(ordinal as u64);
+                                result.retain(
+                                    order,
+                                    width,
+                                    0,
+                                    |work| self.charge(work + width.div_ceil(64) as u64),
+                                    || key_units(name),
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                return Err(invalid_code(
+                    "enumerable String snapshot requires an object",
+                ))
+            }
+        }
+        result.finish(|work| self.charge(work))
+    }
+
     fn own_key_snapshot(
         &mut self,
         target: &Value,
@@ -259,5 +370,334 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .set_property(result, &key_units(&index.to_string()), &key)?;
         }
         Ok(Value::Object(result))
+    }
+}
+
+const JSON_KEY_ENTRY_BYTES: usize = 32;
+
+struct JsonKeys {
+    entries: LinkedList<(KeyOrder, PropertyKey)>,
+    units: usize,
+    max_keys: usize,
+    max_units: usize,
+    max_bytes: usize,
+}
+
+impl JsonKeys {
+    fn new(max_keys: usize, max_units: usize, max_bytes: usize) -> Self {
+        Self {
+            entries: LinkedList::new(),
+            units: 0,
+            max_keys,
+            max_units,
+            max_bytes,
+        }
+    }
+
+    fn check_count(&self, additional: usize) -> VmResult<()> {
+        if self
+            .entries
+            .len()
+            .checked_add(additional)
+            .is_none_or(|count| count > self.max_keys)
+        {
+            return Err(Stop::Resource("json-key-count"));
+        }
+        Ok(())
+    }
+
+    fn check_bytes(&self, additional: usize) -> VmResult<()> {
+        let used = self.entries.len() * JSON_KEY_ENTRY_BYTES + 2 * self.units;
+        if used
+            .checked_add(additional)
+            .is_none_or(|bytes| bytes > self.max_bytes)
+        {
+            return Err(Stop::Resource("json-live-bytes"));
+        }
+        Ok(())
+    }
+
+    fn retain(
+        &mut self,
+        order: KeyOrder,
+        width: usize,
+        temporary: usize,
+        mut charge: impl FnMut(u64) -> VmResult<()>,
+        name: impl FnOnce() -> Vec<u16>,
+    ) -> VmResult<()> {
+        self.check_count(1)?;
+        let units = self
+            .units
+            .checked_add(width)
+            .filter(|&units| units <= self.max_units)
+            .ok_or(Stop::Resource("json-key-code-units"))?;
+        self.check_bytes(temporary + JSON_KEY_ENTRY_BYTES + 2 * width)?;
+        charge(1)?;
+        self.entries.push_back((order, PropertyKey::String(name())));
+        self.units = units;
+        Ok(())
+    }
+
+    fn synthesize(
+        &mut self,
+        indices: u32,
+        mut charge: impl FnMut(u64) -> VmResult<()>,
+    ) -> VmResult<()> {
+        self.check_count(indices as usize)?;
+        for index in 0..indices {
+            let width = index.checked_ilog10().unwrap_or(0) as usize + 1;
+            self.retain(
+                KeyOrder::Index(index),
+                width,
+                0,
+                |work| {
+                    charge(work)?;
+                    charge(width.div_ceil(64) as u64)
+                },
+                || {
+                    let mut digits = [0u16; 10];
+                    let mut number = index;
+                    for digit in digits[..width].iter_mut().rev() {
+                        *digit = u16::from(b'0') + (number % 10) as u16;
+                        number /= 10;
+                    }
+                    digits[..width].to_vec()
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn finish(
+        self,
+        mut charge: impl FnMut(u64) -> VmResult<()>,
+    ) -> VmResult<(Vec<PropertyKey>, usize)> {
+        self.check_bytes(self.entries.len() * JSON_KEY_ENTRY_BYTES)?;
+        let mut entries = self.entries.into_iter().map(Some).collect();
+        merge_key_entries(
+            &mut entries,
+            |a: &(KeyOrder, PropertyKey), b| a.0 <= b.0,
+            &mut charge,
+        )?;
+        Ok((
+            entries.into_iter().flatten().map(|(_, key)| key).collect(),
+            self.units,
+        ))
+    }
+}
+
+// Only fixed-width ordering records move during a pass. Names stay in their owned buffers.
+fn merge_key_entries<T>(
+    entries: &mut Vec<Option<T>>,
+    before: impl Fn(&T, &T) -> bool,
+    mut charge: impl FnMut(u64) -> VmResult<()>,
+) -> VmResult<()> {
+    let count = entries.len();
+    if count < 2 {
+        return Ok(());
+    }
+    let mut scratch = Vec::new();
+    let mut width = 1;
+    while width < count {
+        charge(count as u64)?;
+        if width == 1 {
+            scratch.reserve_exact(count);
+        }
+        for start in (0..count).step_by(2 * width) {
+            let mid = (start + width).min(count);
+            let end = (mid + width).min(count);
+            let mut left = start;
+            let mut right = mid;
+            while left < mid && right < end {
+                let source = if before(
+                    entries[left].as_ref().unwrap(),
+                    entries[right].as_ref().unwrap(),
+                ) {
+                    let next = left;
+                    left += 1;
+                    next
+                } else {
+                    let next = right;
+                    right += 1;
+                    next
+                };
+                scratch.push(entries[source].take());
+            }
+            scratch.extend(entries[left..mid].iter_mut().map(Option::take));
+            scratch.extend(entries[right..end].iter_mut().map(Option::take));
+        }
+        entries.clear();
+        std::mem::swap(entries, &mut scratch);
+        width *= 2;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod json_tests {
+    use super::*;
+    use crate::{
+        compiler::ScriptProfile,
+        heap::Heap,
+        store::{MemoryStore, Store},
+        vm::{
+            compartment_global, promises::ActiveScript, provision_compartment, Frame,
+            FuelAccounting,
+        },
+    };
+
+    fn scratch(probe: impl FnOnce(&mut Vm<'_, <MemoryStore as Store>::Group<'_>>)) {
+        const PROFILE: ScriptProfile = ScriptProfile::ObjectDescriptors60;
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        provision_compartment(&mut group, 1, &[], PROFILE).unwrap();
+        let global = compartment_global(&mut group, 1).unwrap().unwrap();
+        group.begin_delivery().unwrap();
+        probe(&mut Vm {
+            heap: Heap::new(&mut group),
+            frame: Frame::new(1, global, Value::Undefined, None, Vec::new()),
+            call_depth: 0,
+            private_live_owners: Default::default(),
+            active_array_iterators: Vec::new(),
+            executing_generators: Vec::new(),
+            aggregate_error_list: Default::default(),
+            reflect_list: Default::default(),
+            descriptor_keys: Default::default(),
+            json_usage: Default::default(),
+            code_cache: Default::default(),
+            meter_artifact_loads: false,
+            fuel: FuelAccounting {
+                schedule: PROFILE.schedule(),
+                initial: 1_000,
+                consumed: 0,
+                remaining: 1_000,
+            },
+            profile: PROFILE,
+            script_association: ActiveScript::Bound(None),
+            output_records: 0,
+            output_bytes: 0,
+        });
+    }
+
+    #[test]
+    fn json_snapshot_rejects_slot_copy_with_a_small_live_byte_allowance() {
+        scratch(|vm| {
+            let object = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            let source = Value::Object(object);
+            let name = vec![0xd800; 256];
+            vm.heap.set_property(object, &name, &Value::Null).unwrap();
+            assert!(matches!(
+                vm.bounded_enumerable_string_key_snapshot(&source, 3, 512, 64),
+                Err(Stop::Resource("json-live-bytes"))
+            ));
+            assert_eq!(vm.fuel.consumed, 2, "only shape and slot probes may run");
+            let (keys, units) = vm
+                .bounded_enumerable_string_key_snapshot(&source, 3, 512, 4_096)
+                .unwrap();
+            assert!(keys == [PropertyKey::String(name)]);
+            assert_eq!(units, 256);
+        });
+    }
+
+    #[test]
+    fn json_snapshot_uses_ordered_enumerable_own_strings_and_virtual_indices() {
+        scratch(|vm| {
+            let object = vm.heap.allocate_uint8_array(2).unwrap();
+            let source = Value::Object(object);
+            for name in ["z", "first", "second"] {
+                vm.heap
+                    .set_property(object, &key_units(name), &Value::Null)
+                    .unwrap();
+            }
+            assert!(vm
+                .heap
+                .define_data_property(
+                    object,
+                    &key_units("hidden"),
+                    &Value::Null,
+                    true,
+                    false,
+                    true
+                )
+                .unwrap());
+            let tag = vm.profile.manifest().symbol("toStringTag").unwrap();
+            assert!(vm
+                .heap
+                .define_symbol_data_property(object, tag, &Value::Null, true, true, true)
+                .unwrap());
+            let (keys, units) = vm
+                .bounded_enumerable_string_key_snapshot(&source, 5, 20, 1_024)
+                .unwrap();
+            assert!(keys == ["0", "1", "z", "first", "second"].map(PropertyKey::from));
+            assert_eq!(units, 14);
+            assert!(matches!(
+                vm.bounded_enumerable_string_key_snapshot(&source, 4, 20, 1_024),
+                Err(Stop::Resource("json-key-count"))
+            ));
+        });
+    }
+
+    #[test]
+    fn json_writeback_is_boolean_without_conflating_an_abrupt_conversion() {
+        scratch(|vm| {
+            let object = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            let target = Value::Object(object);
+            let key = PropertyKey::from("x");
+            let name = key_units("x");
+            let old = Value::String(vec![0xdfff; 65_536]);
+            vm.heap.set_property(object, &name, &old).unwrap();
+            assert!(matches!(
+                vm.try_define_own_data_property(&target, &key, &Value::Bool(true), 20),
+                Err(Stop::Resource("json-live-bytes"))
+            ));
+            assert!(vm
+                .try_define_own_data_property(&target, &key, &Value::Bool(true), 40)
+                .unwrap());
+            assert!(matches!(
+                vm.heap
+                    .own_property(object, &name)
+                    .unwrap()
+                    .and_then(OwnProperty::into_data),
+                Some(Value::Bool(true))
+            ));
+            // A long moved key must be preflighted even though the deleted key is short.
+            let moved = vec![0xd800; 1024];
+            vm.heap.set_property(object, &moved, &Value::Null).unwrap();
+            assert!(matches!(
+                vm.try_delete_binding_property(&target, &key, 256),
+                Err(Stop::Resource("json-live-bytes"))
+            ));
+            assert!(vm
+                .try_delete_binding_property(&target, &key, 8_192)
+                .unwrap());
+            assert!(vm.heap.own_property(object, &name).unwrap().is_none());
+            assert!(vm.heap.own_property(object, &moved).unwrap().is_some());
+            assert!(vm
+                .heap
+                .define_data_property(object, &name, &old, false, true, false)
+                .unwrap());
+            assert!(!vm
+                .try_define_own_data_property(&target, &key, &Value::Null, 40)
+                .unwrap());
+            assert!(!vm.try_delete_binding_property(&target, &key, 40).unwrap());
+
+            let bytes = Value::Object(vm.heap.allocate_uint8_array(1).unwrap());
+            let tag = Value::Symbol(vm.profile.manifest().symbol("toStringTag").unwrap());
+            let in_bounds = PropertyKey::from("0");
+            let out_of_bounds = PropertyKey::from("1");
+            assert!(!vm
+                .try_define_own_data_property(&bytes, &out_of_bounds, &tag, 0)
+                .unwrap());
+            assert!(matches!(
+                vm.try_define_own_data_property(&bytes, &in_bounds, &tag, 0),
+                Err(Stop::Abrupt(crate::vm::GuestError::TypeError))
+            ));
+            assert!(!vm
+                .try_delete_binding_property(&bytes, &in_bounds, 0)
+                .unwrap());
+            assert!(vm
+                .try_delete_binding_property(&bytes, &out_of_bounds, 0)
+                .unwrap());
+        });
     }
 }

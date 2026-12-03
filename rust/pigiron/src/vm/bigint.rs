@@ -341,12 +341,27 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn bigint_decimal(&mut self, bytes: &[u8]) -> VmResult<Vec<u16>> {
+        self.bigint_decimal_with_limit(bytes, false)
+    }
+
+    pub(super) fn json_bigint_decimal(&mut self, bytes: &[u8]) -> VmResult<Vec<u16>> {
+        self.bigint_decimal_with_limit(bytes, true)
+    }
+
+    fn bigint_decimal_with_limit(&mut self, bytes: &[u8], json: bool) -> VmResult<Vec<u16>> {
         let payload = pigiron_bigint_representation::view_payload(bytes)
             .map_err(|_| invalid_code("noncanonical BigInt decimal operand"))?;
         let limbs = payload.limb_count();
         if limbs == 0 {
+            if json {
+                self.json_usage.reserve_bytes(3)?;
+            }
             self.charge(2)?;
             return Ok(vec![u16::from(b'0')]);
+        }
+        let magnitude_bytes = 4 * limbs as usize;
+        if json {
+            self.json_usage.reserve_bytes(magnitude_bytes)?;
         }
         self.charge(limbs * 4)?;
         let mut magnitude = vec![0u32; limbs as usize];
@@ -361,6 +376,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let dividend = (carry << 32) | u64::from(*word);
                 *word = (dividend / 1_000_000_000) as u32;
                 carry = dividend % 1_000_000_000;
+            }
+            if json {
+                if chunks.len() == MAX_STRING_UNITS.div_ceil(9) {
+                    return Err(Stop::Resource("string-code-units"));
+                }
+                self.json_usage.reserve_bytes(4)?;
             }
             self.charge(4)?;
             chunks.push(carry as u32);
@@ -377,14 +398,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         if width > MAX_STRING_UNITS {
             return Err(Stop::Resource("string-code-units"));
         }
+        if json {
+            self.json_usage.reserve_bytes(1 + 2 * width)?;
+        }
         self.charge((2 * width) as u64)?;
         let mut result = Vec::with_capacity(width);
         if payload.is_negative() {
             result.push(u16::from(b'-'));
         }
         append_decimal_digits(&mut result, top, leading_digits);
+        let chunk_bytes = 4 * (1 + chunks.len());
         for chunk in chunks.into_iter().rev() {
             append_decimal_digits(&mut result, chunk, 9);
+        }
+        if json {
+            self.json_usage.release_bytes(magnitude_bytes + chunk_bytes);
         }
         Ok(result)
     }

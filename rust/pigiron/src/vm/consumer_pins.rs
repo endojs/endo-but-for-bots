@@ -313,6 +313,7 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::ObjectDescriptors60 => {
             group.enable_object_descriptors_consumer_message_delivery_format()?
         }
+        ScriptProfile::Json61 => group.enable_json_consumer_message_delivery_format()?,
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

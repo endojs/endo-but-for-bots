@@ -222,6 +222,7 @@ pub fn thrown_native_error_type(
         aggregate_error_list: Default::default(),
         reflect_list: Default::default(),
         descriptor_keys: Default::default(),
+        json_usage: Default::default(),
         code_cache: BTreeMap::new(),
         meter_artifact_loads: false,
         fuel: FuelAccounting {
@@ -319,6 +320,7 @@ mod tests {
             aggregate_error_list: Default::default(),
             reflect_list: Default::default(),
             descriptor_keys: Default::default(),
+            json_usage: Default::default(),
             code_cache: Default::default(),
             meter_artifact_loads: false,
             fuel: FuelAccounting {

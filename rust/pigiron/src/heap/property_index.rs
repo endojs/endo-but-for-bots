@@ -10,7 +10,7 @@ use pigiron_intrinsic_manifest::SymbolId;
 use crate::compiler::ScriptProfile;
 
 use super::{corrupt, object_key, u64_record, Heap, Object, ObjectId, ObjectKind};
-use crate::store::{Change, PointKey, StoreError, StoreGroup};
+use crate::store::{Change, PointKey, PrecopyRead, StoreError, StoreGroup};
 
 pub(super) const COUNT: u8 = 10;
 pub(super) const SLOT: u8 = 11;
@@ -30,7 +30,119 @@ pub(crate) struct ReflectionKeyShape {
     pub(crate) integer_indexed: bool,
 }
 
+pub(crate) struct BoundedKeyScan {
+    pub(crate) count: usize,
+    next: u64,
+}
+
+pub(crate) enum KeyScanWork {
+    Slot {
+        bytes: usize,
+        units: usize,
+        reverse: usize,
+        enumerable: usize,
+    },
+    Reverse(usize),
+    Enumerable(usize),
+}
+
 impl<G: StoreGroup> Heap<'_, G> {
+    pub(crate) fn bounded_key_scan(
+        &mut self,
+        id: ObjectId,
+        limit: usize,
+    ) -> Result<Option<BoundedKeyScan>, StoreError> {
+        let index = self.property_index(id)?;
+        Ok(usize::try_from(index.count)
+            .ok()
+            .filter(|&count| count <= limit)
+            .map(|count| BoundedKeyScan {
+                count,
+                next: index.next,
+            }))
+    }
+
+    pub(crate) fn bounded_enumerable_slot<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        scan: &BoundedKeyScan,
+        position: usize,
+        shape: &ReflectionKeyShape,
+        integer_index: impl Fn(&[u16]) -> bool,
+        mut meter: impl FnMut(KeyScanWork) -> Result<(), E>,
+    ) -> Result<(u64, Option<Vec<u16>>), E> {
+        let position = position as u64;
+        let mut ordinal = 0;
+        let mut failure = None;
+        let read = self.group.read_bounded_with_probe(
+            &slot_key(id, position),
+            MAX_SLOT_BYTES,
+            &mut |point| {
+                let mut ordinal_bytes = [0; 8];
+                for (index, byte) in ordinal_bytes.iter_mut().enumerate() {
+                    *byte = point
+                        .byte(index)?
+                        .ok_or_else(|| corrupt("short own key slot"))?;
+                }
+                ordinal = u64::from_be_bytes(ordinal_bytes);
+                let tag = point
+                    .byte(8)?
+                    .ok_or_else(|| corrupt("missing own key tag"))?;
+                let payload = point.len() - 9;
+                let units = match tag {
+                    2 if payload % 2 == 0 && payload <= 2 * 65_536 => payload / 2,
+                    6 if payload == 0 => 0,
+                    8 if payload <= super::value::MAX_MANIFEST_NAME_BYTES => 0,
+                    super::property::DYNAMIC_SYMBOL_PREFIX if payload == 8 => 0,
+                    _ => return Err(corrupt("invalid own key slot width")),
+                };
+                if ordinal >= scan.next {
+                    return Err(corrupt("invalid own key ordinal"));
+                }
+                let reverse = 10 + payload;
+                let enumerable = if tag == 2 { 9 + payload } else { 0 };
+                failure = meter(KeyScanWork::Slot {
+                    bytes: point.len(),
+                    units,
+                    reverse,
+                    enumerable,
+                })
+                .err();
+                Ok(failure.is_none())
+            },
+        )?;
+        let record = match read {
+            PrecopyRead::Present(record) => record,
+            PrecopyRead::Missing => return Err(corrupt("missing own key slot").into()),
+            PrecopyRead::Refused => {
+                return Err(
+                    failure.unwrap_or_else(|| corrupt("slot copy refused without a stop").into())
+                );
+            }
+        };
+        let suffix = &record[8..];
+        meter(KeyScanWork::Reverse(9 + suffix.len()))?;
+        if self.property_position(id, suffix)? != Some(position) {
+            return Err(corrupt("invalid own key position").into());
+        }
+        let OwnKey::String(name) = decode_key(suffix, self.script_profile())? else {
+            return Ok((ordinal, None));
+        };
+        if (shape.length && super::is_length(&name))
+            || (!shape.integer_indexed && super::string_index(&name, shape.indices).is_some())
+        {
+            return Err(corrupt("stored own key collides with a virtual key").into());
+        }
+        if shape.integer_indexed && integer_index(&name) {
+            return Ok((ordinal, None));
+        }
+        meter(KeyScanWork::Enumerable(9 + 2 * name.len()))?;
+        let enumerable = self
+            .stored_own_enumerable(id, &name)?
+            .ok_or_else(|| corrupt("missing indexed own property Enumerable flag"))?;
+        Ok((ordinal, enumerable.then_some(name)))
+    }
+
     pub(crate) fn own_keys(
         &mut self,
         id: ObjectId,
@@ -216,6 +328,41 @@ impl<G: StoreGroup> Heap<'_, G> {
             },
         ]);
         Ok(())
+    }
+
+    /// Measure the extra slot that a dense-index deletion may relocate.
+    /// The known deleted key itself is accounted for by the caller.
+    pub(super) fn relocated_key_slot_width(
+        &mut self,
+        id: ObjectId,
+        key: &PointKey,
+    ) -> Result<usize, StoreError> {
+        let index = self.property_index(id)?;
+        let suffix = key_suffix(key);
+        let position = self
+            .property_position(id, &suffix)?
+            .filter(|position| *position < index.count)
+            .ok_or_else(|| corrupt("missing own key position"))?;
+        let last = index.count - 1;
+        if position == last {
+            return Ok(0);
+        }
+        let mut width = 0;
+        let result = self.group.read_bounded_with_probe(
+            &slot_key(id, last),
+            MAX_SLOT_BYTES,
+            &mut |point| {
+                width = point.len();
+                if width <= 8 {
+                    return Err(corrupt("short relocated own key slot"));
+                }
+                Ok(false)
+            },
+        )?;
+        if matches!(result, PrecopyRead::Missing) {
+            return Err(corrupt("missing relocated own key slot"));
+        }
+        Ok(width)
     }
 
     fn property_index(&mut self, id: ObjectId) -> Result<Index, StoreError> {

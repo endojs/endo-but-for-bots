@@ -78,6 +78,14 @@ The [native hardening fixture](spec/registries/native-uint8array-hardening.md#na
 compares hardening a 100 MiB byte view with requesting its indexed descriptors,
 on sparse and fully populated backing stores.
 
+Profile 61 adds [JSON.parse and JSON.stringify](spec/nodes/json-guest-family.md).
+Compile with `ScriptProfile::Json61` and provision with `create_json_compartment`.
+For example, `JSON.parse('{"n":7}', (key, value) => key === 'n' ? value + 1 : value)`
+returns an object whose `n` property is 8.
+Parsing, revivers, replacers and serialization use the active delivery budget.
+The [checkpoint fixture](tests/support/json61/README.md) saves the methods and resumes
+an asynchronous function that calls them after reopening the store.
+
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
 The declaration blocks describe interfaces. Rust is the implementation language.

@@ -23,7 +23,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::Bool(self.is_array(input)?))
     }
 
-    fn is_array(&mut self, input: &Value) -> VmResult<bool> {
+    pub(super) fn is_array(&mut self, input: &Value) -> VmResult<bool> {
         self.charge(1)?;
         Ok(match input {
             Value::Object(id) => self.checked_kind(*id)? == ObjectKind::Array,

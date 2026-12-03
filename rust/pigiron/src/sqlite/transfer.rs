@@ -4,7 +4,7 @@ use super::{check_schema, database_error, Connection, NextHead, SqliteStore, Sto
 use crate::store::{
     consumer_format, problem, StoreErrorKind, ARRAY_CALLBACK_METHODS_FORMAT,
     ARRAY_PROTOTYPE_TO_STRING_FORMAT, ARRAY_REDUCTION_FORMAT, BIGINT_COMPARISONS_FORMAT,
-    BIGINT_OBJECTS_FORMAT, BIGINT_OPERATORS_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
+    BIGINT_OBJECTS_FORMAT, BIGINT_OPERATORS_FORMAT, JSON_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
     NAMED_ASYNC_FUNCTIONS_FORMAT, OBJECT_DESCRIPTORS_FORMAT, REGEXP_PROPERTIES_FORMAT,
     STRING_FROM_CODE_POINT_FORMAT, TYPED_ARRAY_SET_FORMAT,
 };
@@ -34,6 +34,7 @@ pub(super) fn supports_format(format: &str) -> bool {
             | BIGINT_COMPARISONS_FORMAT
             | BIGINT_OPERATORS_FORMAT
             | OBJECT_DESCRIPTORS_FORMAT
+            | JSON_FORMAT
     ) || consumer_format(format).is_some()
 }
 

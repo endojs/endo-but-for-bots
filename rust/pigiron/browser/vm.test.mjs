@@ -53,6 +53,7 @@ const coldReadPrefix = {
   'bigint-objects': framePrefix,
   'bigint-comparisons': framePrefix,
   'bigint-operators': framePrefix,
+  json: framePrefix,
   'object-descriptors': framePrefix,
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
@@ -684,6 +685,7 @@ try {
                 'bigint-objects',
                 'bigint-comparisons',
                 'bigint-operators',
+                'json',
                 'object-descriptors',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
@@ -877,6 +879,7 @@ try {
           'bigint-objects',
           'bigint-comparisons',
           'bigint-operators',
+          'json',
           'object-descriptors',
         ].includes(profile)
       ) {
@@ -953,6 +956,7 @@ try {
           'bigint-objects',
           'bigint-comparisons',
           'bigint-operators',
+          'json',
           'object-descriptors',
         ].includes(profile)
           ? 'abort'
@@ -978,6 +982,7 @@ try {
             'bigint-objects',
             'bigint-comparisons',
             'bigint-operators',
+            'json',
             'object-descriptors',
           ].includes(profile)
         ) {
@@ -1017,7 +1022,7 @@ try {
           throw Error('failed artifact validation exposed an imported head');
         }
         const incompatible = structuredClone(fixture.nativeExport);
-        const predecessor =
+        let predecessor =
           profile === 'object-descriptors'
             ? '59'
             : profile === 'bigint-operators'
@@ -1035,6 +1040,7 @@ try {
                         : profile === 'string-from-code-point'
                           ? '54'
                           : undefined;
+        if (profile === 'json') predecessor = '60';
         incompatible.head.formatVersion = predecessor ?? '99';
         if (predecessor !== undefined) {
           for (const entry of incompatible.history)
@@ -1474,6 +1480,7 @@ try {
             'bigint-objects',
             'bigint-comparisons',
             'bigint-operators',
+            'json',
             'object-descriptors',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {

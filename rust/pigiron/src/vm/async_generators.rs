@@ -727,6 +727,7 @@ pub(crate) fn validate_async_generator_frame<G: StoreGroup>(
         aggregate_error_list: Default::default(),
         reflect_list: Default::default(),
         descriptor_keys: Default::default(),
+        json_usage: Default::default(),
         code_cache: std::mem::take(code_cache),
         meter_artifact_loads: false,
         fuel: FuelAccounting {

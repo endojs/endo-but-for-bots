@@ -365,6 +365,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.reflect_construct(args)
             }
             "Reflect.ownKeys" => self.binding_keys(input, false),
+            "JSON.parse" if self.profile.has_json() => {
+                self.with_json_activation(|vm| vm.json_parse(args))
+            }
+            "JSON.stringify" if self.profile.has_json() => {
+                self.with_json_activation(|vm| vm.json_stringify(args))
+            }
             "Object.getOwnPropertyDescriptors" if self.profile.has_object_descriptors() => {
                 self.bulk_own_descriptors(input)
             }

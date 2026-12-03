@@ -5,6 +5,8 @@ mod compartments;
 pub(super) use compartments::valid_compartment_binding_name;
 mod indexed;
 mod integrity;
+mod json_parse;
+mod json_stringify;
 mod library;
 mod map_iterators;
 pub(super) mod native_errors;
@@ -504,6 +506,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             PropertyReadWork::RetainedBytes(width) => Self::descriptor_width_fits(width, limit),
             PropertyReadWork::StringUnits(units) => Self::debit(fuel, (units as u64).div_ceil(64)),
             PropertyReadWork::BigIntBytes(bytes) => Self::debit(fuel, bytes as u64),
+            PropertyReadWork::PackedBytes(_) => unreachable!("JSON-only descriptor meter"),
         }
     }
 
@@ -1011,6 +1014,95 @@ impl<G: StoreGroup> Vm<'_, G> {
             Ok(())
         } else {
             Err(Stop::TYPE_ERROR)
+        }
+    }
+
+    /// JSON CreateDataProperty for a String name. The caller pays the entry
+    /// debit and passes its remaining JSON byte allowance for temporary work.
+    pub(super) fn try_define_own_data_property(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        value: &Value,
+        max_live_bytes: usize,
+    ) -> VmResult<bool> {
+        use crate::heap::WritebackWork;
+
+        if let Value::String(units) = value {
+            self.charge_units(units.len())?;
+        }
+        let PropertyKey::String(name) = key else {
+            return Err(invalid_code(
+                "JSON CreateDataProperty requires a String key",
+            ));
+        };
+        let Value::Object(id) = receiver else {
+            return Ok(false);
+        };
+        let desc = indexed::IndexedDescriptor {
+            value: Some(value),
+            writable: Some(true),
+            enumerable: Some(true),
+            configurable: Some(true),
+            accessor: false,
+        };
+        if let Some(accepted) =
+            self.try_define_indexed_property(receiver, key, desc, Self::json_to_number, |vm| {
+                let mut remaining = max_live_bytes;
+                Self::json_writeback_copy(
+                    &mut vm.fuel,
+                    &mut remaining,
+                    &[crate::heap::Uint8View::PAGE_BYTES],
+                )
+            })?
+        {
+            return Ok(accepted);
+        }
+        let fuel = &mut self.fuel;
+        let mut remaining = max_live_bytes;
+        self.heap
+            .define_writeback_data(*id, name, value, |work| match work {
+                WritebackWork::Copies(widths) => {
+                    Self::json_writeback_copy(fuel, &mut remaining, widths)
+                }
+                WritebackWork::OldBigInt(bytes) => Self::debit(fuel, bytes as u64),
+                WritebackWork::NewValue => {
+                    if let Value::BigInt(payload) = value {
+                        Self::debit(fuel, (9 + 2 * name.len() + 2 * (1 + payload.len())) as u64)?;
+                    }
+                    Ok(())
+                }
+            })
+    }
+
+    pub(super) fn json_writeback_copy(
+        fuel: &mut super::FuelAccounting,
+        remaining: &mut usize,
+        widths: &[usize],
+    ) -> VmResult<()> {
+        *remaining = remaining
+            .checked_sub(widths.iter().sum())
+            .ok_or(Stop::Resource("json-live-bytes"))?;
+        for width in widths {
+            Self::debit(fuel, width.div_ceil(128) as u64)?;
+        }
+        Ok(())
+    }
+
+    /// JSON Delete for an actual holder object and a String name.
+    pub(super) fn try_delete_binding_property(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        max_live_bytes: usize,
+    ) -> VmResult<bool> {
+        let PropertyKey::String(name) = key else {
+            return Err(invalid_code("JSON Delete requires a String key"));
+        };
+        match receiver {
+            Value::Object(id) => self.try_delete_json_heap_property(*id, name, max_live_bytes),
+            Value::Native(native) => Ok(self.native_own_property(*native, key)?.is_none()),
+            _ => Err(invalid_code("JSON Delete requires an object holder")),
         }
     }
 

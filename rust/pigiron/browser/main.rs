@@ -25,11 +25,11 @@ use pigiron::{
         DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
         EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FOR_IN_FORMAT,
         GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
-        ITERATORS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        LARGE_BYTE_VIEWS_FORMAT, MAP_ITERATION_FORMAT,
-        NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
-        NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
-        NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
+        ITERATORS_FORMAT, JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT, JSON_FORMAT,
+        LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
+        MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        NAMED_ASYNC_FUNCTIONS_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
         OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
         OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -61,7 +61,7 @@ use pigiron::{
         create_exact_math_compartment, create_exception_compartment,
         create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
-        create_iterator_compartment, create_large_byte_views_compartment,
+        create_iterator_compartment, create_json_compartment, create_large_byte_views_compartment,
         create_map_iteration_compartment, create_named_async_functions_compartment,
         create_native_errors_compartment, create_new_target_compartment,
         create_object_descriptors_compartment, create_object_methods_compartment,
@@ -97,6 +97,9 @@ mod bigint_comparisons;
 mod bigint_objects;
 #[path = "bigint-operators-fixture.rs"]
 mod bigint_operators;
+#[path = "json-fixture.rs"]
+mod json_guest;
+
 #[path = "object-descriptors-fixture.rs"]
 mod object_descriptors;
 #[path = "regexp-properties-fixture.rs"]
@@ -536,6 +539,13 @@ const ARRAY_PROTOTYPE_TO_STRING: Fixture = Fixture {
     setup: array_string::SETUP,
     settle: array_string::SETTLE,
     verify: array_string::VERIFY,
+};
+const JSON_GUEST: Fixture = Fixture {
+    profile: ScriptProfile::Json61,
+    format: JSON_FORMAT,
+    setup: json_guest::SETUP,
+    settle: json_guest::SETTLE,
+    verify: json_guest::VERIFY,
 };
 const OBJECT_DESCRIPTORS: Fixture = Fixture {
     profile: ScriptProfile::ObjectDescriptors60,
@@ -1016,6 +1026,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::BigIntOperators59 => {
             create_bigint_operators_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::Json61 => create_json_compartment(&mut group, COMPARTMENT, &endowments),
         ScriptProfile::ObjectDescriptors60 => {
             create_object_descriptors_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1616,6 +1627,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_array_prototype_to_string_compartment,
         ),
+        ScriptProfile::Json61 => (
+            json_guest::CONSUMER_SETUP,
+            JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_json_compartment,
+        ),
         ScriptProfile::ObjectDescriptors60 => (
             object_descriptors::CONSUMER_SETUP,
             OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1879,6 +1895,7 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
             | ScriptProfile::BigIntComparisons58
             | ScriptProfile::BigIntOperators59
             | ScriptProfile::ObjectDescriptors60
+            | ScriptProfile::Json61
     ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
@@ -2001,6 +2018,7 @@ fn main() {
         Some("bigint-objects") => &BIGINT_OBJECTS,
         Some("bigint-operators") => &BIGINT_OPERATORS,
         Some("object-descriptors") => &OBJECT_DESCRIPTORS,
+        Some("json") => &JSON_GUEST,
         Some("bigint-comparisons") => &BIGINT_COMPARISONS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
@@ -2021,7 +2039,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::ObjectDescriptors60
+            profile @ (ScriptProfile::Json61
+            | ScriptProfile::ObjectDescriptors60
             | ScriptProfile::BigIntOperators59
             | ScriptProfile::BigIntComparisons58
             | ScriptProfile::BigIntObjects57

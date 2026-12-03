@@ -93,12 +93,20 @@ pub(crate) enum PropertyReadWork {
     StringUnits(usize),
     BigIntBytes(usize),
     RetainedBytes(usize),
+    PackedBytes(usize),
+}
+
+pub(crate) enum WritebackWork<'a> {
+    OldBigInt(usize),
+    NewValue,
+    Copies(&'a [usize]),
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum DescriptorValueRead {
     Complete(usize),
     Get(Option<usize>),
+    JsonGet,
 }
 
 impl DescriptorValueRead {
@@ -106,6 +114,7 @@ impl DescriptorValueRead {
         match self {
             Self::Complete(limit) => Some(limit),
             Self::Get(limit) => limit,
+            Self::JsonGet => Some(usize::MAX),
         }
     }
 }
@@ -158,7 +167,10 @@ fn precopy_descriptor_width(
             .ok_or_else(|| corrupt("short property descriptor"))?;
         return precopy_value_width(point, start, width, profile);
     }
-    if matches!(read, DescriptorValueRead::Get(_)) {
+    if matches!(
+        read,
+        DescriptorValueRead::Get(_) | DescriptorValueRead::JsonGet
+    ) {
         // The caller checks the getter result, not the getter's identity.
         return Ok(0);
     }
@@ -555,6 +567,184 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.delete_own_property(id, property_key(id, name))
     }
 
+    /// Replace with a complete writable/enumerable/configurable data descriptor.
+    /// The old value is irrelevant to admission for this particular patch.
+    pub(crate) fn define_writeback_data<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        value: &Value,
+        mut meter: impl FnMut(WritebackWork<'_>) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let object = self.object(id)?;
+        if matches!(object, Object::String(length) if is_length(name) || string_index(name, length).is_some())
+        {
+            return Ok(false);
+        }
+        let key_width = 9 + 2 * name.len();
+        meter(WritebackWork::Copies(&[key_width]))?;
+        let key = property_key(id, name);
+        let present = match self.probe_writeback_property(&key, &mut meter)? {
+            Some(false) => return Ok(false),
+            Some(true) => true,
+            None if self.is_extensible(id)? => false,
+            None => return Ok(false),
+        };
+        meter(WritebackWork::NewValue)?;
+        let new_length = if let Object::Array(length) = object {
+            if let Some(index) = array_index(name).filter(|&index| index >= length) {
+                if !self.array_length_writable(id)? {
+                    return Ok(false);
+                }
+                Some(index + 1)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // The descriptor, Enumerable point, and optional dense-index insertion
+        // each have their own staged copy, in addition to the probe key above.
+        let mut copies = [key_width, encoded_value_width(value), 0, 0, 0, 0];
+        let count = if present {
+            2
+        } else {
+            // Suffix, reverse probe key, slot body and staged reverse key.
+            copies[2..].copy_from_slice(&[key_width - 8, key_width + 1, key_width, key_width + 1]);
+            copies.len()
+        };
+        meter(WritebackWork::Copies(&copies[..count]))?;
+        let mut changes = Vec::new();
+        if !present {
+            self.index_new_property(id, &key, &mut changes)?;
+        }
+        push_own_property(
+            self.script_profile(),
+            &mut changes,
+            key,
+            encode_value(value),
+            true,
+        );
+        if let Some(length) = new_length {
+            changes.push(super::object_change(id, Object::Array(length)));
+        }
+        self.stage(&changes)?;
+        Ok(true)
+    }
+
+    pub(crate) fn delete_writeback_data<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        mut meter: impl FnMut(WritebackWork<'_>) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        if match self.object(id)? {
+            Object::Array(_) => is_length(name),
+            Object::String(length) => is_length(name) || string_index(name, length).is_some(),
+            _ => false,
+        } {
+            return Ok(false);
+        }
+        let key_width = 9 + 2 * name.len();
+        meter(WritebackWork::Copies(&[key_width]))?;
+        let key = property_key(id, name);
+        let (configurable, old_bigint) = {
+            let mut old_bigint = false;
+            let configurable = self.probe_writeback_property(&key, |work| {
+                old_bigint = matches!(work, WritebackWork::OldBigInt(_));
+                meter(work)
+            })?;
+            (configurable, old_bigint)
+        };
+        match configurable {
+            None => return Ok(true),
+            Some(false) => return Ok(false),
+            Some(true) => {}
+        }
+        if old_bigint {
+            meter(WritebackWork::OldBigInt(key_width))?;
+        }
+        // Account for the selected slot body and derived point keys before
+        // building them. The relocated slot has a potentially different width.
+        let suffix = key_width - 8;
+        let reverse = key_width + 1;
+        meter(WritebackWork::Copies(&[
+            suffix, reverse, suffix, reverse, key_width, reverse, key_width,
+        ]))?;
+        let relocated = self.relocated_key_slot_width(id, &key)?;
+        if relocated != 0 {
+            meter(WritebackWork::Copies(&[
+                relocated,
+                relocated + 1,
+                relocated + 1,
+            ]))?;
+        }
+        let mut changes = Vec::new();
+        self.index_deleted_property(id, &key, &mut changes)?;
+        changes.push(Change::Delete(enumerable_key(key.clone())));
+        changes.push(Change::Delete(key));
+        self.stage(&changes)?;
+        Ok(true)
+    }
+
+    fn probe_writeback_property<E: From<StoreError>>(
+        &mut self,
+        key: &PointKey,
+        mut meter: impl FnMut(WritebackWork<'_>) -> Result<(), E>,
+    ) -> Result<Option<bool>, E> {
+        let mut configurable = None;
+        let mut failure = None;
+        self.group
+            .read_bounded_with_probe(key, MAX_PROPERTY_BYTES, &mut |point| {
+                configurable = Some(match point.byte(0)? {
+                    Some(ACCESSOR_TAG) => {
+                        let flags = point
+                            .byte(1)?
+                            .filter(|&flags| flags <= 3)
+                            .ok_or_else(|| corrupt("invalid property accessor attributes"))?;
+                        let getter = point
+                            .byte(2)?
+                            .ok_or_else(|| corrupt("short accessor descriptor"))?;
+                        if point.len() - 3 > 2 * MAX_REFERENCE_BYTES
+                            || usize::from(getter) > point.len() - 3
+                        {
+                            return Err(corrupt("invalid accessor descriptor width"));
+                        }
+                        flags & 2 != 0
+                    }
+                    Some(DATA_DESCRIPTOR_TAG) => {
+                        let flags = point
+                            .byte(1)?
+                            .filter(|&flags| flags < 7)
+                            .ok_or_else(|| corrupt("invalid data descriptor attributes"))?;
+                        flags & 4 != 0
+                    }
+                    Some(_) => true,
+                    None => return Err(corrupt("empty own property record")),
+                });
+                if let Some(start) = data_offset(point)? {
+                    let tag = point
+                        .byte(start)?
+                        .ok_or_else(|| corrupt("missing property value"))?;
+                    let width = point.len() - start;
+                    if tag == 5 && (width > MAX_VALUE_BYTES || (width - 1) % 2 != 0) {
+                        return Err(corrupt("invalid String width in property descriptor"));
+                    }
+                }
+                let bigint = bigint_data_width(point)?;
+                if bigint != 0 {
+                    failure = meter(WritebackWork::OldBigInt(point.len() + bigint)).err();
+                }
+                // Metadata is sufficient. Never ask the store to copy this body.
+                Ok(false)
+            })?;
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(configurable),
+        }
+    }
+
     pub(crate) fn species_property(
         &mut self,
         id: ObjectId,
@@ -739,6 +929,12 @@ impl<G: StoreGroup> Heap<'_, G> {
                             return Ok(false);
                         }
                     }
+                    if matches!(read, DescriptorValueRead::JsonGet) {
+                        if let Err(error) = meter(PropertyReadWork::PackedBytes(point.len())) {
+                            failure = Some(error);
+                            return Ok(false);
+                        }
+                    }
                     if let Some(start) = offset {
                         let width = point
                             .len()
@@ -803,7 +999,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.own_property_metered(id, name, false, |work| match work {
             PropertyReadWork::StringUnits(units) => meter(units),
             PropertyReadWork::BigIntBytes(_) => unreachable!("BigInt meter disabled"),
-            PropertyReadWork::RetainedBytes(_) => unreachable!("descriptor retention disabled"),
+            PropertyReadWork::RetainedBytes(_) | PropertyReadWork::PackedBytes(_) => {
+                unreachable!("descriptor retention disabled")
+            }
         })
     }
 

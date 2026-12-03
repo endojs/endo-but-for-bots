@@ -3798,6 +3798,7 @@ dependencies = [
  "pigiron-intrinsic-manifest-v25",
  "pigiron-intrinsic-manifest-v26",
  "pigiron-intrinsic-manifest-v27",
+ "pigiron-intrinsic-manifest-v28",
  "pigiron-intrinsic-manifest-v3",
  "pigiron-intrinsic-manifest-v4",
  "pigiron-intrinsic-manifest-v5",
@@ -3805,6 +3806,7 @@ dependencies = [
  "pigiron-intrinsic-manifest-v7",
  "pigiron-intrinsic-manifest-v8",
  "pigiron-intrinsic-manifest-v9",
+ "pigiron-json-text-parser",
  "pigiron-map-order-index",
  "pigiron-number-power",
  "pigiron-number-radix-text",
@@ -3978,6 +3980,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-intrinsic-manifest-v28"
+version = "0.0.0"
+dependencies = [
+ "pigiron-intrinsic-manifest-v27",
+]
+
+[[package]]
 name = "pigiron-intrinsic-manifest-v3"
 version = "0.0.0"
 dependencies = [
@@ -4024,6 +4033,13 @@ name = "pigiron-intrinsic-manifest-v9"
 version = "0.0.0"
 dependencies = [
  "pigiron-intrinsic-manifest-v8",
+]
+
+[[package]]
+name = "pigiron-json-text-parser"
+version = "0.0.0"
+dependencies = [
+ "pigiron-fuel-balance",
 ]
 
 [[package]]

@@ -25,6 +25,11 @@ pub(super) fn index_key_for_profile(
     key: &[u16],
     profile: crate::compiler::ScriptProfile,
 ) -> Option<Option<u32>> {
+    // A canonical binary64 spelling has at most 17 significant digits.
+    // The fixed form and scientific notation used by decimal both fit here.
+    if key.len() > 64 {
+        return None;
+    }
     let text = String::from_utf16(key).ok()?;
     if text == "-0" {
         return Some(None);
@@ -364,40 +369,74 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
+    pub(super) fn try_delete_json_heap_property(
+        &mut self,
+        id: ObjectId,
+        key: &[u16],
+        mut max_live_bytes: usize,
+    ) -> VmResult<bool> {
+        use crate::heap::WritebackWork;
+
+        self.delete_heap_property_with(id, key, |vm| {
+            let fuel = &mut vm.fuel;
+            vm.heap.delete_writeback_data(id, key, |work| match work {
+                WritebackWork::Copies(widths) => {
+                    Self::json_writeback_copy(fuel, &mut max_live_bytes, widths)
+                }
+                WritebackWork::OldBigInt(bytes) => Self::debit(fuel, bytes as u64),
+                WritebackWork::NewValue => {
+                    Err(invalid_code("Delete cannot write a replacement value"))
+                }
+            })
+        })
+    }
+
+    fn delete_heap_property_with(
+        &mut self,
+        id: ObjectId,
+        key: &[u16],
+        delete: impl FnOnce(&mut Self) -> VmResult<bool>,
+    ) -> VmResult<bool> {
+        let allowed = match self.checked_kind(id)? {
+            ObjectKind::Array if is_key(key, "length") => false,
+            ObjectKind::Uint8Array if index_key_for_profile(key, self.profile).is_some() => {
+                match index_key_for_profile(key, self.profile).flatten() {
+                    Some(index) => index >= self.heap.uint8_length(id)?,
+                    None => true,
+                }
+            }
+            _ if immutable_global(key)
+                && read_point(self.heap.group(), global_identity_key(id), 1)?.is_some() =>
+            {
+                false
+            }
+            ObjectKind::Function
+                if self.profile.has_promises()
+                    && (is_key(key, "length") || is_key(key, "name")) =>
+            {
+                let resolver = self.heap.resolver_slots(id)?;
+                let deleted = delete(self)?;
+                if deleted {
+                    if let Some(slots) = resolver {
+                        self.heap.mark_resolver_metadata_deleted(
+                            id,
+                            slots,
+                            is_key(key, "length"),
+                        )?;
+                    }
+                }
+                deleted
+            }
+            _ => delete(self)?,
+        };
+        Ok(allowed)
+    }
+
     pub(super) fn delete_property(&mut self, receiver: &Value, key: &[u16]) -> VmResult<()> {
         let allowed = match receiver {
-            Value::Object(id) => match self.checked_kind(*id)? {
-                ObjectKind::Array if is_key(key, "length") => false,
-                ObjectKind::Uint8Array if index_key_for_profile(key, self.profile).is_some() => {
-                    match index_key_for_profile(key, self.profile).flatten() {
-                        Some(index) => index >= self.heap.uint8_length(*id)?,
-                        None => true,
-                    }
-                }
-                _ if immutable_global(key)
-                    && read_point(self.heap.group(), global_identity_key(*id), 1)?.is_some() =>
-                {
-                    false
-                }
-                ObjectKind::Function
-                    if self.profile.has_promises()
-                        && (is_key(key, "length") || is_key(key, "name")) =>
-                {
-                    let resolver = self.heap.resolver_slots(*id)?;
-                    let deleted = self.heap.delete_property(*id, key)?;
-                    if deleted {
-                        if let Some(slots) = resolver {
-                            self.heap.mark_resolver_metadata_deleted(
-                                *id,
-                                slots,
-                                is_key(key, "length"),
-                            )?;
-                        }
-                    }
-                    deleted
-                }
-                _ => self.heap.delete_property(*id, key)?,
-            },
+            Value::Object(id) => self.delete_heap_property_with(*id, key, |vm| {
+                Ok(vm.heap.delete_property(*id, key)?)
+            })?,
             Value::Native(native) => {
                 self.check_native(*native)?;
                 !match native {

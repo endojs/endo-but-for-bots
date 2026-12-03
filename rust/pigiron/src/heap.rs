@@ -56,8 +56,9 @@ pub use bytes::Uint8View;
 pub(crate) use compartment::{compartment_key, GuestCompartment};
 pub(crate) use indexed_map::{MapOp, MapWorkError};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
+pub(crate) use property::WritebackWork;
 pub(crate) use property::{DescriptorValueRead, OwnProperty, PropertyReadWork, SymbolKey};
-pub(crate) use property_index::OwnKey;
+pub(crate) use property_index::{KeyScanWork, OwnKey};
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use set::validate_transfer as validate_set_transfer;
 pub(crate) use set::{

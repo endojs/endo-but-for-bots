@@ -19,6 +19,7 @@ mod classes;
 pub(crate) mod closures;
 mod derived;
 mod descriptor_keys;
+mod json_usage;
 mod private_classes;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use closures::{transfer_closure_entry, CLOSURE_PREFIX};
@@ -39,9 +40,10 @@ pub use consumer_delivery::{
     BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
     DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
-    GENERATORS_CONSUMER_INVOKE_SCHEDULE, LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE,
-    NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE, OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE,
+    GENERATORS_CONSUMER_INVOKE_SCHEDULE, JSON_CONSUMER_INVOKE_SCHEDULE,
+    LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE, NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -812,6 +814,14 @@ pub fn create_object_descriptors_compartment(
         ScriptProfile::ObjectDescriptors60,
     )
 }
+/// Provision a compartment with native JSON parsing and serialization.
+pub fn create_json_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::Json61)
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -1101,6 +1111,7 @@ fn execute_granted_delivery<G: StoreGroup>(
         aggregate_error_list: Default::default(),
         reflect_list: Default::default(),
         descriptor_keys: Default::default(),
+        json_usage: Default::default(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         meter_artifact_loads: false,
         fuel,
@@ -1293,6 +1304,7 @@ struct Vm<'a, G: StoreGroup> {
     aggregate_error_list: realm::native_errors::ListUsage,
     reflect_list: reflect_call::ListUsage,
     descriptor_keys: descriptor_keys::KeyUsage,
+    json_usage: json_usage::JsonUsage,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     meter_artifact_loads: bool,
     fuel: FuelAccounting,

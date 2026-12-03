@@ -23,22 +23,36 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         desc: IndexedDescriptor<'_>,
     ) -> VmResult<bool> {
+        match self.try_define_indexed_property(input, key, desc, Self::number, |_| Ok(()))? {
+            None => Ok(false),
+            Some(true) => Ok(true),
+            Some(false) => Err(Stop::TYPE_ERROR),
+        }
+    }
+
+    pub(super) fn try_define_indexed_property(
+        &mut self,
+        input: &Value,
+        key: &PropertyKey,
+        desc: IndexedDescriptor<'_>,
+        number: impl FnMut(&mut Self, &Value) -> VmResult<f64>,
+        prepare_byte_write: impl FnOnce(&mut Self) -> VmResult<()>,
+    ) -> VmResult<Option<bool>> {
         let (Value::Object(object), PropertyKey::String(key)) = (input, key) else {
-            return Ok(false);
+            return Ok(None);
         };
         match self.checked_kind(*object)? {
-            ObjectKind::Array if is_key(key, "length") => {
-                self.define_array_length(*object, desc)?;
-                Ok(true)
-            }
+            ObjectKind::Array if is_key(key, "length") => self
+                .try_define_array_length(*object, desc, number)
+                .map(Some),
             ObjectKind::Uint8Array => {
                 let Some(index) = index_key_for_profile(key, self.profile) else {
-                    return Ok(false);
+                    return Ok(None);
                 };
-                self.define_uint8_index(*object, index, desc)?;
-                Ok(true)
+                self.try_define_uint8_index(*object, index, desc, number, prepare_byte_write)
+                    .map(Some)
             }
-            _ => Ok(false),
+            _ => Ok(None),
         }
     }
 
@@ -61,8 +75,23 @@ impl<G: StoreGroup> Vm<'_, G> {
         index: Option<u32>,
         desc: IndexedDescriptor<'_>,
     ) -> VmResult<()> {
+        if self.try_define_uint8_index(object, index, desc, Self::number, |_| Ok(()))? {
+            Ok(())
+        } else {
+            Err(Stop::TYPE_ERROR)
+        }
+    }
+
+    fn try_define_uint8_index(
+        &mut self,
+        object: ObjectId,
+        index: Option<u32>,
+        desc: IndexedDescriptor<'_>,
+        mut number: impl FnMut(&mut Self, &Value) -> VmResult<f64>,
+        prepare_byte_write: impl FnOnce(&mut Self) -> VmResult<()>,
+    ) -> VmResult<bool> {
         let Some(index) = index else {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         };
         if index >= self.heap.uint8_length(object)?
             || desc.accessor
@@ -70,13 +99,14 @@ impl<G: StoreGroup> Vm<'_, G> {
             || desc.enumerable == Some(false)
             || desc.writable == Some(false)
         {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         }
         if let Some(value) = desc.value {
-            let byte = byte(self.number(value)?);
+            let byte = byte(number(self, value)?);
+            prepare_byte_write(self)?;
             self.heap.uint8_set(object, index, byte)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(in crate::vm) fn set_array_length_after_pop(
@@ -127,14 +157,27 @@ impl<G: StoreGroup> Vm<'_, G> {
         object: ObjectId,
         desc: IndexedDescriptor<'_>,
     ) -> VmResult<()> {
+        if self.try_define_array_length(object, desc, Self::number)? {
+            Ok(())
+        } else {
+            Err(Stop::TYPE_ERROR)
+        }
+    }
+
+    fn try_define_array_length(
+        &mut self,
+        object: ObjectId,
+        desc: IndexedDescriptor<'_>,
+        mut number: impl FnMut(&mut Self, &Value) -> VmResult<f64>,
+    ) -> VmResult<bool> {
         let requested = if let Some(value) = desc.value {
-            let uint32_input = self.number(value)?;
+            let uint32_input = number(self, value)?;
             let length = if uint32_input.is_finite() {
                 uint32_input.trunc().rem_euclid(4_294_967_296.0) as u32
             } else {
                 0
             };
-            if f64::from(length) != self.number(value)? {
+            if f64::from(length) != number(self, value)? {
                 return Err(Stop::RANGE_ERROR);
             }
             Some(length)
@@ -157,7 +200,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             || desc.enumerable == Some(true)
             || !old_writable && (writable || requested != old)
         {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         }
 
         let mut length = requested;
@@ -185,9 +228,6 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.heap
                 .write_array_length(object, old, length, writable)?;
         }
-        if length != requested {
-            return Err(Stop::TYPE_ERROR);
-        }
-        Ok(())
+        Ok(length == requested)
     }
 }

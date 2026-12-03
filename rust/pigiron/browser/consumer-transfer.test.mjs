@@ -59,6 +59,7 @@ const profiles = {
   'consumer-invoke-bigint-objects': ['57', 'bigint-objects', 42],
   'consumer-invoke-bigint-comparisons': ['58', 'bigint-comparisons', 42],
   'consumer-invoke-bigint-operators': ['59', 'bigint-operators', 42],
+  'consumer-invoke-json': ['61', 'json', 42],
   'consumer-invoke-object-descriptors': ['60', 'object-descriptors', 42],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
@@ -80,6 +81,7 @@ const matchesReply = bytes =>
               'bigint-objects',
               'bigint-comparisons',
               'bigint-operators',
+              'json',
               'object-descriptors',
             ].includes(scriptProfile)
           ? bytes?.length === 1 && bytes[0] === replyByte
@@ -182,7 +184,7 @@ async function prepare(original) {
           entry.head.formatVersion = baseFormat;
       },
       (/** @type {Transfer} */ image) => {
-        const other =
+        let other =
           scriptProfile === 'object-descriptors'
             ? '59'
             : scriptProfile === 'bigint-operators'
@@ -202,6 +204,7 @@ async function prepare(original) {
                           : baseFormat === '22'
                             ? '21'
                             : '22';
+        if (scriptProfile === 'json') other = '60';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -289,6 +292,7 @@ async function transfer(original) {
         'bigint-objects',
         'bigint-comparisons',
         'bigint-operators',
+        'json',
         'object-descriptors',
       ].includes(scriptProfile)
     ) {
@@ -394,6 +398,7 @@ try {
       'bigint-objects',
       'bigint-comparisons',
       'bigint-operators',
+      'json',
       'object-descriptors',
     ].includes(scriptProfile) ||
     phase === 'consumer-seed'
