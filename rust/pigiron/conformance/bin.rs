@@ -53,6 +53,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
     compile_artifact_for_profile(source, profile).map_err(|error| match error {
         ProgramError::Compile(
             CompileError::ArrowSyntax
+            | CompileError::AssignmentTargetSyntax
             | CompileError::NumericLiteralSyntax
             | CompileError::BindingSyntax
             | CompileError::AssignmentPatternSyntax
@@ -68,6 +69,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             | CompileError::GeneratorSyntax
             | CompileError::ClassSyntax
             | CompileError::NewTargetSyntax
+            | CompileError::ImportMetaSyntax
             | CompileError::TemplateSyntax
             | CompileError::RegExpSyntax
             | CompileError::DuplicateProtoSetter { .. },
@@ -444,6 +446,84 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_assignment_targets_are_checked_before_execution() {
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        for source in [
+            "make() = 1;",
+            "make() += 1;",
+            "++make();",
+            "(make())--;",
+            "for (make() of []) {}",
+            "for (make() in {}) {}",
+            "if (false) { ((arguments)) = 1; }",
+            r"++ev\u0061l;",
+            "x + y = 1;",
+            "(1, x) = 1;",
+            "(async () => 0)++;",
+            "function *iter() { (yield 1)++; }",
+            "[x] += 2;",
+            "({x}) = obj;",
+            "(obj?.value)++;",
+            "() => {} = 1;",
+            "async () => {} = 1;",
+            "function * () {} = 1;",
+            "{} = 1;",
+            "if (true) { } += 1;",
+            "function nested() { return import.meta; }",
+            "(import.meta) = 1;",
+        ] {
+            let request = json!({
+                "scriptProfile": 51,
+                "source": source,
+                "harness": ["throw 42;"],
+            });
+            assert_eq!(run(&request), Err(syntax.clone()), "{source}");
+        }
+    }
+
+    #[test]
+    fn strict_assignments_preserve_references_and_destructuring() {
+        for source in [
+            "let x = 1; ((x))++; if (x !== 2) throw 0;",
+            "let x = 0; [(x)] = [3]; if (x !== 3) throw 0;",
+            "let x = 0; ([...[x]] = [4]); if (x !== 4) throw 0;",
+            "const obj = {x: {y: 1}}; (obj?.x).y++; if (obj.x.y !== 2) throw 0;",
+            "const obj = {}; ({eval: obj.arguments} = {eval: 5}); if (obj.arguments !== 5) throw 0;",
+            "let x = 0; for ((x) of [6]) {} if (x !== 6) throw 0;",
+            "let x = 0; for ((x = 0); x < 3; x++) {} if (x !== 3) throw 0;",
+            "let x = 0; x\n++x; if (x !== 1) throw 0;",
+            "let x = 0; const f = () => x = 4; f(); if (x !== 4) throw 0;",
+            "let f = () => {}\n/=/.test('=') || (() => { throw 0; })(); f();",
+            "let x = 0; {} ({x} = {x: 8}); if (x !== 8) throw 0;",
+            "let o = {import: {meta: 1}}; o.import.meta++; if (o.import.meta !== 2) throw 0;",
+            "let await = 0; await = 3; if (await !== 3) throw 0;",
+            "let async = 0; for ((async) of [7]) {} if (async !== 7) throw 0;",
+        ] {
+            let request = json!({"scriptProfile":51,"source":source,"harness":[]});
+            assert_eq!(run(&request).unwrap()["status"], "normal", "{source}");
+        }
+    }
+
+    #[test]
+    fn strict_assignment_diagnostics_preserve_profile_gated_grammar() {
+        let parse = |profile, source| {
+            run(
+                &json!({"scriptProfile":profile,"source":source,"negativePhase":"parse","harness":[]}),
+            )
+        };
+        for source in ["[x] = [1];", "for ([x] of [[1]]) {}"] {
+            assert_eq!(parse(41, source), Err(json!({"status":"unimplemented"})));
+            assert_eq!(parse(42, source).unwrap()["status"], "normal");
+        }
+        let dynamic_member = parse(51, "import('x').meta = 1;");
+        assert!(
+            dynamic_member == Err(json!({"status":"unimplemented"}))
+                || dynamic_member.is_ok_and(|reply| reply["status"] == "normal")
+        );
+    }
 
     #[test]
     fn strict_function_binding_names_are_parse_errors_before_the_harness() {

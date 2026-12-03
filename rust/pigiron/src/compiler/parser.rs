@@ -13,10 +13,10 @@ use super::{
     lexer::{DirectiveToken, Lexeme, Lexer, TemplateToken, Token},
     Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
-        self, ArrowSyntax, AsyncIterationSyntax, BindingSyntax, BitwiseSyntax, ClassSyntax,
-        CoalescingSyntax, ExponentiationSyntax, GeneratorSyntax, LogicalAssignmentSyntax,
-        NewTargetSyntax, ObjectMethodSyntax, OptionalChainSyntax, SourceLimit, SwitchSyntax,
-        Syntax, TemplateSyntax, Unsupported,
+        self, ArrowSyntax, AssignmentTargetSyntax, AsyncIterationSyntax, BindingSyntax,
+        BitwiseSyntax, ClassSyntax, CoalescingSyntax, ExponentiationSyntax, GeneratorSyntax,
+        ImportMetaSyntax, LogicalAssignmentSyntax, NewTargetSyntax, ObjectMethodSyntax,
+        OptionalChainSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
@@ -977,6 +977,16 @@ impl<'a> Parser<'a> {
             } else if self.is("function") || self.profile.has_async() && self.async_function() {
                 let is_async = self.eat("async");
                 self.expect("function")?;
+                // A Script declaration requires a name before its parameters.
+                if self.is("(")
+                    || self.is("*")
+                        && self
+                            .tokens
+                            .get(self.offset + 1)
+                            .is_some_and(|next| matches!(next.token, Token::Punct("(")))
+                {
+                    return Err(BindingSyntax);
+                }
                 let flavor = self.function_flavor(is_async)?;
                 let name = self.binding_name().map_err(|error| {
                     if flavor == FunctionFlavor::AsyncGenerator
@@ -1233,6 +1243,9 @@ impl<'a> Parser<'a> {
     }
 
     fn statement_core(&mut self, loop_ids: Option<(Option<u32>, Option<u32>)>) -> Parsed<bool> {
+        if self.unambiguous_assignment_operator() {
+            return Err(AssignmentTargetSyntax);
+        }
         if self.eat(";") {
             return Ok(true);
         }
@@ -1380,11 +1393,9 @@ impl<'a> Parser<'a> {
         {
             return Err(Unsupported);
         }
-        if [
-            "with", "import", "export", "let", "const", "else", "function",
-        ]
-        .iter()
-        .any(|keyword| self.is(keyword))
+        if ["with", "export", "let", "const", "else", "function"]
+            .iter()
+            .any(|keyword| self.is(keyword))
         {
             return Err(Syntax);
         }
@@ -1733,7 +1744,12 @@ impl<'a> Parser<'a> {
                                     self.offset,
                                 ));
                             }
-                            _ => return Err(Syntax),
+                            // Without cover refinement an ungrouped literal
+                            // may be a destructuring head gated by the profile.
+                            Form::Array(_) | Form::Object(_) if !initializer.grouped => {
+                                return Err(Syntax);
+                            }
+                            _ => return Err(AssignmentTargetSyntax),
                         };
                         return self.property_or_iterator_loop(target, loop_ids, delimiter);
                     }
@@ -2920,7 +2936,7 @@ impl<'a> Parser<'a> {
             Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
             Form::Coalesce(..) => return Err(CoalescingSyntax),
             _ if target.is_bitwise_result() => return Err(BitwiseSyntax),
-            _ => return Err(Syntax),
+            _ => return Err(AssignmentTargetSyntax),
         }
         let depth = target.depth;
         Expr::new(Form::Update(mode, Box::new(target)), depth)
@@ -3212,6 +3228,9 @@ impl<'a> Parser<'a> {
         };
         // An ungrouped arrow or yield only participates in the outer sequence.
         if (is_yield || arrow.is_some()) && (!self.is(",") || minimum > 1) {
+            if arrow.is_some() && self.unambiguous_assignment_operator() {
+                return Err(AssignmentTargetSyntax);
+            }
             return Ok(left);
         }
         loop {
@@ -3317,7 +3336,14 @@ impl<'a> Parser<'a> {
                     }
                     Form::Binary(Binary::Exponentiate, ..) => return Err(ExponentiationSyntax),
                     Form::Coalesce(..) => return Err(CoalescingSyntax),
-                    _ => return Err(Syntax),
+                    // An ungrouped literal can be reinterpreted as an
+                    // assignment pattern when the profile supports it.
+                    Form::Array(_) | Form::Object(_)
+                        if !left.grouped && matches!(operator, Infix::Assign(None)) =>
+                    {
+                        return Err(Syntax);
+                    }
+                    _ => return Err(AssignmentTargetSyntax),
                 }
             }
             if matches!(operator, Infix::LogicalAssign(_))
@@ -3379,6 +3405,16 @@ impl<'a> Parser<'a> {
             };
             left = Expr::new(form, depth)?;
         }
+    }
+
+    // At a statement boundary a slash followed by "=" can start a RegExp
+    // literal. Let the expression parser choose the lexical goal there.
+    fn unambiguous_assignment_operator(&self) -> bool {
+        !self.is("/=")
+            && matches!(
+                self.infix(),
+                Some((Infix::Assign(_) | Infix::LogicalAssign(_), _))
+            )
     }
 
     fn unsupported_assignment(&self) -> bool {
@@ -3669,6 +3705,16 @@ impl<'a> Parser<'a> {
                         return self.class_definition(binding);
                     }
                     "import" if !escaped && self.is("(") => return Err(Unsupported),
+                    "import"
+                        if !escaped
+                            && self.is(".")
+                            && matches!(
+                                &self.tokens[self.offset + 1].token,
+                                Token::Name(name, false) if name == "meta"
+                            ) =>
+                    {
+                        return Err(ImportMetaSyntax);
+                    }
                     "async"
                         if !escaped
                             && !self.tokens[self.offset].line_break

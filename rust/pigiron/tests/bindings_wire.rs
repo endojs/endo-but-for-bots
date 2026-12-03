@@ -59,14 +59,20 @@ fn declarations_and_targets_are_checked_even_after_an_abrupt_statement() {
         "for (let v; ; ) { var v; }",
         "try {} catch (e) { let e; }",
         "if (false) function f() {}",
-        "++f()",
-        "eval++",
-        "++arguments",
     ] {
         assert!(
             matches!(
                 compile_artifact_for_profile(source, PROFILE),
                 Err(ProgramError::Compile(CompileError::Syntax))
+            ),
+            "{source}"
+        );
+    }
+    for source in ["++f()", "eval++", "++arguments"] {
+        assert!(
+            matches!(
+                compile_artifact_for_profile(source, PROFILE),
+                Err(ProgramError::Compile(CompileError::AssignmentTargetSyntax))
             ),
             "{source}"
         );

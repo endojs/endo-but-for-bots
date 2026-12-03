@@ -416,6 +416,8 @@ impl ScriptProfile {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CompileError {
     Syntax,
+    /// A missing or invalid target in a recognized strict assignment, update, or for-of head.
+    AssignmentTargetSyntax,
     /// A lexical error proved by the strict NumericLiteral grammar.
     NumericLiteralSyntax,
     /// A parse error proved by the recognized destructuring assignment grammar.
@@ -424,6 +426,8 @@ pub enum CompileError {
     TemplateSyntax,
     /// A parse error proved by the recognized new.target grammar.
     NewTargetSyntax,
+    /// An import.meta expression is outside its permitted Module goal.
+    ImportMetaSyntax,
     /// A syntax error proved by the recognized arrow production.
     ArrowSyntax,
     /// A parse error proved by the recognized coalescing production.
