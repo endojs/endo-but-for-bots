@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "node": "async-generators",
+  "features": [
+    "browser-cli",
+    "conformance-cli",
+    "native-sqlite"
+  ],
+  "generatedLeaf": "intrinsic-manifest-v17",
+  "predecessor": "async-iteration",
+  "scriptProfile": 41,
+  "targets": [
+    {
+      "kind": "lib",
+      "name": "pigiron",
+      "source": "src/lib.rs",
+      "tests": {
+        "ASYNCGEN-GRAMMAR-1": [
+          "program_wire::async_generator_tests::admits_each_callable_role_and_selects_its_own_grammar"
+        ],
+        "ASYNCGEN-VERIFY-1": [
+          "program_wire::async_generator_tests::pins_function_flags_and_opcode_bytes",
+          "program_wire::async_generator_tests::verifies_mode_origin_and_preserves_post_pop_layout_and_abrupt_paths",
+          "program_wire::async_generator_tests::rejects_incompatible_callable_flags_and_forged_return_definitions",
+          "program_wire::async_generator_tests::proves_close_from_each_abrupt_async_generator_consumer",
+          "program_wire::async_generator_tests::rejects_dead_async_generator_opcodes_outside_generator_body"
+        ]
+      }
+    },
+    {
+      "kind": "test",
+      "name": "async_generator_runtime",
+      "source": "tests/async_generator_runtime.rs",
+      "tests": {
+        "ASYNCGEN-REQUEST-1": [
+          "requests_resume_synchronously_before_their_pending_head_settles",
+          "return_drains_pending_wrapper_in_fifo_and_brands_without_throwing",
+          "reentrant_requests_append_during_await_and_drain_conversion"
+        ],
+        "ASYNCGEN-DELEGATION-1": [
+          "delegates_genuine_and_adapted_loops_and_unwinds_close",
+          "absent_adapted_throw_closes_and_return_awaits_only_its_contractual_layers"
+        ],
+        "ASYNCGEN-REALM-1": [
+          "async_generator_class_method_keeps_private_receiver_and_home",
+          "iterator_assignment_default_restores_the_home_script_lexical_reference"
+        ]
+      }
+    },
+    {
+      "kind": "test",
+      "name": "async_generator_tariff",
+      "source": "tests/async_generator_tariff.rs",
+      "tests": {
+        "ASYNCGEN-METER-1": [
+          "protocol_traces_are_exact_and_retry_without_partial_publication"
+        ]
+      }
+    },
+    {
+      "kind": "test",
+      "name": "async_generator_checkpoint",
+      "source": "tests/async_generator_checkpoint.rs",
+      "tests": {
+        "ASYNCGEN-RESTART-1": [
+          "cold_queued_generator_matches_warm_and_short_delivery_preserves_all_points"
+        ],
+        "ASYNCGEN-METER-1": [
+          "cold_resume_work_does_not_scale_with_unrelated_pending_generators"
+        ],
+        "ASYNCGEN-COMPAT-1": [
+          "frozen_profile_40_replays_without_readmission_under_its_original_tuple"
+        ]
+      }
+    },
+    {
+      "kind": "bin",
+      "name": "pigiron-browser",
+      "source": "browser/main.rs",
+      "tests": {
+        "ASYNCGEN-VERIFY-1": [
+          "native_checkpoint_tests::async_generators_reopen_draining_queue_and_reject_invalid_callbacks"
+        ],
+        "ASYNCGEN-RESTART-1": [
+          "native_checkpoint_tests::async_generators_reopen_pending_memory_and_sqlite_checkpoints",
+          "native_checkpoint_tests::async_generators_reopen_parked_class_and_expression_builders",
+          "native_checkpoint_tests::async_generators_reopen_parked_for_in_during_async_close"
+        ],
+        "ASYNCGEN-COMPAT-1": [
+          "native_checkpoint_tests::async_generators_reopen_retained_consumer_checkpoint"
+        ]
+      }
+    }
+  ],
+  "residual": {
+    "ASYNCGEN-GRAMMAR-1": "Complete the grammar category map and trace creation-time default and prototype failures.",
+    "ASYNCGEN-REQUEST-1": "Reconcile all head handoff, repeated Return, finally and Await schedules.",
+    "ASYNCGEN-DELEGATION-1": "Cover getter and argument counts, raw genuine values, all missing-throw exits and registration timing.",
+    "ASYNCGEN-REALM-1": "Project key lists, flags, aliases and compartment identity through the live engine.",
+    "ASYNCGEN-VERIFY-1": "Vary the remaining verified record and ownership fields independently and observe absence of guest effects.",
+    "ASYNCGEN-RESTART-1": "Map all modes, callback origins and stage/commit points against required warm and cold vectors.",
+    "ASYNCGEN-METER-1": "Pin per-operation exact and one-short boundaries and long-FIFO bounds.",
+    "ASYNCGEN-COMPAT-1": "Reconcile all historical tuples and bilateral mismatch rejection before effects.",
+    "ASYNCGEN-QUAL-1": "Review independent native expectations and reproduce full official predecessor and candidate comparisons and separately attributed diagnostics."
+  },
+  "shards": [
+    {
+      "name": "async-generators-development",
+      "ledger": "async-iteration-test262-cases.tsv",
+      "family": "successor",
+      "counts": {
+        "harness-error": 3846,
+        "unimplemented": 1,
+        "passed": 544
+      },
+      "verdictSha256": "a0a3dc2e4b7551e5fa7725c6e6fad2dc5b24d9f1f80aa4685acc3ef2f80c011b"
+    },
+    {
+      "name": "async-generators-audit",
+      "ledger": "async-generators-test262-audit.tsv",
+      "counts": {
+        "harness-error": 76,
+        "unimplemented": 2
+      },
+      "verdictSha256": "0a505ae6ec6999fb2a127794a8b5e6ee39c89917c2b661fefe416d4c99e6d414"
+    }
+  ]
+}

@@ -562,6 +562,43 @@ A monolithic record returned the same payload volume in one request, and an exac
 loop returned it in 1,024 or 1,000,000 requests respectively.
 Each control examined every unrelated record and tripped the wake guard.
 
+## Reproduce the async-generator native witnesses
+
+Run the profile 41 pilot from the repository root with Python 3.11+, Node.js,
+the pinned Rust toolchain, the installed graph tools below, and the pinned
+[Test262 corpus](spec/sources.json).
+Populate Cargo's offline cache first with `cargo fetch --locked` if needed.
+Choose a new output directory outside the checkout.
+
+```sh
+python3 rust/pigiron/targets/native/qualify.py --corpus "$corpus" --out "$report_dir"
+```
+
+The [recipe](targets/native/async-generators.json) maps each graph requirement
+to existing native checks and names its outstanding coverage.
+It builds the native host target with the SQLite and CLI features, runs each
+listed Cargo witness by exact name, and checks the actual generated v17 leaf
+with the pinned graph tool.
+The `pigiron-browser` binary contributes native SQLite checkpoint tests.
+Those tests run directly as a native executable.
+
+The two official Test262 shards are checked against exact verdict digests
+derived from the [reviewed profile 41 observations](spec/registries/async-generators-test262.md).
+The report retains original harness errors and unimplemented cases alongside
+parse-negative passes.
+`recorded` means the expected official observations reproduced.
+The bounded pilot exits zero when its witnesses and observations complete.
+Each requirement still reports partial coverage, and the report carries no
+release approval or generated lock for async-generators.
+
+The output contains the input inventories and hashes, exact commands, Cargo
+features and executable hashes, leaf status and check result, native witness
+outcomes, and separate Test262 reports.
+It fingerprints the in-use PigIron sources and graph files, Cargo manifest
+and lock, and recipe, so unrelated working-tree changes are permitted.
+Use the same command in a frozen candidate checkout to reproduce its evidence.
+Keep the output directory's reports and logs for review.
+
 ## Inspect the graph
 
 The graph uses the modular workflow at the revision in [sources.json](spec/sources.json).
