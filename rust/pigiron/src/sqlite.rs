@@ -69,6 +69,7 @@ pub use crate::heap::inventory::{
 };
 
 mod inventory;
+mod logical_inventory;
 pub mod mark;
 mod mask_pack;
 pub mod projection;
@@ -84,6 +85,10 @@ pub use inventory::{
 #[cfg(feature = "conformance-cli")]
 pub use inventory::{
     RowidInventoryCursor, RowidInventoryProgress, RowidInventoryStep, SqliteInventoryLocatorFixture,
+};
+
+pub use logical_inventory::{
+    LogicalInventoryCursor, LogicalInventoryProgress, LogicalInventoryStep,
 };
 
 const APPLICATION: i64 = 0x50494749; // PIGI

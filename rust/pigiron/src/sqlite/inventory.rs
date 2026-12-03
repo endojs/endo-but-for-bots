@@ -347,9 +347,9 @@ pub(super) fn read_plain_point(
 
 /// A private view of an admitted checkpoint in a bounded read transaction.
 pub(super) struct CommittedRead<'a> {
-    connection: &'a Connection,
+    pub(super) connection: &'a Connection,
     layout: Layout,
-    meter: &'a mut Meter,
+    pub(super) meter: &'a mut Meter,
 }
 
 impl CommittedRead<'_> {

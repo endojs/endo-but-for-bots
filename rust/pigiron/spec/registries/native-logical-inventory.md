@@ -221,3 +221,16 @@ No bookmark or cursor owns an open SQLite transaction, file lock, or watcher.
 The first usable increment is live bounded enumeration under the same open source, with all
 three ranges and no durable cursor.
 Durable continuation can follow without changing its ordering or corruption rules.
+
+### Native evidence for live enumeration
+
+The [native inventory fixture](../../tests/current_logical_inventory.rs) compares the full
+base and consumer walks with logical transfer exports and independently supplied point values.
+It exercises empty keys and values, budget boundaries, changes to the head and source,
+and malformed packed records and spills.
+The [growth fixture](../../tests/logical_inventory_growth.rs) adds 4,096 unrelated small
+records, a one-MiB ordinary value and a one-MiB Set spill.
+Every step through the first Heap key has identical record, byte and SQLite statement
+counters before and after the additions.
+When the large ordinary value itself is selected, a 64 KiB grant defers and a larger
+grant produces the complete value from the same position.
