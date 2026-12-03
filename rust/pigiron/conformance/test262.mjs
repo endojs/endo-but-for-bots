@@ -55,6 +55,18 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'bigint-comparison-development') {
+    const operators =
+      /^test\/language\/expressions\/(?:equals|does-not-equals|strict-equals|strict-does-not-equals|less-than|less-than-or-equal|greater-than|greater-than-or-equal)\/bigint-[^/]+\.js$/u;
+    const radixLoop = 'test/built-ins/BigInt/prototype/toString/a-z.js';
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          (operators.test(entry.path) || entry.path === radixLoop),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'bigint-boxing-development') {
     const companions = new Set([
       'test/built-ins/Object/bigint.js',

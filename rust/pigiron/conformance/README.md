@@ -67,6 +67,10 @@ The full profile 57 original-harness run matches all 103,719 case records of pro
 including 38,163 attempts.
 The ledger separates the remaining locked-realm and operator dependencies from the
 directed BigInt conversion controls.
+Use `--shard bigint-comparison-development --script-profile 57` for the
+[61 strict BigInt comparison baseline cases](../spec/registries/bigint-comparison-test262.md).
+The original harness stops all 61.
+The separate own-method diagnostic records 22 passes and 39 unimplemented cases.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.

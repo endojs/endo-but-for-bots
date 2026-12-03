@@ -1,0 +1,23 @@
+probeId	strictBodyJson	adapterReply
+primitive-strict-equality	"if (!(1n === 1n && 1n !== 1 && 1n !== '1')) throw new Error();"	{"asyncComplete":false,"harnessEvaluated":0,"status":"normal"}
+strict-wrapper-identity	"if (!((function() { const box = Object(1n); return box === box && box !== Object(1n) && box !== 1n; }()))) throw new Error();"	{"asyncComplete":false,"harnessEvaluated":0,"status":"normal"}
+primitive-abstract-equality	"if (!(1n == 1n && 1n != 2n)) throw new Error();"	{"asyncComplete":false,"harnessEvaluated":0,"status":"normal"}
+wrapped-bigint-equality	"if (!(Object(1n) == 1n && 1n == Object(1n))) throw new Error();"	{"asyncComplete":false,"harnessEvaluated":0,"status":"normal"}
+boolean-equality	"if (!(1n == true && 0n == false && 2n != true)) throw new Error();"	{"status":"unimplemented"}
+number-equality	"if (!(1n == 1 && 1n != 1.5 && 0n == -0)) throw new Error();"	{"status":"unimplemented"}
+number-exact-order	"if (!(9007199254740993n > 9007199254740992 && 9007199254740992 < 9007199254740993n)) throw new Error();"	{"status":"unimplemented"}
+number-fractional-order	"if (!(-1n > -1.5 && 1n < 1.5)) throw new Error();"	{"status":"unimplemented"}
+number-unordered	"if (!(!(0n < NaN) && !(0n > NaN) && !(0n <= NaN) && !(0n >= NaN))) throw new Error();"	{"status":"unimplemented"}
+number-infinity	"if (!(0n < Infinity && 0n > -Infinity)) throw new Error();"	{"status":"unimplemented"}
+string-integer-equality	"if (!(16n == '\\uFEFF0x10\\u00A0' && 0n == '')) throw new Error();"	{"status":"unimplemented"}
+string-invalid-equality	"if (!(1n != '1e0' && 1n != '1.0')) throw new Error();"	{"status":"unimplemented"}
+string-invalid-order	"if (!(!(1n < '1.0') && !(1n > '1.0') && !(1n <= '1.0') && !(1n >= '1.0'))) throw new Error();"	{"status":"unimplemented"}
+string-valid-order	"if (!(1n <= '1' && '1' >= 1n && 2n > '1')) throw new Error();"	{"status":"unimplemented"}
+primitive-bigint-relational	"if (!(-2n < -1n && 2n > 1n && 2n >= 2n && 2n <= 2n)) throw new Error();"	{"status":"unimplemented"}
+wrapped-bigint-relational	"if (!(Object(2n) > Object(1n))) throw new Error();"	{"status":"unimplemented"}
+object-string-equality	"if (!(0n == { toString() { return '0'; } })) throw new Error();"	{"status":"unimplemented"}
+object-string-inequality	"if (!(0n != { toString() { return '1'; } })) throw new Error();"	{"status":"unimplemented"}
+array-coercion	"if (!(0n == [] && Object(2n) > [1])) throw new Error();"	{"status":"unimplemented"}
+source-order-coercion	"if (!((function() { let log = ''; const left = { valueOf() { log += 'L'; return 2n; } }; const right = { valueOf() { log += 'R'; return 1; } }; return left > right && log === 'LR'; }()))) throw new Error();"	{"status":"unimplemented"}
+symbol-relational	"if (!((function() { try { 1n < Symbol(); return false; } catch (error) { return error instanceof TypeError; } }()))) throw new Error();"	{"asyncComplete":false,"harnessEvaluated":0,"status":"normal"}
+radix-loop-comparison	"if (!(10n < 11)) throw new Error();"	{"status":"unimplemented"}
