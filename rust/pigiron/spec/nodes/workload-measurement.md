@@ -112,6 +112,19 @@ export interface WorkloadWindow {
   string length. Compare an ArrayBuffer copy through overlapping and disjoint Uint8Array
   views at fixed logical byte count. For a quota failure, verify the trap, original
   committed state, absence of rolled-back syscalls and a valid small follow-up.
+- **PERF-INPUT-1** — Measure a delivery that hardens an existing fixed-length Uint8Array.
+  Prepare the view, its backing buffer and a second overlapping view before measurement.
+  Compare a small view with a large multi-page view at fixed ordinary descriptor graph.
+  Also vary backing-buffer length at fixed view length and vary ordinary own properties
+  at fixed view length. Record the sizes and whether backing pages were populated.
+  Across warm execution and cold reopen, increasing either byte length alone must leave
+  hardening fuel unchanged and require zero backing-payload reads or writes.
+  Hardening must not enumerate indexed elements or create a property name per byte.
+  Measure hardening separately from construction, input decoding, verification and commit.
+  Report elapsed time as an observation alongside fuel, store operations and bytes.
+  Verify the original view identity and nonextensibility, frozen ordinary children,
+  and a write observed through the overlapping view. Use the empty view as a separate
+  semantic control. Follow the [realm hardening policy](realm.md) for integer indices.
 - **PERF-HISTORY-1** — Build histories of equal length whose inputs allocate temporary
   objects, use computed property names and stage equal fixed-width byte syscalls.
   Keep the consumer retention policy fixed. Reuse a property name in one history and
