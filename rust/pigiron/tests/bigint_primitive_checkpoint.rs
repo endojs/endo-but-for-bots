@@ -373,10 +373,11 @@ fn cold_map_membership_is_independent_of_4096_wide_unrelated_keys() {
 fn maximum_width_bigint_points_reopen_and_repeated_reads_retry_beyond_eight_mib() {
     let fixture = Fixture::new();
     let path = fixture.path();
-    seed(&path, &wide_value(MAX_MAGNITUDE), 0);
-    let [calibrated, _, _] = child(&path, "calibrate", LIMIT).unwrap();
+    let encoded = wide_value(MAX_MAGNITUDE);
     // 65 selected value bodies already exceed 8 MiB before any decode or execution cost.
-    assert!(65 * (8 + 2 + MAX_MAGNITUDE) > 8_388_608);
+    assert!(65 * (8 + encoded.len()) > 8_388_608);
+    seed(&path, &encoded, 0);
+    let [calibrated, _, _] = child(&path, "calibrate", LIMIT).unwrap();
     assert!(calibrated > 8_388_608);
     assert_eq!(child(&path, "short", calibrated - 1).unwrap()[0], 0);
     assert_eq!(child(&path, "retry", calibrated).unwrap()[0], calibrated);
