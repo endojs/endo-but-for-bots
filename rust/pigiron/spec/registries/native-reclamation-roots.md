@@ -173,6 +173,8 @@ numeric contents coincide.
 | Result capability | Key `script-promise-capability/` and capability ID. The intrinsic body is exactly 24 bytes, target Promise object ID followed by resolve and reject function IDs. The generic body is exactly 25 bytes, tag `01` followed by result, resolve and reject Value IDs. The result selects an object or native Value and the two resolver cells use the Callable role. |
 | Resolver slots | Key `script-resolver/` and function object ID. The 25-byte body is the target Promise ID, gate ID, flags byte and home compartment. Flags bit 0 distinguishes resolve (`0`) and reject (`1`). Bits 1 and 2 record deleted name and length metadata. All other flags are invalid. The function owns the slots, which select the Promise, gate and home. |
 | Resolver gate | Key `promise/`, selector `02`, and gate ID. The body is exactly `00` (open) or `01` (used). A selected gate carries no outgoing edge. |
+| Promise FIFO metadata | Execution key `promise/`, selector `05`, with no suffix, from `job_queue_key`. The `decode_job_queue` body is exactly 16 bytes: the FIFO head then the pending count. A committed queue has count zero and retains its head as independent scheduler state with no outgoing edges. The head can be any u64 because popping a job advances it with wrapping arithmetic. |
+| Runnable job | Execution key `promise/`, selector `04`, followed by one u64 index, from `job_key`. The runtime writes a body with `encode_job` for dispatch during a private delivery. At a committed quiescent head every such key is invalid, regardless of index or whether the job body decodes. |
 
 Check the state-to-object relationship in both directions. A state needs a Promise-kind
 owner and a Promise object needs a state. Check each present reaction against its owner
@@ -217,8 +219,14 @@ cells, capabilities, resolver functions and gates can persist after their last i
 link has been consumed. Such records confer no independent authority. Apply the same
 local decoding and relevant forward validation to historical records and allow them to
 remain unreached. The allocation floor does not confer reachability on its issued IDs.
-Promise finally function bodies and their separate capture records, Promise job and Script
-association records, and the Promise allocation point remain outside this coverage.
+Reject a malformed FIFO key or body, a nonzero count and any leftover job in Execution.
+An inventory supplied without FIFO metadata establishes no queue evidence. The provisioned
+runtime independently requires the metadata, and this partial diagnostic does not enforce
+checkpoint-wide presence.
+The [Promise allocation floor](native-reclamation-promise-allocation.md) is retained
+protocol state and bounds the represented scheduler-issued identities.
+[Promise Script associations](#format-16-promise-script-associations) have their own
+content and authority checks.
 Combinators, async iterator bridges and async generator continuations belong to later
 profiles. This diagnostic supplies positive reachability evidence only.
 
@@ -228,6 +236,36 @@ profiles. This diagnostic supplies positive reachability evidence only.
 | A pending Promise with multiple ordered reactions, distinct handlers in both branches, and intrinsic and generic capability results. | Every present in-range index has a positive path. Both branches retain their typed handler and capability targets. A standalone historical cell or capability remains unreached unless independently selected. |
 | An active async frame with an admitted pending owner, then an independent change to the recorded index, action or home. | The original relationship reaches the reaction and frame. The inconsistent association is unresolved and other admitted frame edges remain traversable. |
 | Missing state or settled cell, sparse or excessive pending count, stale reaction, wrong-kind handler or capability result, and incompatible resolver polarity or gate. | Missing and mismatched references stay unresolved, with surviving independent edges. Excessive count and malformed local encodings report corruption. A gap never drives point enumeration. |
+| Run queued reactions and reopen the committed checkpoint. Vary the queue head, count, key suffix and record width, and inject a well-formed orphan job. | The advanced FIFO head is reached without guest edges. Zero and the maximum head are also accepted for an empty queue. Malformed records, a nonzero count and any runnable job are corrupt at the committed boundary. |
+
+### Format 16 Promise Script associations
+
+The Execution key `script-job-script/` adds one nonzero eight-byte big-endian `ScriptId`.
+The body is exactly 40 bytes: a 32-byte Code content address and an eight-byte big-endian
+home compartment, which may be zero.
+The association selects the verified format 16 artifact and its registered ordinary home.
+Check the current admission for the artifact's source digest in that home with the existing
+host and guest grant rules.
+Missing or inconsistent dependencies make the association unresolved, while malformed
+keys, shapes or artifact encodings report corruption through their respective decoders.
+Live Code and realm claims from independent paths remain valid.
+
+An admitted evaluation writes this association on first queuing a Promise job for its
+active Script.
+The job codec carries the optional `ScriptId` and dispatch reads the associated artifact
+and home.
+Pending reactions carry typed handlers, capabilities or continuation IDs.
+The suspended async header carries the artifact digest and frame home directly.
+Neither points to the association.
+A committed format 16 queue has no runnable jobs, so a historical association has no
+incoming link from the committed graph and confers no independent authority.
+Its ID still belongs to the [scheduler issuance floor](native-reclamation-promise-allocation.md).
+
+Reopen after running a queued reaction from an admitted Script.
+The association remains present and unreached while the admission independently reaches
+its Code.
+Vary the ID encoding, body width, Code target, home and current grant, and check that
+only valid associations resolve.
 
 ### Format 16 ordinary async frame graph
 
@@ -575,7 +613,9 @@ The remaining classifier can be added in dependency order.
    Cover compartment and global identities, endowment home, lexical and scoped cells, closure
    records, and both admission namespaces and content addresses.
 2. Complete the format 16 execution graph.
-   Add the remaining Promise scheduler and finally capture roles from their codecs.
+   [Promise finally capture roles](native-reclamation-finally.md) use the existing runtime codec
+   and check owner, home, and typed value targets before following their edges.
+   Check Promise Script associations and allocation against their codec and issuance evidence.
 3. Extend the plain tuple inventory using each successor profile's encoder and decoder guards.
    Include guest Symbols, Set order and active membership, saved generators, template sites, and
    class and async iterator records.

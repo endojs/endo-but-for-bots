@@ -31,6 +31,21 @@ pub(super) fn classify(
     record: &[u8],
     profile: ScriptProfile,
 ) -> Result<Option<(PointRole, Option<Record>)>, StoreError> {
+    if let Some(suffix) = key.strip_prefix(&codec::job_queue_key()) {
+        if !suffix.is_empty() {
+            return Err(corrupt("invalid Promise queue key"));
+        }
+        let queue =
+            codec::decode_job_queue(record).map_err(|_| corrupt("invalid Promise queue record"))?;
+        if queue.count != 0 {
+            return Err(corrupt("nonempty Promise queue at committed head"));
+        }
+        return Ok(Some((PointRole::PromiseQueue { head: queue.head }, None)));
+    }
+    if let Some(index) = key.strip_prefix(&codec::job_key(0)[..9]) {
+        u64_record(index)?;
+        return Err(corrupt("runnable Promise job at committed head"));
+    }
     let state_key = codec::promise_state_key(PromiseId(0));
     let reaction_key = codec::reaction_key(PromiseId(0), 0);
     if let Some(id) = key.strip_prefix(&state_key[..9]) {

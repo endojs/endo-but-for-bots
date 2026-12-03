@@ -1,9 +1,11 @@
 //! Local roles of selected native history points. This decoder performs no I/O.
 
+mod allocation;
 mod async_code;
 mod async_slots;
 mod capabilities;
 mod enumerations;
+mod finally;
 mod iterators;
 mod map;
 mod promises;
@@ -82,8 +84,16 @@ pub enum PointRole {
         promise: PromiseId,
         state: PromiseState,
     },
+    /// Independent scheduler state at a committed empty FIFO.
+    PromiseQueue {
+        head: u64,
+    },
     PromiseValue {
         id: ValueId,
+        edges: Vec<PointEdge>,
+    },
+    PromiseFinallyCapture {
+        owner: ObjectId,
         edges: Vec<PointEdge>,
     },
     PendingReaction {
@@ -92,6 +102,7 @@ pub enum PointRole {
         edges: Vec<PointEdge>,
     },
     ObjectAllocationFloor(u64),
+    PromiseAllocationFloor(u64),
     ForInAllocationFloor(u64),
     SpreadAllocationFloor(u64),
     ForInCursor {
@@ -176,9 +187,12 @@ pub enum PointRole {
 // Locally decoded metadata used for cross-point checks in reachability.
 #[derive(Default)]
 struct PointDetails<'a> {
+    async_root: Option<ContinuationId>,
+    script_identity: Option<u64>,
     artifact: Option<ScriptProgram>,
     capability: Option<capabilities::Record>,
     enumeration: Option<enumerations::Record<'a>>,
+    finally: Option<super::promise_finally::FinallySlots>,
     frame: Option<FrameRecord>,
     frame_companion: Option<async_slots::Companion>,
     arrow_receiver: Option<(ObjectId, Value)>,
@@ -253,7 +267,10 @@ fn classify_point_impl<'a>(
                 require_marker(record)?;
                 return Ok(companion(ObjectId::read(id)?, vec![]));
             }
-            if let Some(frame) = continuation::inventory_root_frame(&key.key, record)? {
+            if let Some((id, frame)) = continuation::inventory_root_frame(&key.key, record)? {
+                if let Some(details) = details {
+                    details.async_root = Some(id);
+                }
                 return Ok(PointRole::ActiveAsyncRoot(PointEdge::AsyncFrame(frame)));
             }
         }
@@ -271,6 +288,9 @@ fn classify_point_impl<'a>(
         }
         Space::Allocation if key.key == OBJECT_ALLOCATION_KEY => {
             return Ok(PointRole::ObjectAllocationFloor(u64_record(record)?));
+        }
+        Space::Allocation if key.key == super::promise::ALLOCATION_KEY => {
+            return Ok(PointRole::PromiseAllocationFloor(u64_record(record)?));
         }
         Space::Allocation if key.key == b"script-compartment" => {
             return Ok(PointRole::CompartmentAllocationFrontier(guest_number(
@@ -307,6 +327,12 @@ fn classify_point_impl<'a>(
             if let Some((role, capability)) = capabilities::classify(&key.key, record, profile)? {
                 if let Some(details) = details {
                     details.capability = Some(capability);
+                }
+                return Ok(role);
+            }
+            if let Some((role, slots)) = finally::classify(&key.key, record)? {
+                if let Some(details) = details {
+                    details.finally = Some(slots);
                 }
                 return Ok(role);
             }
@@ -363,6 +389,7 @@ fn classify_point_impl<'a>(
                 return Ok(companion(owner, edges));
             }
             if let Some(details) = details {
+                details.script_identity = allocation::script_identity(&key.key)?;
                 if let Some(slot) = continuation::inventory_slot(&key.key, record, profile)? {
                     details.frame = Some(FrameRecord::Slot(slot));
                     return Ok(PointRole::Unclassified);

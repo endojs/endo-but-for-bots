@@ -1761,14 +1761,14 @@ fn root_key(id: ContinuationId) -> PointKey {
 pub(super) fn inventory_root_frame(
     key: &[u8],
     record: &[u8],
-) -> Result<Option<PointKey>, StoreError> {
+) -> Result<Option<(ContinuationId, PointKey)>, StoreError> {
     let Some(id) = key.strip_prefix(ASYNC_ROOT_PREFIX) else {
         return Ok(None);
     };
     let id = ContinuationId(u64_record(id)?);
     require_continuation_id(id)?;
     check_root_marker(record)?;
-    Ok(Some(frame_key(id)))
+    Ok(Some((id, frame_key(id))))
 }
 
 fn check_root_marker(record: &[u8]) -> Result<(), StoreError> {

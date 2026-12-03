@@ -6,7 +6,7 @@ use super::{corrupt, u64_record, Heap, Object, ObjectId, Value};
 use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
 pub(super) const OBJECT_TAG: u8 = 0x0d;
-const KEY_PREFIX: &[u8] = b"script-promise-finally/";
+pub(super) const KEY_PREFIX: &[u8] = b"script-promise-finally/";
 const MAX_RECORD_BYTES: usize = 25;
 
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +55,7 @@ impl FinallySlots {
         record
     }
 
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         let value_id = |bytes| {
             let id = u64_record(bytes)?;
             if id == 0 {

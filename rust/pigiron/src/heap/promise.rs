@@ -24,6 +24,8 @@ pub(crate) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
 pub(super) const VALUE_PREFIX: &[u8] = b"script-promise-value/";
 pub(super) const RESOLVER_PREFIX: &[u8] = b"script-resolver/";
 pub(super) const CAPABILITY_PREFIX: &[u8] = b"script-promise-capability/";
+pub(super) const SCRIPT_PREFIX: &[u8] = b"script-job-script/";
+pub(super) const ALLOCATION_KEY: &[u8] = b"script-promise";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResolverKind {
@@ -782,7 +784,7 @@ pub(super) fn resolver_key(function: ObjectId) -> PointKey {
 fn allocation_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
-        key: b"script-promise".to_vec(),
+        key: ALLOCATION_KEY.to_vec(),
     }
 }
 
@@ -795,7 +797,7 @@ pub(crate) fn value_key(id: ValueId) -> PointKey {
 }
 
 fn script_key(id: ScriptId) -> PointKey {
-    script_point(b"script-job-script/", id.0.to_be_bytes())
+    script_point(SCRIPT_PREFIX, id.0.to_be_bytes())
 }
 
 fn encoded_change(key: impl Into<Vec<u8>>, record: codec::RecordBytes) -> Change {

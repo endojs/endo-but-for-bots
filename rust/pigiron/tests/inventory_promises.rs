@@ -27,8 +27,12 @@ use pigiron_promise_codec::{
 };
 use pigiron_promise_jobs::{PromiseId, ReactionAction};
 
+#[path = "inventory_promises/allocation.rs"]
+mod allocation;
 #[path = "inventory_promises/capabilities.rs"]
 mod capabilities;
+#[path = "inventory_promises/finally.rs"]
+mod finally;
 #[path = "inventory_promises/frame_values.rs"]
 mod frame_values;
 #[path = "inventory_promises/frames.rs"]
@@ -167,6 +171,109 @@ fn unreached(points: &Points, result: &Reachability<'_>, key: PointKey) {
     assert!(points.contains_key(&key), "{key:?}");
     assert!(!result.reached.contains(&&key), "{key:?}");
     assert!(!result.unresolved.contains(&&key), "{key:?}");
+}
+
+#[test]
+fn reopened_promise_fifo_retains_empty_cursor_and_rejects_runnable_work() {
+    use pigiron::{
+        sqlite::{classify_point, PointRole},
+        store::StoreErrorKind,
+    };
+    use pigiron_promise_codec::{
+        decode_job_queue, encode_job, encode_job_queue, job_key, job_queue_key,
+    };
+    use pigiron_promise_jobs::{CompartmentId, Job, JobKind, JobQueue, ValueId};
+
+    let scratch = Scratch::new();
+    let (reader, []) = checkpoint::<0>(&scratch, "[];", &[]);
+    let mut group = reader.begin(Some(REVISION)).unwrap();
+    guest(
+        &mut group,
+        r#"
+        'use strict';
+        Promise.resolve(17).then(value => { globalThis.delivered = value; });
+        Promise.resolve(19).then(value => { globalThis.delivered += value; });
+        "#,
+    );
+    assert_eq!(
+        guest(&mut group, "'use strict'; delivered === 36;"),
+        Value::Bool(true),
+    );
+    assert!(matches!(
+        group.commit(
+            NextHead {
+                revision: "drained".into(),
+                format_version: OBJECT_METHODS_FORMAT.into(),
+                consumer: Vec::new(),
+            },
+            &[]
+        ),
+        Publication::Committed(_)
+    ));
+    drop(reader);
+    let reopened = SqliteStore::open(scratch.0.join("store.sqlite")).unwrap();
+    let mut points = inventory(&reopened);
+    let queue_key = execution(job_queue_key());
+    let queue = decode_job_queue(&points[&queue_key]).unwrap();
+    assert_eq!(queue, JobQueue { head: 2, count: 0 });
+    assert!(!points
+        .keys()
+        .any(|key| { key.space == Space::Execution && key.key.starts_with(&job_key(0)[..9]) }));
+    assert_eq!(
+        classify_point(OBJECT_METHODS_FORMAT, &queue_key, &points[&queue_key]).unwrap(),
+        PointRole::PromiseQueue { head: 2 },
+    );
+    reached(&reach(&points), queue_key.clone());
+    let queue_body = points.remove(&queue_key).unwrap();
+    assert!(!reach(&points).reached.contains(&&queue_key));
+
+    for head in [0, u64::MAX] {
+        let body = encode_job_queue(JobQueue { head, count: 0 });
+        assert_eq!(
+            classify_point(OBJECT_METHODS_FORMAT, &queue_key, body.as_slice()).unwrap(),
+            PointRole::PromiseQueue { head },
+        );
+        points.insert(queue_key.clone(), body.as_slice().to_vec());
+        reached(&reach(&points), queue_key.clone());
+    }
+    points.insert(queue_key.clone(), queue_body.clone());
+
+    let nonempty = encode_job_queue(JobQueue { head: 2, count: 1 });
+    let mut malformed_queue_key = queue_key.clone();
+    malformed_queue_key.key.push(0);
+    let mut oversized_queue_body = queue_body.clone();
+    oversized_queue_body.push(0);
+    let job = encode_job(Job {
+        compartment: CompartmentId(1),
+        active_script: None,
+        kind: JobKind::Thenable {
+            promise: PromiseId(1),
+            receiver: ValueId(2),
+            method: pigiron_promise_jobs::CallableId(3),
+        },
+    });
+    for (point, body) in [
+        (queue_key.clone(), &queue_body[..15]),
+        (queue_key.clone(), oversized_queue_body.as_slice()),
+        (queue_key, nonempty.as_slice()),
+        (malformed_queue_key, queue_body.as_slice()),
+        (execution(job_key(2)[..16].to_vec()), job.as_slice()),
+        (execution(job_key(2)), job.as_slice()),
+    ] {
+        assert!(matches!(
+            classify_point(OBJECT_METHODS_FORMAT, &point, body),
+            Err(error) if error.kind == StoreErrorKind::Corrupt
+        ));
+        let mut invalid_points = points.clone();
+        invalid_points.insert(point, body.to_vec());
+        assert!(matches!(
+            classify_reachability(
+                OBJECT_METHODS_FORMAT,
+                invalid_points.iter().map(|(key, body)| (key, body.as_slice())),
+            ),
+            Err(error) if error.kind == StoreErrorKind::Corrupt
+        ));
+    }
 }
 
 fn execution(key: impl Into<Vec<u8>>) -> PointKey {

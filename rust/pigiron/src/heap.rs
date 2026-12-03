@@ -363,15 +363,28 @@ fn transfer_is_constructor(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: crate::compiler::ScriptProfile,
 ) -> Result<bool, StoreError> {
+    is_constructor_value(value, object, profile, |id| {
+        points
+            .get(&object_key(id, compartment::CONSTRUCTOR))
+            .map(Vec::as_slice)
+    })
+}
+
+#[cfg(any(
+    feature = "checkpoint-transfer",
+    all(feature = "native-sqlite", not(target_arch = "wasm32"))
+))]
+fn is_constructor_value<'a>(
+    value: &Value,
+    object: Option<Object>,
+    profile: crate::compiler::ScriptProfile,
+    marker: impl FnOnce(ObjectId) -> Option<&'a [u8]>,
+) -> Result<bool, StoreError> {
     Ok(match (value, object) {
         (Value::Object(_), Some(Object::BoundFunction { constructible })) => constructible,
         (Value::Object(id), Some(object)) if object.kind() == ObjectKind::Function => {
-            compartment::check_constructor_marker(
-                points
-                    .get(&object_key(*id, compartment::CONSTRUCTOR))
-                    .map(Vec::as_slice),
-                || Ok(true),
-            )? || matches!(object, Object::ConstructibleClosure)
+            compartment::check_constructor_marker(marker(*id), || Ok(true))?
+                || matches!(object, Object::ConstructibleClosure)
         }
         (Value::Native(native), _) => native
             .intrinsic_identity()

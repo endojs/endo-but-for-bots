@@ -10,14 +10,18 @@ use pigiron_promise_jobs::{
 };
 
 use super::{
+    allocation,
     async_code::{self, CodeCache, FrameView, SiteCache},
     async_slots,
     bytes::PAGE_BYTES,
-    capabilities, classify_point_impl, corrupt, iterators, map, promises, FrameRecord,
+    capabilities, classify_point_impl, corrupt, finally, iterators, map, promises, FrameRecord,
     InventoryPoint, ObjectId, ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole,
     StoreError,
 };
-use crate::store::{incompatible_format, Space, OBJECT_METHODS_FORMAT};
+use crate::{
+    heap::promise_finally::{FinallyCapture, OBJECT_TAG as FINALLY_TAG},
+    store::{incompatible_format, Space, OBJECT_METHODS_FORMAT},
+};
 
 /// Diagnostic results in input order. A point outside either list had a
 /// classified role but no positive path in the interpreted graph.
@@ -56,6 +60,7 @@ pub fn classify_reachability<'a>(
     let mut active_frame_keys = HashSet::new();
     let mut frame_slots = HashMap::<u64, Vec<usize>>::new();
     let mut buffers = HashMap::new();
+    let mut finally_headers = HashMap::new();
     let mut roles = Vec::new();
     let mut roots = Vec::new();
     for (key, bytes) in points {
@@ -68,9 +73,11 @@ pub fn classify_reachability<'a>(
         let owner = match &role {
             PointRole::NamedRoot(_)
             | PointRole::ObjectAllocationFloor(_)
+            | PointRole::PromiseAllocationFloor(_)
             | PointRole::CompartmentAllocationFrontier(_)
             | PointRole::ForInAllocationFloor(_)
             | PointRole::SpreadAllocationFloor(_)
+            | PointRole::PromiseQueue { .. }
             | PointRole::Admission { .. } => {
                 roots.push(index);
                 None
@@ -110,6 +117,9 @@ pub fn classify_reachability<'a>(
             }
             PointRole::ObjectHeader { owner, kind, .. } => {
                 graph.objects.insert(*owner, *kind);
+                if bytes == [FINALLY_TAG] {
+                    finally_headers.insert(*owner, index);
+                }
                 if let Some(length) = details.buffer_length {
                     buffers.insert(*owner, length);
                 }
@@ -160,6 +170,7 @@ pub fn classify_reachability<'a>(
             | PointRole::AsyncFrameHeader(_)
             | PointRole::PromiseState { .. }
             | PointRole::PromiseValue { .. }
+            | PointRole::PromiseFinallyCapture { .. }
             | PointRole::PendingReaction { .. }
             | PointRole::PromiseCapability { .. }
             | PointRole::ResolverSlots { .. }
@@ -265,6 +276,46 @@ pub fn classify_reachability<'a>(
         valid
     });
     graph.promises = promise_points;
+    for &point in finally_headers.values() {
+        unresolved[point] = true;
+    }
+    for (point, (_, role, details)) in roles.iter().enumerate() {
+        let PointRole::PromiseFinallyCapture { owner, .. } = role else {
+            continue;
+        };
+        let slots = details.finally.expect("Promise finally capture metadata");
+        let header = finally_headers.get(owner);
+        let valid = header.is_some()
+            && graph.compartments.contains(&slots.home().0)
+            && match slots.capture {
+                FinallyCapture::Wrapper {
+                    callback,
+                    constructor,
+                    ..
+                } => {
+                    graph.promise_value(callback, ValueUse::Callable).is_some()
+                        && graph
+                            .promise_value(constructor, ValueUse::Object)
+                            .is_some_and(|&value| {
+                                view.get(roles[value].0).is_some_and(|bytes| {
+                                    finally::check_constructor(bytes, &view).unwrap_or(false)
+                                })
+                            })
+                }
+                FinallyCapture::Continuation { original, .. } => {
+                    graph.promise_value(original, ValueUse::Any).is_some()
+                }
+            };
+        unresolved[point] = !valid;
+        if let Some(&header) = header.filter(|_| valid) {
+            unresolved[header] = false;
+            graph
+                .owned
+                .entry(PointOwner::Object(*owner))
+                .or_default()
+                .push(point);
+        }
+    }
     graph.frame_ids = frame_headers;
     graph.capabilities = capabilities::select(
         &roles,
@@ -433,6 +484,7 @@ pub fn classify_reachability<'a>(
             | PointRole::StringProperty { edges, .. }
             | PointRole::ObjectCompanion { edges, .. }
             | PointRole::PromiseValue { edges, .. }
+            | PointRole::PromiseFinallyCapture { edges, .. }
             | PointRole::OwnedBinding { edges, .. } => {
                 for edge in edges {
                     follow(&mut graph, edge);
@@ -609,6 +661,7 @@ pub fn classify_reachability<'a>(
             _ => {}
         }
     }
+    allocation::check(&roles, &mut unresolved);
     Ok(Reachability {
         reached: roles
             .iter()
