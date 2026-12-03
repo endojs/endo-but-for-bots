@@ -6,10 +6,10 @@ depends: [regexp-profile, regexp-frontend, regexp-matcher, regexp-case-data, scr
 affects: [REPROFILE-LITERAL-1, REPROFILE-OBJECT-1, REPROFILE-STATE-1, REPROFILE-WIRE-1, REPROFILE-REALM-1, REPROFILE-QUAL-1, AOT-FORMAT-1, AOT-VERIFY-1, AOT-RESTART-1, HEAP-RECORDS-1, HEAP-ROOTS-1, METER-SCHEDULE-1, WAKE-HIT-1, WAKE-ACCOUNTING-1]
 ---
 
-# Proposed native Script RegExp ABI
+# Native Script RegExp development ABI
 
-This registry specifies the successor upon adoption and qualification.
-The existing native implementation remains profile 42.
+The Rust engine implements profile 43 for explicit development use.
+The native adapter continues to execute retained profile 42 artifacts and checkpoints.
 The [roadmap](../decisions/regexp-profile-roadmap.md) defines subsequent pattern
 and protocol work and tracks the open interior-surrogate result projection.
 

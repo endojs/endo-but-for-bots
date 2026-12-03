@@ -50,4 +50,5 @@ The [frontend](regexp-frontend.md) defines the admitted pattern grammar.
 ## Open questions
 
 The interior-surrogate result projection is the open guest behavior in the profile decision.
-Native integration and qualification of the proposed tuple remain pending.
+The native compiler, interpreter and SQLite adapter implement the development tuple.
+The [native results](../registries/regexp-test262.md) record the current qualification evidence.

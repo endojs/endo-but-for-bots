@@ -9,6 +9,9 @@ Run the native Rust binary first for guest behavior, fuel, and the selected Test
 corpus. Use native SQLite tests for persistence and restart. Follow those checks with
 focused Wasm tests for browser host imports, IndexedDB and cross-target transfers.
 
+Native profile 43 and its retained profile 42 replay have a
+[RegExp result ledger](../spec/registries/regexp-test262.md#native-profile-43-development-results).
+
 ## Run the inventory and development shard
 
 Use the repository's Node and Yarn dependencies.

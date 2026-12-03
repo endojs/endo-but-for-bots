@@ -5,7 +5,7 @@ about: [REPROFILE-STATE-1, WAKE-HIT-1, WAKE-ACCOUNTING-1]
 found-by: spec-author
 class: clarification
 status: resolved
-applied: [script-regexp]
+applied: [regexp-profile, vat-wake]
 ---
 
 # RegExp validation from cold open must not enumerate the heap
@@ -48,3 +48,12 @@ deliveries took 51 VM steps in profile 42 and 118 in profile 43.
 The initial triggers took 99,331 steps for those same profile 43 insertions and
 73,400 for the overwrites. Filtering by the point address before entering the journal
 reduced both counts while keeping the full validation for candidate points.
+
+The native instrumented SQLite build also measured a cold middle-key lookup in the
+1,024-object and 1,000,000-object Map fixtures through publication and store close.
+Each read 134 logical points (7,143 bytes), 117 SQLite records (7,371 bytes), and used
+68 guest credits. The acquisitions attributed to the collection were 36 and 41,
+including 25 mixed-page acquisitions in each run. The scoped charges were 149,547
+and 171,100 bytes. These results fit the provisional 48- and 84-page budgets defined
+in [vat wake](../nodes/vat-wake.md).
+Reproduce with `python3 rust/pigiron/tests/support/sqlite-page-probe.py cold_bound_object_map_current_profile_at_two_scales`.
