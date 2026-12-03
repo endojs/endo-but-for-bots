@@ -150,6 +150,36 @@ Those counters report record hits and bytes from point reads and are distinct fr
 maintenance allowance, which also charges absent attempts, scan and decode work, and head checks
 before issuing any work exceeding a slice limit.
 
+### Format 16 binary backing graph
+
+The local classifier uses the Heap page key from `heap/bytes.rs` and the header codec from
+`heap.rs`. The traversal checks each decoded point against the selected inventory.
+
+| Point | Local role and inventory checks |
+| --- | --- |
+| Uint8Array header | The view owns its header and selects its shared backing identity. The codec rejects an overflowing offset plus length. Resolve the edge only to an ArrayBuffer whose byte length is at least the view end, allowing a zero-length view at the end. Report a missing or wrong-kind target or an out-of-range view as unresolved. |
+| ArrayBuffer header | The header records the buffer's byte length. A live buffer keeps all its present, in-range pages regardless of which views reach it or which spans they cover. A buffer reached directly from a root has the same ownership. |
+| Heap binary page | The key is tag 5, a nonzero eight-byte big-endian object ID and a four-byte big-endian page number. The value is exactly 4,096 bytes, including for a partial last page. The page is owned by the named buffer and carries no outgoing identity edge. Report an absent or wrong-kind owner or a page starting at or beyond the buffer length as unresolved, even if the page has no root path. Check the page bound without wraparound. |
+
+Absent pages represent zero-filled spans. Traverse present page points in the supplied
+inventory, checking one page and its owner at a time, with no walk over implied zero pages
+or expansion by buffer length or view length.
+The page reader checks length and accepts all-zero bodies and nonzero bytes beyond the
+logical end of a partial page. Normal writes elide zero pages and initialize padding to
+zero. Neither writer convention is an extra classifier validity check.
+Native transfer's profile validators do not generally validate binary page ownership or
+view ranges, so successful transfer does not substitute for these graph checks.
+
+Use a format 16 checkpoint with two live aliases of one buffer, a nonzero witness on its
+partial last page, and a present page outside both view spans.
+Also root a separate buffer directly, with a present page and a sparse hole.
+Check the exact reached backing identities and page keys, and compare with an otherwise
+identical unrooted buffer whose valid page is unreached.
+Use independent variants for an orphan page, an owner of the wrong kind, an out-of-range
+page or view, and malformed page key and body widths.
+Confirm that these yield corruption or unresolved diagnostics as appropriate without
+turning a page into a root, and that a missing sparse page yields neither diagnostic.
+
 The remaining classifier can be added in dependency order.
 
 1. Complete the format 16 ordinary heap and realm graph.
