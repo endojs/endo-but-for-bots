@@ -203,7 +203,9 @@ before returning control to the consumer.
 
 ## Subsequent native milestones
 
-Before admitting another numeric operator, specify its ToNumeric dispatch,
+The [native arithmetic candidate](script-bigint-arithmetic.md) takes the
+basic arithmetic and update increment under a separate tuple.
+Before admitting additional numeric operators, specify their ToNumeric dispatch,
 arithmetic-leaf use or new qualified algorithm, exact semantic errors,
 allocation, scratch, result bounds, and debit ordering after guest coercion.
 Exponentiation, wide signed shifts and unbounded bitwise operations require

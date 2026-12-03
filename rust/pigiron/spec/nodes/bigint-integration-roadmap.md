@@ -25,6 +25,13 @@ The open node describes future guest-visible requirements.
 The [integration decision](../decisions/bigint-integration-boundary.md) tracks
 the admission and version selections.
 
+Native development is divided into the [primitive candidate](bigint-guest-primitive.md)
+and the [arithmetic candidate](bigint-guest-arithmetic.md).
+The arithmetic candidate covers negation, the five basic numeric binary operators,
+their compound assignments and updates under a distinct native tuple.
+The following sections retain the cumulative integration requirements for full
+strict ECMAScript and cross-target qualification.
+
 ## Requirements
 
 - **BIGINT-INTEGRATION-SCRIPT-1** — Qualify strict source admission, coercion,
