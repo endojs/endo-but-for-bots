@@ -1,0 +1,36 @@
+{
+  "id": "proxy-slots",
+  "nodeHash": "228c93a83559b2be68fff4f14b67436b5d127ffb7c49d223715c6587d41e2fd8",
+  "requirements": {
+    "PROXY-SLOTS-ERROR-1": "38e58fbd14b695bc63a58debdfd9b55547f6b4983908932f3376bea8e09c1b1c",
+    "PROXY-SLOTS-INACTIVE-1": "fc43a6ce79e3674f0b31eb668c2e56688cd379fe6e115f8953c5a9cbcf5adb41",
+    "PROXY-SLOTS-KIND-1": "957661ce15775ad9f9997e1ff65e8b4cfb97a9843bb4fee81b8d5b25a570bbb8",
+    "PROXY-SLOTS-LINKS-1": "bf5a32f55739911742197a2261b80c4b99993db488ed5a6298a118b3ad73f879",
+    "PROXY-SLOTS-REVOKE-1": "5129f536ebbfe0b96054fc4998c34c3e8c518fabf88d9d69208184c790995e45"
+  },
+  "sections": {
+    "contract": "0d6f5e5a2409c69a83f25deb4667e5f2977a182a1b9d235975b3ca7bf409e310",
+    "vectors": "f07716a72b013f72041bf0dddf6b4fea5eba340f0a4281df7f069b13a44f6993",
+    "other": "65ba39a558e5f0d454658ec7f0d917cf579b4cb1d62d84c79b1bdb23e480c8ef"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "7e9cb11dbcfbdf96197b8dd55ff13bb3472482a81e8c348ffcbbd8b0e8115490",
+    "Cargo.toml": "656600e26a0a3c26b508e4948b98373a8c3cd7d439a49ec64268bb850c42b282",
+    "check/adv-slot-contract.rs": "259535d51b9a7a886050d1a5583307d3d993473c53cac38a9408a6fef1a0943b",
+    "check/checks.rs": "69953da1a940ef65f365242ce64e73517cee4474e62b16d8200ee2cba10d943b",
+    "check/inputs.sha256": "9ae0fba8bdc54073199ff8deafb7234bd35faa4bbce97a0376113352af8a14b0",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "f15a390e8c9295dbfb0f0eae205b059a7a48bcba8637ae6faedc008e9c41edaf"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

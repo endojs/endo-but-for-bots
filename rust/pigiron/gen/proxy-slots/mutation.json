@@ -1,0 +1,637 @@
+{
+  "implHash": "581c2c3cf757fcaeea3fc0470bf645f216860e82dba11b8d3cf548b3b9277a6f",
+  "checkHash": "aa8dfdc76ffdc355a9b613566a88c0c4f752f8544575c64bf872b5a6a36c1386",
+  "baselineMs": 1016,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "L01",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\nimpl<R: Clone> Clone for ProxyLinks<R> {\n    fn clone(&self) -> Self {\n        match self {\n            Self::Live { target, handler } => Self::Live { target: handler.clone(), handler: target.clone() },\n            Self::Revoked => Self::Revoked,\n        }\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::cloned_live_links_preserve_distinct_reference_roles_and_aliases"
+      ],
+      "class": null,
+      "note": "A copied slot record swaps target and handler"
+    },
+    {
+      "id": "L02",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\nimpl<R: Clone> Clone for ProxyLinks<R> {\n    fn clone(&self) -> Self {\n        match self {\n            Self::Live { target, handler } => Self::Live { target: target.clone(), handler: target.clone() },\n            Self::Revoked => Self::Revoked,\n        }\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::cloned_live_links_preserve_distinct_reference_roles_and_aliases"
+      ],
+      "class": null,
+      "note": "A copied slot record accidentally duplicates target into handler"
+    },
+    {
+      "id": "L03",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\nimpl<R: Clone> Clone for ProxyLinks<R> {\n    fn clone(&self) -> Self {\n        match self {\n            Self::Live { target, handler } => Self::Live { target: handler.clone(), handler: handler.clone() },\n            Self::Revoked => Self::Revoked,\n        }\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::cloned_live_links_preserve_distinct_reference_roles_and_aliases"
+      ],
+      "class": null,
+      "note": "A copied slot record accidentally duplicates handler into target"
+    },
+    {
+      "id": "L06",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked { hidden: Option<R> },\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked { hidden: None },\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Revoked links can retain a hidden object reference"
+    },
+    {
+      "id": "L10",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\n#[non_exhaustive]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Forbid construction of the specified public plan record"
+    },
+    {
+      "id": "R04",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, links } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::same_reference_in_two_live_roles_can_be_revoked",
+        "live_revocation_clears_slots_and_preserves_kind",
+        "read_error_keeps_its_payload_and_allows_retry"
+      ],
+      "class": null,
+      "note": "Retain original links during staging"
+    },
+    {
+      "id": "R11",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    mut read: impl FnMut(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let _ = read(proxy);\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "First lookup discarded and repeated; callback contract narrowed to FnMut"
+    },
+    {
+      "id": "T08",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I: Clone, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Active(proxy.clone()),\n    }))\n}\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Leave active reference in planned replacement"
+    },
+    {
+      "id": "T09",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I: Clone, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(&proxy.clone())?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Read receives a fresh identity copy instead of the stored identity"
+    },
+    {
+      "id": "T10",
+      "file": "src/lib.rs",
+      "line": 1,
+      "op": "extra",
+      "original": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy,\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "replacement": "#![forbid(unsafe_code)]\n\n// req: PROXY-SLOTS-KIND-1\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum ProxyKind {\n    NonCallable,\n    Callable,\n    Constructor,\n}\n\nimpl ProxyKind {\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_callable(self) -> bool {\n        matches!(self, Self::Callable | Self::Constructor)\n    }\n\n    // req: PROXY-SLOTS-KIND-1\n    pub fn is_constructible(self) -> bool {\n        matches!(self, Self::Constructor)\n    }\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R> {\n    Live { target: R, handler: R },\n    Revoked,\n}\n\n// req: PROXY-SLOTS-LINKS-1, PROXY-SLOTS-KIND-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct ProxySlots<R> {\n    pub kind: ProxyKind,\n    pub links: ProxyLinks<R>,\n}\n\n// req: PROXY-SLOTS-LINKS-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n}\n\n// req: PROXY-SLOTS-REVOKE-1\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct Revocation<'a, R, I> {\n    pub proxy: &'a I,\n    pub proxy_slots: ProxySlots<R>,\n    pub revoker_slot: RevokerSlot<I>,\n}\n\npub fn revoke<'a, R, I: Clone + 'static, E>(\n    revoker: &'a RevokerSlot<I>,\n    read: impl FnOnce(&I) -> Result<ProxySlots<R>, E>,\n) -> Result<Option<Revocation<'a, R, I>>, E> {\n    // req: PROXY-SLOTS-INACTIVE-1\n    let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };\n\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-ERROR-1\n    let ProxySlots { kind, .. } = read(proxy)?;\n    // req: PROXY-SLOTS-REVOKE-1, PROXY-SLOTS-KIND-1\n    Ok(Some(Revocation {\n        proxy: Box::leak(Box::new(proxy.clone())),\n        proxy_slots: ProxySlots {\n            kind,\n            links: ProxyLinks::Revoked,\n        },\n        revoker_slot: RevokerSlot::Inactive,\n    }))\n}\n",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Plan supplies a fresh identity copy instead of borrowing stored identity"
+    },
+    {
+      "id": "K01",
+      "file": "src/lib.rs",
+      "line": 14,
+      "op": "extra",
+      "original": "matches!(self, Self::Callable | Self::Constructor)",
+      "replacement": "matches!(self, Self::Callable)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_kinds_report_internal_method_presence"
+      ],
+      "class": null,
+      "note": "Constructor loses callability"
+    },
+    {
+      "id": "K02",
+      "file": "src/lib.rs",
+      "line": 14,
+      "op": "extra",
+      "original": "matches!(self, Self::Callable | Self::Constructor)",
+      "replacement": "matches!(self, Self::Constructor)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_kinds_report_internal_method_presence"
+      ],
+      "class": null,
+      "note": "Callability confused with constructibility"
+    },
+    {
+      "id": "K03",
+      "file": "src/lib.rs",
+      "line": 14,
+      "op": "extra",
+      "original": "matches!(self, Self::Callable | Self::Constructor)",
+      "replacement": "true",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_kinds_report_internal_method_presence"
+      ],
+      "class": null,
+      "note": "NonCallable becomes callable"
+    },
+    {
+      "id": "K04",
+      "file": "src/lib.rs",
+      "line": 19,
+      "op": "extra",
+      "original": "matches!(self, Self::Constructor)",
+      "replacement": "matches!(self, Self::Callable | Self::Constructor)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_kinds_report_internal_method_presence"
+      ],
+      "class": null,
+      "note": "Callable becomes constructible"
+    },
+    {
+      "id": "K05",
+      "file": "src/lib.rs",
+      "line": 19,
+      "op": "extra",
+      "original": "matches!(self, Self::Constructor)",
+      "replacement": "false",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_kinds_report_internal_method_presence"
+      ],
+      "class": null,
+      "note": "Constructor loses constructibility"
+    },
+    {
+      "id": "K06",
+      "file": "src/lib.rs",
+      "line": 19,
+      "op": "extra",
+      "original": "matches!(self, Self::Constructor)",
+      "replacement": "matches!(self, Self::Callable)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_kinds_report_internal_method_presence"
+      ],
+      "class": null,
+      "note": "Constructibility mask shifted one variant"
+    },
+    {
+      "id": "L07",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "extra",
+      "original": "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R>",
+      "replacement": "#[derive(Debug, PartialEq, Eq)]\npub enum ProxyLinks<R>",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Remove documented slot cloning"
+    },
+    {
+      "id": "L08",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "extra",
+      "original": "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum ProxyLinks<R>",
+      "replacement": "#[derive(Clone, Debug, PartialEq)]\npub enum ProxyLinks<R>",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Remove documented Eq guarantee"
+    },
+    {
+      "id": "L04",
+      "file": "src/lib.rs",
+      "line": 27,
+      "op": "extra",
+      "original": "    Revoked,\n}",
+      "replacement": "    Revoked,\n    TargetCleared { handler: R },\n}",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Introduce a half-revoked state disallowed by the closed enum"
+    },
+    {
+      "id": "L05",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,",
+      "replacement": "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I> {\n    Active(I),\n    Inactive,\n    Retired(I),",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Introduce an inactive variant retaining an identity"
+    },
+    {
+      "id": "L09",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum RevokerSlot<I>",
+      "replacement": "#[derive(Clone, Debug, PartialEq)]\npub enum RevokerSlot<I>",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Remove documented Eq guarantee on revoker slots"
+    },
+    {
+      "id": "T01",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R, I: 'static, E>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Require an owned proxy identity and reject borrowed identities"
+    },
+    {
+      "id": "T02",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R: 'static, I, E>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Require owned references and reject borrowed object references"
+    },
+    {
+      "id": "T03",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R, I, E: 'static>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Require a static error and reject borrowed errors"
+    },
+    {
+      "id": "T04",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R, I: Unpin, E>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Unnecessary Unpin requirement on storage identity rejects pinned identities"
+    },
+    {
+      "id": "T05",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R, I: Eq, E>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Unnecessary identity equality requirement"
+    },
+    {
+      "id": "T06",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R: Copy, I, E>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Unnecessary Copy requirement on object references"
+    },
+    {
+      "id": "T07",
+      "file": "src/lib.rs",
+      "line": 52,
+      "op": "extra",
+      "original": "pub fn revoke<'a, R, I, E>(",
+      "replacement": "pub fn revoke<'a, R, I, E: Copy>(",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Unnecessary Copy requirement on read error"
+    },
+    {
+      "id": "R09",
+      "file": "src/lib.rs",
+      "line": 57,
+      "op": "extra",
+      "original": "let RevokerSlot::Active(proxy) = revoker else {\n        return Ok(None);\n    };",
+      "replacement": "let RevokerSlot::Active(proxy) = revoker else { panic!(\"inactive\"); };",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Inactive branch fails rather than returning no plan"
+    },
+    {
+      "id": "R01",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let ProxySlots { kind, links } = read(proxy)?;\n    if matches!(links, ProxyLinks::Revoked) { return Ok(None); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "active_revoker_accepts_an_already_revoked_proxy_record"
+      ],
+      "class": null,
+      "note": "Clearing the named proxy is skipped if its links are already revoked"
+    },
+    {
+      "id": "R02",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let ProxySlots { kind, links } = read(proxy)?;\n    if matches!(links, ProxyLinks::Revoked) && !kind.is_constructible() { return Ok(None); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind"
+      ],
+      "class": null,
+      "note": "Already revoked records outside the constructor path are treated as no-ops"
+    },
+    {
+      "id": "R03",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let ProxySlots { mut kind, links } = read(proxy)?;\n    if matches!(links, ProxyLinks::Revoked) && kind == ProxyKind::Callable { kind = ProxyKind::NonCallable; }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind"
+      ],
+      "class": null,
+      "note": "Already revoked callable kind is reconstructed without callability"
+    },
+    {
+      "id": "R06",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let ProxySlots { kind, .. } = read(proxy).ok().unwrap();",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Read errors panic"
+    },
+    {
+      "id": "R07",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let Ok(ProxySlots { kind, .. }) = read(proxy) else { return Ok(None); };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::revocation_accepts_a_borrowing_pinned_identity_and_borrowed_error",
+        "read_error_keeps_its_payload_and_allows_retry"
+      ],
+      "class": null,
+      "note": "Read errors converted to absence"
+    },
+    {
+      "id": "R08",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let kind = read(proxy).map(|record| record.kind).unwrap_or(ProxyKind::NonCallable);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::revocation_accepts_a_borrowing_pinned_identity_and_borrowed_error",
+        "read_error_keeps_its_payload_and_allows_retry"
+      ],
+      "class": null,
+      "note": "Read errors converted to successful default plans"
+    },
+    {
+      "id": "R10",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let kind = ProxyKind::NonCallable;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "adv-slot-contract::revocation_accepts_a_borrowing_pinned_identity_and_borrowed_error",
+        "live_revocation_clears_slots_and_preserves_kind",
+        "active_revoker_accepts_an_already_revoked_proxy_record",
+        "read_error_keeps_its_payload_and_allows_retry"
+      ],
+      "class": null,
+      "note": "No lookup performed"
+    },
+    {
+      "id": "R12",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "let ProxySlots { kind, .. } = read(proxy)?;",
+      "replacement": "let ProxySlots { kind, links } = read(proxy)?;\n    if let ProxyLinks::Live { ref target, ref handler } = links {\n        if core::ptr::eq(target, handler) { return Ok(None); }\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::same_reference_in_two_live_roles_can_be_revoked"
+      ],
+      "class": null,
+      "note": "Incorrect storage-level alias detector treats equal-address slot addresses as aliasing"
+    },
+    {
+      "id": "R05",
+      "file": "src/lib.rs",
+      "line": 64,
+      "op": "extra",
+      "original": "    Ok(Some(Revocation {",
+      "replacement": "    if kind == ProxyKind::Callable { return Ok(None); }\n    Ok(Some(Revocation {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "live_revocation_clears_slots_and_preserves_kind"
+      ],
+      "class": null,
+      "note": "Active callable mistaken for inactive"
+    },
+    {
+      "id": "K07",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "            kind,\n            links: ProxyLinks::Revoked,",
+      "replacement": "            kind: ProxyKind::NonCallable,\n            links: ProxyLinks::Revoked,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "live_revocation_clears_slots_and_preserves_kind",
+        "active_revoker_accepts_an_already_revoked_proxy_record"
+      ],
+      "class": null,
+      "note": "Revocation reconstructs a constant NonCallable kind"
+    },
+    {
+      "id": "K08",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "            kind,\n            links: ProxyLinks::Revoked,",
+      "replacement": "            kind: ProxyKind::Callable,\n            links: ProxyLinks::Revoked,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "live_revocation_clears_slots_and_preserves_kind",
+        "active_revoker_accepts_an_already_revoked_proxy_record",
+        "read_error_keeps_its_payload_and_allows_retry"
+      ],
+      "class": null,
+      "note": "Revocation reconstructs a constant Callable kind"
+    },
+    {
+      "id": "K09",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "            kind,\n            links: ProxyLinks::Revoked,",
+      "replacement": "            kind: ProxyKind::Constructor,\n            links: ProxyLinks::Revoked,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "live_revocation_clears_slots_and_preserves_kind",
+        "read_error_keeps_its_payload_and_allows_retry"
+      ],
+      "class": null,
+      "note": "Revocation reconstructs a constant Constructor kind"
+    },
+    {
+      "id": "K10",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "            kind,\n            links: ProxyLinks::Revoked,",
+      "replacement": "            kind: if kind.is_callable() { ProxyKind::Callable } else { kind },\n            links: ProxyLinks::Revoked,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "live_revocation_clears_slots_and_preserves_kind",
+        "active_revoker_accepts_an_already_revoked_proxy_record"
+      ],
+      "class": null,
+      "note": "Reconstructing from callability erases constructibility"
+    },
+    {
+      "id": "K11",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "            kind,\n            links: ProxyLinks::Revoked,",
+      "replacement": "            kind: if kind.is_constructible() { kind } else { ProxyKind::NonCallable },\n            links: ProxyLinks::Revoked,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-slot-contract::already_revoked_records_retain_every_kind",
+        "live_revocation_clears_slots_and_preserves_kind"
+      ],
+      "class": null,
+      "note": "Reconstructing from constructibility erases ordinary callability"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
