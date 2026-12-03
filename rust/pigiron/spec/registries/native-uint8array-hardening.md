@@ -94,6 +94,17 @@ identity, and indexed writes through an overlapping alias.
 Dense setup populated all 25,600 backing pages, staged 104,857,600 payload bytes,
 and took 2.16 s before the 77 ms publication.
 
+A fresh process opens a committed sparse 100 MiB fixture and runs harden with 21 fuel,
+one less than the measured successful delivery.
+The delivery must exhaust fuel with zero backing-page reads or writes.
+Separate deliveries before group discard and after reopen check the original view's
+identity, extensibility, and writable, configurable child descriptors without reading
+backing pages.
+Replay from the same committed seed with a larger budget must complete in 22 fuel with
+zero backing-page I/O.
+A separate verification delivery checks the successful harden and alias write using four
+backing-page reads and one write.
+
 ## Native release build
 
 At revision `98d717562`, the optimized Rust binary hardened an existing 100 MiB view

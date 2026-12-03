@@ -35,6 +35,17 @@ const SETUP_BUDGET: u64 = 5_000_000;
 const HARDEN_BUDGET: u64 = 100;
 const HARDEN: &str = "harden(view);";
 const HARDEN_SMALL: &str = "harden(tiny);";
+const VERIFY_ROLLBACK: &str = r#"
+    let child = Object.getOwnPropertyDescriptor(view, "child");
+    let nested = Object.getOwnPropertyDescriptor(view.child, "nested");
+    let mark = Object.getOwnPropertyDescriptor(view.child.nested, "mark");
+    view === original && view.length === 104857600 && Object.isExtensible(view)
+        && Object.isExtensible(view.child) && Object.isExtensible(view.child.nested)
+        && child.value === view.child && child.writable && child.configurable && child.enumerable
+        && nested.value === view.child.nested && nested.writable && nested.configurable
+        && nested.enumerable && mark.value === 7 && mark.writable && mark.configurable
+        && mark.enumerable;
+"#;
 const VERIFY: &str = r#"
     let correct = view === original && !Object.isExtensible(view)
         && Object.isFrozen(view.child) && Object.isFrozen(view.child.nested);
@@ -258,7 +269,12 @@ struct Variant {
     sparse: bool,
 }
 
-fn seed(store: &SqliteStore, profile: ScriptProfile, variant: &Variant) {
+fn seed(
+    store: &SqliteStore,
+    profile: ScriptProfile,
+    variant: &Variant,
+    extra_source: Option<&str>,
+) {
     let &Variant {
         view,
         backing,
@@ -309,7 +325,10 @@ fn seed(store: &SqliteStore, profile: ScriptProfile, variant: &Variant) {
     }
     .unwrap();
     let verify_small = small_verification();
-    for source in [&setup, HARDEN, VERIFY, HARDEN_SMALL, &verify_small] {
+    for source in [setup.as_str(), HARDEN, VERIFY, HARDEN_SMALL, &verify_small]
+        .into_iter()
+        .chain(extra_source)
+    {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, 1, &artifact, profile).unwrap();
     }
@@ -349,6 +368,7 @@ enum Sample {
     Full,
     RetainFull,
     RetainSmall,
+    Rollback,
 }
 
 fn small_verification() -> String {
@@ -420,6 +440,7 @@ fn reopen_uint8_harden_child() {
         "empty" => Sample::Empty,
         "full" => Sample::Full,
         "retain-small" => Sample::RetainSmall,
+        "rollback" => Sample::Rollback,
         other => panic!("unexpected sample {other:?}"),
     };
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
@@ -427,7 +448,13 @@ fn reopen_uint8_harden_child() {
         .into_iter()
         .find(|profile| profile.schedule() == schedule)
         .unwrap();
-    measure(&SqliteStore::open(path).unwrap(), profile, sample);
+    let path = Path::new(&path);
+    if matches!(sample, Sample::Rollback) {
+        verify_failed_harden(path, profile);
+        measure(&SqliteStore::open(path).unwrap(), profile, Sample::Full);
+    } else {
+        measure(&SqliteStore::open(path).unwrap(), profile, sample);
+    }
 }
 
 fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {
@@ -447,6 +474,7 @@ fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {
                 Sample::Empty => "empty",
                 Sample::Full => "full",
                 Sample::RetainSmall => "retain-small",
+                Sample::Rollback => "rollback",
                 Sample::RetainFull => unreachable!("the final cold sample publishes"),
             },
         );
@@ -522,7 +550,7 @@ fn run_workload(profile: ScriptProfile) {
             let scratch = Scratch::new(profile, name, cold);
             let path = scratch.db();
             let store = SqliteStore::open(&path).unwrap();
-            seed(&store, profile, &variant);
+            seed(&store, profile, &variant, None);
             println!("CASE {name} cold={cold} schedule={}", profile.schedule());
             let sample = if view == 0 {
                 Sample::Empty
@@ -577,7 +605,7 @@ fn run_dense_workload(profile: ScriptProfile) {
     let scratch = Scratch::new(profile, variant.name, false);
     let path = scratch.db();
     let store = SqliteStore::open(&path).unwrap();
-    seed(&store, profile, &variant);
+    seed(&store, profile, &variant, None);
     for entry in fs::read_dir(&scratch.0).unwrap() {
         let entry = entry.unwrap();
         println!(
@@ -597,4 +625,53 @@ fn run_dense_workload(profile: ScriptProfile) {
     assert_eq!(cold_run(&path, profile, Sample::RetainSmall), small);
     println!("CASE {} cold=true", variant.name);
     assert_eq!(cold_run(&path, profile, Sample::Full), warm);
+}
+
+fn verify_failed_harden(path: &Path, profile: ScriptProfile) {
+    let budget = BASELINE_WORK.fuel - 1;
+    {
+        let store = SqliteStore::open(path).unwrap();
+        let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), &store);
+        let result = evaluate(&mut group, 1, HARDEN, budget).unwrap();
+        let (DeliveryProgress::FuelExhausted { fuel }, None) = result else {
+            panic!("expected harden to exhaust {budget} fuel, got {result:?}");
+        };
+        assert_eq!(fuel.schedule, profile.schedule());
+        assert_eq!(fuel.initial, budget);
+        assert_eq!(fuel.consumed, budget);
+        assert_eq!(group.payload, Payload::default());
+        println!("ROLLBACK {fuel:?} payload={:?}", group.payload);
+        verify_unhardened(&mut group, profile);
+        group.discard().unwrap();
+    }
+
+    let store = SqliteStore::open(path).unwrap();
+    let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), &store);
+    verify_unhardened(&mut group, profile);
+    group.discard().unwrap();
+}
+
+fn verify_unhardened(group: &mut MeasuredGroup<'_>, profile: ScriptProfile) {
+    let (_, result) = run(group, profile, VERIFY_ROLLBACK, SETUP_BUDGET);
+    assert_eq!(result, Value::Bool(true));
+    assert_eq!(group.payload, Payload::default());
+    println!("VERIFY_ROLLBACK payload={:?}", group.payload);
+}
+
+#[test]
+fn native_uint8_harden_profile_52_100_mib_rollback() {
+    let variant = Variant {
+        name: "100_mib_sparse_rollback",
+        view: LARGE_BYTES,
+        backing: LARGE_BYTES,
+        more_descriptors: false,
+        sparse: true,
+    };
+    let scratch = Scratch::new(PROFILE_52, variant.name, true);
+    let path = scratch.db();
+    {
+        let store = SqliteStore::open(&path).unwrap();
+        seed(&store, PROFILE_52, &variant, Some(VERIFY_ROLLBACK));
+    }
+    assert_eq!(cold_run(&path, PROFILE_52, Sample::Rollback), BASELINE_WORK);
 }
