@@ -55,12 +55,21 @@ pub(super) fn validate_spill(
 ) -> Result<bool, StoreError> {
     let (representative, slot) =
         mask_pack::address(key).ok_or_else(|| corrupt("invalid packed Set mask spill address"))?;
-    match mask_pack::probe(read.connection, representative, read.meter)? {
-        Probe::Deferred => Ok(false),
-        Probe::Missing => Err(corrupt("orphan packed Set mask spill")),
-        Probe::Present(pack) if pack.is_escaped(slot) && width != 2 => Ok(true),
-        Probe::Present(_) => Err(corrupt("invalid packed Set mask spill")),
+    let pack = match mask_pack::probe(read.connection, representative, read.meter)? {
+        Probe::Deferred => return Ok(false),
+        Probe::Missing => return Err(corrupt("orphan packed Set mask spill")),
+        Probe::Present(pack) => pack,
+    };
+    if pack.occupied() & (1 << slot) == 0 {
+        return Err(corrupt("orphan packed Set mask spill"));
     }
+    if !pack.is_escaped(slot) {
+        return Err(corrupt("inline packed Set mask collides with spill"));
+    }
+    if width == 2 {
+        return Err(corrupt("packed Set mask spill has inline width"));
+    }
+    Ok(true)
 }
 
 enum Representative {
@@ -154,6 +163,7 @@ pub(super) fn next(
         }
     };
 
+    // Account for the derived key and independent cursor before the body guard.
     if !read.reserve(0, (1 + KEY_BYTES) + (3 + KEY_BYTES)) {
         return Ok(PackStep::Deferred);
     }
