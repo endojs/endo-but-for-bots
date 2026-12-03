@@ -1,0 +1,348 @@
+{
+  "implHash": "e2aee40123e3996330af80e357de9894be03358afd15a2d9810525d74d00ef4b",
+  "checkHash": "5de5bd2b42ef9f3f75226ed8db82f0fac171298c94c2a39c9057d7c4d978b885",
+  "baselineMs": 12573,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "V19A21",
+      "file": "src/lib.rs",
+      "line": 8,
+      "op": "extra",
+      "original": "pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v18::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss."
+    },
+    {
+      "id": "V19A04",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "Self(Identity::Previous(id))",
+      "replacement": "if id.name() == \"String.prototype[@@iterator]\" {\n            return SLICE;\n        }\n        Self(Identity::Previous(id))",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_01_exact_catalogue_and_revision_bridge",
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_03_exact_utf16_and_symbol_queries"
+      ],
+      "class": null,
+      "note": "Merge a retained canonical symbol-keyed function into the adjacent new slice identity"
+    },
+    {
+      "id": "V19A03",
+      "file": "src/lib.rs",
+      "line": 44,
+      "op": "extra",
+      "original": "Identity::FromCharCode | Identity::Slice => None,",
+      "replacement": "Identity::FromCharCode => v18::intrinsic(\"String\"),\n            Identity::Slice => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_01_exact_catalogue_and_revision_bridge",
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Assign the new static method the preceding String constructor projection"
+    },
+    {
+      "id": "V19A07",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "        v18::Value::Object(id) => Value::Object(Id::from_v18(id)),",
+      "replacement": "        v18::Value::Object(id) if id.name() == \"InertFunction\" => Value::Object(SLICE),\n        v18::Value::Object(id) => Value::Object(Id::from_v18(id)),",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_03_exact_utf16_and_symbol_queries"
+      ],
+      "class": null,
+      "note": "Retarget the inherited inert constructor edge while preserving graph closure"
+    },
+    {
+      "id": "V19A08",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "            get: get.map(Id::from_v18),\n            set: set.map(Id::from_v18),",
+      "replacement": "            get: set.map(Id::from_v18),\n            set: get.map(Id::from_v18),",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Swap optional accessor slots when lifting predecessor descriptors"
+    },
+    {
+      "id": "V19A09",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "            get: get.map(Id::from_v18),\n            set: set.map(Id::from_v18),",
+      "replacement": "            get: get.map(Id::from_v18),\n            set: set.map(Id::from_v18).or_else(|| get.map(Id::from_v18)),",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Treat an absent setter as a fallback to the getter ID"
+    },
+    {
+      "id": "V19A16",
+      "file": "src/lib.rs",
+      "line": 134,
+      "op": "extra",
+      "original": "v18::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+      "replacement": "v18::GlobalValue::CompartmentConstructor => GlobalValue::Static(Value::Object(FROM_CHAR_CODE)),",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_closed_graph_and_globals"
+      ],
+      "class": null,
+      "note": "Bind the compartment constructor recipe to a static intrinsic"
+    },
+    {
+      "id": "V19A10",
+      "file": "src/lib.rs",
+      "line": 149,
+      "op": "extra",
+      "original": "        enumerable: false,\n        configurable: false,\n        property: Property::Data",
+      "replacement": "        enumerable: false,\n        configurable: true,\n        property: Property::Data",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_03_exact_utf16_and_symbol_queries"
+      ],
+      "class": null,
+      "note": "Make new function metadata and owner links configurable"
+    },
+    {
+      "id": "V19A12",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "locked_data(\"fromCharCode\", Value::Object(FROM_CHAR_CODE))",
+      "replacement": "locked_data(\"fromCharCode\", Value::Object(SLICE))",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_03_exact_utf16_and_symbol_queries"
+      ],
+      "class": null,
+      "note": "Cross-wire the static factory edge to the new prototype method"
+    },
+    {
+      "id": "V19A11",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "rows.insert(2, locked_data(\"slice\", Value::Object(SLICE)))",
+      "replacement": "rows.insert(3, locked_data(\"slice\", Value::Object(SLICE)))",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Put slice after retained toString"
+    },
+    {
+      "id": "V19A13",
+      "file": "src/lib.rs",
+      "line": 179,
+      "op": "extra",
+      "original": "locked_data(\"length\", Value::NumberBits(0x4000_0000_0000_0000))",
+      "replacement": "locked_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000))",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Reuse the static method length for slice"
+    },
+    {
+      "id": "V19A15",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "        prototype: Some(function_prototype),",
+      "replacement": "        prototype: if id == SLICE { Some(id) } else { Some(function_prototype) },",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_02_closed_graph_and_globals"
+      ],
+      "class": null,
+      "note": "Introduce a cycle on the new slice prototype edge"
+    },
+    {
+      "id": "V19A14",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "        construct: Dispatch::Absent,\n        extensible: false,",
+      "replacement": "        construct: Dispatch::Native,\n        extensible: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Expose a native construct role for the two new functions"
+    },
+    {
+      "id": "V19A01",
+      "file": "src/lib.rs",
+      "line": 220,
+      "op": "extra",
+      "original": "ids.extend([FROM_CHAR_CODE, SLICE]);",
+      "replacement": "ids.extend([FROM_CHAR_CODE, FROM_CHAR_CODE]);",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_01_exact_catalogue_and_revision_bridge",
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_02_closed_graph_and_globals",
+        "scm_03_exact_utf16_and_symbol_queries"
+      ],
+      "class": null,
+      "note": "Duplicate an addition ID and omit the slice ID"
+    },
+    {
+      "id": "V19A02",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+      "replacement": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());\n        let left = ids.iter().position(|id| *id == FROM_CHAR_CODE).unwrap();\n        ids.swap(left, left + 1);",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_01_exact_catalogue_and_revision_bridge",
+        "scm_02_every_predecessor_row_and_both_insertions",
+        "scm_02_closed_graph_and_globals",
+        "scm_03_exact_utf16_and_symbol_queries"
+      ],
+      "class": null,
+      "note": "Exchange adjacent addition and predecessor identities after the sorted merge"
+    },
+    {
+      "id": "V19A17",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "let globals = v18::initial_globals().iter().map(lift_global).collect();",
+      "replacement": "let globals = v18::initial_globals().iter().rev().map(lift_global).collect();",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_closed_graph_and_globals"
+      ],
+      "class": null,
+      "note": "Reverse existing global recipe order"
+    },
+    {
+      "id": "V19A05",
+      "file": "src/lib.rs",
+      "line": 249,
+      "op": "extra",
+      "original": "    let ids = objects();\n    ids.binary_search_by_key",
+      "replacement": "    let name = name.trim_matches(|ch| matches!(ch, '\\r' | '\\n' | '\\t'));\n    let ids = objects();\n    ids.binary_search_by_key",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss."
+    },
+    {
+      "id": "V19A06",
+      "file": "src/lib.rs",
+      "line": 249,
+      "op": "extra",
+      "original": "    let ids = objects();\n    ids.binary_search_by_key",
+      "replacement": "    let name = match name {\n        \"String.prototype.iterator\" | \"String.prototype[Symbol.iterator]\" =>\n            \"String.prototype[@@iterator]\",\n        _ => name,\n    };\n    let ids = objects();\n    ids.binary_search_by_key",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss."
+    },
+    {
+      "id": "V19A23",
+      "file": "src/lib.rs",
+      "line": 249,
+      "op": "extra",
+      "original": "    let ids = objects();\n    ids.binary_search_by_key",
+      "replacement": "    let name = name.strip_suffix('\\u{feff}').unwrap_or(name);\n    let ids = objects();\n    ids.binary_search_by_key",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss."
+    },
+    {
+      "id": "V19A19",
+      "file": "src/lib.rs",
+      "line": 267,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row|",
+      "replacement": "    let end = key.iter().position(|unit| *unit == 0).unwrap_or(key.len());\n    let key = if key.len() > end + 1 { &key[..end] } else { key };\n    object(id).own.iter().find(\n        |row|",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss."
+    },
+    {
+      "id": "V19A20",
+      "file": "src/lib.rs",
+      "line": 277,
+      "op": "extra",
+      "original": "        .find(|row| row.key == Key::Symbol(key))",
+      "replacement": "        .find(|row| matches!(row.key, Key::Symbol(_)))",
+      "outcome": "killed",
+      "killedBy": [
+        "scm_02_every_predecessor_row_and_both_insertions"
+      ],
+      "class": null,
+      "note": "Return the first own symbol descriptor independent of queried identity"
+    },
+    {
+      "id": "V19A22",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "    id.as_v18().and_then(v18::scalar_slot)",
+      "replacement": "    if id == FROM_CHAR_CODE {\n        return v18::intrinsic(\"String.prototype\").and_then(v18::scalar_slot);\n    }\n    id.as_v18().and_then(v18::scalar_slot)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "String.prototype is a valid v18 identity but has no metadata scalar slot. The branch returns None exactly where the original unlifted factory ID returned None."
+    },
+    {
+      "id": "V19A24",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "extra",
+      "original": "    id.as_v18().and_then(v18::scalar_slot)",
+      "replacement": "    id.as_v18().and_then(|previous| v18::intrinsic(previous.name())).and_then(v18::scalar_slot)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "v18 intrinsic lookup round-trips every valid enumerated ID through its canonical name; the added lookup cannot change scalar_slot."
+    },
+    {
+      "id": "V19A18",
+      "file": "src/lib.rs",
+      "line": 292,
+      "op": "extra",
+      "original": "    v18::is_protected(name)\n}",
+      "replacement": "    v18::is_protected(name) || \"String.prototype.slice\".encode_utf16().eq(name.iter().copied())\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

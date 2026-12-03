@@ -1,0 +1,13 @@
+Repository commit anchoring the frozen v19 node and locked v18 predecessor:
+d28674a3ced08621470368e8266190dbff235a34
+
+SHA-256, relative to the PigIron root:
+a07adb59d21027f4c26b2ac1ef35011785f7b4d1de83b57b3807fc9723956a13  spec/nodes/intrinsic-manifest-v19.md
+711bd3f301861f46d86a5014681d22920a116e59cc6764a5015d66a8c66a537d  gen/intrinsic-manifest-v18/lock.json
+bdc571184bd06cc795756cf390bb99a04f55cdb9611bcc55f1e5e2d765817f7d  gen/intrinsic-manifest-v19/Cargo.toml
+cc8eb162467e398c3286f806c0352a07964ca144569f4fc58547304aadb03f41  gen/intrinsic-manifest-v19/Cargo.lock
+b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d  gen/intrinsic-manifest-v19/compiler.txt
+b4934cba7a26b13d362d412dd7c8bdf1fe02517007f688931ff89eeb478fbd61  gen/intrinsic-manifest-v19/src/lib.rs
+89d65352ef43a83076f4580cee2bc4e7f25675b3081d1dad666378730142d4e0  gen/intrinsic-manifest-v19/check/checks.rs
+
+The implementation and primary observer were frozen independently.

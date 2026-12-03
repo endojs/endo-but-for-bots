@@ -1,0 +1,1 @@
+locked gen/intrinsic-manifest-v19/ (9 files, 10 tests passed; full lock)

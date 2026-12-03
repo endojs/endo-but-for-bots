@@ -1,0 +1,70 @@
+[
+  {
+    "id": "intrinsic-manifest-v18",
+    "status": "fresh",
+    "reasons": [],
+    "staleDeps": [],
+    "recheckDeps": [],
+    "constraintChanges": [],
+    "patches": 0,
+    "changes": {
+      "available": true,
+      "changed": [],
+      "added": [],
+      "removed": [],
+      "sections": [],
+      "ids": [],
+      "cumulative": [],
+      "total": 4,
+      "fraction": 0
+    },
+    "notes": [],
+    "world": "closed",
+    "target": "rust",
+    "depends": [
+      "intrinsic-manifest-v17"
+    ],
+    "nodeHash": "9b1f84987aaa79704283224635d35c53105646a642751838e4223760523a98df",
+    "contractHash": "6e8856ff9912fa3cf6c5a93ad5f96fc0ee1480b607a778a484af55da8c78375d",
+    "requirements": 4,
+    "requirementIds": [
+      "INTRINSIC-V18-ID-1",
+      "INTRINSIC-V18-SHAPE-1",
+      "INTRINSIC-V18-GLOBALS-1",
+      "INTRINSIC-V18-REALM-1"
+    ]
+  },
+  {
+    "id": "intrinsic-manifest-v19",
+    "status": "fresh",
+    "reasons": [],
+    "staleDeps": [],
+    "recheckDeps": [],
+    "constraintChanges": [],
+    "patches": 0,
+    "changes": {
+      "available": true,
+      "changed": [],
+      "added": [],
+      "removed": [],
+      "sections": [],
+      "ids": [],
+      "cumulative": [],
+      "total": 2,
+      "fraction": 0
+    },
+    "notes": [],
+    "world": "closed",
+    "target": "rust",
+    "depends": [
+      "intrinsic-manifest-v18"
+    ],
+    "nodeHash": "7b75874357a16cf14dfbf2dd5ce1621d1ec433aadc5a960381cd1ed2011faa16",
+    "contractHash": "3203ec2a5e1c2636f54bc2db34392c8b99e2474e3ac2f138599c44bfe2c43507",
+    "requirements": 2,
+    "requirementIds": [
+      "INTRINSIC-STRING-ID-1",
+      "INTRINSIC-STRING-SHAPE-1"
+    ]
+  }
+]

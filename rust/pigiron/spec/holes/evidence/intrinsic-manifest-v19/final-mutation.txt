@@ -1,0 +1,38 @@
+mutate intrinsic-manifest-v19: baseline run of the unmodified suite
+mutate intrinsic-manifest-v19: baseline with 2 copies at once
+  [1/25] V19A02  src/lib.rs:221  extra: killed
+  [2/25] V19A01  src/lib.rs:220  extra: killed
+  [3/25] V19A03  src/lib.rs:44  extra: killed
+  [4/25] V19A04  src/lib.rs:38  extra: killed
+  [5/25] V19A05  src/lib.rs:249  extra: killed
+  [6/25] V19A06  src/lib.rs:249  extra: killed
+  [7/25] V19A07  src/lib.rs:104  extra: killed
+  [8/25] V19A08  src/lib.rs:117  extra: killed
+  [9/25] V19A09  src/lib.rs:117  extra: killed
+  [10/25] V19A10  src/lib.rs:149  extra: killed
+  [11/25] V19A11  src/lib.rs:169  extra: killed
+  [12/25] V19A12  src/lib.rs:168  extra: killed
+  [13/25] V19A13  src/lib.rs:179  extra: killed
+  [14/25] V19A14  src/lib.rs:201  extra: killed
+  [15/25] V19A15  src/lib.rs:199  extra: timeout
+  [16/25] V19A16  src/lib.rs:134  extra: timeout
+  [17/25] V19A17  src/lib.rs:233  extra: killed
+  [18/25] V19A18  src/lib.rs:292  extra: killed
+  [19/25] V19A19  src/lib.rs:267  extra: killed
+  [20/25] V19A20  src/lib.rs:277  extra: killed
+  [21/25] V19A21  src/lib.rs:8  extra: killed
+  [22/25] V19A22  src/lib.rs:282  extra: survived
+  [23/25] V19A23  src/lib.rs:249  extra: killed
+  [24/25] V19A24  src/lib.rs:282  extra: survived
+  [25/25] V19A25  src/lib.rs:282  extra: killed
+mutate intrinsic-manifest-v19: ran 25 mutants with 2 jobs (baseline 13.6 s; timeout 54 s)
+  discarded 24 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 25 extras
+  run: 25 (invalid 0, killed 21, timeout 2, survived 2); not run: 0
+  mutation score: 23 of 23 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (2):
+  equivalent (2):
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — String.prototype is a valid v18 identity but has no metadata scalar slot. The branch returns None exactly where the original unlifted factory ID returned None.
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — v18 intrinsic lookup round-trips every valid enumerated ID through its canonical name; the added lookup cannot change scalar_slot.
+wrote gen/intrinsic-manifest-v19/mutation.json
+verdict: no unclassified survivor and no gap

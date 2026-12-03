@@ -1,0 +1,2 @@
+Node v22.23.4
+SpecGraph commit d7a1a7842c3399a7fb6becdf87901823d17ba258

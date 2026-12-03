@@ -1,0 +1,9 @@
+mutate intrinsic-manifest-v19: classified V19A22 as equivalent, V19A24 as equivalent; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 25 extras
+  run: 25 (invalid 0, killed 23, timeout 0, survived 2); not run: 0
+  mutation score: 23 of 23 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (2):
+  equivalent (2):
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — String.prototype is a valid v18 identity with no metadata scalar slot. The replacement returns None for the new fromCharCode identity, matching its original result. V19A25 exercises assigning an actual scalar slot from Boolean.prototype.
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — The exact v18 canonical-name lookup round-trips every valid v18 identity. The additional lookup preserves all predecessor scalar results and is skipped for both new identities.
+verdict: no unclassified survivor and no gap

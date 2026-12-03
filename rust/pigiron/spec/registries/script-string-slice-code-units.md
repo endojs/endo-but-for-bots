@@ -38,6 +38,15 @@ enrolled tuple and keep earlier artifacts, histories, admission and schedules
 on their original tuples. Reuse inherited Value, instruction and metadata
 framing. This delta allocates no new opcode, Value tag, resume phase or flag.
 
+On a fresh SQLite open, authenticate the checkpoint tuple before dispatch.
+Decode an ordinary saved property against that tuple's selected manifest when the VM
+first reads it, as required by the [heap contract](../nodes/heap.md#requirements).
+A raw alteration that substitutes a newer native reference in a predecessor property
+must fail at or before that decode, before guest use or effect publication.
+A negative test should select the altered property and verify the unchanged checkpoint.
+Opening a valid checkpoint remains independent of the count of unrelated properties.
+A typed logical import validates its complete incoming image before publication.
+
 Use the [String algorithm and metering contract](../nodes/string-slice-code-units.md)
 and the [String Test262 qualification registry](string-slice-code-units-test262.md).
 A working VM still needs native Cargo and independent metadata evidence,

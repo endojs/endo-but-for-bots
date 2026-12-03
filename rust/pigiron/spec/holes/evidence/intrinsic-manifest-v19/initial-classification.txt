@@ -1,0 +1,129 @@
+mutate intrinsic-manifest-v19: classified V19A05 as gap; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 24 = 66.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (7):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — Admit JavaScript-style qualified aliases in the predecessor symbol registry
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — Admit display spellings as alternate canonical native-reference names
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — Accept a trailing UTF-8 BOM as named-reference padding
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — Treat interior NUL followed by more units as a string-key terminator
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — Assign the boxed String prototype scalar slot to the new factory function
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — Incorrectly protect the canonical path of the new method as a global name
+  gap (1):
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+verdict: 7 unclassified, 1 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A06 as gap; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 24 = 66.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (6):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — Admit JavaScript-style qualified aliases in the predecessor symbol registry
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — Accept a trailing UTF-8 BOM as named-reference padding
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — Treat interior NUL followed by more units as a string-key terminator
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — Assign the boxed String prototype scalar slot to the new factory function
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — Incorrectly protect the canonical path of the new method as a global name
+  gap (2):
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+verdict: 6 unclassified, 2 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A18 as gap; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 24 = 66.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (5):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — Admit JavaScript-style qualified aliases in the predecessor symbol registry
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — Accept a trailing UTF-8 BOM as named-reference padding
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — Treat interior NUL followed by more units as a string-key terminator
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — Assign the boxed String prototype scalar slot to the new factory function
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+  gap (3):
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+verdict: 5 unclassified, 3 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A19 as gap; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 24 = 66.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (4):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — Admit JavaScript-style qualified aliases in the predecessor symbol registry
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — Accept a trailing UTF-8 BOM as named-reference padding
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — Assign the boxed String prototype scalar slot to the new factory function
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+  gap (4):
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+verdict: 4 unclassified, 4 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A21 as gap; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 24 = 66.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (3):
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — Accept a trailing UTF-8 BOM as named-reference padding
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — Assign the boxed String prototype scalar slot to the new factory function
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+  gap (5):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+verdict: 3 unclassified, 5 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A23 as gap; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 24 = 66.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (2):
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — Assign the boxed String prototype scalar slot to the new factory function
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+  gap (6):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+verdict: 2 unclassified, 6 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A22 as equivalent; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 23 = 69.6% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  unclassified (1):
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot
+  gap (6):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+  equivalent (1):
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — String.prototype is a valid v18 identity but has no metadata scalar slot. The branch returns None exactly where the original unlifted factory ID returned None.
+verdict: 1 unclassified, 6 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole
+mutate intrinsic-manifest-v19: classified V19A24 as equivalent; wrote gen/intrinsic-manifest-v19/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 24 extras
+  run: 24 (invalid 0, killed 16, timeout 0, survived 8); not run: 0
+  mutation score: 16 of 22 = 72.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (8):
+  gap (6):
+    V19A21  src/lib.rs:8  extra  pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A05  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.trim_matches(|ch| matches!(ch, '\r' | '\n'…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A06  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = match name { "String.prototype.iterator" | "Stri…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A23  src/lib.rs:249  extra  let ids = objects(); ids.binary_search_by_key → let name = name.strip_suffix('\u{feff}').unwrap_or(name); l…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A19  src/lib.rs:267  extra  object(id).own.iter().find( |row| → let end = key.iter().position(|unit| *unit == 0).unwrap_or(…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+    V19A18  src/lib.rs:292  extra  v18::is_protected(name) } → v18::is_protected(name) || "String.prototype.slice".encode_…  — A reachable exact public query differs from the frozen contract; the ported public assertion targets the specific miss.
+  equivalent (2):
+    V19A22  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → if id == FROM_CHAR_CODE { return v18::intrinsic("String.pro…  — String.prototype is a valid v18 identity but has no metadata scalar slot. The branch returns None exactly where the original unlifted factory ID returned None.
+    V19A24  src/lib.rs:282  extra  id.as_v18().and_then(v18::scalar_slot) → id.as_v18().and_then(|previous| v18::intrinsic(previous.nam…  — v18 intrinsic lookup round-trips every valid enumerated ID through its canonical name; the added lookup cannot change scalar_slot.
+verdict: 6 gap — classify every survivor (mutate intrinsic-manifest-v19 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v19 --materialize <mutant> <dir>) and record a check-gap hole

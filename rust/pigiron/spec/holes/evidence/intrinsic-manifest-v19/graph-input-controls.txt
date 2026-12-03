@@ -1,0 +1,20 @@
+Control 1. Exact canonical manifest, standalone lock, reviewed input stamp and compiler
+All byte comparisons passed.
+Control 2. A changed locked v18 source cannot be stamped into v19.
+Rust dependency intrinsic-manifest-v18: files differ from reviewed lock.json
+exit status 1 (expected 1)
+Control 3. Changing the v19 compiler record is rejected by the profile.
+check gen/intrinsic-manifest-v19/  FAILED
+  FAIL   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+           gen/intrinsic-manifest-v19  Error: installed rustc identity differs from compiler.txt
+  pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+  manual RUST-SAFE-1safe-rust      not mechanised
+  manual RUST-BOUNDARY-1safe-rust      not mechanised
+  manual SPEC-AUTHOR-1spec-first     not mechanised
+  manual SPEC-TRACE-1spec-first     not mechanised
+  pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+  pass   TRACE-2   traceability   literal Rust implementation citations
+  pass   TRACE-3   traceability   citation IDs exist in the graph
+  pass   tests     cargo          skipped
+check: 1 unit(s), 1 failed (intrinsic-manifest-v19)
+exit status 1 (expected 1)

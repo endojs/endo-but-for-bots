@@ -1,0 +1,177 @@
+[
+  {
+    "id": "V19A01",
+    "file": "src/lib.rs",
+    "find": "ids.extend([FROM_CHAR_CODE, SLICE]);",
+    "replace": "ids.extend([FROM_CHAR_CODE, FROM_CHAR_CODE]);",
+    "note": "Duplicate an addition ID and omit the slice ID"
+  },
+  {
+    "id": "V19A02",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());\n        let left = ids.iter().position(|id| *id == FROM_CHAR_CODE).unwrap();\n        ids.swap(left, left + 1);",
+    "note": "Exchange adjacent addition and predecessor identities after the sorted merge"
+  },
+  {
+    "id": "V19A03",
+    "file": "src/lib.rs",
+    "find": "Identity::FromCharCode | Identity::Slice => None,",
+    "replace": "Identity::FromCharCode => v18::intrinsic(\"String\"),\n            Identity::Slice => None,",
+    "note": "Assign the new static method the preceding String constructor projection"
+  },
+  {
+    "id": "V19A04",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Previous(id))",
+    "replace": "if id.name() == \"String.prototype[@@iterator]\" {\n            return SLICE;\n        }\n        Self(Identity::Previous(id))",
+    "note": "Merge a retained canonical symbol-keyed function into the adjacent new slice identity"
+  },
+  {
+    "id": "V19A05",
+    "file": "src/lib.rs",
+    "find": "    let ids = objects();\n    ids.binary_search_by_key",
+    "replace": "    let name = name.trim_matches(|ch| matches!(ch, '\\r' | '\\n' | '\\t'));\n    let ids = objects();\n    ids.binary_search_by_key",
+    "note": "Trim record-adjacent control characters before canonical intrinsic matching"
+  },
+  {
+    "id": "V19A06",
+    "file": "src/lib.rs",
+    "find": "    let ids = objects();\n    ids.binary_search_by_key",
+    "replace": "    let name = match name {\n        \"String.prototype.iterator\" | \"String.prototype[Symbol.iterator]\" =>\n            \"String.prototype[@@iterator]\",\n        _ => name,\n    };\n    let ids = objects();\n    ids.binary_search_by_key",
+    "note": "Admit display spellings as alternate canonical native-reference names"
+  },
+  {
+    "id": "V19A07",
+    "file": "src/lib.rs",
+    "find": "        v18::Value::Object(id) => Value::Object(Id::from_v18(id)),",
+    "replace": "        v18::Value::Object(id) if id.name() == \"InertFunction\" => Value::Object(SLICE),\n        v18::Value::Object(id) => Value::Object(Id::from_v18(id)),",
+    "note": "Retarget the inherited inert constructor edge while preserving graph closure"
+  },
+  {
+    "id": "V19A08",
+    "file": "src/lib.rs",
+    "find": "            get: get.map(Id::from_v18),\n            set: set.map(Id::from_v18),",
+    "replace": "            get: set.map(Id::from_v18),\n            set: get.map(Id::from_v18),",
+    "note": "Swap optional accessor slots when lifting predecessor descriptors"
+  },
+  {
+    "id": "V19A09",
+    "file": "src/lib.rs",
+    "find": "            get: get.map(Id::from_v18),\n            set: set.map(Id::from_v18),",
+    "replace": "            get: get.map(Id::from_v18),\n            set: set.map(Id::from_v18).or_else(|| get.map(Id::from_v18)),",
+    "note": "Treat an absent setter as a fallback to the getter ID"
+  },
+  {
+    "id": "V19A10",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,\n        configurable: false,\n        property: Property::Data",
+    "replace": "        enumerable: false,\n        configurable: true,\n        property: Property::Data",
+    "note": "Make new function metadata and owner links configurable"
+  },
+  {
+    "id": "V19A11",
+    "file": "src/lib.rs",
+    "find": "rows.insert(2, locked_data(\"slice\", Value::Object(SLICE)))",
+    "replace": "rows.insert(3, locked_data(\"slice\", Value::Object(SLICE)))",
+    "note": "Put slice after retained toString"
+  },
+  {
+    "id": "V19A12",
+    "file": "src/lib.rs",
+    "find": "locked_data(\"fromCharCode\", Value::Object(FROM_CHAR_CODE))",
+    "replace": "locked_data(\"fromCharCode\", Value::Object(SLICE))",
+    "note": "Cross-wire the static factory edge to the new prototype method"
+  },
+  {
+    "id": "V19A13",
+    "file": "src/lib.rs",
+    "find": "locked_data(\"length\", Value::NumberBits(0x4000_0000_0000_0000))",
+    "replace": "locked_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000))",
+    "note": "Reuse the static method length for slice"
+  },
+  {
+    "id": "V19A14",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,\n        extensible: false,",
+    "replace": "        construct: Dispatch::Native,\n        extensible: false,",
+    "note": "Expose a native construct role for the two new functions"
+  },
+  {
+    "id": "V19A15",
+    "file": "src/lib.rs",
+    "find": "        prototype: Some(function_prototype),",
+    "replace": "        prototype: if id == SLICE { Some(id) } else { Some(function_prototype) },",
+    "note": "Introduce a cycle on the new slice prototype edge"
+  },
+  {
+    "id": "V19A16",
+    "file": "src/lib.rs",
+    "find": "v18::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+    "replace": "v18::GlobalValue::CompartmentConstructor => GlobalValue::Static(Value::Object(FROM_CHAR_CODE)),",
+    "note": "Bind the compartment constructor recipe to a static intrinsic"
+  },
+  {
+    "id": "V19A17",
+    "file": "src/lib.rs",
+    "find": "let globals = v18::initial_globals().iter().map(lift_global).collect();",
+    "replace": "let globals = v18::initial_globals().iter().rev().map(lift_global).collect();",
+    "note": "Reverse existing global recipe order"
+  },
+  {
+    "id": "V19A18",
+    "file": "src/lib.rs",
+    "find": "    v18::is_protected(name)\n}",
+    "replace": "    v18::is_protected(name) || \"String.prototype.slice\".encode_utf16().eq(name.iter().copied())\n}",
+    "note": "Incorrectly protect the canonical path of the new method as a global name"
+  },
+  {
+    "id": "V19A19",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row|",
+    "replace": "    let end = key.iter().position(|unit| *unit == 0).unwrap_or(key.len());\n    let key = if key.len() > end + 1 { &key[..end] } else { key };\n    object(id).own.iter().find(\n        |row|",
+    "note": "Treat interior NUL followed by more units as a string-key terminator"
+  },
+  {
+    "id": "V19A20",
+    "file": "src/lib.rs",
+    "find": "        .find(|row| row.key == Key::Symbol(key))",
+    "replace": "        .find(|row| matches!(row.key, Key::Symbol(_)))",
+    "note": "Return the first own symbol descriptor independent of queried identity"
+  },
+  {
+    "id": "V19A21",
+    "file": "src/lib.rs",
+    "find": "pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v18::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v18::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n}",
+    "note": "Admit JavaScript-style qualified aliases in the predecessor symbol registry"
+  },
+  {
+    "id": "V19A22",
+    "file": "src/lib.rs",
+    "find": "    id.as_v18().and_then(v18::scalar_slot)",
+    "replace": "    if id == FROM_CHAR_CODE {\n        return v18::intrinsic(\"String.prototype\").and_then(v18::scalar_slot);\n    }\n    id.as_v18().and_then(v18::scalar_slot)",
+    "note": "Assign the boxed String prototype scalar slot to the new factory function"
+  },
+  {
+    "id": "V19A23",
+    "file": "src/lib.rs",
+    "find": "    let ids = objects();\n    ids.binary_search_by_key",
+    "replace": "    let name = name.strip_suffix('\\u{feff}').unwrap_or(name);\n    let ids = objects();\n    ids.binary_search_by_key",
+    "note": "Accept a trailing UTF-8 BOM as named-reference padding"
+  },
+  {
+    "id": "V19A24",
+    "file": "src/lib.rs",
+    "find": "    id.as_v18().and_then(v18::scalar_slot)",
+    "replace": "    id.as_v18().and_then(|previous| v18::intrinsic(previous.name())).and_then(v18::scalar_slot)",
+    "note": "Equivalent control: round-trip a valid predecessor ID through its exact canonical name before looking up its slot"
+  },
+  {
+    "id": "V19A25",
+    "file": "src/lib.rs",
+    "find": "    id.as_v18().and_then(v18::scalar_slot)",
+    "replace": "    if id == FROM_CHAR_CODE {\n        return v18::intrinsic(\"Boolean.prototype\").and_then(v18::scalar_slot);\n    }\n    id.as_v18().and_then(v18::scalar_slot)",
+    "note": "Supplement to V19A22: assign the present Boolean.prototype scalar slot to the new factory function"
+  }
+]

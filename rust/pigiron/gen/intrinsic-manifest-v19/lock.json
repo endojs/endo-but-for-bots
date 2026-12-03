@@ -1,0 +1,40 @@
+{
+  "id": "intrinsic-manifest-v19",
+  "nodeHash": "7b75874357a16cf14dfbf2dd5ce1621d1ec433aadc5a960381cd1ed2011faa16",
+  "requirements": {
+    "INTRINSIC-STRING-ID-1": "676bb41ef9114301a31053fb448907c3e2ecbe218315dd1e04a44bafff8fd1b2",
+    "INTRINSIC-STRING-SHAPE-1": "bd8f1f69cb637177870b7783d419e3b76353969c3e4ac3601f07a1c0e33035d8"
+  },
+  "sections": {
+    "contract": "3203ec2a5e1c2636f54bc2db34392c8b99e2474e3ac2f138599c44bfe2c43507",
+    "vectors": "6a5def2c3babed4b1878ade66653039976317fe36249032f4ebc68ec79e56dbb",
+    "other": "7ba4e8cdd821da053fae7104f0d6b8c9c6678a67cd1e31ed366d2f3efb6b20fd"
+  },
+  "deps": {
+    "intrinsic-manifest-v18": {
+      "contract": "6e8856ff9912fa3cf6c5a93ad5f96fc0ee1480b607a778a484af55da8c78375d",
+      "node": "9b1f84987aaa79704283224635d35c53105646a642751838e4223760523a98df"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "cc8eb162467e398c3286f806c0352a07964ca144569f4fc58547304aadb03f41",
+    "Cargo.toml": "bdc571184bd06cc795756cf390bb99a04f55cdb9611bcc55f1e5e2d765817f7d",
+    "check/adv-canonical-lookups.rs": "b6be4e681f302eb7a06dd5f90560c12541fe20f8490262ca0a5c92e7ae9ceacb",
+    "check/adv-inherited-metadata.rs": "98185f6a343e5594c1fbfb33307ddbe04190028b2cf12a53a6baafd2ba0e05b1",
+    "check/adv-query-boundaries.rs": "889421909cea5fed1e143a33b809a8c34f06301e0a05b6b6a1e9fc49d6b57997",
+    "check/checks.rs": "89d65352ef43a83076f4580cee2bc4e7f25675b3081d1dad666378730142d4e0",
+    "check/inputs.sha256": "421c074bb19961a8e8407acf5e921064905a825ef8fffb48c481ddb2ffcfac96",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "b4934cba7a26b13d362d412dd7c8bdf1fe02517007f688931ff89eeb478fbd61"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}
