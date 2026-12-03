@@ -54,10 +54,10 @@ impl From<super::DynamicSymbolId> for SymbolKey {
 }
 
 pub(super) const STRING_PROPERTY_PREFIX: u8 = 2;
-const ENUMERABLE_PREFIX: u8 = 22;
+pub(super) const ENUMERABLE_PREFIX: u8 = 22;
 const MAX_PROPERTY_BYTES: usize = 2 + MAX_VALUE_BYTES;
 pub(super) const PROTOTYPE_PREFIX: u8 = 7;
-const SYMBOL_PREFIX: u8 = 8;
+pub(super) const SYMBOL_PREFIX: u8 = 8;
 pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 pub(super) const ARRAY_LENGTH_PREFIX: u8 = 13;
 

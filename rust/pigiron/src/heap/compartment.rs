@@ -3,7 +3,7 @@
 use super::{corrupt, object_key, u64_record, Heap, ObjectId, ObjectKind};
 use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
-const RECEIVER: u8 = 14;
+pub(super) const RECEIVER: u8 = 14;
 pub(super) const CONSTRUCTOR: u8 = 15;
 const VERSION: u8 = 1;
 
@@ -39,7 +39,7 @@ impl GuestCompartment {
         bytes
     }
 
-    fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(bytes: &[u8]) -> Result<Self, StoreError> {
         if bytes.len() != 17 || bytes[0] != VERSION {
             return Err(corrupt("invalid guest compartment record"));
         }

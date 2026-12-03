@@ -1,17 +1,27 @@
 //! Local roles of selected native history points. This decoder performs no I/O.
 
+mod reachability;
+
+pub use reachability::{classify_reachability, Reachability};
+
 use crate::{
     compiler::ScriptProfile,
+    program_wire::load_for_profile,
     store::{incompatible_format, PointKey, Space, StoreError, OBJECT_METHODS_FORMAT},
+    vm::{
+        closures::{Closure, CLOSURE_PREFIX},
+        Cell,
+    },
 };
 use pigiron_intrinsic_manifest::SymbolId;
 use pigiron_promise_jobs::{CapabilityId, CompartmentId, PromiseId};
 
 use super::{
-    continuation, corrupt, decode_value_for_profile, method_home,
+    bound_function, compartment, continuation, corrupt, decode_value_for_profile, method_home,
     promise::MAX_VALUE_BYTES,
-    property::{OwnProperty, STRING_PROPERTY_PREFIX},
-    u64_record, Native, Object, ObjectId, Value, NAMED_ROOT_PREFIX, OBJECT_ALLOCATION_KEY,
+    property::{self, OwnProperty, STRING_PROPERTY_PREFIX},
+    property_index, u32_record, u64_record, Native, Object, ObjectId, ObjectKind, Value,
+    NAMED_ROOT_PREFIX, OBJECT_ALLOCATION_KEY,
 };
 
 /// A reference carried by a classified record. Point existence, agreement with
@@ -30,6 +40,13 @@ pub enum PointEdge {
     PendingReaction { promise: PromiseId, index: u64 },
 }
 
+/// Owner of a point whose contents are selected through an incoming identity.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum PointOwner {
+    Object(ObjectId),
+    Compartment(u64),
+}
+
 /// A record's local role for the diagnostic's current coverage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PointRole {
@@ -39,6 +56,7 @@ pub enum PointRole {
     AsyncFrameHeader(Vec<PointEdge>),
     ObjectAllocationFloor(u64),
     OrdinaryObject(ObjectId),
+    PlainFunction(ObjectId),
     StringProperty {
         owner: ObjectId,
         edges: Vec<PointEdge>,
@@ -46,6 +64,57 @@ pub enum PointRole {
     MethodHome {
         callable: ObjectId,
         home: ObjectId,
+    },
+    ObjectHeader {
+        owner: ObjectId,
+        kind: ObjectKind,
+        edges: Vec<PointEdge>,
+    },
+    ObjectCompanion {
+        owner: ObjectId,
+        edges: Vec<PointEdge>,
+    },
+    GlobalRegistration {
+        compartment: u64,
+        global: ObjectId,
+    },
+    GuestRegistration {
+        compartment: u64,
+        receiver: ObjectId,
+    },
+    GuestBrand {
+        receiver: ObjectId,
+        compartment: u64,
+        global: ObjectId,
+    },
+    CompartmentAllocationFrontier(u64),
+    OwnedBinding {
+        owner: PointOwner,
+        edges: Vec<PointEdge>,
+    },
+    Closure {
+        callable: ObjectId,
+        artifact: [u8; 32],
+        function: u32,
+        compartment: u64,
+        global: ObjectId,
+        scopes: Vec<ObjectId>,
+    },
+    EndowmentHome {
+        identity: ObjectId,
+        tag: u32,
+        compartment: u64,
+    },
+    Admission {
+        compartment: u64,
+        guest: bool,
+        source: [u8; 32],
+        artifact: [u8; 32],
+    },
+    Artifact {
+        identity: [u8; 32],
+        source: [u8; 32],
+        functions: usize,
     },
     /// The point has no local role in this diagnostic, including frame-owned slots.
     Unclassified,
@@ -76,6 +145,22 @@ pub fn classify_point(
                     value_edge(value).into_iter().collect(),
                 ));
             }
+            if let Some(id) = key.key.strip_prefix(b"script-global/") {
+                return Ok(PointRole::GlobalRegistration {
+                    compartment: u64_record(id)?,
+                    global: ObjectId::read(record)?,
+                });
+            }
+            if let Some(id) = key.key.strip_prefix(b"script-guest/") {
+                return Ok(PointRole::GuestRegistration {
+                    compartment: guest_number(id)?,
+                    receiver: ObjectId::read(record)?,
+                });
+            }
+            if let Some(id) = key.key.strip_prefix(b"script-global-identity/") {
+                require_marker(record)?;
+                return Ok(companion(ObjectId::read(id)?, vec![]));
+            }
             if let Some(frame) = continuation::inventory_root_frame(&key.key, record)? {
                 return Ok(PointRole::ActiveAsyncRoot(PointEdge::AsyncFrame(frame)));
             }
@@ -83,36 +168,27 @@ pub fn classify_point(
         Space::Allocation if key.key == OBJECT_ALLOCATION_KEY => {
             return Ok(PointRole::ObjectAllocationFloor(u64_record(record)?));
         }
-        Space::Heap => match key.key.as_slice() {
-            [1, id @ ..] => {
-                let id = ObjectId::read(id)?;
-                if record.first() == Some(&1) {
-                    Object::decode(record, true, profile)?;
-                    return Ok(PointRole::OrdinaryObject(id));
-                }
+        Space::Allocation if key.key == b"script-compartment" => {
+            return Ok(PointRole::CompartmentAllocationFrontier(guest_number(
+                record,
+            )?));
+        }
+        Space::Heap => return heap_role(&key.key, record, profile),
+        Space::Code => {
+            let identity = digest(&key.key)?;
+            let program = load_for_profile(record, profile)
+                .map_err(|_| corrupt("invalid inventory artifact"))?;
+            if program.identity() != Some(identity) {
+                return Err(corrupt("inventory artifact digest disagrees with its key"));
             }
-            [STRING_PROPERTY_PREFIX, rest @ ..] => {
-                let (id, name) = rest
-                    .split_at_checked(8)
-                    .ok_or_else(|| corrupt("short string property key"))?;
-                let owner = ObjectId::read(id)?;
-                if name.len() % 2 != 0 || record.len() > 2 + MAX_VALUE_BYTES {
-                    return Err(corrupt("invalid string property record length"));
-                }
-                let edges = match OwnProperty::decode(record, profile)? {
-                    OwnProperty::Accessor { get, set, .. } => {
-                        get.into_iter().chain(set).filter_map(value_edge).collect()
-                    }
-                    property => property
-                        .into_data()
-                        .and_then(value_edge)
-                        .into_iter()
-                        .collect(),
-                };
-                return Ok(PointRole::StringProperty { owner, edges });
-            }
-            _ => {}
-        },
+            return Ok(PointRole::Artifact {
+                identity,
+                source: program
+                    .source_digest()
+                    .ok_or_else(|| corrupt("missing artifact source"))?,
+                functions: program.functions().len(),
+            });
+        }
         Space::Execution => {
             if let Some(header) = continuation::inventory_frame_header(&key.key, record, profile)? {
                 let continuation::ResumeOwner::PendingReaction(index) = header.owner else {
@@ -139,8 +215,307 @@ pub fn classify_point(
                 }
                 return Ok(PointRole::MethodHome { callable, home });
             }
+            return execution_role(&key.key, record, profile);
         }
         _ => {}
+    }
+    Ok(PointRole::Unclassified)
+}
+
+fn digest(bytes: &[u8]) -> Result<[u8; 32], StoreError> {
+    bytes
+        .try_into()
+        .map_err(|_| corrupt("invalid inventory digest width"))
+}
+
+fn guest_number(bytes: &[u8]) -> Result<u64, StoreError> {
+    let id = u64_record(bytes)?;
+    if id == 0 {
+        return Err(corrupt("zero guest compartment number"));
+    }
+    Ok(id)
+}
+
+fn require_marker(record: &[u8]) -> Result<(), StoreError> {
+    if record != [1] {
+        return Err(corrupt("invalid inventory marker"));
+    }
+    Ok(())
+}
+
+fn companion(owner: ObjectId, edges: Vec<PointEdge>) -> PointRole {
+    PointRole::ObjectCompanion { owner, edges }
+}
+
+fn property_edges(record: &[u8], profile: ScriptProfile) -> Result<Vec<PointEdge>, StoreError> {
+    if record.len() > 2 + MAX_VALUE_BYTES {
+        return Err(corrupt("invalid property record length"));
+    }
+    Ok(match OwnProperty::decode(record, profile)? {
+        OwnProperty::Accessor { get, set, .. } => {
+            get.into_iter().chain(set).filter_map(value_edge).collect()
+        }
+        property => property
+            .into_data()
+            .and_then(value_edge)
+            .into_iter()
+            .collect(),
+    })
+}
+
+fn value_edges(record: &[u8], profile: ScriptProfile) -> Result<Vec<PointEdge>, StoreError> {
+    if record.len() > MAX_VALUE_BYTES {
+        return Err(corrupt("inventory Value exceeds heap bounds"));
+    }
+    Ok(value_edge(decode_value_for_profile(record, profile)?)
+        .into_iter()
+        .collect())
+}
+
+fn heap_role(key: &[u8], record: &[u8], profile: ScriptProfile) -> Result<PointRole, StoreError> {
+    use property::{
+        ARRAY_LENGTH_PREFIX, ENUMERABLE_PREFIX, EXTENSIBILITY_PREFIX, PROTOTYPE_PREFIX,
+        SYMBOL_PREFIX,
+    };
+    let Some((&prefix, rest)) = key.split_first() else {
+        return Ok(PointRole::Unclassified);
+    };
+    if !matches!(
+        prefix,
+        1 | STRING_PROPERTY_PREFIX
+            | 6
+            | PROTOTYPE_PREFIX
+            | SYMBOL_PREFIX
+            | EXTENSIBILITY_PREFIX
+            | property_index::COUNT
+            | property_index::SLOT
+            | property_index::POSITION
+            | ARRAY_LENGTH_PREFIX
+            | compartment::RECEIVER
+            | compartment::CONSTRUCTOR
+            | ENUMERABLE_PREFIX
+    ) {
+        return Ok(PointRole::Unclassified);
+    }
+    let (id, suffix) = rest
+        .split_at_checked(8)
+        .ok_or_else(|| corrupt("short inventory heap key"))?;
+    let owner = ObjectId::read(id)?;
+    match (prefix, suffix) {
+        (1, []) => {
+            let object = Object::decode(record, true, profile)?;
+            let edges = match object {
+                Object::Ordinary => return Ok(PointRole::OrdinaryObject(owner)),
+                Object::Function => return Ok(PointRole::PlainFunction(owner)),
+                Object::Uint8Array(view) => vec![PointEdge::Object(view.buffer)],
+                Object::IndexedMap(_)
+                | Object::Array(_)
+                | Object::ConstructibleClosure
+                | Object::MethodFunction
+                | Object::BoundFunction { .. }
+                | Object::ArrayBuffer(_)
+                | Object::Promise
+                | Object::PromiseFinallyFunction
+                | Object::Error(_)
+                | Object::String(_)
+                | Object::ArrayIterator(_)
+                | Object::MapIterator(_)
+                | Object::StringIterator => vec![],
+                _ => return Err(corrupt("object header outside format 16")),
+            };
+            Ok(PointRole::ObjectHeader {
+                owner,
+                kind: object.kind(),
+                edges,
+            })
+        }
+        (STRING_PROPERTY_PREFIX, name) if name.len().is_multiple_of(2) => {
+            Ok(PointRole::StringProperty {
+                owner,
+                edges: property_edges(record, profile)?,
+            })
+        }
+        (6, []) | (SYMBOL_PREFIX, _) => {
+            let property_index::OwnKey::Symbol(symbol) =
+                property_index::decode_key(&[&[prefix], suffix].concat(), profile)?
+            else {
+                return Err(corrupt("invalid symbol descriptor key"));
+            };
+            let mut edges = property_edges(record, profile)?;
+            edges.push(PointEdge::WellKnownSymbol(symbol));
+            Ok(companion(owner, edges))
+        }
+        (PROTOTYPE_PREFIX, []) if record.len() <= super::value::MAX_REFERENCE_BYTES => {
+            let value = decode_value_for_profile(record, profile)?;
+            match value {
+                Value::Object(id) | Value::Native(Native::ByteOut { identity: id, .. })
+                    if id != owner => {}
+                Value::Native(native)
+                    if super::value::is_manifest_native_reference(record)
+                        && native.intrinsic_identity().is_some() => {}
+                Value::Null => {}
+                _ => return Err(corrupt("invalid inventory prototype")),
+            }
+            Ok(companion(owner, value_edge(value).into_iter().collect()))
+        }
+        (EXTENSIBILITY_PREFIX | ARRAY_LENGTH_PREFIX | compartment::CONSTRUCTOR, []) => {
+            require_marker(record)?;
+            Ok(companion(owner, vec![]))
+        }
+        (ENUMERABLE_PREFIX, name) if name.len().is_multiple_of(2) && matches!(record, [0 | 1]) => {
+            Ok(companion(owner, vec![]))
+        }
+        (property_index::COUNT, []) => {
+            let (count, next) = record
+                .split_at_checked(8)
+                .ok_or_else(|| corrupt("short shape header"))?;
+            let count = u64_record(count)?;
+            if count == 0 || count > u64_record(next)? {
+                return Err(corrupt("invalid shape header"));
+            }
+            Ok(companion(owner, vec![]))
+        }
+        (property_index::SLOT, position) if record.len() <= property_index::MAX_SLOT_BYTES => {
+            u64_record(position)?;
+            let (ordinal, suffix) = record
+                .split_at_checked(8)
+                .ok_or_else(|| corrupt("short shape slot"))?;
+            u64_record(ordinal)?;
+            property_index::decode_key(suffix, profile)?;
+            Ok(companion(owner, vec![]))
+        }
+        (property_index::POSITION, suffix) => {
+            property_index::decode_key(suffix, profile)?;
+            u64_record(record)?;
+            Ok(companion(owner, vec![]))
+        }
+        (compartment::RECEIVER, []) => {
+            let brand = compartment::GuestCompartment::decode(record)?;
+            if owner == brand.global {
+                return Err(corrupt("guest receiver is its own global"));
+            }
+            Ok(PointRole::GuestBrand {
+                receiver: owner,
+                compartment: brand.id,
+                global: brand.global,
+            })
+        }
+        _ => Err(corrupt("invalid inventory heap point")),
+    }
+}
+
+fn named_owner(key: &[u8]) -> Result<&[u8], StoreError> {
+    let (identity, name) = key
+        .split_at_checked(8)
+        .ok_or_else(|| corrupt("short binding key"))?;
+    core::str::from_utf8(name).map_err(|_| corrupt("invalid binding name"))?;
+    Ok(identity)
+}
+
+fn execution_role(
+    key: &[u8],
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<PointRole, StoreError> {
+    if let Some(id) = key.strip_prefix(CLOSURE_PREFIX) {
+        let closure = Closure::decode(record)?;
+        return Ok(PointRole::Closure {
+            callable: ObjectId::read(id)?,
+            artifact: closure.code,
+            function: closure.function,
+            compartment: closure.compartment,
+            global: closure.global,
+            scopes: closure.scopes,
+        });
+    }
+    if let Some(id) = key.strip_prefix(b"script-arrow-this/") {
+        return Ok(companion(
+            ObjectId::read(id)?,
+            value_edges(record, profile)?,
+        ));
+    }
+    let binding = if let Some(id) = key.strip_prefix(b"script-lexical/") {
+        Some(PointOwner::Compartment(u64_record(named_owner(id)?)?))
+    } else if let Some(id) = key.strip_prefix(b"script-scope/") {
+        Some(PointOwner::Object(ObjectId::read(named_owner(id)?)?))
+    } else {
+        None
+    };
+    if let Some(owner) = binding {
+        if record.len() > 1 + MAX_VALUE_BYTES {
+            return Err(corrupt("oversized binding record"));
+        }
+        return Ok(PointRole::OwnedBinding {
+            owner,
+            edges: Cell::decode(record, profile)?
+                .value
+                .and_then(value_edge)
+                .into_iter()
+                .collect(),
+        });
+    }
+    if let Some(id) = key.strip_prefix(b"script-function-name/") {
+        require_marker(record)?;
+        return Ok(PointRole::OwnedBinding {
+            owner: PointOwner::Compartment(u64_record(named_owner(id)?)?),
+            edges: vec![],
+        });
+    }
+    if let Some(rest) = key.strip_prefix(bound_function::KEY_PREFIX) {
+        use bound_function::{ARGUMENT, HEADER, RECEIVER, TARGET};
+        let (id, slot) = rest
+            .split_at_checked(8)
+            .ok_or_else(|| corrupt("short bound key"))?;
+        let owner = ObjectId::read(id)?;
+        match slot {
+            [HEADER] => {
+                bound_function::BoundArguments::decode(record)?;
+                return Ok(companion(owner, vec![]));
+            }
+            [TARGET | RECEIVER] | [ARGUMENT, _, _, _, _] if record.len() <= MAX_VALUE_BYTES => {
+                if let [ARGUMENT, index @ ..] = slot {
+                    if u32_record(index)? >= bound_function::MAX_BOUND_ARGUMENTS {
+                        return Err(corrupt("bound argument index exceeds limit"));
+                    }
+                }
+                let value = bound_function::decode_capture(record, profile)?;
+                if slot == [TARGET] && !matches!(value, Value::Object(_) | Value::Native(_)) {
+                    return Err(corrupt("invalid bound target"));
+                }
+                return Ok(companion(owner, value_edge(value).into_iter().collect()));
+            }
+            _ => return Err(corrupt("invalid bound point")),
+        }
+    }
+    if let Some(rest) = key.strip_prefix(b"script-endowment-home/") {
+        let (id, tag) = rest
+            .split_at_checked(8)
+            .ok_or_else(|| corrupt("short endowment key"))?;
+        return Ok(PointRole::EndowmentHome {
+            identity: ObjectId::read(id)?,
+            tag: u32_record(tag)?,
+            compartment: u64_record(record)?,
+        });
+    }
+    for (prefix, guest) in [
+        (b"admit:".as_slice(), false),
+        (b"admit-guest:".as_slice(), true),
+    ] {
+        if let Some(rest) = key.strip_prefix(prefix) {
+            let (id, source) = rest
+                .split_at_checked(8)
+                .ok_or_else(|| corrupt("short admission key"))?;
+            return Ok(PointRole::Admission {
+                compartment: if guest {
+                    guest_number(id)?
+                } else {
+                    u64_record(id)?
+                },
+                guest,
+                source: digest(source)?,
+                artifact: digest(record)?,
+            });
+        }
     }
     Ok(PointRole::Unclassified)
 }
@@ -208,7 +583,11 @@ mod tests {
         );
         assert_eq!(
             classify(object_key(id, 1), &[method_home::METHOD_FUNCTION_TAG]).unwrap(),
-            PointRole::Unclassified,
+            PointRole::ObjectHeader {
+                owner: id,
+                kind: ObjectKind::Function,
+                edges: vec![]
+            },
         );
         let allocation = PointKey {
             space: Space::Allocation,

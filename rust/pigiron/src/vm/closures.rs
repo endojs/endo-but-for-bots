@@ -35,16 +35,16 @@ struct CallContext<'a> {
 const MAX_ARROW_THIS_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
 
 #[derive(Clone)]
-pub(super) struct Closure {
-    pub(super) code: [u8; 32],
-    pub(super) function: u32,
-    pub(super) compartment: u64,
-    pub(super) global: ObjectId,
-    pub(super) scopes: Vec<ObjectId>,
+pub(crate) struct Closure {
+    pub(crate) code: [u8; 32],
+    pub(crate) function: u32,
+    pub(crate) compartment: u64,
+    pub(crate) global: ObjectId,
+    pub(crate) scopes: Vec<ObjectId>,
 }
 
 impl Closure {
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(crate) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         let record =
             closure_codec::decode(record).ok_or_else(|| corrupt("invalid closure record"))?;
         Ok(Self {

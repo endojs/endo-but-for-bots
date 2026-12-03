@@ -12,10 +12,10 @@ use crate::compiler::ScriptProfile;
 use super::{corrupt, object_key, u64_record, Heap, Object, ObjectId, ObjectKind};
 use crate::store::{Change, PointKey, StoreError, StoreGroup};
 
-const COUNT: u8 = 10;
-const SLOT: u8 = 11;
-const POSITION: u8 = 12;
-const MAX_SLOT_BYTES: usize = 8 + super::promise::MAX_VALUE_BYTES;
+pub(super) const COUNT: u8 = 10;
+pub(super) const SLOT: u8 = 11;
+pub(super) const POSITION: u8 = 12;
+pub(super) const MAX_SLOT_BYTES: usize = 8 + super::promise::MAX_VALUE_BYTES;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum OwnKey {
@@ -369,7 +369,7 @@ fn slot_key(id: ObjectId, position: u64) -> PointKey {
     key
 }
 
-fn decode_key(suffix: &[u8], profile: ScriptProfile) -> Result<OwnKey, StoreError> {
+pub(super) fn decode_key(suffix: &[u8], profile: ScriptProfile) -> Result<OwnKey, StoreError> {
     let manifest = profile.manifest();
     match suffix {
         [2, units @ ..] if units.len() % 2 == 0 => Ok(OwnKey::String(

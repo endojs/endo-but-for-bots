@@ -128,7 +128,9 @@ admitted artifact must also match the source hash carried by its grant.
 
 A read-only traversal over the classified portion of a coherent inventory can establish
 positive paths from roots through selected objects, compartments, artifacts and their owned
-records.
+records. The awaited Promise in an active async header selects the matching Promise-kind
+heap object and its ordinary properties, independently of still unresolved reaction and
+continuation slot records.
 It may report which points it reached and which points remain unresolved.
 Unknown point families, execution edges awaiting verification, and unresolved references prevent
 interpreting unreached points as dead or using the traversal as removal authority.

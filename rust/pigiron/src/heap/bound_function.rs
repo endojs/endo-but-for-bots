@@ -10,11 +10,11 @@ use super::{
 use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
 pub(super) const OBJECT_TAG: u8 = 0x0f;
-const KEY_PREFIX: &[u8] = b"script-bound-function/";
-const HEADER: u8 = 0;
-const TARGET: u8 = 1;
-const RECEIVER: u8 = 2;
-const ARGUMENT: u8 = 3;
+pub(super) const KEY_PREFIX: &[u8] = b"script-bound-function/";
+pub(super) const HEADER: u8 = 0;
+pub(super) const TARGET: u8 = 1;
+pub(super) const RECEIVER: u8 = 2;
+pub(super) const ARGUMENT: u8 = 3;
 pub(crate) const MAX_BOUND_ARGUMENTS: u32 = 65_536;
 pub(crate) const MAX_BOUND_ARGUMENT_BYTES: u32 = 8_388_608;
 
@@ -25,7 +25,7 @@ pub(crate) struct BoundArguments {
 }
 
 impl BoundArguments {
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         if record.len() != 8 {
             return Err(corrupt("invalid bound argument header length"));
         }
@@ -369,7 +369,7 @@ pub(crate) fn validate_transfer(
     Ok(())
 }
 
-fn decode_capture(
+pub(super) fn decode_capture(
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
 ) -> Result<Value, StoreError> {

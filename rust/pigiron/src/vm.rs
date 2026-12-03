@@ -13,7 +13,7 @@ pub(crate) mod class_transfer;
 #[cfg(feature = "browser-cli")]
 pub(crate) use class_transfer::validate_new_target_transfer;
 mod classes;
-mod closures;
+pub(crate) mod closures;
 mod derived;
 mod private_classes;
 #[cfg(feature = "browser-cli")]
@@ -1018,9 +1018,9 @@ enum Instruction {
 
 type VmResult<T> = Result<T, Stop>;
 
-struct Cell {
+pub(crate) struct Cell {
     mutable: bool,
-    value: Option<Value>,
+    pub(crate) value: Option<Value>,
 }
 
 struct Frame {
@@ -1162,7 +1162,7 @@ fn immutable_global(key: &[u16]) -> bool {
 }
 
 impl Cell {
-    fn decode(data: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
+    pub(crate) fn decode(data: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
         let (flags, rest) = data
             .split_first()
             .ok_or_else(|| corrupt("empty lexical cell"))?;

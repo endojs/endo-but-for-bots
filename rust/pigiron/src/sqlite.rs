@@ -54,7 +54,9 @@ use crate::store::{
     UINT8ARRAY_ITERATION_FORMAT,
 };
 
-pub use crate::heap::inventory::{classify_point, PointEdge, PointRole};
+pub use crate::heap::inventory::{
+    classify_point, classify_reachability, PointEdge, PointOwner, PointRole, Reachability,
+};
 
 mod inventory;
 mod mask_pack;

@@ -608,3 +608,184 @@ fn native_history_inventory_distinguishes_cycles_and_active_roots() {
         );
     }
 }
+
+#[test]
+fn native_reachability_walk_follows_ordinary_owners_and_registration() {
+    use pigiron::sqlite::classify_reachability;
+    use pigiron::vm::admit_guest_compartment;
+
+    const SOURCE: &str = r#"
+        let keep = (function () {
+            let captured = { capturedWitness: 1 };
+            let receiver = { receiverWitness: 1 };
+            let method = {
+                methodHomeWitness: 1,
+                getValue() { return captured; }
+            }.getValue;
+            return method.bind(receiver, { argumentWitness: 1 });
+        })();
+        let properties = Object.create({ prototypeWitness: 1 });
+        properties[Symbol.iterator] = { symbolWitness: 1 };
+        properties[Symbol.species] = { speciesWitness: 1 };
+        (function () {
+            let value = { accessorWitness: 1 };
+            Object.defineProperty(properties, "accessor", { get() { return value; } });
+        })();
+        let arrow = (function () { return () => this; }).call({ arrowWitness: 1 });
+        async function waitOn(value) { await value; }
+        (function () {
+            let unrooted = new Promise(function () {});
+            unrooted.awaitedOnly = { awaitedWitness: 1 };
+            waitOn(unrooted);
+        })();
+        let gate = new Promise(function () {});
+        (function () {
+            let parked = { parkedWitness: 1 };
+            async function park() {
+                await gate;
+                return parked;
+            }
+            park();
+        })();
+        let view = new Uint8Array(4);
+        globalThis.child = new Compartment({ guestValue: { guestWitness: 1 } });
+        (function () {
+            let a = { detachedWitness: 1 };
+            let b = { otherDetachedWitness: 1 };
+            a.peer = b;
+            b.peer = a;
+        })();
+    "#;
+    const DROP_GUEST: &str = "delete globalThis.child;";
+    const GUEST: &str = "guestWitness;";
+    const PREPROVISION: &str = "42;";
+    let scratch = Scratch::new();
+    let store = SqliteStore::open(scratch.db()).unwrap();
+    let mut group = store.begin(None).unwrap();
+    create_object_methods_compartment(
+        &mut group,
+        1,
+        &[Endowment {
+            name: "emit".into(),
+            tag: TAG,
+        }],
+    )
+    .unwrap();
+
+    let compile =
+        |source| compile_artifact_for_profile(source, ScriptProfile::ObjectMethods).unwrap();
+    for source in [SOURCE, DROP_GUEST] {
+        install_for_profile(
+            &mut group,
+            1,
+            &compile(source),
+            ScriptProfile::ObjectMethods,
+        )
+        .unwrap();
+    }
+    let preprovision = compile(PREPROVISION);
+    install_for_profile(&mut group, 200, &preprovision, ScriptProfile::ObjectMethods).unwrap();
+    run(&mut group, SOURCE);
+    let guest = compile(GUEST);
+    admit_guest_compartment(&mut group, 1, "child", &guest).unwrap();
+    run(&mut group, DROP_GUEST);
+    let head = publish(&store, group, "reachability", &[]);
+    let reader = SqliteStore::open(scratch.db()).unwrap();
+
+    let mut points = Vec::new();
+    let mut cursor = None;
+    loop {
+        let reply = reader.inventory_next(
+            &head,
+            cursor.as_ref(),
+            InventoryBudget {
+                record_operations: 4,
+                logical_bytes: 128 * 1024,
+            },
+        );
+        match reply.progress.unwrap() {
+            InventoryProgress::Point {
+                cursor: next,
+                value,
+            } => {
+                points.push((next.key().unwrap().clone(), value));
+                cursor = Some(next);
+            }
+            InventoryProgress::RangeBoundary(next) => cursor = Some(next),
+            InventoryProgress::Exhausted => break,
+            InventoryProgress::Deferred => panic!("ordinary inventory exhausted its grant"),
+        }
+    }
+    assert!(!points.is_empty());
+    let scanned = reader.work();
+    let result = classify_reachability(
+        &head.format_version,
+        points.iter().map(|(key, value)| (key, value.as_slice())),
+    )
+    .unwrap();
+    assert_eq!(reader.work(), scanned);
+
+    for (name, live) in [
+        ("capturedWitness", true),
+        ("receiverWitness", true),
+        ("methodHomeWitness", true),
+        ("argumentWitness", true),
+        ("guestWitness", true),
+        ("prototypeWitness", true),
+        ("symbolWitness", true),
+        ("speciesWitness", true),
+        ("accessorWitness", true),
+        ("arrowWitness", true),
+        ("parkedWitness", true),
+        ("awaitedWitness", true),
+        ("detachedWitness", false),
+        ("otherDetachedWitness", false),
+    ] {
+        let name_bytes = name
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect::<Vec<_>>();
+        let (key, _) = points
+            .iter()
+            .find(|(key, _)| {
+                key.space == Space::Heap
+                    && key.key.first() == Some(&2)
+                    && key.key[9..] == name_bytes
+            })
+            .unwrap();
+        assert_eq!(result.reached.contains(&key), live, "{name}");
+        assert!(!result.unresolved.contains(&key), "{name}");
+    }
+    for artifact in [guest, preprovision] {
+        assert!(result
+            .reached
+            .iter()
+            .any(|key| key.space == Space::Code && key.key == artifact.identity()));
+    }
+    for (prefix, space) in [
+        (b"script-guest/".as_slice(), Space::Root),
+        (b"admit-guest:".as_slice(), Space::Execution),
+        (b"script-endowment-home/".as_slice(), Space::Execution),
+    ] {
+        assert!(result
+            .reached
+            .iter()
+            .any(|key| key.space == space && key.key.starts_with(prefix)));
+    }
+    // The parked frame retains its callee, whose closure reaches parkedWitness.
+    // Its execution slots and reaction/capability links still await coverage.
+    let frame = result
+        .unresolved
+        .iter()
+        .find(|key| key.key.starts_with(b"script-async-frame/"))
+        .unwrap();
+    assert!(result.reached.contains(frame));
+    let (buffer, _) = points
+        .iter()
+        .find(|(key, bytes)| {
+            key.space == Space::Heap && key.key.first() == Some(&1) && bytes.first() == Some(&6)
+        })
+        .unwrap();
+    assert!(result.reached.contains(&buffer));
+    assert_eq!(reader.snapshot().unwrap().unwrap(), head);
+}
