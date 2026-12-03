@@ -34,8 +34,9 @@ and `resizableArrayBufferUtils.js` (3), each with a runtime ReferenceError.
 One resize-dependent case remains unimplemented.
 
 The full native run attempted 38,163 strict variants.
-It recorded 3,130 passes, 23 body failures, 1,107 unimplemented cases and 33,903
+It recorded 3,130 passes, 23 failures, 1,107 unimplemented cases and 33,903
 harness errors.
+The 23 failures report SyntaxError where the original expected a different outcome.
 All 103,719 inventory records match the full original-harness profile 55 run,
 including exclusions and adapter replies.
 The release exclusion ledger still requires review.

@@ -194,6 +194,14 @@ a selected body that disappears after the size probe, a noncanonical body, and
 an oversized body. Require the specified corruption boundary in each case. Exercise exact size preflight
 against private staging, tombstones, rollback and expected revision.
 
+The [format 56 SQLite regression](../../tests/bigint_collection_fuel.rs) compares narrow and
+2,048-byte BigInt magnitudes in two-entry collections.
+It checks Map entries and keys, Set entries, deletion, and union at measured exact fuel.
+A one-credit-short attempt leaves the committed transfer image and outbound history unchanged.
+Retrying in the same group returns the original first entry or completes the intended mutation.
+A second SQLite reopen checks the resulting cursor or collection state and the single committed
+output.
+
 ## Native development failure
 
 Apply the unsupported outcome specified by the behaviour node when admitted
