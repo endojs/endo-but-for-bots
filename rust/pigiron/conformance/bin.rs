@@ -30,9 +30,10 @@ use pigiron::{
         create_reflect_call_compartment, create_reflection_keys_compartment,
         create_regexp_compartment, create_regexp_lookahead_compartment,
         create_set_composition_compartment, create_spread_compartment,
-        create_string_code_units_compartment, create_string_iterator_compartment,
-        create_template_literals_compartment, create_uint8array_iteration_compartment, evaluate,
-        DeliveryProgress, Evaluation, GuestError,
+        create_string_char_code_at_compartment, create_string_code_units_compartment,
+        create_string_iterator_compartment, create_template_literals_compartment,
+        create_uint8array_iteration_compartment, evaluate, DeliveryProgress, Evaluation,
+        GuestError,
     },
 };
 use serde_json::{json, Value};
@@ -298,6 +299,9 @@ fn create_compartment(
         ScriptProfile::BigIntArithmetic47 => {
             create_bigint_arithmetic_compartment(group, compartment, &[])
         }
+        ScriptProfile::StringCharCodeAt48 => {
+            create_string_char_code_at_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -360,6 +364,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(45) => ScriptProfile::StringCodeUnits45,
         Some(value) if value.as_u64() == Some(46) => ScriptProfile::BigIntPrimitive46,
         Some(value) if value.as_u64() == Some(47) => ScriptProfile::BigIntArithmetic47,
+        Some(value) if value.as_u64() == Some(48) => ScriptProfile::StringCharCodeAt48,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

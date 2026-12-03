@@ -70,15 +70,16 @@ pub(super) fn validate_descriptor_references(
     use super::value::is_profiled_transfer_reference;
     let contains_reference = match record {
         [DATA_DESCRIPTOR_TAG, _, value @ ..] | [FUNCTION_METADATA_TAG, value @ ..] => {
-            is_profiled_transfer_reference(value)
+            is_profiled_transfer_reference(value, profile)
         }
         [ACCESSOR_TAG, _, getter_length, accessors @ ..] => {
             let getter_length = usize::from(*getter_length);
             let get = &accessors[..getter_length.min(accessors.len())];
             let set = accessors.get(getter_length..).unwrap_or_default();
-            is_profiled_transfer_reference(get) || is_profiled_transfer_reference(set)
+            is_profiled_transfer_reference(get, profile)
+                || is_profiled_transfer_reference(set, profile)
         }
-        _ => is_profiled_transfer_reference(record),
+        _ => is_profiled_transfer_reference(record, profile),
     };
     if contains_reference {
         if let Some(value) = OwnProperty::decode(record, profile)?.into_data() {

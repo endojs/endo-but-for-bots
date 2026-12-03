@@ -7,7 +7,7 @@ use crate::{
     heap::{string_index, string_index_descriptor, string_length_descriptor},
     vm::{
         math::to_uint32,
-        native::{argument, relative_index},
+        native::{argument, integer_or_infinity, relative_index},
         MAX_STRING_UNITS,
     },
 };
@@ -86,7 +86,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::String(units))
     }
 
-    pub(super) fn string_slice(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+    // req: STRCCA-CALL-1, STRCCA-REENTER-1, STRCCA-FUEL-1
+    fn string_method_receiver(&mut self, receiver: &Value) -> VmResult<Vec<u16>> {
         if matches!(receiver, Value::Null | Value::Undefined) {
             return Err(Stop::TYPE_ERROR);
         }
@@ -95,7 +96,26 @@ impl<G: StoreGroup> Vm<'_, G> {
         if matches!(&*primitive, Value::String(units) if units.len() > MAX_STRING_UNITS) {
             return Err(Stop::Resource("string-code-units"));
         }
-        let units = self.string(&primitive)?;
+        self.string(&primitive)
+    }
+
+    // req: STRCCA-INDEX-1
+    pub(super) fn string_char_code_at(
+        &mut self,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        let units = self.string_method_receiver(receiver)?;
+        let position = integer_or_infinity(self.metered_number(argument(args, 0))?);
+        let length = f64::from(units.len() as u32);
+        if position < 0.0 || position >= length {
+            return Ok(Value::Number(f64::NAN));
+        }
+        Ok(Value::Number(f64::from(units[position as usize])))
+    }
+
+    pub(super) fn string_slice(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+        let units = self.string_method_receiver(receiver)?;
         // Other primitive spellings are shorter than the checked String limit.
         let length = units.len() as u32;
         let start = relative_index(self.metered_number(argument(args, 0))?, length);

@@ -157,6 +157,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | super::STRING_CODE_UNITS_FORMAT
             | super::BIGINT_PRIMITIVE_FORMAT
             | super::BIGINT_ARITHMETIC_FORMAT
+            | super::STRING_CHAR_CODE_AT_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -283,6 +284,8 @@ impl Store for BrowserStore {
                         | super::BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT
                         | super::BIGINT_ARITHMETIC_FORMAT
                         | super::BIGINT_ARITHMETIC_CONSUMER_MESSAGE_DELIVERY_FORMAT
+                        | super::STRING_CHAR_CODE_AT_FORMAT
+                        | super::STRING_CHAR_CODE_AT_CONSUMER_MESSAGE_DELIVERY_FORMAT
                 ) {
                     return Err(incompatible_format());
                 }

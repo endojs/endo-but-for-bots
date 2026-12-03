@@ -71,6 +71,7 @@ pub enum ScriptProfile {
     StringCodeUnits45 = 45,
     BigIntPrimitive46 = 46,
     BigIntArithmetic47 = 47,
+    StringCharCodeAt48 = 48,
 }
 
 impl ScriptProfile {
@@ -123,6 +124,7 @@ impl ScriptProfile {
             45 => Self::StringCodeUnits45,
             46 => Self::BigIntPrimitive46,
             47 => Self::BigIntArithmetic47,
+            48 => Self::StringCharCodeAt48,
             _ => return None,
         })
     }
@@ -301,7 +303,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.includes(Self::StringCodeUnits45) {
+        if self.includes(Self::StringCharCodeAt48) {
+            crate::realm_manifest::RealmManifest::V20
+        } else if self.includes(Self::StringCodeUnits45) {
             crate::realm_manifest::RealmManifest::V19
         } else if self.has_regexp() {
             crate::realm_manifest::RealmManifest::V18
@@ -391,6 +395,7 @@ impl ScriptProfile {
             Self::StringCodeUnits45 => "pigiron-script-work-45",
             Self::BigIntPrimitive46 => "pigiron-script-work-46",
             Self::BigIntArithmetic47 => "pigiron-script-work-47",
+            Self::StringCharCodeAt48 => "pigiron-script-work-48",
         }
     }
 }

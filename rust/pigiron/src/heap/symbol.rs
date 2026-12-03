@@ -276,7 +276,7 @@ fn validate_encoded_reference(
     profile: ScriptProfile,
     data: &[u8],
 ) -> Result<(), StoreError> {
-    if super::value::is_profiled_transfer_reference(data) {
+    if super::value::is_profiled_transfer_reference(data, profile) {
         validate_value_reference(points, &decode_value_for_profile(data, profile)?)?;
     }
     Ok(())

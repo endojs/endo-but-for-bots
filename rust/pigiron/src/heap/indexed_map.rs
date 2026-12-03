@@ -638,7 +638,12 @@ pub(super) fn validate_profiled_map_transfer(
             Some(4) => (Some(record.as_slice()), None),
             _ => continue,
         };
-        let profiled = |value: &[u8]| matches!(value.first(), Some(&DYNAMIC | &BIGINT_TAG));
+        let profiled = |value: &[u8]| {
+            if profile == ScriptProfile::StringCharCodeAt48 {
+                return super::value::is_profiled_transfer_reference(value, profile);
+            }
+            matches!(value.first(), Some(&DYNAMIC | &BIGINT_TAG))
+        };
         if !key.is_some_and(profiled) && !value.is_some_and(profiled) {
             continue;
         }

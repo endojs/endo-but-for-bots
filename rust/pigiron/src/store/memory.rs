@@ -41,6 +41,7 @@ use super::{
     REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_FORMAT,
     REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
+    STRING_CHAR_CODE_AT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_CHAR_CODE_AT_FORMAT,
     STRING_CODE_UNITS_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_CODE_UNITS_FORMAT,
     STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -701,6 +702,19 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(BIGINT_ARITHMETIC_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_string_char_code_at_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(STRING_CHAR_CODE_AT_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -784,6 +798,10 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_bigint_arithmetic_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BIGINT_ARITHMETIC_FORMAT)
+    }
+
+    fn enable_string_char_code_at_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(STRING_CHAR_CODE_AT_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
