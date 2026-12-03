@@ -55,6 +55,22 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'object-descriptor-family-development') {
+    const prefixes = [
+      'test/built-ins/Object/create/',
+      'test/built-ins/Object/defineProperties/',
+      'test/built-ins/Object/defineProperty/',
+      'test/built-ins/Object/getOwnPropertyDescriptor/',
+      'test/built-ins/Object/getOwnPropertyDescriptors/',
+    ];
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          prefixes.some(prefix => entry.path.startsWith(prefix)),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'bigint-operators-development') {
     const operators =
       /^test\/language\/expressions\/(?:bitwise-and|bitwise-not|bitwise-or|bitwise-xor|exponentiation|left-shift|right-shift|unsigned-right-shift)\/bigint(?:-[^/]+)?\.js$/u;
@@ -911,6 +927,7 @@ const main = async () => {
     '57',
     '58',
     '59',
+    '60',
   ];
   const { values } = parseArgs({
     options: {
@@ -946,7 +963,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59'].includes(
+    ['44', '45', '46', '47', '48', '49', '51', '59', '60'].includes(
       scriptProfile ?? '',
     ) &&
     values.target !== 'native'
