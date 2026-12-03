@@ -33,6 +33,13 @@ Diagnostic harness errors occur in `testTypedArray.js` (28), `propertyHelper.js`
 and `resizableArrayBufferUtils.js` (3), each with a runtime ReferenceError.
 One resize-dependent case remains unimplemented.
 
+The full native run attempted 38,163 strict variants.
+It recorded 3,130 passes, 23 body failures, 1,107 unimplemented cases and 33,903
+harness errors.
+All 103,719 inventory records match the full original-harness profile 55 run,
+including exclusions and adapter replies.
+The release exclusion ledger still requires review.
+
 The [native guest tests](../../tests/array_prototype_to_string.rs) separately exercise
 shared callable identity, a custom join and the intrinsic fallback under lockdown,
 live separator effects and bounded byte reads.

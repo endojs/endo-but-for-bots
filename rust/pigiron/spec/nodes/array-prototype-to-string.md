@@ -183,4 +183,7 @@ The [Test262 ledger](../registries/array-string-test262.md) records the pinned s
 cases and the separate diagnostic.
 The browser fixtures `array-string` and `consumer-invoke-array-string` exercise
 SQLite and IndexedDB transfer in both directions with the same release Wasm build.
+
+## Open questions
+
 Full ToObject coverage depends on the genuine BigInt wrapper and prototype.

@@ -8,12 +8,12 @@ use std::{
 
 use crate::{
     compiler::ScriptProfile,
-    heap::Heap,
+    heap::{Heap, Native, Value},
     program_wire::{compile_artifact_for_profile, install_for_profile},
     store::{NextHead, Publication, StoreGroup},
     vm::{
         create_array_prototype_to_string_compartment, create_string_from_code_point_compartment,
-        evaluate, initialize_consumer_for_profile, DeliveryProgress, Evaluation, Lineage,
+        initialize_consumer_for_profile, Lineage,
     },
 };
 
@@ -71,31 +71,22 @@ fn export(source: &SqliteStore, successor: bool, enrolled: bool) -> LogicalCheck
     if enrolled {
         initialize_consumer_for_profile(&mut group, Lineage::new([56; 32]), profile).unwrap();
     }
-    let seeds = if successor {
+    let (array_method, join_method) = if successor {
         create_array_prototype_to_string_compartment(&mut group, 1, &[]).unwrap();
-        [
-            ("array", "Array.prototype.toString;"),
-            ("join", "new Uint8Array([]).join;"),
-        ]
+        ("Array.prototype.toString", "TypedArray.prototype.join")
     } else {
         create_string_from_code_point_compartment(&mut group, 1, &[]).unwrap();
-        [
-            ("array", "Object.prototype.toString;"),
-            ("join", "Array.prototype.join;"),
-        ]
+        ("Object.prototype.toString", "Array.prototype.join")
     };
-    for (name, script) in seeds {
-        let artifact = compile_artifact_for_profile(script, profile).unwrap();
-        install_for_profile(&mut group, 1, &artifact, profile).unwrap();
-        let (progress, completion) = evaluate(&mut group, 1, script, 100_000).unwrap();
-        assert!(matches!(progress, DeliveryProgress::Quiescent { .. }));
-        let Some(Evaluation::Completed(value)) = completion else {
-            panic!("reference was not extracted: {completion:?}");
-        };
-        group.begin_delivery().unwrap();
+    let artifact = compile_artifact_for_profile("true;", profile).unwrap();
+    install_for_profile(&mut group, 1, &artifact, profile).unwrap();
+    group.begin_delivery().unwrap();
+    for (name, method) in [("array", array_method), ("join", join_method)] {
+        let id = profile.manifest().intrinsic(method).unwrap();
+        let value = Value::Native(Native::from_manifest_id(id));
         Heap::new(&mut group).set_root(name, &value).unwrap();
-        group.finish_delivery().unwrap();
     }
+    group.finish_delivery().unwrap();
 
     let format_version = group.checkpoint_format().to_owned();
     let outcome = group.commit(
