@@ -27,3 +27,7 @@ constructor subject to the inherited policy.
 Use byte-sorted canonical IDs, exact descriptor order, predecessor projection and
 independent checks for each added identity and edge.
 The async-from-sync wrapper and its prototype remain abstract internal roles.
+
+The [profile 41 proposal](../nodes/async-generators.md) provides this contract.
+The official inventory consumes the frozen successor IDs without changing
+profile 40's classification or source files.
