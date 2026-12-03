@@ -3,7 +3,7 @@ id: regexp-profile-roadmap
 kind: decision
 target: rust
 status: open
-affects: [REPROFILE-LITERAL-1, REPROFILE-OBJECT-1, REPROFILE-STATE-1, REPROFILE-WIRE-1, REPROFILE-REALM-1, REPROFILE-QUAL-1, REPROTO-STRING-1, REPROTO-DURABLE-1, REEXT-CONTROL-1, REEXT-PROPS-1, REEXT-SETS-1, REEXT-SOURCE-1]
+affects: [REPROFILE-LITERAL-1, REPROFILE-OBJECT-1, REPROFILE-STATE-1, REPROFILE-WIRE-1, REPROFILE-REALM-1, REPROFILE-QUAL-1, REPROTO-STRING-1, REPROTO-DURABLE-1, REEXT-CONTROL-1, REEXT-PROPS-1, REEXT-SETS-1, REEXT-SOURCE-1, REGUEST-RESULT-1]
 sources: [upstream:ecma262-regexp-execution]
 ---
 
@@ -36,3 +36,5 @@ of the containing character. The matcher itself works in character coordinates.
 The [successor registry](../registries/script-regexp.md) assigns the proposed Code and heap
 tuple and its candidate tariffs. The [native results](../registries/regexp-test262.md)
 record the development implementation and its outstanding compatibility gaps.
+The [native lookahead development contract](../nodes/regexp-guest-lookahead-v2.md)
+retains that handling for successful interior starts.
