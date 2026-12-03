@@ -20,6 +20,8 @@ negative lookahead and numeric backreferences.
 Its integration retains the other control and Unicode requirements below.
 The [Unicode 16 code-point property registry](../registries/regexp-unicode-properties-16.md)
 pins the RegExp u-mode membership and alias inputs for REEXT-SOURCE-1.
+The [candidate guest property integration](../registries/script-regexp-unicode-properties.md)
+tracks the production admission, matcher, durability and conformance gates for REEXT-PROPS-1.
 
 ## Requirements
 
