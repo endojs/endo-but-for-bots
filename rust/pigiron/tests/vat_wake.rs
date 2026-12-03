@@ -31,6 +31,7 @@ use pigiron::store::{
     BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
+    STRING_FROM_CODE_POINT_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
@@ -41,7 +42,8 @@ use pigiron::vm::{
     create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, create_regexp_compartment,
-    create_regexp_lookahead_compartment, run_delivery, DeliveryProgress, Endowment,
+    create_regexp_lookahead_compartment, create_string_from_code_point_compartment, run_delivery,
+    DeliveryProgress, Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -305,6 +307,11 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_named_async_functions_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::NamedAsyncFunctions52
         }
+        STRING_FROM_CODE_POINT_FORMAT => {
+            create_string_from_code_point_compartment(&mut group, COMPARTMENT, &endowments)
+                .unwrap();
+            ScriptProfile::StringFromCodePoint55
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -335,6 +342,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | REGEXP_LOOKAHEAD_FORMAT
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
+            | STRING_FROM_CODE_POINT_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -407,6 +415,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | REGEXP_LOOKAHEAD_FORMAT
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
+            | STRING_FROM_CODE_POINT_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1063,8 +1072,16 @@ fn cold_bound_object_map_profile44_at_two_scales() {
 
 #[test]
 fn cold_bound_object_map_current_profile_at_two_scales() {
-    // Keep the historical pager-probe command's test name for profile 47.
-    cold_bound_object_map_at_two_scales(BIGINT_ARITHMETIC_FORMAT, None);
+    cold_bound_object_map_at_two_scales(STRING_FROM_CODE_POINT_FORMAT, None);
+}
+
+#[test]
+#[ignore = "historical profile 47 pager reproduction"]
+fn cold_bound_object_map_profile47_at_two_scales() {
+    cold_bound_object_map_at_two_scales(
+        BIGINT_ARITHMETIC_FORMAT,
+        Some("reads=134 bytes=7143 fuel=68 sqlite_records=117 sqlite_bytes=7371"),
+    );
 }
 
 #[test]
@@ -1366,6 +1383,7 @@ impl Trace {
                 | REGEXP_LOOKAHEAD_FORMAT
                 | BIGINT_ARITHMETIC_FORMAT
                 | NAMED_ASYNC_FUNCTIONS_FORMAT
+                | STRING_FROM_CODE_POINT_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1406,6 +1424,7 @@ impl Trace {
                     | REGEXP_LOOKAHEAD_FORMAT
                     | BIGINT_ARITHMETIC_FORMAT
                     | NAMED_ASYNC_FUNCTIONS_FORMAT
+                    | STRING_FROM_CODE_POINT_FORMAT
             ) {
                 17
             } else {
@@ -1848,6 +1867,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             NAMED_ASYNC_FUNCTIONS_FORMAT,
             ScriptProfile::NamedAsyncFunctions52,
         ),
+        STRING_FROM_CODE_POINT_FORMAT => (
+            STRING_FROM_CODE_POINT_FORMAT,
+            ScriptProfile::StringFromCodePoint55,
+        ),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -1922,6 +1945,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             | REGEXP_LOOKAHEAD_FORMAT
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
+            | STRING_FROM_CODE_POINT_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -2020,6 +2044,7 @@ fn cold_guest_child() {
             | REGEXP_LOOKAHEAD_FORMAT
             | BIGINT_ARITHMETIC_FORMAT
             | NAMED_ASYNC_FUNCTIONS_FORMAT
+            | STRING_FROM_CODE_POINT_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(

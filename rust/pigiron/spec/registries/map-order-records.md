@@ -179,3 +179,28 @@ CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 \
   python3 rust/pigiron/tests/support/sqlite-page-probe.py \
   cold_bound_object_map_profile52_at_two_scales --exact
 ```
+
+### Native bound Map lookup on profile 55
+
+The current-profile fixture persists the bound `Map.prototype.get` and the middle
+object key, then reopens each checkpoint in a fresh native process.
+Both scales returned the independently recorded value identity and marker.
+Each wake read one Map membership point and examined only the selected value body.
+The observer verified zero unrelated value body reads and zero collection writes.
+
+On Darwin arm64 with Rust 1.91.1, the optimized fixture recorded:
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 610,304 | 134 | 7,143 | 117 | 7,371 | 68 |
+| 1,000,000 | 512,913,408 | 134 | 7,143 | 117 | 7,371 | 68 |
+
+Both wakes wrote 36 SQLite records (4,766 bytes) and used 8,809 adapter VM steps
+with zero adapter full-scan steps through publication and reading the output batch.
+The separate RegExp schema catalog check used 24 statements, 876 VM steps and 156
+catalog full-scan steps at both sizes.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite --test vat_wake \
+  cold_bound_object_map_current_profile_at_two_scales -- --exact --nocapture
+```

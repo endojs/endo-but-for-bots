@@ -287,7 +287,7 @@ The SQLite probe runs from before open through the last connection close.
 ```sh
 CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 \
   python3 rust/pigiron/tests/support/sqlite-page-probe.py \
-  cold_bound_object_map_current_profile_at_two_scales --exact
+  cold_bound_object_map_profile47_at_two_scales --exact --ignored
 ```
 
 Run `cold_bound_object_map_profile44_at_two_scales` with the same command to reproduce
