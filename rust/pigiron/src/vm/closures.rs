@@ -10,6 +10,7 @@ use crate::{
         classes::{class_constructor_key, class_member_key, ClassConstructor, ClassMember},
         decode_value_for_profile, encode_value,
         method_home::method_home_key,
+        promise::IntrinsicCapability,
         ObjectId, ObjectKind, Value, MAX_STRING_UNITS,
     },
     program_wire::{
@@ -804,6 +805,38 @@ impl<G: StoreGroup> Vm<'_, G> {
         context: CallContext<'_>,
         args: &[Value],
     ) -> VmResult<Value> {
+        let function_index = closure.function as usize;
+        let class_role = program.functions()[function_index - 1].class_role;
+        let (caller, asynchronous) =
+            self.enter_function_frame(closure, program, id, context, args)?;
+        self.call_depth += 1;
+        let completion = self.execute(program, function_index);
+        let result = match (asynchronous, class_role) {
+            (Some(pair), _) => self.finish_async(completion, pair),
+            (None, Some(ClassRole::ExplicitDerivedConstructor)) => {
+                completion.and_then(|value| match value {
+                    Value::Object(_) | Value::Native(_) => Ok(value),
+                    Value::Undefined => self.load_derived_receiver(),
+                    _ => Err(Stop::TYPE_ERROR),
+                })
+            }
+            (None, _) => completion,
+        };
+        self.call_depth -= 1;
+        self.frame = caller;
+        result
+    }
+
+    // Finish allocating and validating locals before retaining the caller across guest execution.
+    #[inline(never)]
+    fn enter_function_frame(
+        &mut self,
+        closure: Closure,
+        program: &crate::compiler::ScriptProgram,
+        id: ObjectId,
+        context: CallContext<'_>,
+        args: &[Value],
+    ) -> VmResult<(Frame, Option<IntrinsicCapability>)> {
         let function = &program.functions()[(closure.function - 1) as usize];
         let captured_receiver = if function.captures_derived_receiver {
             Some(Value::Undefined)
@@ -915,22 +948,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             });
         }
         let caller = std::mem::replace(&mut self.frame, frame);
-        self.call_depth += 1;
-        let completion = self.execute(program, closure.function as usize);
-        let result = match (asynchronous, function.class_role) {
-            (Some((_, pair)), _) => self.finish_async(completion, pair),
-            (None, Some(ClassRole::ExplicitDerivedConstructor)) => {
-                completion.and_then(|value| match value {
-                    Value::Object(_) | Value::Native(_) => Ok(value),
-                    Value::Undefined => self.load_derived_receiver(),
-                    _ => Err(Stop::TYPE_ERROR),
-                })
-            }
-            (None, _) => completion,
-        };
-        self.call_depth -= 1;
-        self.frame = caller;
-        result
+        Ok((caller, asynchronous.map(|(_, pair)| pair)))
     }
 
     pub(super) fn validate_closure_scopes(

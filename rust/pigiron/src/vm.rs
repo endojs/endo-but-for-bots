@@ -1503,7 +1503,156 @@ impl<G: StoreGroup> Vm<'_, G> {
         index: usize,
         pc: &mut usize,
     ) -> VmResult<Instruction> {
-        let script = function == 0;
+        // Keep the opcode families out of line so guest reentry only retains the
+        // locals of the active family, including in unoptimized builds.
+        match op {
+            Op::Undefined
+            | Op::Null
+            | Op::Bool(..)
+            | Op::Number(..)
+            | Op::BigInt(..)
+            | Op::String(..)
+            | Op::RegExpLiteral(..)
+            | Op::TemplateToString
+            | Op::TemplateConcat(..)
+            | Op::TemplateObject(..) => {
+                self.execute_literal_instruction(program, function, op, index)
+            }
+            Op::This
+            | Op::LoadNewTarget
+            | Op::Load(..)
+            | Op::GetNameReference(..)
+            | Op::SetNameReference(..)
+            | Op::ResolveTypeof(..)
+            | Op::Object
+            | Op::Array(..) => self.execute_binding_instruction(ops, op, index),
+            Op::Key
+            | Op::Get
+            | Op::GetMemberReference
+            | Op::SetMemberReference
+            | Op::Delete
+            | Op::Set
+            | Op::Define(..)
+            | Op::Initialize(..)
+            | Op::Store(..) => self.execute_property_instruction(op),
+            Op::Unary(..) | Op::Binary(..) => self.execute_operator_instruction(op),
+            Op::Call(..) | Op::Construct(..) => self.execute_call_instruction(op),
+            Op::ClassBegin { .. }
+            | Op::DerivedClassBegin { .. }
+            | Op::DerivedClassHeritage
+            | Op::SuperCallBegin { .. }
+            | Op::SuperCall(..)
+            | Op::SuperReceiverBegin { .. }
+            | Op::ClassKey
+            | Op::ClassMethod { .. }
+            | Op::ClassPrivateMethod { .. }
+            | Op::ClassPrivateField { .. }
+            | Op::PrivateGet(..)
+            | Op::PrivateSet { .. }
+            | Op::PrivateIn(..)
+            | Op::PrivateUpdate { .. }
+            | Op::ClassField { .. }
+            | Op::ClassStaticBlock(..)
+            | Op::ClassFieldMakeNamed(..)
+            | Op::ClassEnd => self.execute_class_instruction(program, function, ops, op, index),
+            Op::ObjectLiteralBegin(..)
+            | Op::ObjectLiteralDefine(..)
+            | Op::ObjectLiteralSpread
+            | Op::ObjectLiteralSetPrototype
+            | Op::ObjectLiteralEnd
+            | Op::ObjectLiteralKey
+            | Op::ObjectLiteralDefineComputed
+            | Op::ObjectLiteralMakeNamed(..)
+            | Op::ObjectLiteralMethod(..) => {
+                self.execute_object_literal_instruction(program, function, op, index)
+            }
+            Op::SuperReference(..)
+            | Op::SuperGet(..)
+            | Op::SuperFinish(..)
+            | Op::SuperHeadBegin => {
+                self.execute_super_property_instruction(program, function, op, index)
+            }
+            Op::SpreadBegin(..)
+            | Op::SpreadAppend
+            | Op::SpreadIterate
+            | Op::SpreadHoles(..)
+            | Op::SpreadEnd => self.execute_spread_instruction(program, function, op, index),
+            Op::Dup
+            | Op::Dup2
+            | Op::Pop
+            | Op::InstantiateBody(..)
+            | Op::UpdateName(..)
+            | Op::UpdateMember(..)
+            | Op::EnterScope(..)
+            | Op::LeaveScope => self.execute_scope_instruction(program, function, ops, op, index),
+            Op::Jump(..)
+            | Op::JumpIfNotNullish(..)
+            | Op::LogicalMemberBranch { .. }
+            | Op::JumpIfFalse(..)
+            | Op::JumpIfTrue(..) => self.execute_jump_instruction(op, pc),
+            Op::PushCompletion
+            | Op::MergeCompletion
+            | Op::ResetCompletion
+            | Op::SetCompletion
+            | Op::ReturnScript
+            | Op::ReturnFunction
+            | Op::Throw
+            | Op::EnterTry(..)
+            | Op::CatchEntry(..)
+            | Op::EndPhase(..)
+            | Op::Break(..)
+            | Op::Continue(..)
+            | Op::FinallyEntry(..)
+            | Op::ReceiveTransfer(..)
+            | Op::Nop => self.execute_completion_instruction(program, function, op),
+            Op::ForOfAcquire(..)
+            | Op::ForOfStep
+            | Op::ForOfRepeat
+            | Op::ForAwaitAcquire(..)
+            | Op::ForAwaitStep
+            | Op::ForAwaitRepeat
+            | Op::ForInAcquire(..)
+            | Op::ForInStep
+            | Op::ForInRepeat
+            | Op::ForOfHeadName(..)
+            | Op::ForOfSetMember => self.execute_loop_instruction(program, function, op, index, pc),
+            Op::PatternAcquire(..)
+            | Op::PatternNext(..)
+            | Op::PatternArrayRest
+            | Op::PatternEnd
+            | Op::PatternObject
+            | Op::PatternKey
+            | Op::PatternGet(..)
+            | Op::PatternObjectRest(..)
+            | Op::PatternGetWithReference(..)
+            | Op::PatternObjectRestWithReference(..)
+            | Op::PatternResolve(..)
+            | Op::PatternBind
+            | Op::FormalValue
+            | Op::FormalRest
+            | Op::FinishFormals => self.execute_pattern_instruction(ops, op, index),
+            Op::AsyncGeneratorStart
+            | Op::AsyncGeneratorYield
+            | Op::AsyncGeneratorDelegate
+            | Op::AsyncGeneratorReturn
+            | Op::GeneratorStart
+            | Op::Yield
+            | Op::YieldDelegate
+            | Op::Await => self.execute_suspend_instruction(program, op, index),
+            Op::MakeFunction(..) | Op::DeclareGlobalFunction(..) => {
+                self.execute_function_instruction(op)
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn execute_literal_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
         let value = match op {
             Op::Undefined => Value::Undefined,
             Op::Null => Value::Null,
@@ -1527,6 +1676,24 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::TemplateObject(segments) => {
                 self.template_object(program, function, index, segments)?
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        if matches!(op, Op::BigInt(_)) {
+            self.push_prepaid(value)?;
+        } else {
+            self.push(value)?;
+        }
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_binding_instruction(
+        &mut self,
+        ops: &[Op],
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        let value = match op {
             Op::This => {
                 if self.frame.derived.is_some() {
                     self.load_derived_receiver()?
@@ -1566,6 +1733,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Op::Object => Value::Object(self.heap.allocate(ObjectKind::Ordinary)?),
             Op::Array(length) => Value::Object(self.heap.allocate_array(*length)?),
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_property_instruction(&mut self, op: &Op) -> VmResult<Instruction> {
+        let value = match op {
             Op::Key => {
                 let value = self.pop()?;
                 if self.profile.has_bindings() {
@@ -1645,6 +1821,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.write_binding(name, value.clone(), matches!(op, Op::Initialize(_)))?;
                 value
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_operator_instruction(&mut self, op: &Op) -> VmResult<Instruction> {
+        let value = match op {
             Op::Unary(operator) => {
                 let value = self.pop()?;
                 self.unary(*operator, &value)?
@@ -1654,6 +1839,21 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let left = self.pop()?;
                 self.binary(*operator, &left, &right)?
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        if matches!(op, Op::Unary(crate::compiler::Unary::Minus))
+            && !self.profile.supports_bigint_arithmetic()
+        {
+            self.push_prepaid(value)?;
+        } else {
+            self.push(value)?;
+        }
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_call_instruction(&mut self, op: &Op) -> VmResult<Instruction> {
+        let value = match op {
             Op::Call(arity) => {
                 let args = self.take(*arity as usize)?;
                 let callee = self.pop()?;
@@ -1665,6 +1865,22 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let callee = self.pop()?;
                 self.construct(&callee, &args)?
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_class_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        ops: &[Op],
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        let value = match op {
             Op::ClassBegin {
                 end,
                 constructor,
@@ -1798,58 +2014,99 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Op::ClassFieldMakeNamed(entry) => self.class_field_make_named(*entry)?,
             Op::ClassEnd => self.class_end(program, function, index, ops)?,
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_object_literal_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        match op {
             Op::ObjectLiteralBegin(end) => {
                 let offset = program
                     .object_literal_begin_offset(function, index)
                     .ok_or_else(|| invalid_code("missing verified object literal begin"))?;
                 self.object_literal_begin(index, offset, *end as usize)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralDefine(key) => {
                 self.object_literal_define(key)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralSpread => {
                 self.object_literal_spread()?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralSetPrototype => {
                 self.object_literal_set_prototype()?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralEnd => {
                 self.object_literal_end(index)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralKey => {
                 self.object_literal_key()?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralDefineComputed => {
                 self.object_literal_define_computed()?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralMakeNamed(function) => {
                 self.object_literal_make_named(*function)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ObjectLiteralMethod(function) => {
                 self.object_literal_method(*function)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
+            _ => Err(invalid_code("instruction dispatched to wrong family")),
+        }
+    }
+
+    #[inline(never)]
+    fn execute_super_property_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        match op {
             Op::SuperReference(mode) => {
                 self.super_reference(*mode)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::SuperGet(mode) => {
                 self.super_get(*mode, program.super_key_is_canonical(function, index))?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::SuperFinish(mode) => {
                 self.super_finish(*mode, program.super_key_is_canonical(function, index))?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
-            Op::SuperHeadBegin => return Ok(Instruction::Next),
+            Op::SuperHeadBegin => Ok(Instruction::Next),
+            _ => Err(invalid_code("instruction dispatched to wrong family")),
+        }
+    }
+
+    #[inline(never)]
+    fn execute_spread_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        let value = match op {
             Op::SpreadBegin(kind, end) => {
                 let offset = program
                     .spread_begin_offset(function, index)
@@ -1870,6 +2127,23 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::SpreadEnd => self.spread_end(index)?,
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_scope_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        ops: &[Op],
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        let script = function == 0;
+        let value = match op {
             Op::Dup | Op::Dup2 => {
                 let count = if matches!(op, Op::Dup) { 1 } else { 2 };
                 let start = self
@@ -1929,9 +2203,18 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.leave_scope()?;
                 return Ok(Instruction::Next);
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_jump_instruction(&mut self, op: &Op, pc: &mut usize) -> VmResult<Instruction> {
+        match op {
             Op::Jump(target) => {
                 *pc = *target as usize;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::JumpIfNotNullish(target) => {
                 let value = self
@@ -1942,7 +2225,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if !matches!(value, Value::Undefined | Value::Null) {
                     *pc = *target as usize;
                 }
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::LogicalMemberBranch { mode, target } => {
                 let references = match mode / 3 {
@@ -1967,7 +2250,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     operands.push(old);
                     *pc = *target as usize;
                 }
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::JumpIfFalse(target) | Op::JumpIfTrue(target) => {
                 let value = self.pop()?;
@@ -1975,13 +2258,25 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if values::truthy(&value) == expected {
                     *pc = *target as usize;
                 }
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
+            _ => Err(invalid_code("instruction dispatched to wrong family")),
+        }
+    }
+
+    #[inline(never)]
+    fn execute_completion_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        op: &Op,
+    ) -> VmResult<Instruction> {
+        match op {
             Op::PushCompletion => {
                 self.frame
                     .saved_completions
                     .push(self.frame.completion.take());
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::MergeCompletion => {
                 let previous = self
@@ -1990,17 +2285,17 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .pop()
                     .ok_or_else(|| invalid_code("completion underflow"))?;
                 self.frame.completion = self.frame.completion.take().or(previous);
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ResetCompletion => {
                 self.frame.completion = Some(Value::Undefined);
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::SetCompletion => {
                 let value = self.pop()?;
                 self.meter_retained_value(&value)?;
                 self.frame.completion = Some(value);
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::ReturnScript => {
                 if !self.frame.operands.is_empty()
@@ -2015,28 +2310,40 @@ impl<G: StoreGroup> Vm<'_, G> {
                 {
                     return Err(invalid_code("unbalanced Script exit"));
                 }
-                return Ok(Instruction::Return(
+                Ok(Instruction::Return(
                     self.frame.completion.take().unwrap_or(Value::Undefined),
-                ));
+                ))
             }
-            Op::ReturnFunction => return self.pop().map(Instruction::Return),
-            Op::Throw => return Err(Stop::Throw(self.pop()?)),
+            Op::ReturnFunction => self.pop().map(Instruction::Return),
+            Op::Throw => Err(Stop::Throw(self.pop()?)),
             Op::EnterTry(region) => {
                 self.enter_try(*region);
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
             Op::CatchEntry(region) => {
                 self.enter_catch(program, function, *region)?;
-                return Ok(Instruction::Next);
+                Ok(Instruction::Next)
             }
-            Op::EndPhase(region) => return Ok(Instruction::EndPhase(*region)),
-            Op::Break(target) => return Ok(Instruction::Transfer(PendingKind::Break(*target))),
-            Op::Continue(target) => {
-                return Ok(Instruction::Transfer(PendingKind::Continue(*target)))
-            }
+            Op::EndPhase(region) => Ok(Instruction::EndPhase(*region)),
+            Op::Break(target) => Ok(Instruction::Transfer(PendingKind::Break(*target))),
+            Op::Continue(target) => Ok(Instruction::Transfer(PendingKind::Continue(*target))),
             Op::FinallyEntry(_) | Op::ReceiveTransfer(..) | Op::Nop => {
                 return Ok(Instruction::Next)
             }
+            _ => Err(invalid_code("instruction dispatched to wrong family")),
+        }
+    }
+
+    #[inline(never)]
+    fn execute_loop_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        op: &Op,
+        index: usize,
+        pc: &mut usize,
+    ) -> VmResult<Instruction> {
+        let value = match op {
             Op::ForOfAcquire(_) => {
                 self.for_of_acquire(index)?;
                 return Ok(Instruction::Next);
@@ -2095,6 +2402,20 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.put_member(&receiver, &key, &value)?;
                 return Ok(Instruction::Next);
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_pattern_instruction(
+        &mut self,
+        ops: &[Op],
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        let value = match op {
             Op::PatternAcquire(_) => {
                 self.pattern_acquire(index)?;
                 return Ok(Instruction::Next);
@@ -2152,40 +2473,55 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .ok_or_else(|| invalid_code("missing formal argument cursor"))?;
                 return Ok(Instruction::Next);
             }
-            Op::AsyncGeneratorStart => return self.async_generator_start(program, index),
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
+        };
+        self.push(value)?;
+        Ok(Instruction::Next)
+    }
+
+    #[inline(never)]
+    fn execute_suspend_instruction(
+        &mut self,
+        program: &ScriptProgram,
+        op: &Op,
+        index: usize,
+    ) -> VmResult<Instruction> {
+        match op {
+            Op::AsyncGeneratorStart => self.async_generator_start(program, index),
             Op::AsyncGeneratorYield | Op::AsyncGeneratorDelegate | Op::AsyncGeneratorReturn => {
                 let value = self.pop()?;
-                return self.async_generator_instruction(program, index, op, value);
+                self.async_generator_instruction(program, index, op, value)
             }
-            Op::GeneratorStart => return self.generator_start(program, index),
+            Op::GeneratorStart => self.generator_start(program, index),
             Op::Yield => {
                 let value = self.pop()?;
-                return self.generator_yield(program, index, value);
+                self.generator_yield(program, index, value)
             }
             Op::YieldDelegate => {
                 let value = self.pop()?;
-                return self.generator_yield_delegate(program, index, value);
+                self.generator_yield_delegate(program, index, value)
             }
             Op::Await => {
                 let operand = self.pop()?;
                 self.suspend_async(index, &operand)?;
-                return Err(Stop::Suspended);
+                Err(Stop::Suspended)
             }
+            _ => Err(invalid_code("instruction dispatched to wrong family")),
+        }
+    }
+
+    #[inline(never)]
+    fn execute_function_instruction(&mut self, op: &Op) -> VmResult<Instruction> {
+        let value = match op {
             Op::MakeFunction(index) => self.make_function(*index)?,
             Op::DeclareGlobalFunction(name) => {
                 let value = self.pop()?;
                 self.declare_global_function(name, &value)?;
                 return Ok(Instruction::Next);
             }
+            _ => return Err(invalid_code("instruction dispatched to wrong family")),
         };
-        if matches!(op, Op::BigInt(_))
-            || matches!(op, Op::Unary(crate::compiler::Unary::Minus))
-                && !self.profile.supports_bigint_arithmetic()
-        {
-            self.push_prepaid(value)?;
-        } else {
-            self.push(value)?;
-        }
+        self.push(value)?;
         Ok(Instruction::Next)
     }
 }

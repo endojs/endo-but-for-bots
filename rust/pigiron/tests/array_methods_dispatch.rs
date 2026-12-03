@@ -227,3 +227,48 @@ fn pop_rechecks_current_array_length_after_a_getter_grows_it() {
         2,
     );
 }
+
+#[test]
+fn finite_nested_callbacks_reach_the_logical_call_depth() {
+    check(
+        r#"
+        const one = [1];
+        let visits = 0;
+        function visit(value) {
+            visits += value;
+            if (visits < 32) one.forEach(visit);
+        }
+        one.forEach(visit);
+        emit(new Uint8Array([visits === 32]));
+        "#,
+        1,
+    );
+}
+
+#[test]
+fn finite_nested_accessors_and_coercion_reach_the_logical_call_depth() {
+    check(
+        r#"
+        const objects = [];
+        for (let i = 0; i < 64; i++) {
+            const previous = i ? objects[i - 1] : null;
+            objects.push({
+                get total() { return previous ? previous.total + 1 : 1; },
+                set count(value) {
+                    if (previous) previous.count = value + 1;
+                    else total = value;
+                },
+                valueOf() { return previous ? +previous + 1 : 1; },
+            });
+        }
+        let total = 0;
+        objects[63].count = 1;
+        emit(new Uint8Array([
+            objects[63].total === 64,
+            total === 64,
+            +objects[63] === 64,
+        ]));
+        "#,
+        3,
+    );
+}
