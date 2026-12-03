@@ -275,6 +275,18 @@ impl SqliteStore {
         point: &PointKey,
         budget: InventoryBudget,
     ) -> InventoryPointStep {
+        self.inventory_read_point_bounded(expected, point, budget, None)
+    }
+
+    // Use the same exact lookup with an additional wire-format cap. A guarded
+    // result is conclusive corruption when the grant itself covers that cap.
+    pub(super) fn inventory_read_point_bounded(
+        &self,
+        expected: &Head,
+        point: &PointKey,
+        budget: InventoryBudget,
+        format_cap: Option<usize>,
+    ) -> InventoryPointStep {
         let mut meter = Meter {
             budget,
             work: InventoryWork::default(),
@@ -292,12 +304,14 @@ impl SqliteStore {
                     return Ok(InventoryPointProgress::Deferred);
                 }
                 let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
+                let cap = format_cap.map(|cap| i64::try_from(cap).unwrap_or(i64::MAX));
+                let limit = cap.map_or(remaining, |cap| remaining.min(cap));
                 let value = meter.query(
                     transaction,
                     self.layout.table(point).bounded(),
                     |statement| {
                         statement
-                            .query_row(params![point.space as u8, point.key, remaining], |row| {
+                            .query_row(params![point.space as u8, point.key, limit], |row| {
                                 row.get::<_, Option<Vec<u8>>>(0)
                             })
                             .optional()
@@ -307,6 +321,12 @@ impl SqliteStore {
                     Some(Some(value)) => {
                         meter.work.logical_bytes += value.len() as u64;
                         InventoryPointProgress::Point(value)
+                    }
+                    Some(None) if cap.is_some_and(|cap| cap <= remaining) => {
+                        return Err(problem(
+                            StoreErrorKind::Corrupt,
+                            "point record exceeds encoded length bound",
+                        ));
                     }
                     Some(None) => InventoryPointProgress::Deferred,
                     None => InventoryPointProgress::Missing,

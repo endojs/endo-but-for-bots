@@ -9,12 +9,15 @@ use crate::{
 
 use super::{
     corrupt, decode_value_for_profile,
+    inventory::{classify_scope_or_value_slot, AsyncFrameSlotCandidate},
     promise::MAX_VALUE_BYTES,
     property::{OwnProperty, PROTOTYPE_PREFIX, STRING_PROPERTY_PREFIX, SYMBOL_PREFIX},
     property_index::{self, OwnKey},
     value::{is_manifest_native_reference, MAX_REFERENCE_BYTES},
     Native, Object, ObjectId, Value, NAMED_ROOT_PREFIX,
 };
+
+pub mod targets;
 
 const PROFILE: ScriptProfile = ScriptProfile::ObjectMethods;
 const OBJECT_PREFIX: u8 = 1;
@@ -75,6 +78,11 @@ pub enum ProjectionFact {
         kind: ProjectionDescriptorKind,
         edges: Vec<ProjectionEdge>,
     },
+    /// A validated local payload whose frame membership and target are unverified.
+    AsyncFrameSlot {
+        candidate: AsyncFrameSlotCandidate,
+        record: Vec<u8>,
+    },
     /// The source point belongs to a family outside local projection coverage.
     CoverageBlocker,
 }
@@ -107,9 +115,26 @@ pub fn classify_projection_point(
     let fact = match key.space {
         Space::Root => classify_root(&key.key, record)?,
         Space::Heap => classify_heap(&key.key, record)?,
+        Space::Execution => {
+            projection_async_frame_slot(key, record)?.unwrap_or(ProjectionFact::CoverageBlocker)
+        }
         _ => ProjectionFact::CoverageBlocker,
     };
     Ok(ProjectionClassification::Fact(fact))
+}
+
+pub(crate) fn projection_async_frame_slot(
+    point: &PointKey,
+    record: &[u8],
+) -> Result<Option<ProjectionFact>, StoreError> {
+    Ok(
+        classify_scope_or_value_slot(OBJECT_METHODS_FORMAT, point, record)?.map(|candidate| {
+            ProjectionFact::AsyncFrameSlot {
+                candidate,
+                record: record.to_vec(),
+            }
+        }),
+    )
 }
 
 pub(crate) fn projection_named_root_name(point: &PointKey) -> Result<String, StoreError> {
@@ -169,9 +194,20 @@ fn classify_heap(key: &[u8], record: &[u8]) -> Result<ProjectionFact, StoreError
 }
 
 fn classify_header(owner: ObjectId, record: &[u8]) -> Result<ProjectionFact, StoreError> {
-    match Object::decode(record, true, PROFILE)? {
+    match decode_projection_header(record)? {
         Object::Ordinary => Ok(ProjectionFact::OrdinaryObject { owner }),
-        Object::Function
+        _ => Ok(ProjectionFact::CoverageBlocker),
+    }
+}
+
+fn decode_projection_header(record: &[u8]) -> Result<Object, StoreError> {
+    if record.len() > targets::MAX_TARGET_HEADER_BYTES {
+        return Err(corrupt("projection object header exceeds format 16 bounds"));
+    }
+    let object = Object::decode(record, true, PROFILE)?;
+    match object {
+        Object::Ordinary
+        | Object::Function
         | Object::ConstructibleClosure
         | Object::MethodFunction
         | Object::BoundFunction { .. }
@@ -185,7 +221,7 @@ fn classify_header(owner: ObjectId, record: &[u8]) -> Result<ProjectionFact, Sto
         | Object::String(_)
         | Object::StringIterator
         | Object::Promise
-        | Object::PromiseFinallyFunction => Ok(ProjectionFact::CoverageBlocker),
+        | Object::PromiseFinallyFunction => Ok(object),
         _ => Err(corrupt("object header outside format 16")),
     }
 }

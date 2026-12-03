@@ -6,8 +6,9 @@ use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, Transacti
 
 use crate::compiler::ScriptProfile;
 use crate::heap::projection::{
-    projection_named_root_name, projection_property_key, ProjectionDescriptorKind, ProjectionEdge,
-    ProjectionFact, MAX_PROJECTION_EDGES, MAX_PROJECTION_REFERENCE_BYTES,
+    projection_async_frame_slot, projection_named_root_name, projection_property_key,
+    ProjectionDescriptorKind, ProjectionEdge, ProjectionFact, MAX_PROJECTION_EDGES,
+    MAX_PROJECTION_REFERENCE_BYTES,
 };
 use crate::heap::{decode_value_for_profile, encode_value, encoded_value_width, ObjectId, Value};
 use crate::store::OBJECT_METHODS_FORMAT;
@@ -20,7 +21,8 @@ use super::super::{
 };
 
 const APPLICATION: u32 = 0x5049_4750; // PIGP
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+const ASYNC_FRAME_SLOT: u8 = 9;
 const STATE: &str = "CREATE TABLE projection_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     source_path BLOB NOT NULL,
@@ -37,19 +39,21 @@ const STATE: &str = "CREATE TABLE projection_state (
 const FACTS: &str = "CREATE TABLE projection_fact (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL,
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8),
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 9),
     owner BLOB CHECK (length(owner) = 8),
     edge0 BLOB,
     edge1 BLOB,
     edge2 BLOB,
+    record BLOB,
     PRIMARY KEY (space, key),
-    CHECK ((kind >= 2) = (owner IS NOT NULL)),
-    CHECK (kind NOT IN (0, 2) OR edge0 IS NULL),
+    CHECK ((kind BETWEEN 2 AND 8) = (owner IS NOT NULL)),
+    CHECK ((kind = 9) = (record IS NOT NULL)),
+    CHECK (kind NOT IN (0, 2, 9) OR edge0 IS NULL),
     CHECK (edge1 IS NULL OR edge0 IS NOT NULL),
     CHECK (edge2 IS NULL OR edge1 IS NOT NULL)
 ) WITHOUT ROWID, STRICT";
 const BLOCKERS: &str =
-    "CREATE INDEX projection_blocker ON projection_fact (space, key) WHERE kind = 0";
+    "CREATE INDEX projection_blocker ON projection_fact (space, key) WHERE kind IN (0, 9)";
 
 /// The persisted exclusive inventory position, independent of semantic coverage.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -288,7 +292,7 @@ impl ProjectionWorkspace {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT kind, owner, edge0, edge1, edge2
+                "SELECT kind, owner, edge0, edge1, edge2, record
              FROM projection_fact WHERE space = ?1 AND key = ?2",
             )
             .map_err(database_error)?;
@@ -307,7 +311,7 @@ impl ProjectionWorkspace {
         let row: Option<(u8, Vec<u8>)> = self
             .connection
             .query_row(
-                "SELECT space, key FROM projection_fact WHERE kind = 0 ORDER BY space, key LIMIT 1",
+                "SELECT space, key FROM projection_fact WHERE kind IN (0, 9) ORDER BY space, key LIMIT 1",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -352,6 +356,7 @@ pub(super) fn install_bytes(
         // Charge the typed key for the uniqueness lookup and the insertion.
         4 + 2 * key.key.len()
             + owner.map_or(0, |owner| owner.len())
+            + slot_record(fact).map_or(0, <[u8]>::len)
             + edges
                 .iter()
                 .map(|edge| encoded_value_width(&edge_value(edge)))
@@ -376,6 +381,7 @@ fn fact_fields(fact: &ProjectionFact) -> (u8, Option<[u8; 8]>, &[ProjectionEdge]
         ProjectionFact::CoverageBlocker => (0, None, &[]),
         ProjectionFact::NamedRoot { edges, .. } => (1, None, edges),
         ProjectionFact::OrdinaryObject { owner } => (2, Some(owner.to_bytes()), &[]),
+        ProjectionFact::AsyncFrameSlot { .. } => (ASYNC_FRAME_SLOT, None, &[]),
         ProjectionFact::Prototype { owner, edges } => (3, Some(owner.to_bytes()), edges),
         ProjectionFact::Property {
             owner, kind, edges, ..
@@ -391,6 +397,13 @@ fn fact_fields(fact: &ProjectionFact) -> (u8, Option<[u8; 8]>, &[ProjectionEdge]
     }
 }
 
+fn slot_record(fact: &ProjectionFact) -> Option<&[u8]> {
+    match fact {
+        ProjectionFact::AsyncFrameSlot { record, .. } => Some(record),
+        _ => None,
+    }
+}
+
 fn write_fact(
     connection: &Connection,
     point: &PointKey,
@@ -403,8 +416,8 @@ fn write_fact(
     let encoded_edge = |index: usize| edges.get(index).map(|edge| encode_value(&edge_value(edge)));
     connection
         .execute(
-            "INSERT INTO projection_fact (space, key, kind, owner, edge0, edge1, edge2)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO projection_fact (space, key, kind, owner, edge0, edge1, edge2, record)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 point.space as u8,
                 point.key,
@@ -412,7 +425,8 @@ fn write_fact(
                 owner,
                 encoded_edge(0),
                 encoded_edge(1),
-                encoded_edge(2)
+                encoded_edge(2),
+                slot_record(fact),
             ],
         )
         .map_err(database_error)?;
@@ -421,6 +435,12 @@ fn write_fact(
 
 fn read_fact(row: &rusqlite::Row<'_>, point: &PointKey) -> Result<ProjectionFact, StoreError> {
     let kind: u8 = row.get(0).map_err(database_error)?;
+    if kind == ASYNC_FRAME_SLOT {
+        let ValueRef::Blob(record) = row.get_ref(5).map_err(database_error)? else {
+            return Err(corrupt());
+        };
+        return projection_async_frame_slot(point, record)?.ok_or_else(corrupt);
+    }
     let read_owner = || {
         let owner: [u8; 8] = row.get(1).map_err(database_error)?;
         ObjectId::read(&owner)
@@ -499,6 +519,12 @@ fn check_schema(connection: &Connection) -> Result<(), StoreError> {
     let journal: String = connection
         .pragma_query_value(None, "journal_mode", |row| row.get(0))
         .map_err(database_error)?;
+    if application == APPLICATION && version == 1 {
+        return Err(problem(
+            StoreErrorKind::UnsupportedFormat,
+            "native projection workspace version 1 requires rebuilding from the start",
+        ));
+    }
     if application != APPLICATION || version != VERSION || journal != "delete" {
         return Err(wrong_schema());
     }

@@ -1,10 +1,12 @@
 use super::*;
 use pigiron::{
-    heap::{Native, ObjectKind},
+    heap::{projection::ProjectionFact, Native, ObjectKind},
     sqlite::{
-        classify_async_frame_slot, classify_point, AsyncFrameSlotCandidate, AsyncFrameSlotKind,
-        AsyncFrameSlotProgress, AsyncFrameSlotStep, AsyncFrameValueEncoding,
-        InventoryPointProgress, InventoryWork, PointEdge, PointRole,
+        classify_async_frame_slot, classify_point,
+        projection::{ingest_next, ProjectionProgress, ProjectionWorkspace},
+        AsyncFrameSlotCandidate, AsyncFrameSlotKind, AsyncFrameSlotProgress, AsyncFrameSlotStep,
+        AsyncFrameValueEncoding, InventoryPointProgress, InventorySourceId, InventoryWork,
+        PointEdge, PointRole,
     },
     store::{StoreErrorKind, CONSUMER_MESSAGE_DELIVERY_FORMAT, EXACT_MATH_FORMAT},
 };
@@ -72,6 +74,26 @@ fn reopened_frame_scope_and_value_candidates_match_five_reached_points() {
             .count(),
         5
     );
+    let source = scratch.0.join("store.sqlite");
+    let evidence = scratch.0.join("frame-evidence.sqlite");
+    let source_id = InventorySourceId([0xb7; 32]);
+    let head = reader.snapshot().unwrap().unwrap();
+    let mut workspace =
+        ProjectionWorkspace::initialize(&evidence, &source, source_id, &head).unwrap();
+    let budget = InventoryBudget {
+        record_operations: 64,
+        logical_bytes: 512 * 1024,
+    };
+    loop {
+        let step = ingest_next(&reader, &mut workspace, &head, source_id, budget);
+        match step.progress.unwrap() {
+            ProjectionProgress::Point | ProjectionProgress::RangeBoundary => (),
+            ProjectionProgress::ScanExhausted => break,
+            ProjectionProgress::Deferred => panic!("frame evidence exceeded its grant"),
+        }
+    }
+    drop(workspace);
+    let workspace = ProjectionWorkspace::open(&evidence, &source, source_id, &head).unwrap();
     let environment = ObjectId::from_bytes(20_u64.to_be_bytes());
     reached(&reachability, key(1, environment));
     for (family, index, kind, edge) in [
@@ -103,14 +125,19 @@ fn reopened_frame_scope_and_value_candidates_match_five_reached_points() {
     ] {
         let at = slot(family, frame, index);
         let bytes = &points[&at];
+        let expected = AsyncFrameSlotCandidate {
+            owner: frame,
+            index,
+            kind,
+            edge,
+        };
+        assert_eq!(candidate(&at, bytes), expected);
         assert_eq!(
-            candidate(&at, bytes),
-            AsyncFrameSlotCandidate {
-                owner: frame,
-                index,
-                kind,
-                edge,
-            }
+            workspace.staged_fact(&at).unwrap(),
+            Some(ProjectionFact::AsyncFrameSlot {
+                candidate: expected,
+                record: bytes.clone(),
+            })
         );
         assert_eq!(
             classify_point(OBJECT_METHODS_FORMAT, &at, bytes).unwrap(),

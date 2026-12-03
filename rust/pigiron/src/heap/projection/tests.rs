@@ -1,8 +1,10 @@
 use super::*;
 use crate::{
+    heap::inventory::{AsyncFrameSlotKind, AsyncFrameValueEncoding, PointEdge},
     heap::{encode_value, object_key, property_key, root_key},
     store::StoreErrorKind,
 };
+use pigiron_promise_jobs::ContinuationId;
 
 fn object(number: u64) -> ObjectId {
     ObjectId::read(&number.to_be_bytes()).unwrap()
@@ -211,5 +213,50 @@ fn recognized_malformed_records_fail_closed() {
     assert_eq!(
         classify(&object_key(owner, OBJECT_PREFIX), &[4]).unwrap(),
         ProjectionFact::CoverageBlocker,
+    );
+}
+
+#[test]
+fn local_async_value_facts_preserve_scalar_payload_and_typed_reference() {
+    let owner = ContinuationId(u64::MAX);
+    let index = 1u32;
+    let key = PointKey {
+        space: Space::Execution,
+        key: [
+            &b"script-async-value/"[..],
+            &owner.0.to_be_bytes(),
+            &index.to_be_bytes(),
+        ]
+        .concat(),
+    };
+    let object = object(27);
+    for (value, edge) in [
+        (Value::Bool(false), None),
+        (Value::Object(object), Some(PointEdge::Object(object))),
+    ] {
+        let record = [&[1][..], &encode_value(&value)].concat();
+        assert_eq!(
+            classify(&key, &record).unwrap(),
+            ProjectionFact::AsyncFrameSlot {
+                candidate: AsyncFrameSlotCandidate {
+                    owner,
+                    index,
+                    kind: AsyncFrameSlotKind::Value(AsyncFrameValueEncoding::PresentOptional),
+                    edge,
+                },
+                record,
+            }
+        );
+    }
+
+    let malformed = [1];
+    let required = 1 + key.key.len() + malformed.len();
+    assert_eq!(
+        classify_projection_point(OBJECT_METHODS_FORMAT, &key, &malformed, required - 1).unwrap(),
+        ProjectionClassification::Insufficient { required },
+    );
+    assert_eq!(
+        classify(&key, &malformed).unwrap_err().kind,
+        StoreErrorKind::Corrupt,
     );
 }

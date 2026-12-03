@@ -93,6 +93,118 @@ fn exact_binding_and_no_clobber() {
 }
 
 #[test]
+fn version_one_completed_workspace_requires_rebuild_and_is_preserved() {
+    const FACTS_V1: &str = "CREATE TABLE projection_fact (
+        space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+        key BLOB NOT NULL,
+        kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8),
+        owner BLOB CHECK (length(owner) = 8),
+        edge0 BLOB,
+        edge1 BLOB,
+        edge2 BLOB,
+        PRIMARY KEY (space, key),
+        CHECK ((kind >= 2) = (owner IS NOT NULL)),
+        CHECK (kind NOT IN (0, 2) OR edge0 IS NULL),
+        CHECK (edge1 IS NULL OR edge0 IS NOT NULL),
+        CHECK (edge2 IS NULL OR edge1 IS NOT NULL)
+    ) WITHOUT ROWID, STRICT";
+    const BLOCKERS_V1: &str =
+        "CREATE INDEX projection_blocker ON projection_fact (space, key) WHERE kind = 0";
+
+    let scratch = Scratch::new();
+    let path = scratch.0.join("v1.sqlite");
+    let authoritative = scratch.0.join(SOURCE_PATH);
+    fs::write(&authoritative, b"authoritative contents").unwrap();
+    let source_head = head();
+    mark::initialize_workspace(&path, APPLICATION, 1, |tx| {
+        for definition in [STATE, FACTS_V1, BLOCKERS_V1] {
+            tx.execute_batch(definition).map_err(database_error)?;
+        }
+        tx.execute(
+            "INSERT INTO projection_state
+                (id, source_path, source, version, revision, frontier, consumer, phase)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, 2)",
+            params![
+                authoritative.as_os_str().as_encoded_bytes(),
+                SOURCE.0,
+                source_head.format_version,
+                source_head.revision,
+                source_head.frontier,
+                source_head.consumer,
+            ],
+        )
+        .map_err(database_error)?;
+        tx.execute(
+            "INSERT INTO projection_fact (space, key, kind) VALUES (?1, ?2, 0)",
+            params![
+                Space::Execution as u8,
+                [
+                    &b"script-async-value/"[..],
+                    &1u64.to_be_bytes(),
+                    &0u32.to_be_bytes(),
+                ]
+                .concat()
+            ],
+        )
+        .map_err(database_error)?;
+        Ok(())
+    })
+    .unwrap();
+
+    let old_workspace = fs::read(&path).unwrap();
+    let error = ProjectionWorkspace::open(&path, &authoritative, SOURCE, &source_head)
+        .err()
+        .unwrap();
+    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
+    assert_eq!(
+        error.diagnostic,
+        "native projection workspace version 1 requires rebuilding from the start",
+    );
+    assert_eq!(fs::read(&path).unwrap(), old_workspace);
+    assert_eq!(fs::read(&authoritative).unwrap(), b"authoritative contents");
+}
+
+#[test]
+fn scalar_async_slot_is_charged_and_reopens_as_a_coverage_blocker() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("scratch.sqlite");
+    let mut workspace =
+        ProjectionWorkspace::initialize(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    let slot = PointKey {
+        space: Space::Execution,
+        key: [
+            &b"script-async-value/"[..],
+            &7u64.to_be_bytes(),
+            &0u32.to_be_bytes(),
+        ]
+        .concat(),
+    };
+    let record = encode_value(&Value::Bool(false));
+    let fact = projection_async_frame_slot(&slot, &record)
+        .unwrap()
+        .unwrap();
+    let start = ProjectionPosition::Start;
+    let bookmark = ProjectionPosition::Bookmark(vec![1, 2, 3]);
+    assert_eq!(
+        install_bytes(&start, &bookmark, Some((&slot, &fact))),
+        install_bytes(
+            &start,
+            &bookmark,
+            Some((&slot, &ProjectionFact::CoverageBlocker)),
+        ) + record.len()
+    );
+    workspace
+        .install(&start, &bookmark, Some((&slot, &fact)))
+        .unwrap();
+    drop(workspace);
+
+    let reopened = ProjectionWorkspace::open(&path, SOURCE_PATH, SOURCE, &head()).unwrap();
+    assert_eq!(reopened.position(4).unwrap(), Some(bookmark));
+    assert_eq!(reopened.staged_fact(&slot).unwrap(), Some(fact));
+    assert_eq!(reopened.first_blocker().unwrap(), Some(slot));
+}
+
+#[test]
 fn relative_source_path_uses_the_native_absolute_binding() {
     let scratch = Scratch::new();
     let workspace_path = scratch.0.join("scratch.sqlite");

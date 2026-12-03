@@ -7,8 +7,13 @@ use super::{
 use crate::heap::projection::{classify_projection_point, ProjectionClassification};
 
 mod store;
+mod verify;
+
 pub use store::ProjectionWorkspace;
 use store::{install_bytes, ProjectionPosition};
+pub use verify::{
+    verify_point, ProjectionCoverageGap, ProjectionVerificationProgress, ProjectionVerificationStep,
+};
 
 /// Progress made by one ingestion call. Only durable transitions are returned.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

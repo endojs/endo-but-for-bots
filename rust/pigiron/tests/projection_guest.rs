@@ -255,3 +255,6 @@ fn reopened_scan_covers_each_canonical_point_and_preserves_guest_links() {
         Err(ProjectionError::Store(error)) if error.kind == StoreErrorKind::Stale)
     );
 }
+
+#[path = "projection_guest/header_checks.rs"]
+mod header_checks;
