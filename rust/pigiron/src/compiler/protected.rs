@@ -130,6 +130,7 @@ pub struct ActivePattern {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BindingReference {
+    pub compound: bool,
     pub resolve: usize,
     pub byte_offset: u32,
     pub explicit_scope: Option<usize>,

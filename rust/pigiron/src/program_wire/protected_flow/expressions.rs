@@ -491,7 +491,7 @@ impl Flow<'_> {
                 let get = matches!(op, SuperGet(_));
                 let required = match (get, *mode) {
                     (true, 2) | (false, 2 | 3) => Some(false),
-                    (false, 1 | 4) => Some(true),
+                    (false, 1 | 4..=8) => Some(true),
                     _ => None,
                 };
                 let yielded = !get && *mode == 3;

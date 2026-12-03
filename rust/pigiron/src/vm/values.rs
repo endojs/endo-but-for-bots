@@ -6,7 +6,12 @@ use crate::{
     store::StoreGroup,
 };
 
-use super::{key_units, math::to_uint32, Stop, Vm, VmResult, MAX_STRING_UNITS};
+use super::{
+    bigint::{BigIntOperand, Numeric},
+    key_units,
+    math::to_uint32,
+    Stop, Vm, VmResult, MAX_STRING_UNITS,
+};
 
 pub(super) fn truthy(value: &Value) -> bool {
     match value {
@@ -259,6 +264,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             Unary::Minus => {
                 let primitive = self.primitive(value, false)?;
                 match primitive.as_ref() {
+                    Value::BigInt(payload) if self.profile.supports_bigint_arithmetic() => {
+                        self.bigint_arithmetic(payload, BigIntOperand::Negate)?
+                    }
                     Value::BigInt(payload) => {
                         self.charge_bigint_width(payload)?;
                         Value::BigInt(payload.negated())
@@ -343,6 +351,36 @@ impl<G: StoreGroup> Vm<'_, G> {
             && matches!(value, Value::Symbol(_) | Value::DynamicSymbol(_)))
     }
 
+    // req: BIGINT-OPS-BINARY-1
+    fn arithmetic_binary(
+        &mut self,
+        operator: Binary,
+        left: &Value,
+        right: &Value,
+    ) -> VmResult<Value> {
+        let (left, right) = if self.profile.supports_bigint_arithmetic() {
+            let left = self.numeric_value(left)?;
+            let right = self.numeric_value(right)?;
+            match (left, right) {
+                (Numeric::Number(left), Numeric::Number(right)) => (left, right),
+                (Numeric::BigInt(left), Numeric::BigInt(right)) => {
+                    return self.bigint_arithmetic(&left, BigIntOperand::Guest(operator, &right));
+                }
+                _ => return Err(Stop::TYPE_ERROR),
+            }
+        } else {
+            self.numeric_pair(left, right, false, false)?
+        };
+        Ok(Value::Number(match operator {
+            Binary::Add => left + right,
+            Binary::Subtract => left - right,
+            Binary::Multiply => left * right,
+            Binary::Divide => left / right,
+            Binary::Remainder => left % right,
+            _ => unreachable!("arithmetic operator"),
+        }))
+    }
+
     pub(super) fn binary(
         &mut self,
         operator: Binary,
@@ -382,19 +420,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                     left.extend(right);
                     Value::String(left)
                 } else {
-                    let (left, right) = self.numeric_pair(&left, &right, false, false)?;
-                    Value::Number(left + right)
+                    self.arithmetic_binary(operator, &left, &right)?
                 }
             }
             Binary::Subtract | Binary::Multiply | Binary::Divide | Binary::Remainder => {
-                let (left, right) = self.numeric_pair(left, right, false, false)?;
-                Value::Number(match operator {
-                    Binary::Subtract => left - right,
-                    Binary::Multiply => left * right,
-                    Binary::Divide => left / right,
-                    Binary::Remainder => left % right,
-                    _ => unreachable!("numeric operator"),
-                })
+                self.arithmetic_binary(operator, left, right)?
             }
             Binary::Exponentiate => return self.number_power(left, right),
             Binary::BitAnd

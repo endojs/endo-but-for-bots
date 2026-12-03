@@ -211,6 +211,7 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
             | Store(n)
             | DeclareGlobalFunction(n)
             | UpdateName(_, n)
+            | GetNameReference(n)
             | PatternResolve(_, n) => {
                 keys.insert(text_key(n.encode_utf16()));
             }
@@ -247,6 +248,11 @@ pub(super) fn encode_code(
     let mut offsets = Vec::new();
     let mut jumps = Vec::new();
     for op in ops {
+        if matches!(op, GetNameReference(_) | SetNameReference(_))
+            && !profile.supports_bigint_arithmetic()
+        {
+            return Err(WireError::Incompatible);
+        }
         if matches!(op, LogicalMemberBranch { .. })
             && !profile.supports_optional_chains_and_logical_assignment()
         {
@@ -434,6 +440,8 @@ pub(super) fn encode_code(
             SuperFinish(_) => 0x66,
             SuperHeadBegin => 0x67,
             JumpIfNotNullish(_) => 0x68,
+            GetNameReference(_) => 0x8d,
+            SetNameReference(_) => 0x8e,
             GetMemberReference => 0x69,
             SetMemberReference => 0x6a,
             TemplateToString => 0x6e,
@@ -477,6 +485,7 @@ pub(super) fn encode_code(
             | ResolveTypeof(n)
             | Store(n)
             | DeclareGlobalFunction(n)
+            | GetNameReference(n)
             | ForOfHeadName(n) => {
                 bytes.extend_from_slice(&table[&text_key(n.encode_utf16())].to_le_bytes())
             }
@@ -504,6 +513,7 @@ pub(super) fn encode_code(
                 let max = match op {
                     SuperReference(_) => 1,
                     SuperGet(_) => 2,
+                    SuperFinish(_) if profile.supports_bigint_arithmetic() => 8,
                     SuperFinish(_) => 4,
                     _ => unreachable!(),
                 };
@@ -577,7 +587,8 @@ pub(super) fn encode_code(
                 jumps.push((bytes.len(), *target as usize));
                 count(&mut bytes, 0);
             }
-            Jump(target)
+            SetNameReference(target)
+            | Jump(target)
             | JumpIfTrue(target)
             | JumpIfFalse(target)
             | JumpIfNotNullish(target)
@@ -1083,7 +1094,14 @@ pub(super) fn decode_code_deferred<'a>(
             0x63 if profile.has_object_methods() => Op::ObjectLiteralMethod(r.u32()?),
             0x64 if profile.has_object_methods() => Op::SuperReference(read_mode(&mut r, 1)?),
             0x65 if profile.has_object_methods() => Op::SuperGet(read_mode(&mut r, 2)?),
-            0x66 if profile.has_object_methods() => Op::SuperFinish(read_mode(&mut r, 4)?),
+            0x66 if profile.has_object_methods() => {
+                let max = if profile.supports_bigint_arithmetic() {
+                    8
+                } else {
+                    4
+                };
+                Op::SuperFinish(read_mode(&mut r, max)?)
+            }
             0x67 if profile.has_object_methods() => Op::SuperHeadBegin,
             0x68 if profile.has_coalescing() => Op::JumpIfNotNullish(r.u32()?),
             0x69 if profile.has_exponentiation() => Op::GetMemberReference,
@@ -1250,7 +1268,11 @@ pub(super) fn decode_code_deferred<'a>(
             0x8c if profile.has_regexp() => {
                 Op::RegExpLiteral(read_regexp_literal(profile, &mut r, regexp_fuel)?)
             }
-            0x8c => return Err(WireError::Incompatible),
+            0x8d if profile.supports_bigint_arithmetic() => {
+                Op::GetNameReference(read_name(constant(&mut r)?, remaining)?)
+            }
+            0x8e if profile.supports_bigint_arithmetic() => Op::SetNameReference(r.u32()?),
+            0x8c..=0x8e => return Err(WireError::Incompatible),
             0x32..=0x84 => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
@@ -1268,7 +1290,8 @@ pub(super) fn decode_code_deferred<'a>(
                 resolve(end)?;
                 resolve(heritage)?;
             }
-            Op::Jump(target)
+            Op::SetNameReference(target)
+            | Op::Jump(target)
             | Op::JumpIfFalse(target)
             | Op::JumpIfTrue(target)
             | Op::JumpIfNotNullish(target)

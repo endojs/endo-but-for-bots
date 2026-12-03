@@ -199,9 +199,11 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
     Ok(match op {
         Undefined | Null | Bool(_) | Number(_) | BigInt(_) | String(_) | RegExpLiteral(_)
         | This | LoadNewTarget | Object | Array(_) | Load(_) | TemplateObject(_)
-        | ForOfHeadName(_) | ResolveTypeof(_) | MakeFunction(_) | UpdateName(..) => (0, 1),
+        | ForOfHeadName(_) | GetNameReference(_) | ResolveTypeof(_) | MakeFunction(_)
+        | UpdateName(..) => (0, 1),
         Initialize(_)
         | Store(_)
+        | SetNameReference(_)
         | Unary(_)
         | Key
         | Await
@@ -285,7 +287,7 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         SuperGet(0) => (2, 1),
         SuperGet(1) => (2, 2),
         SuperGet(2) => (2, 3),
-        SuperFinish(0 | 1) => (3, 1),
+        SuperFinish(0 | 1 | 5..=8) => (3, 1),
         SuperFinish(2) => (2, 0),
         SuperFinish(3) => (3, 0),
         SuperFinish(4) => (4, 1),

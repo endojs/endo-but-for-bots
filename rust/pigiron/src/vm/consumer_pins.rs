@@ -271,6 +271,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::BigIntPrimitive46 => {
             group.enable_bigint_primitive_consumer_message_delivery_format()?
         }
+        ScriptProfile::BigIntArithmetic47 => {
+            group.enable_bigint_arithmetic_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

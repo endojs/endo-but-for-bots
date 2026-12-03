@@ -625,7 +625,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 if let Value::DynamicSymbol(symbol) = key {
                     self.validate_dynamic_symbol(*symbol)?;
                 }
-                if self.profile == crate::compiler::ScriptProfile::BigIntPrimitive46 {
+                if self.profile.supports_bigint_primitive() {
                     use crate::heap::{MapOp, MapWorkError};
                     let op = match native {
                         Native::MapGet => MapOp::Get,

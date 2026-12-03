@@ -562,7 +562,7 @@ pub(crate) fn decode_value_for_profile(
         [DYNAMIC_SYMBOL_TAG, id @ ..] if profile.has_guest_symbols() => {
             Ok(Value::DynamicSymbol(DynamicSymbolId::read(id)?))
         }
-        [BIGINT_TAG, payload @ ..] if profile == ScriptProfile::BigIntPrimitive46 => {
+        [BIGINT_TAG, payload @ ..] if profile.supports_bigint_primitive() => {
             BigInt::from_payload(payload).map(Value::BigInt)
         }
         [SYMBOL_TAG, name @ ..] => manifest

@@ -96,7 +96,11 @@ impl Flow<'_> {
                         .producer(pc + 1)
                         .filter(|site| site.kind == 2)
                 });
+            let compound = self.structure.compound_sets.get(&pc).copied();
             let (end, check_reference, ordinary_super) = match op {
+                Op::GetNameReference(_) if self.states[pc].is_none() => {
+                    (compound.ok_or(WireError::ControlFlow)?, false, false)
+                }
                 Op::DerivedClassBegin { end, .. } | Op::SuperCallBegin { end } => {
                     (*end as usize, false, false)
                 }
@@ -117,6 +121,15 @@ impl Flow<'_> {
                 continue;
             }
             let mut initial = Layout::default();
+            let mut ambient_compounds = Vec::new();
+            let mut path = self.structure.compound_path(pc);
+            while let Some(get) = path {
+                ambient_compounds.push(get);
+                path = self.structure.compound_path(get);
+            }
+            for get in ambient_compounds.into_iter().rev() {
+                self.push_compound_reference(&mut initial, get, 0)?;
+            }
             if ordinary_super || logical.is_some_and(|site| site.kind == 2) {
                 initial.operands = 1;
             } else if logical.is_some() {
@@ -165,6 +178,9 @@ impl Flow<'_> {
                 *self.budget = self.budget.checked_sub(1).ok_or(WireError::Bounds)?;
                 let op = ops.get(index).ok_or(WireError::ControlFlow)?;
                 saw_end |= index == end;
+                if !self.structure.compound_paths.is_empty() {
+                    self.check_compound_layout(index, layout.references)?;
+                }
                 self.check_extended_reference_depth(index, layout.expressions)?;
                 self.check_logical_layout(index, layout, ambient)?;
                 if logical.is_some() && index == end || reference_join == Some(index) {
@@ -173,13 +189,14 @@ impl Flow<'_> {
                 checked[index] = true;
                 let logical_arm = self.structure.logical_members.path(index) != ambient
                     && self.structure.logical_members.path(index).is_some();
-                let abrupt = logical_arm
+                let abrupt = (logical_arm || self.structure.compound_path(index).is_some())
                     && match op {
                         Op::Throw | Op::Break(_) | Op::Continue(_) => true,
                         Op::ReturnFunction => {
-                            layout.references == 0
-                                && (self.structure.paths[index].is_some()
-                                    || self.structure.loops.paths[index].is_some())
+                            self.structure.compound_path(index).is_some()
+                                || layout.references == 0
+                                    && (self.structure.paths[index].is_some()
+                                        || self.structure.loops.paths[index].is_some())
                         }
                         _ => false,
                     };
@@ -216,11 +233,7 @@ impl Flow<'_> {
                 if binding_allowed {
                     use PatternOperandKind::{CheckedSource, PropertyKey};
                     if matches!(op, Op::PatternBind) {
-                        layout.references = self
-                            .references
-                            .pop(layout.references)
-                            .ok_or(WireError::ControlFlow)?
-                            .0;
+                        self.pop_binding_reference(&mut layout, None)?;
                     }
                     let active =
                         self.structure.patterns[index].filter(|id| Some(*id) != ambient_pattern);
@@ -256,6 +269,7 @@ impl Flow<'_> {
                             layout.references = self.references.push(
                                 layout.references,
                                 BindingReference {
+                                    compound: false,
                                     resolve: index,
                                     byte_offset: 0,
                                     explicit_scope: None,
@@ -264,6 +278,15 @@ impl Flow<'_> {
                         }
                         _ => {}
                     }
+                }
+                match op {
+                    Op::GetNameReference(_) => {
+                        self.push_compound_reference(&mut layout, index, 0)?
+                    }
+                    Op::SetNameReference(get) => {
+                        self.pop_binding_reference(&mut layout, Some(*get as usize))?;
+                    }
+                    _ => {}
                 }
                 if abrupt {
                     continue;

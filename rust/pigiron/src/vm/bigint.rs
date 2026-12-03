@@ -1,13 +1,196 @@
 //! Runtime operations for the bounded BigInt primitive.
 
+use pigiron_bigint_arithmetic::{
+    self as arithmetic, ArithmeticError, BinaryOp, Outcome, Request, Shape,
+};
+use pigiron_bigint_representation::{self as representation, Payload};
+
 use crate::{
-    heap::{Value, BIGINT_TAG},
-    store::{PointKey, PrecopyRead, StoreGroup},
+    compiler::{bigint_literal::MAX_BIGINT_PAYLOAD, Binary},
+    heap::{BigInt, Value, BIGINT_TAG},
+    store::{problem, PointKey, PrecopyRead, StoreErrorKind, StoreGroup},
 };
 
 use super::{invalid_code, Cell, Stop, Vm, VmResult, MAX_STRING_UNITS};
 
+const SCRATCH_WORDS: u64 = 65_537;
+static UNIT_WORDS: [u32; 1] = [1];
+
+pub(super) enum Numeric {
+    Number(f64),
+    BigInt(BigInt),
+}
+
+pub(super) enum BigIntOperand<'a> {
+    Negate,
+    Guest(Binary, &'a BigInt),
+    Unit { increment: bool },
+}
+
+fn leaf_binary_op(operator: Binary) -> VmResult<BinaryOp> {
+    Ok(match operator {
+        Binary::Add => BinaryOp::Add,
+        Binary::Subtract => BinaryOp::Subtract,
+        Binary::Multiply => BinaryOp::Multiply,
+        Binary::Divide | Binary::Remainder => BinaryOp::DivRem,
+        _ => return Err(invalid_code("invalid BigInt arithmetic operator")),
+    })
+}
+
+fn payload_view(value: &BigInt) -> VmResult<Payload<'_>> {
+    representation::view_payload(value)
+        .map_err(|_| invalid_code("noncanonical BigInt arithmetic operand"))
+}
+
+fn arithmetic_buffer<T: Copy>(len: u64, fill: T) -> VmResult<Vec<T>> {
+    let len = usize::try_from(len)
+        .map_err(|_| invalid_code("prepaid BigInt arithmetic length exceeds native index"))?;
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(len).map_err(|_| {
+        problem(
+            StoreErrorKind::Storage,
+            "BigInt arithmetic allocation failed",
+        )
+    })?;
+    buffer.resize(len, fill);
+    Ok(buffer)
+}
+
+fn import_payload(payload: &Payload<'_>, words: &mut [u32]) -> VmResult<()> {
+    payload
+        .import_window(0, words)
+        .map_err(|_| invalid_code("invalid prepaid BigInt import window"))
+}
+
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn numeric_value(&mut self, value: &Value) -> VmResult<Numeric> {
+        let primitive = self.primitive(value, false)?;
+        match primitive.as_ref() {
+            Value::BigInt(integer) => Ok(Numeric::BigInt(integer.clone())),
+            value => self.number(value).map(Numeric::Number),
+        }
+    }
+
+    // req: BIGINT-OPS-EXACT-1, BIGINT-OPS-WORK-1
+    pub(super) fn bigint_arithmetic(
+        &mut self,
+        left: &BigInt,
+        operand: BigIntOperand<'_>,
+    ) -> VmResult<Value> {
+        let left = payload_view(left)?;
+        let (operator, right, unit) = match operand {
+            BigIntOperand::Negate => (None, None, false),
+            BigIntOperand::Guest(operator, right) => {
+                (Some(operator), Some(payload_view(right)?), false)
+            }
+            BigIntOperand::Unit { increment } => {
+                let operator = if increment {
+                    Binary::Add
+                } else {
+                    Binary::Subtract
+                };
+                (Some(operator), None, true)
+            }
+        };
+        let left_words = left.limb_count();
+        let right_import_words = right.as_ref().map_or(0, Payload::limb_count);
+        let right_negative = right.as_ref().is_some_and(Payload::is_negative);
+        let shape = match operator {
+            None => Shape::Negate { limbs: left_words },
+            Some(operator) => Shape::Binary {
+                op: leaf_binary_op(operator)?,
+                left: left_words,
+                right: if unit { 1 } else { right_import_words },
+                same_sign: left.is_negative() == right_negative,
+            },
+        };
+
+        // Preflight makes only scalar checks. Replay its dispatch and bulk
+        // debits separately against the delivery before touching any limbs.
+        let opening = self.fuel.remaining;
+        let mut projected = opening;
+        let plan = arithmetic::preflight(shape, SCRATCH_WORDS, &mut projected);
+        self.charge(1)?; // BigInt arithmetic dispatch
+        let scratch_words = match plan {
+            Ok(words) => words,
+            Err(ArithmeticError::DivisionByZero) => return Err(Stop::RANGE_ERROR),
+            Err(ArithmeticError::Workspace) => {
+                return Err(Stop::Resource("bigint-arithmetic-workspace"))
+            }
+            Err(ArithmeticError::Fuel) => return Err(Stop::Fuel),
+        };
+        self.charge(self.fuel.remaining - projected)?; // BigInt arithmetic bulk
+
+        let import_words = left_words
+            .checked_add(right_import_words)
+            .ok_or(Stop::Fuel)?;
+        self.charge(import_words.checked_mul(4).ok_or(Stop::Fuel)?)?; // BigInt arithmetic import
+
+        let mut imported = arithmetic_buffer(import_words, 0u32)?;
+        let left_len = usize::try_from(left_words)
+            .map_err(|_| invalid_code("prepaid BigInt operand exceeds native index"))?;
+        let (left_storage, right_storage) = imported.split_at_mut(left_len);
+        import_payload(&left, left_storage)?;
+        if let Some(right) = right {
+            import_payload(&right, right_storage)?;
+        }
+        let left = arithmetic::view(left.is_negative(), left_storage)
+            .ok_or_else(|| invalid_code("noncanonical prepaid BigInt operand"))?;
+        let request = match operator {
+            None => Request::Negate(left),
+            Some(operator) => {
+                let right_words = if unit { &UNIT_WORDS[..] } else { right_storage };
+                let right = arithmetic::view(right_negative, right_words)
+                    .ok_or_else(|| invalid_code("noncanonical prepaid BigInt operand"))?;
+                Request::Binary {
+                    op: leaf_binary_op(operator)?,
+                    left,
+                    right,
+                }
+            }
+        };
+        if arithmetic::workspace_limbs(&request).ok() != Some(scratch_words) {
+            return Err(invalid_code(
+                "BigInt execution layout disagrees with preflight",
+            ));
+        }
+        let mut scratch = arithmetic_buffer(scratch_words, 0u32)?;
+        let mut reserved = opening - projected;
+        let outcome = arithmetic::execute(request, &mut scratch, &mut reserved)
+            .map_err(|_| invalid_code("BigInt execution disagrees with preflight"))?;
+        if reserved != 0 {
+            return Err(invalid_code(
+                "BigInt execution spent a different bulk debit",
+            ));
+        }
+        let selected = match (operator, outcome) {
+            (Some(Binary::Divide), Outcome::DivRem { quotient, .. }) => quotient,
+            (Some(Binary::Remainder), Outcome::DivRem { remainder, .. }) => remainder,
+            (
+                None | Some(Binary::Add | Binary::Subtract | Binary::Multiply),
+                Outcome::Integer(result),
+            ) => result,
+            _ => {
+                return Err(invalid_code(
+                    "BigInt execution returned a different outcome",
+                ))
+            }
+        };
+
+        let canonical = representation::view_limbs(selected.is_negative(), selected.limbs())
+            .map_err(|_| invalid_code("noncanonical BigInt arithmetic result"))?;
+        let payload_len = canonical.payload_len();
+        if payload_len > MAX_BIGINT_PAYLOAD as u64 {
+            return Err(Stop::Resource("bigint-magnitude-bytes")); // BigInt arithmetic result limit
+        }
+        self.charge(payload_len.checked_add(1).ok_or(Stop::Fuel)?)?; // BigInt arithmetic result
+        let mut payload = arithmetic_buffer(payload_len, 0u8)?;
+        canonical
+            .export_window(0, &mut payload)
+            .map_err(|_| invalid_code("invalid prepaid BigInt export window"))?;
+        Ok(Value::BigInt(BigInt::from_shared(payload.into())?))
+    }
+
     pub(super) fn read_bigint_value_point(
         &mut self,
         key: &PointKey,

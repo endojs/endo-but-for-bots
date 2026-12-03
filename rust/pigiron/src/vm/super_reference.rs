@@ -1,5 +1,7 @@
 //! Super references retain the selected base and raw or canonical key.
 
+use crate::compiler::UpdateMode;
+
 use super::{invalid_code, realm::PropertyKey, Stop, StoreGroup, Value, Vm, VmResult};
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -46,6 +48,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.pop()?;
             self.super_receiver()?;
             return Err(Stop::REFERENCE_ERROR);
+        }
+        if let Some(update) = UpdateMode::from_super_finish_mode(mode) {
+            let old = self.pop()?;
+            let raw = self.pop()?;
+            let base = self.pop()?;
+            let receiver = self.super_receiver()?;
+            let key = self.super_property_key(&base, raw, true)?;
+            let (next, result) = self.update_values(update, &old)?;
+            self.charge(1)?;
+            self.set_binding_property_from(&base, &receiver, &key, &next)?;
+            return self.push(result);
         }
         let (value, prior) = match mode {
             0 | 1 => (Some(self.pop()?), None),

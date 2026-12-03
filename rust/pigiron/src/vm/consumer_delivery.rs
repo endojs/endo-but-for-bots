@@ -69,6 +69,8 @@ pub const STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE;
 pub const BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE;
+pub const BIGINT_ARITHMETIC_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::BIGINT_ARITHMETIC_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

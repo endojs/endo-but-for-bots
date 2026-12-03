@@ -28,11 +28,12 @@ pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
     ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE,
     ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE, ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
-    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE,
-    BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
-    CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
-    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BIGINT_ARITHMETIC_CONSUMER_INVOKE_SCHEDULE,
+    BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
+    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
+    DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
+    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
+    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -600,6 +601,19 @@ pub fn create_bigint_primitive_compartment(
         compartment,
         endowments,
         ScriptProfile::BigIntPrimitive46,
+    )
+}
+/// Provision a native compartment with the profile 47 BigInt arithmetic.
+pub fn create_bigint_arithmetic_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::BigIntArithmetic47,
     )
 }
 
@@ -1507,6 +1521,30 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Op::LoadNewTarget => self.frame.new_target.clone(),
             Op::Load(name) => self.load(name)?.ok_or(Stop::REFERENCE_ERROR)?,
+            Op::GetNameReference(name) => {
+                let (base, old) = self.read_compound_name(name)?;
+                self.push(old)?;
+                self.frame.references.push(patterns::LiveReference {
+                    compound: true,
+                    resolve: index,
+                    base,
+                });
+                return Ok(Instruction::Next);
+            }
+            Op::SetNameReference(get) => {
+                let value = self.pop()?;
+                let reference = self
+                    .frame
+                    .references
+                    .pop()
+                    .filter(|reference| reference.compound && reference.resolve == *get as usize)
+                    .ok_or_else(|| invalid_code("missing compound assignment reference"))?;
+                let Some(Op::GetNameReference(name)) = ops.get(reference.resolve) else {
+                    return Err(invalid_code("invalid compound assignment reference origin"));
+                };
+                self.write_compound_name(reference.base, name, &value)?;
+                value
+            }
             Op::ResolveTypeof(name) => {
                 let value = self.load(name)?.unwrap_or(Value::Undefined);
                 self.type_of(&value)?
@@ -2125,7 +2163,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
         };
-        if matches!(op, Op::BigInt(_) | Op::Unary(crate::compiler::Unary::Minus)) {
+        if matches!(op, Op::BigInt(_))
+            || matches!(op, Op::Unary(crate::compiler::Unary::Minus))
+                && !self.profile.supports_bigint_arithmetic()
+        {
             self.push_prepaid(value)?;
         } else {
             self.push(value)?;

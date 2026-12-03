@@ -95,9 +95,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             .zip(&site.binding_references)
         {
             self.charge(1)?;
-            if live.resolve != verified.resolve {
+            if live.resolve != verified.resolve || live.compound != verified.compound {
                 return Err(invalid_code(
                     "incorrect binding reference layout at capture",
+                ));
+            }
+            if verified.compound
+                && !matches!(live.base, BindingBase::Scope(_) | BindingBase::Global)
+            {
+                return Err(invalid_code(
+                    "invalid compound assignment reference base at capture",
                 ));
             }
             let base = match live.base {
@@ -210,8 +217,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             let base = self
                 .heap
                 .continuation_reference(id, index as u32, layout.byte_offset)?;
-            let Some(Op::PatternResolve(mode, name)) = ops.get(layout.resolve) else {
-                return Err(invalid_code("invalid binding resolve site"));
+            let (mode, name) = match ops.get(layout.resolve) {
+                Some(Op::GetNameReference(name)) if layout.compound => (BindingMode::Assign, name),
+                Some(Op::PatternResolve(mode, name)) if !layout.compound => (*mode, name),
+                _ => return Err(invalid_code("invalid binding resolve site")),
             };
             let explicit_scope = layout
                 .explicit_scope
@@ -221,14 +230,16 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .flatten();
             let base = self.validate_reference(
                 base,
-                *mode,
+                mode,
                 name,
+                layout.compound,
                 explicit_scope,
                 scopes,
                 id.is_generator(),
                 compartment,
             )?;
             references.push(LiveReference {
+                compound: layout.compound,
                 resolve: layout.resolve,
                 base,
             });
@@ -242,6 +253,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         base: ReferenceBase,
         mode: BindingMode,
         name: &str,
+        compound: bool,
         explicit_scope: Option<ObjectId>,
         scopes: &[Option<ObjectId>],
         generator: bool,
@@ -266,8 +278,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             if !generator {
                 self.charge(1)?;
             }
-            if self.read_cell(scoped_key(*scope, name))?.is_some() {
-                return if base == ReferenceBase::Scope(*scope) {
+            if let Some(cell) = self.read_cell(scoped_key(*scope, name))? {
+                return if base == ReferenceBase::Scope(*scope)
+                    && (!compound || cell.value.is_some())
+                {
                     Ok(BindingBase::Scope(*scope))
                 } else {
                     Err(invalid_code(
@@ -275,6 +289,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                     ))
                 };
             }
+        }
+        if compound && base != ReferenceBase::Global {
+            return Err(invalid_code(
+                "invalid compound assignment reference base at restore",
+            ));
         }
         match base {
             ReferenceBase::Global => Ok(BindingBase::Global),

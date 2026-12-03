@@ -7,8 +7,9 @@ use crate::{
 };
 
 use super::{
-    closures::global_function_key, invalid_code, key_units, lexical_key, read_point, scoped_key,
-    Cell, Stop, Vm, VmResult,
+    bigint::{BigIntOperand, Numeric},
+    closures::global_function_key,
+    invalid_code, key_units, lexical_key, read_point, scoped_key, Cell, Stop, Vm, VmResult,
 };
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -230,20 +231,41 @@ impl<G: StoreGroup> Vm<'_, G> {
         mode: UpdateMode,
         value: &Value,
     ) -> VmResult<(Value, Value)> {
-        let old = self.numeric_number(value, false)?;
-        let next = match mode {
-            UpdateMode::PrefixIncrement | UpdateMode::PostfixIncrement => old + 1.0,
-            UpdateMode::PrefixDecrement | UpdateMode::PostfixDecrement => old - 1.0,
+        let increment = matches!(
+            mode,
+            UpdateMode::PrefixIncrement | UpdateMode::PostfixIncrement
+        );
+        let old = if self.profile.supports_bigint_arithmetic() {
+            self.numeric_value(value)?
+        } else {
+            Numeric::Number(self.numeric_number(value, false)?)
+        };
+        let (old, next) = match old {
+            Numeric::Number(old) => {
+                let next = if increment { old + 1.0 } else { old - 1.0 };
+                (Value::Number(old), Value::Number(next))
+            }
+            Numeric::BigInt(old) => {
+                let next = self.bigint_arithmetic(&old, BigIntOperand::Unit { increment })?;
+                (Value::BigInt(old), next)
+            }
         };
         let result = match mode {
-            UpdateMode::PrefixIncrement | UpdateMode::PrefixDecrement => next,
+            UpdateMode::PrefixIncrement | UpdateMode::PrefixDecrement => next.clone(),
             UpdateMode::PostfixIncrement | UpdateMode::PostfixDecrement => old,
         };
-        Ok((Value::Number(next), Value::Number(result)))
+        Ok((next, result))
     }
 
     pub(super) fn update_name(&mut self, mode: UpdateMode, name: &str) -> VmResult<Value> {
         self.charge(1)?;
+        if self.profile.supports_bigint_arithmetic() {
+            let (base, value) = self.read_compound_name(name)?;
+            let (next, result) = self.update_values(mode, &value)?;
+            self.charge(1)?;
+            self.write_compound_name(base, name, &next)?;
+            return Ok(result);
+        }
         if let Some((key, cell)) = self.find_binding(name)? {
             let value = cell.value.ok_or(Stop::REFERENCE_ERROR)?;
             let (next, result) = self.update_values(mode, &value)?;

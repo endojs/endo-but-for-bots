@@ -70,6 +70,7 @@ pub enum ScriptProfile {
     RegExpLookahead44 = 44,
     StringCodeUnits45 = 45,
     BigIntPrimitive46 = 46,
+    BigIntArithmetic47 = 47,
 }
 
 impl ScriptProfile {
@@ -121,12 +122,16 @@ impl ScriptProfile {
             44 => Self::RegExpLookahead44,
             45 => Self::StringCodeUnits45,
             46 => Self::BigIntPrimitive46,
+            47 => Self::BigIntArithmetic47,
             _ => return None,
         })
     }
 
     pub const fn supports_bigint_primitive(self) -> bool {
         self.includes(Self::BigIntPrimitive46)
+    }
+    pub const fn supports_bigint_arithmetic(self) -> bool {
+        self.includes(Self::BigIntArithmetic47)
     }
 
     // Each Script artifact ABI inherits every feature of the previous ABI.
@@ -385,6 +390,7 @@ impl ScriptProfile {
             Self::RegExpLookahead44 => "pigiron-script-work-44",
             Self::StringCodeUnits45 => "pigiron-script-work-45",
             Self::BigIntPrimitive46 => "pigiron-script-work-46",
+            Self::BigIntArithmetic47 => "pigiron-script-work-47",
         }
     }
 }
@@ -493,6 +499,13 @@ pub enum Binary {
 }
 
 impl Binary {
+    fn is_basic_arithmetic(self) -> bool {
+        matches!(
+            self,
+            Self::Add | Self::Subtract | Self::Multiply | Self::Divide | Self::Remainder
+        )
+    }
+
     pub(crate) const fn is_bitwise(self) -> bool {
         matches!(
             self,
@@ -512,6 +525,27 @@ pub enum UpdateMode {
     PrefixDecrement,
     PostfixIncrement,
     PostfixDecrement,
+}
+
+impl UpdateMode {
+    fn super_finish_mode(self) -> u8 {
+        match self {
+            Self::PrefixIncrement => 5,
+            Self::PrefixDecrement => 6,
+            Self::PostfixIncrement => 7,
+            Self::PostfixDecrement => 8,
+        }
+    }
+
+    pub(crate) fn from_super_finish_mode(mode: u8) -> Option<Self> {
+        match mode {
+            5 => Some(Self::PrefixIncrement),
+            6 => Some(Self::PrefixDecrement),
+            7 => Some(Self::PostfixIncrement),
+            8 => Some(Self::PostfixDecrement),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -749,6 +783,8 @@ pub enum Op {
     PatternGetWithReference(u32, bool, PatternAssignmentReference),
     PatternObjectRest(u32),
     PatternObjectRestWithReference(u32, PatternAssignmentReference),
+    GetNameReference(String),
+    SetNameReference(u32),
     PatternResolve(BindingMode, String),
     PatternBind,
     FormalValue,

@@ -17,6 +17,7 @@ pub(super) struct LivePattern {
 }
 
 pub(super) struct LiveReference {
+    pub(super) compound: bool,
     pub(super) resolve: usize,
     pub(super) base: BindingBase,
 }
@@ -44,6 +45,59 @@ fn converted_key(value: Value) -> VmResult<PropertyKey> {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn read_compound_name(&mut self, name: &str) -> VmResult<(BindingBase, Value)> {
+        if let Some((base, _, cell)) = self.find_binding_base(name)? {
+            let base = match base {
+                BindingBase::ScriptLexical => BindingBase::Global,
+                _ => base,
+            };
+            return Ok((base, cell.value.ok_or(Stop::REFERENCE_ERROR)?));
+        }
+        let receiver = Value::Object(self.frame.global);
+        let key = key_units(name);
+        if !self.has_binding_property(&receiver, &key)? {
+            return Err(Stop::REFERENCE_ERROR);
+        }
+        Ok((BindingBase::Global, self.get_property(&receiver, &key)?))
+    }
+
+    pub(super) fn write_compound_name(
+        &mut self,
+        base: BindingBase,
+        name: &str,
+        value: &Value,
+    ) -> VmResult<()> {
+        let (key, mut cell) = match base {
+            BindingBase::Scope(scope) => {
+                let key = scoped_key(scope, name);
+                let cell = self
+                    .read_cell(key.clone())?
+                    .ok_or_else(|| invalid_code("missing resolved compound assignment cell"))?;
+                (key, cell)
+            }
+            BindingBase::Global => {
+                let key = lexical_key(self.frame.compartment, name);
+                if let Some(cell) = self.read_cell(key.clone())? {
+                    (key, cell)
+                } else {
+                    let receiver = Value::Object(self.frame.global);
+                    let key = key_units(name);
+                    if !self.has_binding_property(&receiver, &key)? {
+                        return Err(Stop::REFERENCE_ERROR);
+                    }
+                    return self.set_property(&receiver, &key, value);
+                }
+            }
+            _ => return Err(invalid_code("invalid compound assignment reference base")),
+        };
+        cell.assign(value.clone(), false)?;
+        self.meter_cell_write(&key, &cell)?;
+        self.heap
+            .group()
+            .stage(&[Change::Put(key, cell.encode())], &[])?;
+        Ok(())
+    }
+
     pub(super) fn pattern_acquire(&mut self, acquire: usize) -> VmResult<()> {
         let source = self.pop()?;
         let iterator = self.get_iterator(&source)?;
@@ -217,7 +271,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 BindingBase::Unresolvable
             }
         };
-        self.frame.references.push(LiveReference { resolve, base });
+        self.frame.references.push(LiveReference {
+            compound: false,
+            resolve,
+            base,
+        });
         Ok(())
     }
 
@@ -227,6 +285,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .frame
             .references
             .pop()
+            .filter(|reference| !reference.compound)
             .ok_or_else(|| invalid_code("missing resolved pattern binding"))?;
         let Some(Op::PatternResolve(mode, name)) = ops.get(reference.resolve) else {
             return Err(invalid_code("invalid binding reference origin"));

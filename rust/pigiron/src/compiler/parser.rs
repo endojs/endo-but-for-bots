@@ -1151,6 +1151,7 @@ impl<'a> Parser<'a> {
                     relocate(heritage);
                 }
                 Op::LogicalMemberBranch { target, .. }
+                | Op::SetNameReference(target)
                 | Op::Jump(target)
                 | Op::JumpIfFalse(target)
                 | Op::JumpIfTrue(target)
@@ -4456,6 +4457,10 @@ impl<'a> Parser<'a> {
                 Form::SuperMember(key) => {
                     self.prepare_super(*key, 0);
                     self.ops.push(Op::SuperGet(2));
+                    if self.profile.supports_bigint_arithmetic() {
+                        self.ops.push(Op::SuperFinish(mode.super_finish_mode()));
+                        return;
+                    }
                     self.ops.push(Op::Unary(Unary::Plus));
                     let postfix = matches!(
                         mode,
@@ -4516,6 +4521,16 @@ impl<'a> Parser<'a> {
             Form::Assign(operator, target, value) => match target.form {
                 Form::Name(name) => {
                     if let Some(operator) = operator {
+                        if self.profile.supports_bigint_arithmetic()
+                            && operator.is_basic_arithmetic()
+                        {
+                            let get = self.ops.len() as u32;
+                            self.ops.push(Op::GetNameReference(name));
+                            self.lower(*value);
+                            self.ops.push(Op::Binary(operator));
+                            self.ops.push(Op::SetNameReference(get));
+                            return;
+                        }
                         self.ops.push(Op::Load(name.clone()));
                         self.lower(*value);
                         self.ops.push(Op::Binary(operator));
@@ -4525,7 +4540,11 @@ impl<'a> Parser<'a> {
                     self.ops.push(Op::Store(name));
                 }
                 Form::Member(receiver, key)
-                    if operator.is_some_and(|op| op == Binary::Exponentiate || op.is_bitwise()) =>
+                    if operator.is_some_and(|op| {
+                        op == Binary::Exponentiate
+                            || op.is_bitwise()
+                            || self.profile.supports_bigint_arithmetic() && op.is_basic_arithmetic()
+                    }) =>
                 {
                     self.property(*receiver, *key);
                     self.ops.push(Op::GetMemberReference);

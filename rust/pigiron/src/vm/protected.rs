@@ -430,6 +430,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 true,
                 &mut value,
             )?;
+            self.trim_references(0)?;
             if let Some(index) = destination.accumulator {
                 if value.is_some() {
                     self.frame.saved_completions[index] = value;
@@ -552,7 +553,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("binding reference trim exceeds active layout"));
         }
         while self.frame.references.len() > depth {
-            self.charge(1)?;
+            if !self.frame.references.last().unwrap().compound {
+                self.charge(1)?;
+            }
             self.frame.references.pop();
         }
         Ok(())

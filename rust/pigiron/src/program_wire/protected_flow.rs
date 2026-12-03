@@ -80,6 +80,8 @@ struct Structure<'a> {
     parents: Vec<PhasePath>,
     loops: LoopStructure,
     patterns: Vec<Option<usize>>,
+    compound_paths: Vec<Option<usize>>,
+    compound_sets: BTreeMap<usize, usize>,
     assignment_patterns: bool,
     pattern_reference_paths: Vec<Option<usize>>,
     pattern_extracts: BTreeMap<usize, usize>,
@@ -100,6 +102,61 @@ struct Structure<'a> {
 }
 
 impl<'a> Structure<'a> {
+    fn compound_path(&self, pc: usize) -> Option<usize> {
+        self.compound_paths.get(pc).copied().flatten()
+    }
+
+    fn check_compound_intervals(&mut self, ops: &[Op]) -> Result<(), WireError> {
+        use Op::*;
+        for (pc, op) in ops.iter().enumerate() {
+            if let SetNameReference(get) = op {
+                let get = *get as usize;
+                if get >= pc
+                    || !matches!(ops.get(get), Some(GetNameReference(_)))
+                    || self.compound_sets.insert(get, pc).is_some()
+                {
+                    return Err(WireError::ControlFlow);
+                }
+            }
+        }
+        if !ops.iter().any(|op| matches!(op, GetNameReference(_))) {
+            return Ok(());
+        }
+        let mut live = Vec::<(usize, usize)>::new();
+        self.compound_paths.reserve(ops.len());
+        for (pc, op) in ops.iter().enumerate() {
+            self.compound_paths.push(live.last().map(|&(get, _)| get));
+            match op {
+                GetNameReference(_) => {
+                    let end = *self.compound_sets.get(&pc).ok_or(WireError::ControlFlow)?;
+                    if live.last().is_some_and(|&(_, outer_end)| end >= outer_end) {
+                        return Err(WireError::ControlFlow);
+                    }
+                    if live.len() == MAX_NESTING {
+                        return Err(WireError::Bounds);
+                    }
+                    live.push((pc, end));
+                }
+                SetNameReference(get) if live.pop() != Some((*get as usize, pc)) => {
+                    return Err(WireError::ControlFlow);
+                }
+                // The reference is scoped to an expression. No instruction on
+                // a normal edge may change the environment path below it.
+                EnterScope(_) | LeaveScope | InstantiateBody(..) | EnterTry(_) | CatchEntry(_)
+                | FinallyEntry(_) | EndPhase(_) | ForOfHeadName(_) | ForOfAcquire(_)
+                | ForInAcquire(_) | ForAwaitAcquire(_) | ForOfStep | ForInStep | ForAwaitStep
+                | ForOfRepeat | ForInRepeat | ForAwaitRepeat | ReceiveTransfer(..)
+                | GeneratorStart | AsyncGeneratorStart | FinishFormals
+                    if !live.is_empty() =>
+                {
+                    return Err(WireError::ControlFlow)
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     fn check(
         ops: &[Op],
         regions: &'a [Region],
@@ -191,6 +248,8 @@ impl<'a> Structure<'a> {
             parents: vec![None; regions.len()],
             loops: LoopStructure::default(),
             patterns: vec![None; ops.len()],
+            compound_paths: Vec::new(),
+            compound_sets: BTreeMap::new(),
             assignment_patterns: context.has_assignment_patterns,
             pattern_reference_paths: vec![
                 None;
@@ -324,6 +383,7 @@ impl<'a> Structure<'a> {
         }
         result.loops = LoopStructure::check(ops, destinations, &result.paths, &depths, regions)?;
         result.check_patterns(ops, context, &depths)?;
+        result.check_compound_intervals(ops)?;
         result.check_private_intervals(ops, context, &depths)?;
         result.check_expression_instructions(ops, context)?;
         result.index_logical_members(ops)?;
@@ -408,6 +468,7 @@ impl<'a> Structure<'a> {
                 let to = *target as usize;
                 if to == 0
                     || expected.get(to).ok_or(WireError::ControlFlow)?.is_some()
+                    || result.compound_path(to) != result.compound_path(pc)
                     || result.logical_members.path(to) != result.logical_members.path(pc)
                     || (pc < body) != (to < body)
                     || async_generator && pc < body && to <= pc
@@ -714,6 +775,8 @@ fn can_throw(op: &Op, has_async_loop: bool) -> bool {
         | Key
         | Get
         | GetMemberReference
+        | GetNameReference(_)
+        | SetNameReference(_)
         | SetMemberReference
         | UpdateName(..)
         | UpdateMember(_)
@@ -758,7 +821,7 @@ fn can_throw(op: &Op, has_async_loop: bool) -> bool {
         | PrivateIn(_)
         | PrivateUpdate { .. }
         | SuperGet(_)
-        | SuperFinish(0 | 2 | 3 | 4) => true,
+        | SuperFinish(0 | 2..=8) => true,
         Unary(operator) => {
             matches!(operator, UnaryKind::Plus | UnaryKind::Minus)
                 || (has_async_loop && *operator == UnaryKind::BitNot)
@@ -917,7 +980,64 @@ struct Flow<'a> {
 }
 
 impl Flow<'_> {
+    fn check_compound_layout(&self, pc: usize, mut references: usize) -> Result<(), WireError> {
+        let mut expected = self.structure.compound_path(pc);
+        while let Some((parent, reference)) = self.references.pop(references) {
+            references = parent;
+            if reference.compound {
+                if expected != Some(reference.resolve) {
+                    return Err(WireError::ControlFlow);
+                }
+                expected = self.structure.compound_path(reference.resolve);
+            }
+        }
+        if expected.is_some() {
+            return Err(WireError::ControlFlow);
+        }
+        Ok(())
+    }
+
+    fn push_compound_reference(
+        &mut self,
+        layout: &mut Layout,
+        resolve: usize,
+        byte_offset: u32,
+    ) -> Result<(), WireError> {
+        if self.references.depth(layout.references) >= MAX_NESTING {
+            return Err(WireError::Bounds);
+        }
+        layout.references = self.references.push(
+            layout.references,
+            BindingReference {
+                compound: true,
+                resolve,
+                byte_offset,
+                explicit_scope: None,
+            },
+        );
+        Ok(())
+    }
+
+    fn pop_binding_reference(
+        &self,
+        layout: &mut Layout,
+        get: Option<usize>,
+    ) -> Result<BindingReference, WireError> {
+        let (parent, reference) = self
+            .references
+            .pop(layout.references)
+            .ok_or(WireError::ControlFlow)?;
+        if reference.compound != get.is_some() || get.is_some_and(|get| get != reference.resolve) {
+            return Err(WireError::ControlFlow);
+        }
+        layout.references = parent;
+        Ok(reference)
+    }
+
     fn edge(&mut self, pc: usize, layout: Layout, tail: usize) -> Result<(), WireError> {
+        if !self.structure.compound_paths.is_empty() {
+            self.check_compound_layout(pc, layout.references)?;
+        }
         self.check_extended_reference_depth(pc, layout.expressions)?;
         self.check_logical_layout(pc, layout, None)?;
         let slot = self.states.get_mut(pc).ok_or(WireError::ControlFlow)?;
@@ -1610,11 +1730,7 @@ pub(super) fn verify(
         flow.take_pattern_operands(op, &mut layout, take, context.derived_receiver)?;
         let mut formal_bind = false;
         if matches!(op, PatternBind) {
-            let (parent, reference) = flow
-                .references
-                .pop(layout.references)
-                .ok_or(WireError::ControlFlow)?;
-            layout.references = parent;
+            let reference = flow.pop_binding_reference(&mut layout, None)?;
             if pc < flow.structure.body {
                 match &ops[reference.resolve] {
                     PatternResolve(BindingMode::Initialize, name) => {
@@ -1629,6 +1745,9 @@ pub(super) fn verify(
                     _ => return Err(WireError::ControlFlow),
                 }
             }
+        }
+        if let SetNameReference(get) = op {
+            flow.pop_binding_reference(&mut layout, Some(*get as usize))?;
         }
         // For JumpIfNotNullish, the temporary decrease checks that the tested
         // Value is above every protected floor; both edges retain the operand.
@@ -1764,6 +1883,9 @@ pub(super) fn verify(
                     .kinds
                     .push(layout.kinds, (key, PatternOperandKind::PropertyKey));
             }
+            GetNameReference(_) => {
+                flow.push_compound_reference(&mut layout, pc, offsets.map_or(0, |o| o[pc]))?;
+            }
             PatternResolve(mode, name) => {
                 if flow.references.depth(layout.references) >= MAX_NESTING {
                     return Err(WireError::Bounds);
@@ -1792,6 +1914,7 @@ pub(super) fn verify(
                 layout.references = flow.references.push(
                     layout.references,
                     BindingReference {
+                        compound: false,
                         resolve: pc,
                         byte_offset: offsets.map_or(0, |offsets| offsets[pc]),
                         explicit_scope,
