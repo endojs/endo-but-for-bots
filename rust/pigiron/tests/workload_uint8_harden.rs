@@ -20,10 +20,10 @@ use pigiron::{
         Change, NextHead, Output, PointKey, PrecopyRead, Publication, Space, StoreError, StoreGroup,
     },
     vm::{
-        create_array_prototype_to_string_compartment, create_large_byte_views_compartment,
-        create_named_async_functions_compartment, create_regexp_properties_compartment,
-        create_string_from_code_point_compartment, create_typed_array_set_compartment, evaluate,
-        DeliveryProgress, Evaluation,
+        create_array_prototype_to_string_compartment, create_bigint_objects_compartment,
+        create_large_byte_views_compartment, create_named_async_functions_compartment,
+        create_regexp_properties_compartment, create_string_from_code_point_compartment,
+        create_typed_array_set_compartment, evaluate, DeliveryProgress, Evaluation,
     },
 };
 
@@ -33,6 +33,7 @@ const PROFILE_52: ScriptProfile = ScriptProfile::NamedAsyncFunctions52;
 const PROFILE_54: ScriptProfile = ScriptProfile::RegExpProperties54;
 const PROFILE_55: ScriptProfile = ScriptProfile::StringFromCodePoint55;
 const PROFILE_56: ScriptProfile = ScriptProfile::ArrayPrototypeToString56;
+const PROFILE_57: ScriptProfile = ScriptProfile::BigIntObjects57;
 const ONE_MIB: u32 = 1 << 20;
 const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
@@ -331,6 +332,7 @@ fn seed(
         PROFILE_54 => create_regexp_properties_compartment(&mut group, 1, &[]),
         PROFILE_55 => create_string_from_code_point_compartment(&mut group, 1, &[]),
         PROFILE_56 => create_array_prototype_to_string_compartment(&mut group, 1, &[]),
+        PROFILE_57 => create_bigint_objects_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
@@ -460,7 +462,7 @@ fn reopen_uint8_harden_child() {
     };
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
     let profile = [
-        PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56,
+        PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56, PROFILE_57,
     ]
     .into_iter()
     .find(|profile| profile.schedule() == schedule)
@@ -547,6 +549,12 @@ fn native_uint8_harden_profile_55_workload() {
 fn native_uint8_harden_profile_56_workload() {
     run_workload(PROFILE_56);
     run_rollback_workload(PROFILE_56);
+}
+
+#[test]
+fn native_uint8_harden_profile_57_workload() {
+    run_workload(PROFILE_57);
+    run_rollback_workload(PROFILE_57);
 }
 
 const BASELINE_WORK: Work = Work {
@@ -639,6 +647,11 @@ fn native_uint8_harden_profile_55_100_mib_dense() {
 #[test]
 fn native_uint8_harden_profile_56_100_mib_dense() {
     run_dense_workload(PROFILE_56);
+}
+
+#[test]
+fn native_uint8_harden_profile_57_100_mib_dense() {
+    run_dense_workload(PROFILE_57);
 }
 
 fn run_dense_workload(profile: ScriptProfile) {

@@ -202,6 +202,35 @@ The follow-up guest verification changed a byte through an overlapping alias.
 Reproduce with the profile 55 command above using `native_uint8_harden_profile_56`.
 Both the dense and sparse profile 56 cases run in the standard native test suite.
 
+## Native release profile 57
+
+Three optimized runs on Darwin arm64 with Rust 1.91.1 used the normal SQLite adapter
+and authenticated Code under `pigiron-script-work-57`.
+The table reports median elapsed time inside the hardening delivery.
+
+| View | Backing | Populated 4 KiB pages | Warm (ms) | Fresh process (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 MiB | 1 MiB | 256 | 0.486 | 2.179 |
+| 8 B | 100 MiB | 3 | 0.399 | 2.033 |
+| 100 MiB | 100 MiB | 3 | 0.404 | 2.054 |
+| 8 B | 100 MiB | 25,600 | 0.682 | 2.496 |
+| 100 MiB | 100 MiB | 25,600 | 0.580 | 2.431 |
+
+Each row consumed 22 credits with 59 metadata reads (1,332 bytes), nine writes (180
+bytes), and zero backing-page reads or writes during hardening.
+The dense seed staged 104,857,600 payload bytes using 2,560,158 credits.
+In each run, the cold sparse rollback control exhausted its 21 credits without touching
+backing pages, preserved the original descriptors after reopen, and replayed with 22
+credits.
+Follow-up guest verification checked the hardened descriptors and changed a byte through
+an overlapping alias, reading four backing pages and writing one.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test workload_uint8_harden native_uint8_harden_profile_57 \
+  -- --nocapture --test-threads=1
+```
+
 ## Cold browser fixture
 
 The profile 50 fixture seeds IndexedDB from guest Code, delivers `harden(view);` in

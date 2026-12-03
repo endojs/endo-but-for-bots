@@ -207,7 +207,7 @@ cargo test --release --locked -p pigiron --features native-sqlite --test vat_wak
 
 ### Native bound Map lookup on profile 56
 
-Use the same object-key seeds at 1,024 and 1,000,000 entries for the current profile.
+Use the same object-key seeds at 1,024 and 1,000,000 entries for profile 56.
 Each wake runs in a fresh process with the saved bound `Map.prototype.get` and the same
 retained middle-key role.
 Compare the independently recorded marker and value identity, the logical and SQLite
@@ -248,4 +248,28 @@ The optional probe can measure pager acquisitions separately.
 ```sh
 cargo test --release --locked -p pigiron --features native-sqlite --test vat_wake \
   cold_bound_object_map_current_profile_at_two_scales -- --exact --nocapture
+```
+
+### Native bound Map lookup on profile 57
+
+The release fixture on Darwin arm64 with Rust 1.91.1 used the normal Rust SQLite adapter.
+Each fresh process invoked the persisted, bound `Map.prototype.get` on the retained
+middle object key, published the output, and checked the selected object's identity and marker.
+These measurements cover foreground adapter work through publication and output readback.
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 618,496 | 134 | 7,143 | 117 | 7,371 | 68 |
+| 1,000,000 | 531,415,040 | 134 | 7,143 | 117 | 7,371 | 68 |
+
+Both wakes read one Map membership record and the selected object body.
+They read zero unrelated value bodies and made zero collection writes.
+Each wake wrote 36 SQLite records totaling 4,766 bytes and used 9,349 SQLite VM steps
+with zero adapter full-scan steps.
+The separately tracked RegExp schema check used 24 statements, 1,332 VM steps, and 156
+catalog full-scan steps at each size.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite --test vat_wake \
+  cold_bound_object_map_profile57_at_two_scales -- --exact --nocapture
 ```
