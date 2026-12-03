@@ -101,8 +101,14 @@ The 1,067 eligible focused strict cases all stop at harness slot 1, `sta.js`,
 with a runtime TypeError on the inherited locked method assignment.
 The other 1,093 focused records are exclusions, comprising 1,089 sloppy variants
 and four strict map/filter cross-realm originals.
-These are named-shard results, and the 37,096 unexecuted cases still require
-an unsharded comparison.
+The named shard left 37,096 cases unexecuted.
+The subsequent unsharded native run compared all 103,719 records on profiles 48 and
+49 with the historical profile 48 report. All records matched across the three runs.
+Each reported 2,633 passes, 15 failures, 33,438 harness errors, 2,077 unimplemented
+cases, 64,942 exclusions and 614 unclassified cases.
+The full reports for profiles 48 and 49 have SHA-256
+`09baa3eb3e111dad9295cd61a781b0e7d209cbcff2e8a063ce8ee0afe2931610` and
+`50706da2fc53f9c13ddff8a52384ecd87c182b402c17e921a87e376538b1e292`.
 
 The profile 49 charCodeAt control has 43 harness errors and one unimplemented
 case, with all 103,719 case records equal to the earlier official profile 48 control.
@@ -153,7 +159,7 @@ probes makes all four profile 49 bodies pass. Per-index debits, including
 holes, exhaust the adapter's one-million-fuel script allowance on the originals.
 These are reached resource stops, reported without implying semantic completion.
 
-## Species and other prerequisites
+### Species and other prerequisites
 
 The original `Symbol.species/return-value.js` passes at 49. The three
 remaining direct species originals stop at the first additional harness,
