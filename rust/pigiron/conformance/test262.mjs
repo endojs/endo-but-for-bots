@@ -78,13 +78,18 @@ const developmentShard = (name, cases) => {
         return `${path}#${variant}`;
       });
   }
-  if (name === 'array-callback-methods-development') {
-    const prefixes = [
-      'test/built-ins/Array/Symbol.species/',
-      ...['every', 'filter', 'forEach', 'map', 'some'].map(
-        method => `test/built-ins/Array/prototype/${method}/`,
-      ),
-    ];
+  if (
+    name === 'array-callback-methods-development' ||
+    name === 'array-reduction-development'
+  ) {
+    const reductions = name === 'array-reduction-development';
+    const methods = reductions
+      ? ['reduce', 'reduceRight']
+      : ['every', 'filter', 'forEach', 'map', 'some'];
+    const prefixes = methods.map(
+      method => `test/built-ins/Array/prototype/${method}/`,
+    );
+    if (!reductions) prefixes.push('test/built-ins/Array/Symbol.species/');
     return cases
       .filter(
         entry =>
@@ -818,6 +823,7 @@ const main = async () => {
     '50',
     '51',
     '52',
+    '53',
   ];
   const { values } = parseArgs({
     options: {

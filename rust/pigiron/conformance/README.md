@@ -41,6 +41,8 @@ Use `--shard strict-assignment-target-development --script-profile 51` to reprod
 [strict assignment-target parse negatives](#strict-assignment-target-early-errors).
 Use `--shard named-async-function-development --script-profile 52` to reproduce the
 [named async expression results](#named-async-function-expressions).
+Use `--shard array-reduction-development --script-profile 53` to reproduce the
+[514 original reduce and reduceRight cases](../spec/registries/array-reduction-test262.md).
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.

@@ -44,6 +44,7 @@ const coldReadPrefix = {
   binary: new Uint8Array([5]),
   'large-byte-views': new Uint8Array([5]),
   'named-async-functions': framePrefix,
+  'array-reduction': framePrefix,
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
@@ -667,6 +668,7 @@ try {
                 'assignment-patterns',
                 'large-byte-views',
                 'named-async-functions',
+                'array-reduction',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -852,6 +854,7 @@ try {
           'assignment-patterns',
           'large-byte-views',
           'named-async-functions',
+          'array-reduction',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -920,6 +923,7 @@ try {
           'assignment-patterns',
           'large-byte-views',
           'named-async-functions',
+          'array-reduction',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -933,7 +937,13 @@ try {
           });
           return check.valid === true;
         };
-        if (['large-byte-views', 'named-async-functions'].includes(profile)) {
+        if (
+          [
+            'large-byte-views',
+            'named-async-functions',
+            'array-reduction',
+          ].includes(profile)
+        ) {
           const unconfigured = await openIndexedStore({
             name: `${database}-unconfigured`,
             vat: 'native-to-browser',
@@ -1369,6 +1379,7 @@ try {
             'assignment-patterns',
             'large-byte-views',
             'named-async-functions',
+            'array-reduction',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

@@ -446,6 +446,8 @@ const main = async () => {
         '50+consumer-invoke-1',
         '52',
         '52+consumer-invoke-1',
+        '53',
+        '53+consumer-invoke-1',
       ]) {
         const relabeled = {
           ...image,

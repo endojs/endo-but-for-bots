@@ -187,6 +187,7 @@ const expectedOutputs = {
   binary: [[41], [8, 42], [43]],
   'large-byte-views': [[96], [8, 97], [98]],
   'named-async-functions': [[100], [8, 101], [102]],
+  'array-reduction': [[104], [8, 103], [105]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -250,6 +251,7 @@ const profiles = [
   'assignment-patterns',
   'large-byte-views',
   'named-async-functions',
+  'array-reduction',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -280,6 +282,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-assignment-patterns', 'assignment-patterns'],
   ['consumer-invoke-large-byte-views', 'large-byte-views'],
   ['consumer-invoke-named-async-functions', 'named-async-functions'],
+  ['consumer-invoke-array-reduction', 'array-reduction'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -303,6 +306,7 @@ const sqliteScriptProfiles = new Set([
   'assignment-patterns',
   'large-byte-views',
   'named-async-functions',
+  'array-reduction',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 const denseProfile = 'dense-large-byte-views';
@@ -384,13 +388,16 @@ const fixtures = new Map(
         'assignment-patterns',
         'large-byte-views',
         'named-async-functions',
+        'array-reduction',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
     });
-    const exported = ['large-byte-views', 'named-async-functions'].includes(
-      profile,
-    )
+    const exported = [
+      'large-byte-views',
+      'named-async-functions',
+      'array-reduction',
+    ].includes(profile)
       ? sqlite('scriptSqliteExport', profile)
       : native({ command: 'nativeExport', profile });
     if (JSON.stringify(exported.seed) !== JSON.stringify(control.seed)) {
@@ -527,6 +534,7 @@ try {
       ? [
           'consumer-invoke-large-byte-views',
           'consumer-invoke-named-async-functions',
+          'consumer-invoke-array-reduction',
         ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
         : ['transfer']
@@ -568,6 +576,7 @@ try {
             'assignment-patterns',
             'large-byte-views',
             'named-async-functions',
+            'array-reduction',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify'];
@@ -666,6 +675,7 @@ try {
         const importedIntoSqlite = [
           'large-byte-views',
           'named-async-functions',
+          'array-reduction',
         ].includes(executionProfile);
         const result = importedIntoSqlite
           ? sqlite('scriptSqliteImport', executionProfile, options)

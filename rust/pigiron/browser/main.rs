@@ -8,7 +8,8 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
         ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
-        ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_METHODS_FORMAT, ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_REDUCTION_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
         ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
         ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
@@ -41,14 +42,15 @@ use pigiron::{
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
         create_arguments_object_compartment, create_array_methods_compartment,
-        create_assignment_patterns_compartment, create_async_compartment,
-        create_async_generators_compartment, create_async_iteration_compartment,
-        create_base_classes_compartment, create_binding_pattern_compartment,
-        create_bindings_compartment, create_bitwise_compartment,
-        create_bound_functions_compartment, create_boxed_scalars_compartment,
-        create_coalescing_compartment, create_derived_classes_compartment,
-        create_durable_set_compartment, create_exact_math_compartment,
-        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
+        create_array_reduction_compartment, create_assignment_patterns_compartment,
+        create_async_compartment, create_async_generators_compartment,
+        create_async_iteration_compartment, create_base_classes_compartment,
+        create_binding_pattern_compartment, create_bindings_compartment,
+        create_bitwise_compartment, create_bound_functions_compartment,
+        create_boxed_scalars_compartment, create_coalescing_compartment,
+        create_derived_classes_compartment, create_durable_set_compartment,
+        create_exact_math_compartment, create_exception_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_large_byte_views_compartment,
         create_map_iteration_compartment, create_named_async_functions_compartment,
@@ -138,6 +140,10 @@ mod exact_math {
 
 mod array_methods {
     include!("array-methods-fixture.rs");
+}
+
+mod array_reduction {
+    include!("array-reduction-fixture.rs");
 }
 
 mod guest_symbols {
@@ -481,6 +487,14 @@ const NAMED_ASYNC_FUNCTIONS: Fixture = Fixture {
     ",
     settle: "finish(42);",
     verify: "out(observed === saved ? 102 : 99);",
+};
+
+const ARRAY_REDUCTION: Fixture = Fixture {
+    profile: ScriptProfile::ArrayReduction53,
+    format: ARRAY_REDUCTION_FORMAT,
+    setup: array_reduction::SETUP,
+    settle: array_reduction::SETTLE,
+    verify: array_reduction::VERIFY,
 };
 
 const ASSIGNMENT_PATTERNS: Fixture = Fixture {
@@ -908,6 +922,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         tag: 7,
     }];
     match fixture.profile {
+        ScriptProfile::ArrayReduction53 => {
+            create_array_reduction_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::NamedAsyncFunctions52 => {
             create_named_async_functions_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1483,6 +1500,11 @@ const CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP: &str = "
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::ArrayReduction53 => (
+            array_reduction::CONSUMER_SETUP,
+            ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_array_reduction_compartment,
+        ),
         ScriptProfile::NamedAsyncFunctions52 => (
             CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP,
             NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1790,6 +1812,7 @@ fn main() {
         Some("assignment-patterns") => &ASSIGNMENT_PATTERNS,
         Some("large-byte-views") => &LARGE_BYTE_VIEWS,
         Some("named-async-functions") => &NAMED_ASYNC_FUNCTIONS,
+        Some("array-reduction") => &ARRAY_REDUCTION,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1809,7 +1832,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::NamedAsyncFunctions52
+            profile @ (ScriptProfile::ArrayReduction53
+            | ScriptProfile::NamedAsyncFunctions52
             | ScriptProfile::LargeByteViews50
             | ScriptProfile::Bitwise
             | ScriptProfile::BoxedScalars

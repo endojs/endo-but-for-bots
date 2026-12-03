@@ -46,6 +46,7 @@ const profiles = {
   'consumer-invoke-assignment-patterns': ['42', 'assignment-patterns', 95],
   'consumer-invoke-large-byte-views': ['50', 'large-byte-views', 96],
   'consumer-invoke-named-async-functions': ['52', 'named-async-functions', 101],
+  'consumer-invoke-array-reduction': ['53', 'array-reduction', 106],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
@@ -55,7 +56,7 @@ const format = `${baseFormat}+consumer-invoke-1`;
 const matchesReply = bytes =>
   scriptProfile === 'regexp43'
     ? bytes?.join(',') === '42,1,2,43'
-    : scriptProfile === 'large-byte-views'
+    : ['large-byte-views', 'array-reduction'].includes(scriptProfile)
       ? bytes?.length === 1 && bytes[0] === replyByte
       : bytes?.[0] === replyByte;
 const module = await WebAssembly.compileStreaming(
@@ -268,7 +269,9 @@ try {
   );
   assert(original.head.formatVersion === format, 'expected ingress format');
   if (
-    !['large-byte-views', 'named-async-functions'].includes(scriptProfile) ||
+    !['large-byte-views', 'named-async-functions', 'array-reduction'].includes(
+      scriptProfile,
+    ) ||
     phase === 'consumer-seed'
   ) {
     await prepare(original);

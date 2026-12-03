@@ -13,15 +13,16 @@ use pigiron::{
     vm::{
         compartment_global, create_aggregate_error_compartment,
         create_arguments_object_compartment, create_array_callback_methods_compartment,
-        create_array_methods_compartment, create_assignment_patterns_compartment,
-        create_async_generators_compartment, create_async_iteration_compartment,
-        create_base_classes_compartment, create_bigint_arithmetic_compartment,
-        create_bigint_primitive_compartment, create_binding_pattern_compartment,
-        create_bitwise_compartment, create_bound_functions_compartment,
-        create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_derived_classes_compartment, create_durable_set_compartment,
-        create_exact_math_compartment, create_exponentiation_compartment,
-        create_for_in_compartment, create_generators_compartment, create_guest_symbols_compartment,
+        create_array_methods_compartment, create_array_reduction_compartment,
+        create_assignment_patterns_compartment, create_async_generators_compartment,
+        create_async_iteration_compartment, create_base_classes_compartment,
+        create_bigint_arithmetic_compartment, create_bigint_primitive_compartment,
+        create_binding_pattern_compartment, create_bitwise_compartment,
+        create_bound_functions_compartment, create_boxed_scalars_compartment,
+        create_coalescing_compartment, create_derived_classes_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exponentiation_compartment, create_for_in_compartment,
+        create_generators_compartment, create_guest_symbols_compartment,
         create_large_byte_views_compartment, create_named_async_functions_compartment,
         create_native_errors_compartment, create_new_target_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
@@ -318,6 +319,9 @@ fn create_compartment(
         ScriptProfile::NamedAsyncFunctions52 => {
             create_named_async_functions_compartment(group, compartment, &[])
         }
+        ScriptProfile::ArrayReduction53 => {
+            create_array_reduction_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -385,6 +389,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(50) => ScriptProfile::LargeByteViews50,
         Some(value) if value.as_u64() == Some(51) => ScriptProfile::TypedArraySet51,
         Some(value) if value.as_u64() == Some(52) => ScriptProfile::NamedAsyncFunctions52,
+        Some(value) if value.as_u64() == Some(53) => ScriptProfile::ArrayReduction53,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
