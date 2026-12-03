@@ -180,3 +180,23 @@ A fresh process produced the same final points and five ordered outputs as the u
 execution, which kept setup and settlement in one staging group.
 The frozen profile 40 store reopened through the same native binary with 148 credits and
 retained its original point digest and output bytes.
+
+## Complete native Rust qualification
+
+At `ecc613d3cb33a87318447b76880a6c9e807bf80c`, the frozen all-features run passed
+1,008 tests with 31 ignored entries. The independent native history test had
+landed after the staging copy was taken. It passed separately against the same
+engine and its exact integration-revision test source, with one ignored subprocess entry.
+Together these runs cover all 1,009 passing tests and 32 ignored entries.
+Their native log SHA-256 digests are
+`dffc5c3096aaed10ae206d50ba6b01f13036b7ef78bdb818dfab402009f2fd21` and
+`09cadb1a791340d82947fe4bf000c6b6450acbb916481b07691b8e666a580111`.
+
+The selected Map lookup took 134 logical reads (7,143 bytes), 116 SQLite records
+(7,356 bytes), 3,838 SQLite VM steps, zero full scans and 68 guest credits at
+both 1,024 and 1,000,000 object keys. The native host fixture consumed
+261 credits in setup,
+320 on settlement and 47 on verification.
+The retained consumer emitted byte 91 at 306 credits.
+After native qualification, Chrome 158 reproduced the native results in both
+directions of ordinary and retained-consumer checkpoint transfer.
