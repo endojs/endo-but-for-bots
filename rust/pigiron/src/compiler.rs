@@ -81,6 +81,7 @@ pub enum ScriptProfile {
     StringFromCodePoint55 = 55,
     ArrayPrototypeToString56 = 56,
     BigIntObjects57 = 57,
+    BigIntComparisons58 = 58,
 }
 
 impl ScriptProfile {
@@ -143,6 +144,7 @@ impl ScriptProfile {
             55 => Self::StringFromCodePoint55,
             56 => Self::ArrayPrototypeToString56,
             57 => Self::BigIntObjects57,
+            58 => Self::BigIntComparisons58,
             _ => return None,
         })
     }
@@ -330,6 +332,9 @@ impl ScriptProfile {
     pub const fn has_bigint_objects(self) -> bool {
         self.includes(Self::BigIntObjects57)
     }
+    pub const fn has_bigint_comparisons(self) -> bool {
+        self.includes(Self::BigIntComparisons58)
+    }
 
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
@@ -454,6 +459,7 @@ impl ScriptProfile {
             Self::StringFromCodePoint55 => "pigiron-script-work-55",
             Self::ArrayPrototypeToString56 => "pigiron-script-work-56",
             Self::BigIntObjects57 => "pigiron-script-work-57",
+            Self::BigIntComparisons58 => "pigiron-script-work-58",
         }
     }
 }

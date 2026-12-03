@@ -15,6 +15,7 @@ use pigiron::{
         ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
         ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
         BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
+        BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_COMPARISONS_FORMAT,
         BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT, BINDINGS_FORMAT,
         BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
         BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -49,13 +50,13 @@ use pigiron::{
         create_array_prototype_to_string_compartment, create_array_reduction_compartment,
         create_assignment_patterns_compartment, create_async_compartment,
         create_async_generators_compartment, create_async_iteration_compartment,
-        create_base_classes_compartment, create_bigint_objects_compartment,
-        create_binding_pattern_compartment, create_bindings_compartment,
-        create_bitwise_compartment, create_bound_functions_compartment,
-        create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_derived_classes_compartment, create_durable_set_compartment,
-        create_exact_math_compartment, create_exception_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
+        create_base_classes_compartment, create_bigint_comparisons_compartment,
+        create_bigint_objects_compartment, create_binding_pattern_compartment,
+        create_bindings_compartment, create_bitwise_compartment,
+        create_bound_functions_compartment, create_boxed_scalars_compartment,
+        create_coalescing_compartment, create_derived_classes_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_large_byte_views_compartment,
         create_map_iteration_compartment, create_named_async_functions_compartment,
@@ -86,6 +87,8 @@ mod regexp_consumer;
 
 #[path = "array-string-fixture.rs"]
 mod array_string;
+#[path = "bigint-comparisons-fixture.rs"]
+mod bigint_comparisons;
 #[path = "bigint-objects-fixture.rs"]
 mod bigint_objects;
 #[path = "regexp-properties-fixture.rs"]
@@ -526,6 +529,13 @@ const ARRAY_PROTOTYPE_TO_STRING: Fixture = Fixture {
     settle: array_string::SETTLE,
     verify: array_string::VERIFY,
 };
+const BIGINT_COMPARISONS: Fixture = Fixture {
+    profile: ScriptProfile::BigIntComparisons58,
+    format: BIGINT_COMPARISONS_FORMAT,
+    setup: bigint_comparisons::SETUP,
+    settle: bigint_comparisons::SETTLE,
+    verify: bigint_comparisons::VERIFY,
+};
 const BIGINT_OBJECTS: Fixture = Fixture {
     profile: ScriptProfile::BigIntObjects57,
     format: BIGINT_OBJECTS_FORMAT,
@@ -903,10 +913,10 @@ const EARLIER: &str = "out(8);";
 const OUT: &str = "function out(x) { emit(new Uint8Array([x])); }";
 
 fn fixture_budget(fixture: &Fixture) -> u64 {
-    if fixture.profile == ScriptProfile::BigIntObjects57 {
-        bigint_objects::BUDGET
-    } else {
-        BUDGET
+    match fixture.profile {
+        ScriptProfile::BigIntObjects57 => bigint_objects::BUDGET,
+        ScriptProfile::BigIntComparisons58 => bigint_comparisons::BUDGET,
+        _ => BUDGET,
     }
 }
 
@@ -980,6 +990,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         }
         ScriptProfile::ArrayPrototypeToString56 => {
             create_array_prototype_to_string_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::BigIntComparisons58 => {
+            create_bigint_comparisons_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::BigIntObjects57 => {
             create_bigint_objects_compartment(&mut group, COMPARTMENT, &endowments)
@@ -1575,6 +1588,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_array_prototype_to_string_compartment,
         ),
+        ScriptProfile::BigIntComparisons58 => (
+            bigint_comparisons::CONSUMER_SETUP,
+            BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_bigint_comparisons_compartment,
+        ),
         ScriptProfile::BigIntObjects57 => (
             bigint_objects::CONSUMER_SETUP,
             BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1820,6 +1838,7 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
             | ScriptProfile::StringFromCodePoint55
             | ScriptProfile::ArrayPrototypeToString56
             | ScriptProfile::BigIntObjects57
+            | ScriptProfile::BigIntComparisons58
     ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
@@ -1940,6 +1959,7 @@ fn main() {
         Some("string-from-code-point") => &STRING_FROM_CODE_POINT,
         Some("array-string") => &ARRAY_PROTOTYPE_TO_STRING,
         Some("bigint-objects") => &BIGINT_OBJECTS,
+        Some("bigint-comparisons") => &BIGINT_COMPARISONS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1959,7 +1979,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::BigIntObjects57
+            profile @ (ScriptProfile::BigIntComparisons58
+            | ScriptProfile::BigIntObjects57
             | ScriptProfile::ArrayPrototypeToString56
             | ScriptProfile::StringFromCodePoint55
             | ScriptProfile::RegExpProperties54

@@ -10,6 +10,8 @@ use crate::{
 
 use super::{invalid_code, values::js_space, Stop, Vm, VmResult, MAX_STRING_UNITS};
 
+mod comparison;
+
 const MAX_MAGNITUDE_BITS: u64 = (MAX_BIGINT_PAYLOAD as u64 - 1) * 8;
 const FRACTION_BITS: u32 = 52;
 const FRACTION_MASK: u64 = (1 << FRACTION_BITS) - 1;
@@ -27,6 +29,14 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn parse_bigint_string(&mut self, units: &[u16]) -> VmResult<BigInt> {
         parse_bigint_string(units, |work| self.charge(work))
+    }
+
+    pub(super) fn compare_bigint_string(
+        &mut self,
+        left: &BigInt,
+        right: &[u16],
+    ) -> VmResult<Option<core::cmp::Ordering>> {
+        comparison::compare(left, right, |work| self.charge(work))
     }
 
     pub(super) fn bigint_resize(
@@ -209,6 +219,26 @@ fn integer_text(mut units: &[u16]) -> VmResult<IntegerText<'_>> {
     })
 }
 
+fn decimal_width(digit_count: u64) -> u64 {
+    (10 * digit_count).div_ceil(3)
+}
+
+fn import_decimal_digits(digits: &[u16], limbs: &mut [u32]) {
+    for chunk in digits.chunks(9) {
+        let mut carry = 0;
+        for &unit in chunk {
+            carry = 10 * carry + u64::from(unit - u16::from(b'0'));
+        }
+        let base = 10u64.pow(chunk.len() as u32);
+        for limb in &mut *limbs {
+            carry += u64::from(*limb) * base;
+            *limb = carry as u32;
+            carry >>= 32;
+        }
+        debug_assert_eq!(carry, 0, "decimal fits the reserved limbs");
+    }
+}
+
 // req: BIGINT-OBJECT-CALL-1, BIGINT-OBJECT-WORK-1
 fn parse_bigint_string(
     units: &[u16],
@@ -226,7 +256,7 @@ fn parse_bigint_string(
 
     let digits_count = digits.len() as u64;
     let bits = if radix == 10 {
-        (10 * digits_count).div_ceil(3)
+        decimal_width(digits_count)
     } else {
         digits_count * u64::from(radix.trailing_zeros())
     };
@@ -241,19 +271,7 @@ fn parse_bigint_string(
     limbs.resize(width as usize, 0);
 
     if radix == 10 {
-        for chunk in digits.chunks(9) {
-            let mut carry = 0;
-            for &unit in chunk {
-                carry = 10 * carry + u64::from(unit - u16::from(b'0'));
-            }
-            let base = 10u64.pow(chunk.len() as u32);
-            for limb in &mut limbs {
-                carry += u64::from(*limb) * base;
-                *limb = carry as u32;
-                carry >>= 32;
-            }
-            debug_assert_eq!(carry, 0, "decimal fits the reserved limbs");
-        }
+        import_decimal_digits(digits, &mut limbs);
     } else {
         let width = radix.trailing_zeros() as usize;
         for (index, &unit) in digits.iter().rev().enumerate() {

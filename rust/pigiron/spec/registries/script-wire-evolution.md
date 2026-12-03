@@ -87,6 +87,13 @@ The consumer invocation tuple appends `+consumer-invoke-1` to each.
 Manifest v26 resolves the new BigInt intrinsics by name and format 57 admits a
 branded object with a dedicated persisted integer value.
 
+The [exact BigInt comparison contract](../nodes/bigint-guest-comparison.md) assigns
+profile 58 (`BigIntComparisons58`) to wire 2 and the same locked manifest v26 as profile 57.
+The twelve bytes after the magic are `02 00 3a 00 01 00 00 00 00 00 00 00`.
+Checkpoint format `58` selects schedule `pigiron-script-work-58`.
+The consumer invocation tuple appends `+consumer-invoke-1` to each.
+Both tuples retain the profile 57 encoding for BigInts and their wrappers.
+
 ## Canonical envelope and digests
 
 Wire 2 uses the existing 56-byte header and all multibyte fields remain little-endian.
@@ -222,3 +229,17 @@ combinations that PigIron has not committed to support.
 Using wire 1 with a zero-mask escape would reuse a field with a different meaning.
 An explicit new wire version makes that difference visible before body decoding while
 retaining all existing offsets and codecs.
+
+## Profile 58 checkpoint evidence
+
+The [native comparison checkpoint fixture](../../tests/bigint_comparisons_checkpoint.rs)
+starts separate processes, persists a suspended call with boxed integer operands and
+saved coercion hooks, then compares resumed execution and typed store transfer.
+The browser driver uses the fixture names `bigint-comparisons` and
+`consumer-invoke-bigint-comparisons`.
+Optimized native Rust and Chrome 158 agreed on both transfer directions and the ordered
+outbox. The base fixture used 427 credits for setup, 819 to settle and 146 for verification.
+The committed output batches contained `[119]`, then `[8, 120, 121]`, then `[122]`.
+The consumer reply used 2,070 credits and emitted byte 42.
+A grant of 818 credits for the base settlement or 2,069 for the consumer reply preserved
+the previous checkpoint and outbox. Replaying at the measured cost produced the control result.

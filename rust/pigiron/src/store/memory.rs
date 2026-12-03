@@ -23,6 +23,7 @@ use super::{
     ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
     BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
     BIGINT_ARITHMETIC_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_ARITHMETIC_FORMAT,
+    BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_COMPARISONS_FORMAT,
     BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_OBJECTS_FORMAT,
     BIGINT_PRIMITIVE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT,
     BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
@@ -833,6 +834,18 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_bigint_comparisons_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -952,6 +965,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_bigint_objects_format(&mut self) -> Result<(), StoreError> {
         self.select_format(BIGINT_OBJECTS_FORMAT)
+    }
+    fn enable_bigint_comparisons_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(BIGINT_COMPARISONS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

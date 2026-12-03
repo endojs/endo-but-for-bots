@@ -51,6 +51,7 @@ const coldReadPrefix = {
   'string-from-code-point': framePrefix,
   'array-string': framePrefix,
   'bigint-objects': framePrefix,
+  'bigint-comparisons': framePrefix,
   map: new Uint8Array([0x12]),
   patterns: patternPrefix,
   'string-iterators': new Uint8Array([0x15]),
@@ -679,6 +680,7 @@ try {
                 'string-from-code-point',
                 'array-string',
                 'bigint-objects',
+                'bigint-comparisons',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -869,6 +871,7 @@ try {
           'string-from-code-point',
           'array-string',
           'bigint-objects',
+          'bigint-comparisons',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -942,6 +945,7 @@ try {
           'string-from-code-point',
           'array-string',
           'bigint-objects',
+          'bigint-comparisons',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -964,6 +968,7 @@ try {
             'string-from-code-point',
             'array-string',
             'bigint-objects',
+            'bigint-comparisons',
           ].includes(profile)
         ) {
           const unconfigured = await openIndexedStore({
@@ -1003,17 +1008,19 @@ try {
         }
         const incompatible = structuredClone(fixture.nativeExport);
         const predecessor =
-          profile === 'bigint-objects'
-            ? '56'
-            : profile === 'array-string'
-              ? '55'
-              : profile === 'large-byte-views'
-                ? '49'
-                : profile === 'regexp-properties'
-                  ? '53'
-                  : profile === 'string-from-code-point'
-                    ? '54'
-                    : undefined;
+          profile === 'bigint-comparisons'
+            ? '57'
+            : profile === 'bigint-objects'
+              ? '56'
+              : profile === 'array-string'
+                ? '55'
+                : profile === 'large-byte-views'
+                  ? '49'
+                  : profile === 'regexp-properties'
+                    ? '53'
+                    : profile === 'string-from-code-point'
+                      ? '54'
+                      : undefined;
         incompatible.head.formatVersion = predecessor ?? '99';
         if (predecessor !== undefined) {
           for (const entry of incompatible.history)
@@ -1451,6 +1458,7 @@ try {
             'string-from-code-point',
             'array-string',
             'bigint-objects',
+            'bigint-comparisons',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

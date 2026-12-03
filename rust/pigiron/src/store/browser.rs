@@ -164,6 +164,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | super::STRING_FROM_CODE_POINT_FORMAT
             | super::ARRAY_PROTOTYPE_TO_STRING_FORMAT
             | super::BIGINT_OBJECTS_FORMAT
+            | super::BIGINT_COMPARISONS_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -950,6 +951,18 @@ impl StoreGroup for BrowserGroup<'_> {
         }
         self.select_format(super::BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_bigint_comparisons_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(super::BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1044,6 +1057,9 @@ impl StoreGroup for BrowserGroup<'_> {
     }
     fn enable_bigint_objects_format(&mut self) -> Result<(), StoreError> {
         self.select_format(super::BIGINT_OBJECTS_FORMAT)
+    }
+    fn enable_bigint_comparisons_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::BIGINT_COMPARISONS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

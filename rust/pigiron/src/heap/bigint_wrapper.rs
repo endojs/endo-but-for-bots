@@ -59,9 +59,7 @@ pub(crate) fn validate_transfer_point(
     profile: crate::compiler::ScriptProfile,
 ) -> Result<(), StoreError> {
     use super::{object_key, u64_record, OBJECT_ALLOCATION_KEY};
-    use crate::compiler::ScriptProfile;
-
-    let admitted = profile == ScriptProfile::BigIntObjects57;
+    let admitted = profile.has_bigint_objects();
     if point.space == Space::Heap
         && point.key.first() == Some(&1)
         && record.first() == Some(&WRAPPER_TAG)

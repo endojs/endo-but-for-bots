@@ -207,6 +207,7 @@ pub const REGEXP_PROPERTIES_FORMAT: &str = "54";
 pub const STRING_FROM_CODE_POINT_FORMAT: &str = "55";
 pub const ARRAY_PROTOTYPE_TO_STRING_FORMAT: &str = "56";
 pub const BIGINT_OBJECTS_FORMAT: &str = "57";
+pub const BIGINT_COMPARISONS_FORMAT: &str = "58";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -269,6 +270,7 @@ pub const REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "54+consume
 pub const STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "55+consumer-invoke-1";
 pub const ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "56+consumer-invoke-1";
 pub const BIGINT_OBJECTS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "57+consumer-invoke-1";
+pub const BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "58+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -342,6 +344,8 @@ pub(crate) const ARRAY_PROTOTYPE_TO_STRING_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-56+consumer-invoke-1";
 pub(crate) const BIGINT_OBJECTS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-57+consumer-invoke-1";
+pub(crate) const BIGINT_COMPARISONS_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-58+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -536,6 +540,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: BIGINT_OBJECTS_FORMAT,
             schedule: BIGINT_OBJECTS_CONSUMER_INVOKE_SCHEDULE,
         },
+        BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: BIGINT_COMPARISONS_FORMAT,
+            schedule: BIGINT_COMPARISONS_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -610,6 +619,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(STRING_FROM_CODE_POINT_FORMAT) => STRING_FROM_CODE_POINT_FORMAT,
         Some(ARRAY_PROTOTYPE_TO_STRING_FORMAT) => ARRAY_PROTOTYPE_TO_STRING_FORMAT,
         Some(BIGINT_OBJECTS_FORMAT) => BIGINT_OBJECTS_FORMAT,
+        Some(BIGINT_COMPARISONS_FORMAT) => BIGINT_COMPARISONS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -990,6 +1000,9 @@ pub trait StoreGroup {
     fn enable_bigint_objects_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    fn enable_bigint_comparisons_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -1211,6 +1224,11 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
     fn enable_bigint_objects_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    fn enable_bigint_comparisons_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

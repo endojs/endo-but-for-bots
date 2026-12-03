@@ -58,6 +58,12 @@ Compile with `ScriptProfile::BigIntObjects57` and provision with
 For example, `BigInt.asUintN(8, Object(-1n))` yields `255n`.
 A stored wrapper keeps its identity, properties and integer value across restart.
 
+Profile 58 adds [exact BigInt comparison](spec/nodes/bigint-guest-comparison.md).
+Compile with `ScriptProfile::BigIntComparisons58` and provision with
+`create_bigint_comparisons_compartment`.
+For example, `9007199254740993n > 9007199254740992` is true, and
+`9007199254740993n == "9007199254740993"` is also true.
+
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
 The declaration blocks describe interfaces. Rust is the implementation language.

@@ -304,6 +304,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::BigIntObjects57 => {
             group.enable_bigint_objects_consumer_message_delivery_format()?
         }
+        ScriptProfile::BigIntComparisons58 => {
+            group.enable_bigint_comparisons_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

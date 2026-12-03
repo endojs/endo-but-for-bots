@@ -2,7 +2,7 @@ use std::{borrow::Cow, cmp::Ordering};
 
 use crate::{
     compiler::{Binary, ScriptProfile, Unary},
-    heap::{DynamicSymbolId, ObjectKind, Value},
+    heap::{BigInt, DynamicSymbolId, ObjectKind, Value},
     store::StoreGroup,
 };
 
@@ -316,8 +316,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         match (left, right) {
             (Value::Null, Value::Undefined) | (Value::Undefined, Value::Null) => Ok(true),
-            (Value::BigInt(_), Value::Number(_) | Value::String(_))
-            | (Value::Number(_) | Value::String(_), Value::BigInt(_)) => Err(Stop::UNSUPPORTED),
+            (Value::BigInt(integer), other @ (Value::Number(_) | Value::String(_)))
+            | (other @ (Value::Number(_) | Value::String(_)), Value::BigInt(integer)) => {
+                if !self.profile.has_bigint_comparisons() {
+                    return Err(Stop::UNSUPPORTED);
+                }
+                Ok(self.compare_bigint_primitive(integer, other)? == Some(Ordering::Equal))
+            }
             (Value::Number(_), Value::String(_)) | (Value::String(_), Value::Number(_)) => {
                 Ok(self.number(left)? == self.number(right)?)
             }
@@ -340,6 +345,22 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.abstract_equal(&left, right, seen)
             }
             _ => Ok(false),
+        }
+    }
+
+    // req: BIGINT-COMPARE-NUMBER-1, BIGINT-COMPARE-INTEGER-1, BIGINT-COMPARE-STRING-1
+    fn compare_bigint_primitive(
+        &mut self,
+        integer: &BigInt,
+        primitive: &Value,
+    ) -> VmResult<Option<Ordering>> {
+        match primitive {
+            Value::BigInt(right) => self.compare_bigints(integer, right).map(Some),
+            Value::String(text) => self.compare_bigint_string(integer, text),
+            other => {
+                let number = self.number(other)?;
+                self.compare_bigint_number(integer, number)
+            }
         }
     }
 
@@ -463,6 +484,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                     (Value::String(a), Value::String(b)) => {
                         self.charge_units(a.len().min(b.len()))?;
                         Some(a.cmp(b))
+                    }
+                    (Value::BigInt(integer), other) if self.profile.has_bigint_comparisons() => {
+                        self.compare_bigint_primitive(integer, other)?
+                    }
+                    (other, Value::BigInt(integer)) if self.profile.has_bigint_comparisons() => {
+                        self.compare_bigint_primitive(integer, other)?
+                            .map(Ordering::reverse)
                     }
                     (Value::BigInt(_), Value::String(_)) | (Value::String(_), Value::BigInt(_)) => {
                         return Err(Stop::UNSUPPORTED);
