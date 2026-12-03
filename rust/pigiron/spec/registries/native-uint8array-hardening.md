@@ -137,6 +137,17 @@ It writes 1,024 backing pages per publication across 25 publications, using the
 existing WASI transport limit. The same IndexedDB database, browser profile and
 origin serve every phase.
 
+In Chrome 158.0.8127.37 on Darwin arm64 with optimized WASI Code from Rust 1.91.1,
+setup took 92.63 s and 2,202,202 credits.
+It published 25,600 distinct 4 KiB backing pages, totaling 104,857,600 payload bytes.
+The largest WASI message was 8,435,789 bytes.
+Cold hardening took 119 ms and 22 credits with zero backing-page reads and writes.
+The follow-up guest check observed the same view, frozen child and grandchild,
+unchanged boundary bytes, and the updated byte through the overlapping alias.
+Its five backing-page reads and one write confirmed that the trace detects payload I/O.
+Elapsed times include Wasm instantiation, IndexedDB requests and publication.
+The timer starts after Chrome startup, Wasm compilation and opening the IndexedDB connection.
+
 ```sh
 cargo build --release --locked -p pigiron --features browser-cli \
   --bin pigiron-browser --target wasm32-wasip1

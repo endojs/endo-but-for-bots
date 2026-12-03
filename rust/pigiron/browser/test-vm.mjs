@@ -305,8 +305,10 @@ const sqliteScriptProfiles = new Set([
   'named-async-functions',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
+const denseProfile = 'dense-large-byte-views';
 if (
   selection !== undefined &&
+  selection !== denseProfile &&
   !consumerProfiles.has(selection) &&
   !profiles.includes(selection)
 ) {
@@ -323,6 +325,7 @@ const selectedProfiles =
     : [selection];
 const fixtures = new Map(
   selectedProfiles.map(profile => {
+    if (profile === denseProfile) return [profile, {}];
     const scriptProfile = consumerProfiles.get(profile);
     if (scriptProfile) {
       const { backend, transfer, reply } = sqlite(
@@ -443,6 +446,7 @@ const wasm =
   process.env.PIGIRON_WASM ??
   join(root, 'target/wasm32-wasip1/debug/pigiron-browser.wasm');
 const modules = await loadFixtureModules([
+  'dense-byte-hardening.test.mjs',
   'indexed-store.mjs',
   'vm-worker.mjs',
   'vm.test.mjs',
@@ -473,9 +477,13 @@ const server = createServer(async (request, response) => {
     response
       .writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       .end(
-        request.url.includes('profile=consumer-invoke')
-          ? '<!doctype html><script type="module" src="/consumer-transfer.test.mjs"></script>'
-          : '<!doctype html><script type="module" src="/vm.test.mjs"></script>',
+        `<!doctype html><script type="module" src="/${
+          request.url.endsWith(`profile=${denseProfile}`)
+            ? 'dense-byte-hardening.test.mjs'
+            : request.url.includes('profile=consumer-invoke')
+              ? 'consumer-transfer.test.mjs'
+              : 'vm.test.mjs'
+        }"></script>`,
       );
   } else if (request.url?.startsWith('/native.json?profile=')) {
     const profile = new URL(request.url, 'http://127.0.0.1').searchParams.get(
@@ -515,7 +523,7 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
-    for (const phase of consumerProfiles.has(executionProfile)
+    const phases = consumerProfiles.has(executionProfile)
       ? [
           'consumer-invoke-large-byte-views',
           'consumer-invoke-named-async-functions',
@@ -562,7 +570,10 @@ try {
             'named-async-functions',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
-        : ['seed', 'resume', 'verify']) {
+        : ['seed', 'resume', 'verify'];
+    for (const phase of executionProfile === denseProfile
+      ? ['seed', 'harden', 'verify']
+      : phases) {
       const report = new Promise(resolve => {
         receive = resolve;
       });
@@ -597,14 +608,19 @@ try {
             timer = setTimeout(
               () =>
                 reject(Error(`Chrome timed out during ${phase}: ${stderr}`)),
-              30000,
+              executionProfile === denseProfile && phase === 'seed'
+                ? 180_000
+                : 30_000,
             );
           }),
         ]);
         if (!result.ok) {
           throw Error(result.error);
         }
-        if (phase === 'seed' || phase === 'transfer') {
+        if (
+          executionProfile !== denseProfile &&
+          (phase === 'seed' || phase === 'transfer')
+        ) {
           ({ browserExport, ...result.evidence } = result.evidence);
         }
         console.log(
@@ -638,7 +654,7 @@ try {
           }),
         );
       }
-      if (phase === 'seed') {
+      if (phase === 'seed' && executionProfile !== denseProfile) {
         const useRetry = executionProfile !== 'async';
         const expected = useRetry ? fixture.retry : fixture.control;
         const options = {

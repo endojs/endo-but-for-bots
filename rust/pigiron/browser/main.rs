@@ -67,6 +67,9 @@ use pigiron::{
 };
 use serde_json::{json, Value};
 
+#[path = "dense-byte-hardening-fixture.rs"]
+mod dense_byte_hardening;
+
 #[path = "large-byte-views-fixture.rs"]
 mod large_byte_views;
 
@@ -2002,6 +2005,9 @@ fn main() {
             json!({"error": error.diagnostic, "state": inspect(&store, &["pending"])})
         }
         Some("abort") => abort(&BrowserStore::default(), fixture, short_budget.unwrap()),
+        Some(command @ ("denseByteSeed" | "denseByteHarden" | "denseByteVerify")) => {
+            dense_byte_hardening::run(command)
+        }
         Some("seed") => seed(&BrowserStore::default(), fixture, short_setup_budget),
         Some("resume") => resume(&BrowserStore::default(), fixture, short_budget),
         Some("verify") => verify(&BrowserStore::default(), fixture),
