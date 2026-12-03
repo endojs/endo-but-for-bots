@@ -11,7 +11,7 @@ use std::{
 
 use pigiron::{
     program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
-    sqlite::SqliteStore,
+    sqlite::{classify_point, PointEdge, PointKey, PointRole, Space, SqliteStore},
     store::{Head, NextHead, Publication, StoreGroup, OBJECT_METHODS_FORMAT},
     vm::{create_object_methods_compartment, run_delivery, DeliveryProgress, Endowment},
 };
@@ -377,5 +377,160 @@ fn native_history_and_publication_baseline() {
         assert_eq!(long.pending.execution, immediate.pending.execution);
         assert_eq!(long.settled, immediate.settled);
         assert_eq!(long.settlement, immediate.settlement);
+    }
+}
+
+#[test]
+fn native_history_inventory_distinguishes_cycles_and_active_roots() {
+    for count in [8, 16] {
+        let scratch = Scratch::new();
+        let path = scratch.db();
+        let store = SqliteStore::open(&path).unwrap();
+        let setup = seed(&store, true);
+        let mut group = store.begin(Some(&setup.revision)).unwrap();
+        for _ in 0..count {
+            run(&mut group, STEP);
+        }
+        let pending = publish(&store, group, "pending", &[setup.revision]);
+        // Find witnesses independently of the classifier. Read their bytes
+        // through the revision-checked native adapter on each observation.
+        let connection =
+            Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let keys = |space, sql| {
+            let mut statement = connection.prepare(sql).unwrap();
+            statement
+                .query_map([space as u8], |row| {
+                    Ok(PointKey {
+                        space,
+                        key: row.get(0)?,
+                    })
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let cycles = keys(
+            Space::Heap,
+            "SELECT key FROM pigiron_record
+            WHERE space = ?1 AND substr(key, 1, 1) = x'02'
+            AND substr(key, 10) = x'006300790063006c0065'",
+        );
+        let roots = keys(
+            Space::Root,
+            "SELECT key FROM pigiron_record
+            WHERE space = ?1 AND substr(key, 1, 13) = CAST('script-async/' AS BLOB)",
+        );
+        assert_eq!(cycles.len(), count);
+        assert_eq!(roots.len(), count);
+
+        let read = |head: &Head, keys: &[PointKey]| {
+            let before = store.work();
+            let records = store.read(head, keys).unwrap();
+            let after = store.work();
+            let points = keys.iter().zip(&records);
+            let head_bytes = head.format_version.len()
+                + head.revision.len()
+                + head.frontier.len()
+                + head.consumer.len();
+            let point_bytes = points
+                .clone()
+                .map(|(key, value)| 1 + key.key.len() + value.as_ref().map_or(0, Vec::len))
+                .sum::<usize>();
+            assert_eq!(
+                after.read_bytes - before.read_bytes,
+                (head_bytes + point_bytes) as u64
+            );
+            assert_eq!(
+                after.read_records - before.read_records,
+                1 + records.iter().filter(|value| value.is_some()).count() as u64
+            );
+            records
+        };
+
+        let mut headers = Vec::new();
+        for (key, value) in cycles.iter().zip(read(&pending, &cycles)) {
+            let PointRole::StringProperty { owner, edges } =
+                classify_point(&pending.format_version, key, &value.unwrap()).unwrap()
+            else {
+                panic!("expected cycle descriptor role");
+            };
+            assert_eq!(edges, [PointEdge::Object(owner)]);
+            let mut header_key = vec![1];
+            header_key.extend(owner.to_bytes());
+            headers.push((
+                owner,
+                PointKey {
+                    space: Space::Heap,
+                    key: header_key,
+                },
+            ));
+        }
+        let header_keys = headers
+            .iter()
+            .map(|(_, key)| key.clone())
+            .collect::<Vec<_>>();
+        for ((owner, key), value) in headers.into_iter().zip(read(&pending, &header_keys)) {
+            assert_eq!(
+                classify_point(&pending.format_version, &key, &value.unwrap()).unwrap(),
+                PointRole::OrdinaryObject(owner),
+            );
+        }
+
+        let frames = roots
+            .iter()
+            .zip(read(&pending, &roots))
+            .map(|(key, value)| {
+                let PointRole::ActiveAsyncRoot(PointEdge::AsyncFrame(frame)) =
+                    classify_point(&pending.format_version, key, &value.unwrap()).unwrap()
+                else {
+                    panic!("expected async root role");
+                };
+                frame
+            })
+            .collect::<Vec<_>>();
+        for (frame, value) in frames.iter().zip(read(&pending, &frames)) {
+            let PointRole::AsyncFrameHeader(edges) =
+                classify_point(&pending.format_version, frame, &value.unwrap()).unwrap()
+            else {
+                panic!("expected async frame header");
+            };
+            let [PointEdge::Artifact(artifact), PointEdge::Object(_), PointEdge::Compartment(home), PointEdge::Object(_), PointEdge::Capability(_), PointEdge::Promise(awaited), PointEdge::PendingReaction { promise, .. }] =
+                edges.as_slice()
+            else {
+                panic!("expected typed async frame edges");
+            };
+            assert_eq!(home.0, 1);
+            assert_eq!(awaited, promise);
+            let code = PointKey {
+                space: Space::Code,
+                key: artifact.to_vec(),
+            };
+            assert!(read(&pending, &[code])[0].is_some());
+            let mut receiver = b"script-async-value/".to_vec();
+            receiver.extend_from_slice(frame.key.strip_prefix(b"script-async-frame/").unwrap());
+            receiver.extend_from_slice(&0_u32.to_be_bytes());
+            let receiver = PointKey {
+                space: Space::Execution,
+                key: receiver,
+            };
+            let bytes = read(&pending, std::slice::from_ref(&receiver))
+                .pop()
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                classify_point(&pending.format_version, &receiver, &bytes).unwrap(),
+                PointRole::Unclassified,
+            );
+        }
+
+        settle(&store, &pending);
+        let settled = store.snapshot().unwrap().unwrap();
+        assert!(read(&settled, &roots).iter().all(Option::is_none));
+        assert!(read(&settled, &frames).iter().all(Option::is_none));
+        assert!(read(&settled, &cycles).iter().all(Option::is_some));
+        assert_eq!(
+            store.read(&pending, &roots).unwrap_err().kind,
+            pigiron::store::StoreErrorKind::Stale,
+        );
     }
 }

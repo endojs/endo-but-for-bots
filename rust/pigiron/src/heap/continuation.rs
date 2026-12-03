@@ -530,6 +530,45 @@ impl FrameLayout {
     }
 }
 
+fn async_header_size(profile: crate::compiler::ScriptProfile) -> usize {
+    if profile.has_object_rest_spread() {
+        OBJECT_LITERAL_HEADER_BYTES
+    } else if profile.has_spread() {
+        SPREAD_HEADER_BYTES
+    } else if profile.has_for_in() {
+        FOR_IN_HEADER_BYTES
+    } else if profile.has_patterns() {
+        PATTERN_HEADER_BYTES
+    } else if profile.has_iterators() {
+        ITERATOR_HEADER_BYTES
+    } else if profile.has_protected() {
+        PROTECTED_HEADER_BYTES
+    } else {
+        HEADER_BYTES
+    }
+}
+
+fn decode_async_header(
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<SuspendedHeader, StoreError> {
+    let classes = profile.supports_base_classes();
+    let size = async_header_size(profile);
+    let (prefix, _) = separate_class_count(record, classes)?;
+    if prefix.len() != size
+        && !(size >= ITERATOR_HEADER_BYTES && prefix.len() == PROTECTED_HEADER_BYTES)
+        && !(size >= PATTERN_HEADER_BYTES && prefix.len() == ITERATOR_HEADER_BYTES)
+        && !(size >= FOR_IN_HEADER_BYTES && prefix.len() == PATTERN_HEADER_BYTES)
+        && !(size >= SPREAD_HEADER_BYTES && prefix.len() == FOR_IN_HEADER_BYTES)
+        && !(size == OBJECT_LITERAL_HEADER_BYTES && prefix.len() == SPREAD_HEADER_BYTES)
+    {
+        return Err(corrupt(
+            "async frame header does not match checkpoint format",
+        ));
+    }
+    SuspendedHeader::decode(record, classes)
+}
+
 impl SuspendedHeader {
     fn from_frame(
         frame: FrameLayout,
@@ -998,9 +1037,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         require_continuation_id(id)?;
-        if self.required_frame_record(root_key(id), 1)? != [1] {
-            return Err(corrupt("invalid async execution root"));
-        }
+        check_root_marker(&self.required_frame_record(root_key(id), 1)?)?;
         self.read_continuation_header(id)
     }
 
@@ -1009,36 +1046,9 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ContinuationId,
     ) -> Result<SuspendedHeader, StoreError> {
         let profile = self.script_profile();
-        let size = if profile.has_object_rest_spread() {
-            OBJECT_LITERAL_HEADER_BYTES
-        } else if profile.has_spread() {
-            SPREAD_HEADER_BYTES
-        } else if profile.has_for_in() {
-            FOR_IN_HEADER_BYTES
-        } else if profile.has_patterns() {
-            PATTERN_HEADER_BYTES
-        } else if profile.has_iterators() {
-            ITERATOR_HEADER_BYTES
-        } else if profile.has_protected() {
-            PROTECTED_HEADER_BYTES
-        } else {
-            HEADER_BYTES
-        };
-        let classes = profile.supports_base_classes();
-        let record = self.required_frame_record(frame_key(id), size + 4 * usize::from(classes))?;
-        let (prefix, _) = separate_class_count(&record, classes)?;
-        if prefix.len() != size
-            && !(size >= ITERATOR_HEADER_BYTES && prefix.len() == PROTECTED_HEADER_BYTES)
-            && !(size >= PATTERN_HEADER_BYTES && prefix.len() == ITERATOR_HEADER_BYTES)
-            && !(size >= FOR_IN_HEADER_BYTES && prefix.len() == PATTERN_HEADER_BYTES)
-            && !(size >= SPREAD_HEADER_BYTES && prefix.len() == FOR_IN_HEADER_BYTES)
-            && !(size == OBJECT_LITERAL_HEADER_BYTES && prefix.len() == SPREAD_HEADER_BYTES)
-        {
-            return Err(corrupt(
-                "async frame header does not match checkpoint format",
-            ));
-        }
-        SuspendedHeader::decode(&record, classes)
+        let size = async_header_size(profile) + 4 * usize::from(profile.supports_base_classes());
+        let record = self.required_frame_record(frame_key(id), size)?;
+        decode_async_header(&record, profile)
     }
 
     pub(crate) fn continuation_scope(
@@ -1666,12 +1676,50 @@ fn slot_point(prefix: &[u8], id: ContinuationId, index: u32) -> PointKey {
     point
 }
 
+const ASYNC_ROOT_PREFIX: &[u8] = b"script-async/";
+
 fn root_key(id: ContinuationId) -> PointKey {
-    frame_point(Space::Root, b"script-async/", id)
+    frame_point(Space::Root, ASYNC_ROOT_PREFIX, id)
 }
 
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_root_frame(
+    key: &[u8],
+    record: &[u8],
+) -> Result<Option<PointKey>, StoreError> {
+    let Some(id) = key.strip_prefix(ASYNC_ROOT_PREFIX) else {
+        return Ok(None);
+    };
+    let id = ContinuationId(u64_record(id)?);
+    require_continuation_id(id)?;
+    check_root_marker(record)?;
+    Ok(Some(frame_key(id)))
+}
+
+fn check_root_marker(record: &[u8]) -> Result<(), StoreError> {
+    if record != [1] {
+        return Err(corrupt("invalid async execution root"));
+    }
+    Ok(())
+}
+
+const ASYNC_FRAME_PREFIX: &[u8] = b"script-async-frame/";
+
 fn frame_key(id: ContinuationId) -> PointKey {
-    frame_point(Space::Execution, b"script-async-frame/", id)
+    frame_point(Space::Execution, ASYNC_FRAME_PREFIX, id)
+}
+
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(super) fn inventory_frame_header(
+    key: &[u8],
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<Option<SuspendedHeader>, StoreError> {
+    let Some(id) = key.strip_prefix(ASYNC_FRAME_PREFIX) else {
+        return Ok(None);
+    };
+    require_continuation_id(ContinuationId(u64_record(id)?))?;
+    decode_async_header(record, profile).map(Some)
 }
 
 fn generator_point(suffix: &[u8], id: SuspensionId, slot: Option<u32>) -> PointKey {

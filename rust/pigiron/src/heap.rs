@@ -20,6 +20,8 @@ pub(crate) mod for_in;
 #[cfg(feature = "browser-cli")]
 pub(crate) mod generator_transfer;
 mod indexed_map;
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(crate) mod inventory;
 mod map;
 mod map_iterator;
 pub(crate) mod method_home;
@@ -679,7 +681,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     fn next_object_allocation(&mut self) -> Result<(u64, Change), StoreError> {
         let counter = PointKey {
             space: Space::Allocation,
-            key: b"object".to_vec(),
+            key: OBJECT_ALLOCATION_KEY.to_vec(),
         };
         let last = match self.last_allocated {
             Some(last) => last,
@@ -825,8 +827,11 @@ pub(crate) fn object_key(id: ObjectId, prefix: u8) -> PointKey {
     }
 }
 
+const NAMED_ROOT_PREFIX: &[u8] = b"heap:";
+const OBJECT_ALLOCATION_KEY: &[u8] = b"object";
+
 fn root_key(name: &str) -> PointKey {
-    let mut key = b"heap:".to_vec();
+    let mut key = NAMED_ROOT_PREFIX.to_vec();
     key.extend_from_slice(name.as_bytes());
     PointKey {
         space: Space::Root,

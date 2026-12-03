@@ -48,6 +48,8 @@ use crate::store::{
     UINT8ARRAY_ITERATION_FORMAT,
 };
 
+pub use crate::heap::inventory::{classify_point, PointEdge, PointRole};
+
 mod mask_pack;
 mod transfer;
 

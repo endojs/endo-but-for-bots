@@ -80,3 +80,54 @@ key admissibility rules.
 Profiles exposing neither weak collection supply evidence for the strong-edge contract.
 A profile exposing weak collections qualifies the fixed-point and membership checks before
 advertising reclamation. This contract adds no WeakRef, finalizers or observable cleanup timing.
+
+## Read-only format 16 classifier coverage
+
+The native point diagnostic accepts the plain format 16 tuple and describes the local role
+of a point already read from one selected checkpoint.
+This coverage is partial and certifies no reclamation tuple.
+An unclassified result identifies a coverage gap even when the input point is valid.
+A classified point still needs cross-record checks.
+For example, the method home must exist with the required object kind, and each pending frame
+must agree with its owner reaction, verified code and exact slot inventory.
+
+| Classified logical point | Decoder and writer evidence | Local role |
+| --- | --- | --- |
+| Root `heap:` followed by a UTF-8 name | `Heap::set_root`, `Heap::read_value` and `decode_value_for_profile` | Independent root, with object, endowment or canonical intrinsic and Symbol identity when present. |
+| Allocation `object` | `Heap::next_object_allocation` and `u64_record` | Monotone object identity floor. |
+| Heap object header with the ordinary-object variant | `object_change` and `Object::decode` | The ordinary object identity. Companion roles are classified at their own points. |
+| Heap string property descriptor | `property_key` and `OwnProperty::decode` | Owned by the receiver. The stored value or each present accessor is an outgoing edge when it names an identity. |
+| Root `script-async/` and Execution `script-async-frame/` | `root_key`, `frame_key`, `check_root_marker` and `decode_async_header` in the continuation codec | The active root keeps the frame. The committed header refers to its artifact, callee, home, global, result capability, awaited Promise and specific pending reaction. Frame-owned slots are unclassified. |
+| Execution `script-method-home/` | `method_home_key` and `decode_method_home` | Owned by the homed callable and directed to its home object. |
+
+The history fixture discovers cycle and pending root keys independently and reads their records
+through the native snapshot API.
+It verifies that a persisted frame receiver slot is unclassified.
+It compares hits and misses with the native diagnostic counters.
+The point classifier itself performs no storage operations.
+Those counters report record hits and bytes from point reads and are distinct from the future
+maintenance allowance, which also charges absent attempts, scan and decode work, and head checks
+before issuing any work exceeding a slice limit.
+
+The remaining classifier can be added in dependency order.
+
+1. Complete the format 16 ordinary heap and realm graph.
+   Pair each header variant with its shape, property-order, prototype and exotic companions.
+   Cover compartment and global identities, endowment home, lexical and scoped cells, closure
+   records, collection index points, and both admission namespaces and content addresses.
+2. Complete the format 16 execution graph.
+   Derive the Promise and reaction roles from their codecs.
+   Enumerate the saved frame slot types by the continuation writer and the resumed verifier sites.
+   Distinguish the strong targets of owned slots and the reverse owner indexes used for validation.
+3. Extend the plain tuple inventory using each successor profile's encoder and decoder guards.
+   Include guest Symbols, Set order and active membership, saved generators, template sites, and
+   class and async iterator records.
+   Treat packed Set masks and spills as an adapter representation with their own metering.
+4. Extend resolver-capable tuples with `vm/consumer_pins.rs` and the generated pin codec.
+   Classify the lineage enrollment and issued serial floor as retained protocol state.
+   The live pin selects distinct origin and home bindings, resolver identity, target Promise,
+   gate and validation associations. Check agreement with the enrollment and role records.
+   Exercise retirement with other live authority and confirm that the serial floor and lineage
+   survive without treating a retired token or consumer bytes as roots.
+5. Cross-check the complete tuple inventories with native transfer validation and independent
+   checkpoint inventories before qualifying bounded scan or planning.
