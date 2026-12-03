@@ -3,7 +3,18 @@ id: string-from-code-point-admission
 kind: decision
 target: rust
 status: convention
-affects: [STRFCP-REENTER-1, STRFCP-WORK-1, STRFCP-ROUTES-1, STRFCP-MANIFEST-1, STRFCP-ABI-1, STRFCP-QUAL-1]
+affects:
+  - STRFCP-REENTER-1
+  - STRFCP-WORK-1
+  - STRFCP-ROUTES-1
+  - STRFCP-MANIFEST-1
+  - STRFCP-ABI-1
+  - STRFCP-QUAL-1
+  - INTRINSIC-FROM-CODE-POINT-ID-1
+  - INTRINSIC-FROM-CODE-POINT-LIFT-1
+  - INTRINSIC-FROM-CODE-POINT-SHAPE-1
+  - INTRINSIC-FROM-CODE-POINT-QUERY-1
+  - INTRINSIC-FROM-CODE-POINT-GLOBALS-1
 sources: [upstream:ecma262-string-from-code-point, upstream:ecma262-string-utf16-encode-code-point, upstream:ecma262-integrity, upstream:hardenedjs, upstream:test262-interpretation]
 ---
 
@@ -11,8 +22,9 @@ sources: [upstream:ecma262-string-from-code-point, upstream:ecma262-string-utf16
 
 ## Decision
 
-Use the candidate profile 55 tuple and cumulative v24 manifest in the
-[String integration contract](../nodes/string-from-code-point.md).
+Use the candidate profile 55 tuple in the
+[String integration contract](../nodes/string-from-code-point.md) and the
+[cumulative v24 manifest](../nodes/intrinsic-manifest-v24.md).
 Keep the output invocation-local so guest hooks use ordinary reentry, error
 propagation, turn finalization and replay.
 Following the inherited fromCharCode tariff, use one pre-conversion credit
