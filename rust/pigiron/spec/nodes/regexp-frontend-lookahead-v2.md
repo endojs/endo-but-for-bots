@@ -402,7 +402,7 @@ brackets are raw code units. `P` means Error::Pattern.
 | `[D83D DE00 D800]`, `\uD83D\uDE00`, `\u{D83D}\uDE00` | In u, respectively code points 1F600 and D800, one literal 1F600, and two literals D83D and DE00. The first two use separate surrogate literals in Unit. |
 | `a{000065535}`, `a{65536}`, `a{999999999999999999999,0001}` | Admitted bound 65535, Deferred(RepeatBound), P. |
 | `\1(a)`, `\2(a)`, `(?=(a))\1`, `(?=a)*`, `(?i-mi:a)` | Seq(Backreference(0),Capture(a)), P, Seq(LookAhead(Capture(a)),Backreference(0)), P, P. |
-| `(?=a)[z-a]`, `a{65536})` | P in each despite an earlier genuine deferral candidate. |
+| `(?=a)[z-a]`, `a{65536})` | P in each. The reversed range follows an admitted lookahead. The unmatched parenthesis follows a deferred repeat bound. |
 | `(?<x`, `\k<x`, `\p{wrong}` / u, `[` / v, `[` / uv | Unchecked(NamedCapture), Unchecked(NamedReference), Unchecked(Property), Unchecked(UnicodeSets), Flags. |
 | Constructor body `a`, flags `i` | Flag Decode Consume Emit. Three fuel returns Resource(Fuel) with those first three events. Four succeeds. |
 | Constructor body `a{12,19}`, no flags | Eight Decode, eight Consume, two CompareDigit, two Emit. Budget 17 fails before the second CompareDigit. |
