@@ -19,3 +19,6 @@ The error and the observable event order depend on which predicate applies first
 After paying ValidateTerm, reject the trailing term with InvalidProgram without opening it.
 The same oversized Class in the tree reports Resource(Program) before ValidateMember.
 A lack of fuel for the ValidateTerm debit takes precedence in both cases.
+
+The [native regression](evidence/regexp-matcher-lookahead-v2/adv-trailing-quotas.rs)
+checks the error, remaining fuel and trace in both positions.

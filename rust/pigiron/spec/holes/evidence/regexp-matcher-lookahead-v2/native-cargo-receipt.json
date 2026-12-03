@@ -1,0 +1,109 @@
+{
+  "toolchain": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+  "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)",
+  "inputSha256": {
+    "Cargo.toml": "50dcac21d4f7f59cb61658c13fa9fc9b340ce1ad8e8d3436eb50d2de16011001",
+    "Cargo.lock": "db6b4078eeb24b22ff7a240b8b13ce8e07ccfaae2702146ab62fea6effde7618",
+    "src/lib.rs": "001312a5cca28205d6f5978045b457a91355e868ce6c6d376491d8d34db5aebb",
+    "check/checks.rs": "4da4e59fcd798d18e647e7ab499b9e5e62002405484eeb1ba94f7eb0ae9c7e6b",
+    "check/adv-inherited-boundaries.rs": "426c6a4af656be63234a38f1f23f6829b3cc85be0967faf2788a5b6e67a5244c",
+    "check/adv-successor-paths.rs": "b35a0e9681b401c166502ba84582932731f631f506cfd70bb2b136289374cdd5",
+    "check/adv-trailing-quotas.rs": "90571306a7bf8420be2061ee22809a0090336bfc966bde1f3a67cc4c3f76ef53",
+    "../regexp-matcher/Cargo.toml": "2a71dbee684ee8e84d491932e50625715db5329ec14499c164f419e39d345177",
+    "../regexp-matcher/src/lib.rs": "cf7b1e3884b44fea737695c74516f29e1305ab3a824709cc8e135b5eb4b33237"
+  },
+  "isolatedManifestSha256": "7b8029f70c0356344689619cfb351b70a438e8f37b8a46f727f89eb56b7081ba",
+  "command": [
+    "rustup",
+    "run",
+    "1.91.1",
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--no-default-features",
+    "--test",
+    "checks",
+    "--test",
+    "adv-inherited-boundaries",
+    "--test",
+    "adv-successor-paths",
+    "--test",
+    "adv-trailing-quotas",
+    "--no-run",
+    "--message-format=json"
+  ],
+  "artifacts": [
+    {
+      "target": "adv-trailing-quotas",
+      "features": [],
+      "sha256": "e71ae3ce15d3d98e290eda0479c9ad0db5fba1e4dbf2ccb0d2b480479b46254b",
+      "results": {
+        "rejects_trailing_class_before_checking_its_member_quota": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      }
+    },
+    {
+      "target": "adv-successor-paths",
+      "features": [],
+      "sha256": "62e3fa1e238175c987107e2c953f8cde96b2a579e248d36beb095948f1e44d73",
+      "results": {
+        "comparison_provider_receives_ordered_and_identical_pairs": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s",
+        "invalid_reference_first_stops_the_postpass": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s",
+        "local_retry_keeps_parent_continuation_and_restores_local_cursor": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s",
+        "reference_reads_distinct_pairs_in_forward_order": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s"
+      }
+    },
+    {
+      "target": "adv-inherited-boundaries",
+      "features": [],
+      "sha256": "8dc9c908be0f4d6b6a2fca9a0c090a2f830e810daa713028a8d2450d5d39a3d3",
+      "results": {
+        "class_consults_in_order_and_complements_each_negation": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s",
+        "class_quota_and_build_boundary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s",
+        "dotall_and_line_assertions_use_unicode_separators": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s",
+        "lazy_and_finite_repetition_choose_correct_exits": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s",
+        "mode_domains_and_first_deferred_construct": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s",
+        "source_unit_quota_is_inclusive_and_precedes_debit": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.02s",
+        "unicode_edges_and_cumulative_meter": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s"
+      }
+    },
+    {
+      "target": "checks",
+      "features": [],
+      "sha256": "cb842d556b0305504e7cce202d36ea43be8fdbcfac56a3519196db25f6f2fc3d",
+      "results": {
+        "assertion_fork_respects_aggregate_choice_limit": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.01s",
+        "child_choices_are_atomic_when_parent_continuation_fails": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "failed_positive_resumes_local_then_outer_choice": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "forward_and_open_capture_references_are_undefined": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "inherited_class_and_boundary_use_case_rules": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "inherited_v1_greedy_empty_iterations_keep_their_event_schedule": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "maximum_assertion_depth_and_long_discard_history": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.04s",
+        "negative_failure_discards_then_resumes_outer": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "negative_success_restores_entry_captures_before_reference": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "nested_assertions_restore_each_cursor": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "optional_zero_width_iteration_rolls_back_assertion_capture": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "positive_success_keeps_outlying_capture": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "program_limits_precede_reference_validation": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "reference_folds_prepared_characters_by_mode": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "references_follow_members_and_precede_deferral": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "search_obeys_adjacent_character_predicates": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s",
+        "search_reaches_terminal_assertion": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s"
+      }
+    }
+  ],
+  "executionArguments": [
+    "--exact",
+    "<test-name>",
+    "--test-threads",
+    "1"
+  ],
+  "dependencyReview": {
+    "unit": "regexp-matcher",
+    "lockSha256": "0b37c28dde06a93106560cf297058ce26953094e35b0f804ae72a8890c2a724a",
+    "reviewedFile": "dependency-lock.json",
+    "inputStamp": "5e620ea7954cf2d2c101356b77a26d8ceeca1c5a6ee0c771e1fbf48e16e7915d",
+    "consumerInputStamp": "ce6ff10836a63070e5b9cbc8fd232e2f1049aa046707c0ce2e63217296256cad"
+  }
+}

@@ -1,0 +1,120 @@
+mutate regexp-matcher-lookahead-v2: baseline run of the unmodified suite
+mutate regexp-matcher-lookahead-v2: baseline with 3 copies at once
+  [1/69] 1e1241e55f0c8aff  src/lib.rs:197  assignment: invalid
+  [2/69] e4627b9131e20e39  src/lib.rs:229  assignment: invalid
+  [3/69] 49d7ee460f04cd13  src/lib.rs:191  comparison: invalid
+  [4/69] 7ba6eb4e91639152  src/lib.rs:234  comparison: invalid
+  [5/69] 219e67dc83b434b1  src/lib.rs:263  comparison: survived
+  [6/69] ca58443a6e298eb5  src/lib.rs:272  assignment: invalid
+  [7/69] 569327ace251ff5f  src/lib.rs:282  comparison: survived
+  [8/69] 8e127f334a8e2b7d  src/lib.rs:307  comparison: invalid
+  [9/69] 3f018b9ade1b0abd  src/lib.rs:309  assignment: invalid
+  [10/69] 2d72677171ef0e9c  src/lib.rs:314  assignment: killed
+  [11/69] 52313fb888c33ba5  src/lib.rs:315  comparison: invalid
+  [12/69] 1c9bef876f17f270  src/lib.rs:320  assignment: invalid
+  [13/69] e578bf99b175b951  src/lib.rs:372  comparison: survived
+  [14/69] 693d4430804e7875  src/lib.rs:377  assignment: invalid
+  [15/69] c0146ac7a7596160  src/lib.rs:615  boolean: survived
+  [16/69] de1e74b96800b022  src/lib.rs:887  comparison: survived
+  [17/69] S01  src/lib.rs:176  extra: invalid
+  [18/69] S02  src/lib.rs:204  extra: survived
+  [19/69] S03  src/lib.rs:204  extra: survived
+  [20/69] S04  src/lib.rs:365  extra: survived
+  [21/69] S05  src/lib.rs:365  extra: survived
+  [22/69] S06  src/lib.rs:210  extra: survived
+  [23/69] S07  src/lib.rs:210  extra: killed
+  [24/69] S08  src/lib.rs:181  extra: survived
+  [25/69] S09  src/lib.rs:180  extra: survived
+  [26/69] S10  src/lib.rs:217  extra: invalid
+  [27/69] S11  src/lib.rs:220  extra: survived
+  [28/69] S12  src/lib.rs:220  extra: survived
+  [29/69] S13  src/lib.rs:225  extra: survived
+  [30/69] S14  src/lib.rs:221  extra: survived
+  [31/69] S15  src/lib.rs:237  extra: survived
+  [32/69] S16  src/lib.rs:266  extra: killed
+  [33/69] S17  src/lib.rs:285  extra: survived
+  [34/69] S18  src/lib.rs:382  extra: survived
+  [35/69] S19  src/lib.rs:379  extra: survived
+  [36/69] S20  src/lib.rs:347  extra: survived
+  [37/69] S21  src/lib.rs:352  extra: killed
+  [38/69] S22  src/lib.rs:689  extra: killed
+  [39/69] S23  src/lib.rs:700  extra: killed
+  [40/69] S24  src/lib.rs:695  extra: survived
+  [41/69] S25  src/lib.rs:696  extra: survived
+  [42/69] S26  src/lib.rs:634  extra: survived
+  [43/69] S27  src/lib.rs:565  extra: survived
+  [44/69] S28  src/lib.rs:552  extra: survived
+  [45/69] S29  src/lib.rs:551  extra: killed
+  [46/69] S30  src/lib.rs:517  extra: survived
+  [47/69] S31  src/lib.rs:516  extra: killed
+  [48/69] S32  src/lib.rs:515  extra: survived
+  [49/69] S33  src/lib.rs:532  extra: killed
+  [50/69] S34  src/lib.rs:531  extra: killed
+  [51/69] S35  src/lib.rs:757  extra: killed
+  [52/69] S36  src/lib.rs:751  extra: killed
+  [53/69] S37  src/lib.rs:775  extra: survived
+  [54/69] S38  src/lib.rs:804  extra: killed
+  [55/69] S39  src/lib.rs:577  extra: survived
+  [56/69] S40  src/lib.rs:581  extra: killed
+  [57/69] S41  src/lib.rs:600  extra: survived
+  [58/69] S42  src/lib.rs:637  extra: survived
+  [59/69] S43  src/lib.rs:611  extra: killed
+  [60/69] S44  src/lib.rs:636  extra: survived
+  [61/69] S45  src/lib.rs:820  extra: survived
+  [62/69] S46  src/lib.rs:924  extra: killed
+  [63/69] S47  src/lib.rs:495  extra: survived
+  [64/69] b27bbae1e31cc0b8  src/lib.rs:384  assignment: timeout
+  [65/69] S48  src/lib.rs:76  extra: survived
+  [66/69] S49  src/lib.rs:77  extra: survived
+  [67/69] S50  src/lib.rs:264  extra: survived
+  [68/69] S51  src/lib.rs:883  extra: survived
+  [69/69] S52  src/lib.rs:777  extra: survived
+mutate regexp-matcher-lookahead-v2: ran 69 mutants with 3 jobs (baseline 1.1 s; timeout 30 s)
+  discarded 17 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 17 (comparison 8, assignment 8, boolean 1), 52 extras
+  run: 69 (invalid 12, killed 16, timeout 1, survived 40); not run: 0
+  mutation score: 17 of 57 = 29.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (40):
+  unclassified (40):
+    219e67dc83b434b1  src/lib.rs:263  comparison  == → !=
+    569327ace251ff5f  src/lib.rs:282  comparison  == → !=
+    e578bf99b175b951  src/lib.rs:372  comparison  == → !=
+    c0146ac7a7596160  src/lib.rs:615  boolean  false → true
+    de1e74b96800b022  src/lib.rs:887  comparison  == → !=
+    S02  src/lib.rs:204  extra  members.len() > MEMBERS → members.len() >= MEMBERS  — Reject exactly 1024 class members
+    S03  src/lib.rs:204  extra  members.len() > MEMBERS → members.len() > MEMBERS + 1  — Accept an oversized class
+    S04  src/lib.rs:365  extra  units.len() > UNITS → units.len() >= UNITS  — Reject exactly 1048576 units
+    S05  src/lib.rs:365  extra  units.len() > UNITS → units.len() > UNITS + 1  — Accept an oversized input
+    S06  src/lib.rs:210  extra  if low > high || high > domain_end → if low > high || low > domain_end  — Validate the lower rather than upper endpoint against the mode
+    S08  src/lib.rs:181  extra  Mode::Unicode => 0x10FFFF → Mode::Unicode => 0xFFFF  — Reject supplementary Unicode literals and class endpoints
+    S09  src/lib.rs:180  extra  Mode::Unit => 0xFFFF → Mode::Unit => 0x10FFFF  — Accept supplementary Unit literals and class endpoints
+    S11  src/lib.rs:220  extra  max.is_some_and(|max| max > REPEAT_BOUND) → max.is_some_and(|max| max > REPEAT_BOUND + 1)  — Permit the first excessive finite maximum
+    S12  src/lib.rs:220  extra  if min > REPEAT_BOUND || → if min > REPEAT_BOUND + 1 ||  — Permit the first excessive minimum for an unbounded repeat
+    S13  src/lib.rs:225  extra  deferred.get_or_insert(feature); → deferred = Some(feature);  — Choose the final opaque deferred construct instead of the first
+    S14  src/lib.rs:221  extra  deferred.get_or_insert(Feature::RepeatBound); → deferred = Some(Feature::RepeatBound);  — A later excessive repeat overrides an earlier deferred construct
+    S15  src/lib.rs:237  extra  for slot in &references[..reference_count] { → for slot in references[..reference_count].iter().rev() {  — Validate references in reverse prefix order
+    S17  src/lib.rs:285  extra  owned.push(*member); → owned.insert(0, *member);  — Reverse the built class member list
+    S18  src/lib.rs:382  extra  0xDC00..=0xDFFF → 0xDC00..0xDFFF  — Fail to pair the last low surrogate
+    S19  src/lib.rs:379  extra  0xD800..=0xDBFF → 0xD800..0xDBFF  — Fail to pair the last high surrogate
+    S20  src/lib.rs:347  extra  self.chars.is_empty() → self.units == 0  — Compute emptiness from source-unit count
+    S24  src/lib.rs:695  extra  let candidate = self.input.chars[(self.cursor + offset) as… → let candidate = self.input.chars[(self.cursor + length - 1…  — Traverse candidate slice backward
+    S25  src/lib.rs:696  extra  if !self.equal(captured, candidate) { → if !self.equal(candidate, captured) {  — Swap the ordered calls in a case-folded pair
+    S26  src/lib.rs:634  extra  self.equal(ch, *pattern) → self.equal(*pattern, ch)  — Swap the ordered calls in literal comparison
+    S27  src/lib.rs:565  extra  if options.i { let left → if options.i && left != right { let left  — Skip canonicalization on identical characters
+    S28  src/lib.rs:552  extra  if frame.negate || !passed { → if frame.negate {  — Leak child captures through a failed positive assertion
+    S30  src/lib.rs:517  extra  self.actions.truncate(base); → self.actions.truncate(0);  — Destroy suspended parent continuation on local resume
+    S32  src/lib.rs:515  extra  self.cursor = choice.cursor; → let _ = choice.cursor;  — Retain live cursor across choice restoration
+    S37  src/lib.rs:775  extra  for slot in child.first_capture..child.end_capture { → for slot in (child.first_capture..child.end_capture).rev() {  — Reverse clear order
+    S39  src/lib.rs:577  extra  Set::Digit => (0x30..=0x39) → Set::Digit => (0x30..0x39)  — Exclude the final ASCII digit
+    S41  src/lib.rs:600  extra  Member::NotSet(set) => !self.in_set(set, ch), → Member::NotSet(set) => self.in_set(set, ch),  — Drop member negation
+    S42  src/lib.rs:637  extra  self.in_class(ch, members, meter)? != *negate → self.in_class(ch, members, meter)? && !*negate  — Treat a negated class as never matching
+    S44  src/lib.rs:636  extra  Op::Dot => self.program.options.s || !line_terminator(ch), → Op::Dot => !line_terminator(ch),  — Ignore dotAll
+    S45  src/lib.rs:820  extra  0x0A | 0x0D | 0x2028 | 0x2029 → 0x0A | 0x0D  — Omit Unicode line terminators
+    S47  src/lib.rs:495  extra  let (base, _) = self.scope(); // A live choice → let (base, _) = self.scope(); // A live choice  — Identity control for semantic mutants
+    S48  src/lib.rs:76  extra  const ACTIONS: usize = 2049; → const ACTIONS: usize = 2048;  — Reduce continuation limit by one
+    S49  src/lib.rs:77  extra  const FRAMES: usize = 1024; → const FRAMES: usize = 1023;  — Reduce frame limit by one
+    S50  src/lib.rs:264  extra  reserve(&mut nodes, terms.len())?; → reserve(&mut nodes, terms.len() + 1)?;  — Eagerly reserve one extra node
+    S51  src/lib.rs:883  extra  run.choices.clear(); → drop(std::mem::take(&mut run.choices));  — Release the empty choice vector allocation sooner
+    S52  src/lib.rs:777  extra  self.captures[slot] = None; → if self.captures[slot].is_some() { self.captures[slot] = No…  — Avoid redundant write for an undefined capture
+wrote gen/regexp-matcher-lookahead-v2/mutation.json
+verdict: 40 unclassified — classify every survivor (mutate regexp-matcher-lookahead-v2 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-matcher-lookahead-v2 --materialize <mutant> <dir>) and record a check-gap hole

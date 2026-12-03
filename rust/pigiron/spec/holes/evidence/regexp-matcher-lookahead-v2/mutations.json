@@ -1,0 +1,1116 @@
+{
+  "implHash": "e7f83dd389477b3c5f69e56f0ed55ec661db15cba9e588096214f84f282cb6be",
+  "checkHash": "b146adc28f633ad39a33908ce4693afa55d10e6133392ec6edf8a3a796eb7cf9",
+  "mutants": [
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 76,
+      "op": "extra",
+      "original": "const ACTIONS: usize = 2049;",
+      "replacement": "const ACTIONS: usize = 2048;",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 77,
+      "op": "extra",
+      "original": "const FRAMES: usize = 1024;",
+      "replacement": "const FRAMES: usize = 1023;",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 176,
+      "op": "extra",
+      "original": "terms.len() > TERMS",
+      "replacement": "terms.len() >= TERMS",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "Mode::Unit => 0xFFFF",
+      "replacement": "Mode::Unit => 0x10FFFF",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct"
+      ]
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 181,
+      "op": "extra",
+      "original": "Mode::Unicode => 0x10FFFF",
+      "replacement": "Mode::Unicode => 0xFFFF",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct",
+        "adv-inherited-boundaries::unicode_edges_and_cumulative_meter"
+      ]
+    },
+    {
+      "id": "49d7ee460f04cd13",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "1e1241e55f0c8aff",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "members.len() > MEMBERS",
+      "replacement": "members.len() >= MEMBERS",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_quota_and_build_boundary"
+      ]
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "members.len() > MEMBERS",
+      "replacement": "members.len() > MEMBERS + 1",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_quota_and_build_boundary",
+        "adv-trailing-quotas::rejects_trailing_class_before_checking_its_member_quota"
+      ]
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 210,
+      "op": "extra",
+      "original": "if low > high || high > domain_end",
+      "replacement": "if low > high || low > domain_end",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct"
+      ]
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 210,
+      "op": "extra",
+      "original": "if low > high || high > domain_end",
+      "replacement": "if high > domain_end",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "references_follow_members_and_precede_deferral"
+      ],
+      "portedPublicDiagnostics": [
+        "references_follow_members_and_precede_deferral"
+      ]
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 217,
+      "op": "extra",
+      "original": "max.is_some_and(|max| min > max)",
+      "replacement": "max.is_some_and(|max| min >= max && min != 0)",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 220,
+      "op": "extra",
+      "original": "max.is_some_and(|max| max > REPEAT_BOUND)",
+      "replacement": "max.is_some_and(|max| max > REPEAT_BOUND + 1)",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct"
+      ]
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 220,
+      "op": "extra",
+      "original": "if min > REPEAT_BOUND ||",
+      "replacement": "if min > REPEAT_BOUND + 1 ||",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct"
+      ]
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "deferred.get_or_insert(Feature::RepeatBound);",
+      "replacement": "deferred = Some(Feature::RepeatBound);",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-order",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct"
+      ]
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "deferred.get_or_insert(feature);",
+      "replacement": "deferred = Some(feature);",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-order",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::mode_domains_and_first_deferred_construct"
+      ]
+    },
+    {
+      "id": "e4627b9131e20e39",
+      "file": "src/lib.rs",
+      "line": 229,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "7ba6eb4e91639152",
+      "file": "src/lib.rs",
+      "line": 234,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 237,
+      "op": "extra",
+      "original": "for slot in &references[..reference_count] {",
+      "replacement": "for slot in references[..reference_count].iter().rev() {",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-order",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::invalid_reference_first_stops_the_postpass"
+      ]
+    },
+    {
+      "id": "219e67dc83b434b1",
+      "file": "src/lib.rs",
+      "line": 263,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "gap",
+      "hole": "regexp-lookahead-allocation-fault",
+      "auxiliaryOutcome": "killed"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 264,
+      "op": "extra",
+      "original": "reserve(&mut nodes, terms.len())?;",
+      "replacement": "reserve(&mut nodes, terms.len() + 1)?;",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 266,
+      "op": "extra",
+      "original": "let first_capture = captures;",
+      "replacement": "let first_capture = 0;",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "positive_success_keeps_outlying_capture"
+      ],
+      "portedPublicDiagnostics": [
+        "positive_success_keeps_outlying_capture"
+      ]
+    },
+    {
+      "id": "ca58443a6e298eb5",
+      "file": "src/lib.rs",
+      "line": 272,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "569327ace251ff5f",
+      "file": "src/lib.rs",
+      "line": 282,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "gap",
+      "hole": "regexp-lookahead-allocation-fault",
+      "auxiliaryOutcome": "killed"
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "owned.push(*member);",
+      "replacement": "owned.insert(0, *member);",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation"
+      ]
+    },
+    {
+      "id": "8e127f334a8e2b7d",
+      "file": "src/lib.rs",
+      "line": 307,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "3f018b9ade1b0abd",
+      "file": "src/lib.rs",
+      "line": 309,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "2d72677171ef0e9c",
+      "file": "src/lib.rs",
+      "line": 314,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "failed_positive_resumes_local_then_outer_choice",
+        "negative_success_restores_entry_captures_before_reference",
+        "negative_failure_discards_then_resumes_outer",
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::comparison_provider_receives_ordered_and_identical_pairs",
+        "failed_positive_resumes_local_then_outer_choice",
+        "negative_success_restores_entry_captures_before_reference",
+        "negative_failure_discards_then_resumes_outer",
+        "child_choices_are_atomic_when_parent_continuation_fails"
+      ]
+    },
+    {
+      "id": "52313fb888c33ba5",
+      "file": "src/lib.rs",
+      "line": 315,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "1c9bef876f17f270",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "assignment",
+      "original": "-=",
+      "replacement": "+=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 347,
+      "op": "extra",
+      "original": "self.chars.is_empty()",
+      "replacement": "self.units == 0",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "if boundary == self.len() {",
+      "replacement": "if boundary == self.units {",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "reference_folds_prepared_characters_by_mode"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::unicode_edges_and_cumulative_meter",
+        "reference_folds_prepared_characters_by_mode"
+      ]
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "units.len() > UNITS",
+      "replacement": "units.len() >= UNITS",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::source_unit_quota_is_inclusive_and_precedes_debit"
+      ]
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "units.len() > UNITS",
+      "replacement": "units.len() > UNITS + 1",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::source_unit_quota_is_inclusive_and_precedes_debit"
+      ]
+    },
+    {
+      "id": "e578bf99b175b951",
+      "file": "src/lib.rs",
+      "line": 372,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "gap",
+      "hole": "regexp-lookahead-allocation-fault",
+      "auxiliaryOutcome": "killed"
+    },
+    {
+      "id": "693d4430804e7875",
+      "file": "src/lib.rs",
+      "line": 377,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "initialPublicOutcome": "invalid",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ],
+      "portedPublicDiagnostics": [
+        "mutant produced no valid test verdict"
+      ]
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 379,
+      "op": "extra",
+      "original": "0xD800..=0xDBFF",
+      "replacement": "0xD800..0xDBFF",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::unicode_edges_and_cumulative_meter"
+      ]
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 382,
+      "op": "extra",
+      "original": "0xDC00..=0xDFFF",
+      "replacement": "0xDC00..0xDFFF",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-boundaries",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::unicode_edges_and_cumulative_meter"
+      ]
+    },
+    {
+      "id": "b27bbae1e31cc0b8",
+      "file": "src/lib.rs",
+      "line": 384,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "timeout",
+      "initialPublicOutcome": "timeout",
+      "publicClassification": null
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 495,
+      "op": "extra",
+      "original": "let (base, _) = self.scope();\n        // A live choice",
+      "replacement": "let (base, _) = self.scope();\n        // A live choice",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 515,
+      "op": "extra",
+      "original": "self.cursor = choice.cursor;",
+      "replacement": "let _ = choice.cursor;",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::local_retry_keeps_parent_continuation_and_restores_local_cursor"
+      ]
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 516,
+      "op": "extra",
+      "original": "self.captures = choice.captures;",
+      "replacement": "let _ = choice.captures;",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "inherited_v1_greedy_empty_iterations_keep_their_event_schedule",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ],
+      "portedPublicDiagnostics": [
+        "inherited_v1_greedy_empty_iterations_keep_their_event_schedule",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ]
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 517,
+      "op": "extra",
+      "original": "self.actions.truncate(base);",
+      "replacement": "self.actions.truncate(0);",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::local_retry_keeps_parent_continuation_and_restores_local_cursor"
+      ]
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 531,
+      "op": "extra",
+      "original": "base: self.actions.len(),",
+      "replacement": "base: self.actions.len().saturating_sub(1),",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "positive_success_keeps_outlying_capture",
+        "negative_success_restores_entry_captures_before_reference",
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel",
+        "maximum_assertion_depth_and_long_discard_history"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::local_retry_keeps_parent_continuation_and_restores_local_cursor",
+        "positive_success_keeps_outlying_capture",
+        "negative_success_restores_entry_captures_before_reference",
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel"
+      ]
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 532,
+      "op": "extra",
+      "original": "barrier: self.choices.len(),",
+      "replacement": "barrier: 0,",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "failed_positive_resumes_local_then_outer_choice",
+        "negative_failure_discards_then_resumes_outer",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ],
+      "portedPublicDiagnostics": [
+        "failed_positive_resumes_local_then_outer_choice",
+        "negative_failure_discards_then_resumes_outer",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ]
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 551,
+      "op": "extra",
+      "original": "self.actions.truncate(frame.base);",
+      "replacement": "self.actions.clear();",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "positive_success_keeps_outlying_capture",
+        "negative_success_restores_entry_captures_before_reference",
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel",
+        "maximum_assertion_depth_and_long_discard_history"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::local_retry_keeps_parent_continuation_and_restores_local_cursor",
+        "positive_success_keeps_outlying_capture",
+        "negative_success_restores_entry_captures_before_reference",
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel"
+      ]
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 552,
+      "op": "extra",
+      "original": "if frame.negate || !passed {",
+      "replacement": "if frame.negate {",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 565,
+      "op": "extra",
+      "original": "if options.i {\n            let left",
+      "replacement": "if options.i && left != right {\n            let left",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::comparison_provider_receives_ordered_and_identical_pairs"
+      ]
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 577,
+      "op": "extra",
+      "original": "Set::Digit => (0x30..=0x39)",
+      "replacement": "Set::Digit => (0x30..0x39)",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation"
+      ]
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 581,
+      "op": "extra",
+      "original": "0x3000 | 0xFEFF",
+      "replacement": "0x3000 | 0x0085",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "inherited_class_and_boundary_use_case_rules"
+      ],
+      "portedPublicDiagnostics": [
+        "inherited_class_and_boundary_use_case_rules"
+      ]
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 600,
+      "op": "extra",
+      "original": "Member::NotSet(set) => !self.in_set(set, ch),",
+      "replacement": "Member::NotSet(set) => self.in_set(set, ch),",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation"
+      ]
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 611,
+      "op": "extra",
+      "original": "if (low..=high).contains(candidate) {",
+      "replacement": "if (low..high).contains(candidate) {",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "inherited_class_and_boundary_use_case_rules"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation",
+        "inherited_class_and_boundary_use_case_rules"
+      ]
+    },
+    {
+      "id": "c0146ac7a7596160",
+      "file": "src/lib.rs",
+      "line": 615,
+      "op": "boolean",
+      "original": "false",
+      "replacement": "true",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation"
+      ]
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 634,
+      "op": "extra",
+      "original": "self.equal(ch, *pattern)",
+      "replacement": "self.equal(*pattern, ch)",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::comparison_provider_receives_ordered_and_identical_pairs"
+      ]
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 636,
+      "op": "extra",
+      "original": "Op::Dot => self.program.options.s || !line_terminator(ch),",
+      "replacement": "Op::Dot => !line_terminator(ch),",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::dotall_and_line_assertions_use_unicode_separators"
+      ]
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 637,
+      "op": "extra",
+      "original": "self.in_class(ch, members, meter)? != *negate",
+      "replacement": "self.in_class(ch, members, meter)? && !*negate",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::class_consults_in_order_and_complements_each_negation"
+      ]
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 689,
+      "op": "extra",
+      "original": "self.input.len() - self.cursor",
+      "replacement": "self.input.len() - span.end",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel",
+        "nested_assertions_restore_each_cursor",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::local_retry_keeps_parent_continuation_and_restores_local_cursor",
+        "child_choices_are_atomic_when_parent_continuation_fails",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel",
+        "nested_assertions_restore_each_cursor",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ]
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 695,
+      "op": "extra",
+      "original": "let candidate = self.input.chars[(self.cursor + offset) as usize].value;",
+      "replacement": "let candidate = self.input.chars[(self.cursor + length - 1 - offset) as usize].value;",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::reference_reads_distinct_pairs_in_forward_order"
+      ]
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 696,
+      "op": "extra",
+      "original": "if !self.equal(captured, candidate) {",
+      "replacement": "if !self.equal(candidate, captured) {",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::comparison_provider_receives_ordered_and_identical_pairs"
+      ]
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 700,
+      "op": "extra",
+      "original": "self.cursor += length;",
+      "replacement": "self.cursor = span.end;",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel",
+        "reference_folds_prepared_characters_by_mode",
+        "search_obeys_adjacent_character_predicates"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-successor-paths::reference_reads_distinct_pairs_in_forward_order",
+        "overlapping_reference_pairs_and_short_candidate_use_exact_fuel",
+        "reference_folds_prepared_characters_by_mode",
+        "search_obeys_adjacent_character_predicates"
+      ]
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 751,
+      "op": "extra",
+      "original": "if bounds.max.is_some_and(|max| count >= max) {",
+      "replacement": "if bounds.max.is_some_and(|max| count > max) {",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "assertion_fork_respects_aggregate_choice_limit",
+        "maximum_assertion_depth_and_long_discard_history",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::lazy_and_finite_repetition_choose_correct_exits",
+        "assertion_fork_respects_aggregate_choice_limit",
+        "maximum_assertion_depth_and_long_discard_history",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ]
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 757,
+      "op": "extra",
+      "original": "if bounds.lazy {",
+      "replacement": "if !bounds.lazy {",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "assertion_fork_respects_aggregate_choice_limit",
+        "inherited_v1_greedy_empty_iterations_keep_their_event_schedule",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::lazy_and_finite_repetition_choose_correct_exits",
+        "assertion_fork_respects_aggregate_choice_limit",
+        "inherited_v1_greedy_empty_iterations_keep_their_event_schedule",
+        "optional_zero_width_iteration_rolls_back_assertion_capture"
+      ]
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 775,
+      "op": "extra",
+      "original": "for slot in child.first_capture..child.end_capture {",
+      "replacement": "for slot in (child.first_capture..child.end_capture).rev() {",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 777,
+      "op": "extra",
+      "original": "self.captures[slot] = None;",
+      "replacement": "if self.captures[slot].is_some() { self.captures[slot] = None; }",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 804,
+      "op": "extra",
+      "original": "let count = if bounds.max.is_some() || count < bounds.min {",
+      "replacement": "let count = if count < bounds.min {",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "assertion_fork_respects_aggregate_choice_limit"
+      ],
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::lazy_and_finite_repetition_choose_correct_exits",
+        "assertion_fork_respects_aggregate_choice_limit"
+      ]
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 820,
+      "op": "extra",
+      "original": "0x0A | 0x0D | 0x2028 | 0x2029",
+      "replacement": "0x0A | 0x0D",
+      "outcome": "killed",
+      "initialPublicOutcome": "survived",
+      "publicClassification": null,
+      "hole": "regexp-lookahead-check-execution",
+      "portedPublicDiagnostics": [
+        "adv-inherited-boundaries::dotall_and_line_assertions_use_unicode_separators"
+      ]
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 883,
+      "op": "extra",
+      "original": "run.choices.clear();",
+      "replacement": "drop(std::mem::take(&mut run.choices));",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "equivalent",
+      "hole": "regexp-lookahead-equivalents"
+    },
+    {
+      "id": "de1e74b96800b022",
+      "file": "src/lib.rs",
+      "line": 887,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "survived",
+      "initialPublicOutcome": "survived",
+      "publicClassification": "gap",
+      "hole": "regexp-lookahead-allocation-fault",
+      "auxiliaryOutcome": "killed"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 924,
+      "op": "extra",
+      "original": "for cursor in start..=input.len() {",
+      "replacement": "for cursor in 0..=input.len() {",
+      "outcome": "killed",
+      "initialPublicOutcome": "killed",
+      "publicClassification": null,
+      "initialPublicDiagnostics": [
+        "search_obeys_adjacent_character_predicates"
+      ],
+      "portedPublicDiagnostics": [
+        "search_obeys_adjacent_character_predicates"
+      ]
+    }
+  ],
+  "initialCheckHash": "dfcfb214b6e9c28b2ad1831ba0521575d44f99fb7792908344a508b66cb233fa"
+}

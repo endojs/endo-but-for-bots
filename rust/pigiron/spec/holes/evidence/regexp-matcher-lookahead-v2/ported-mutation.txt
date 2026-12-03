@@ -1,0 +1,93 @@
+mutate regexp-matcher-lookahead-v2: baseline run of the unmodified suite
+mutate regexp-matcher-lookahead-v2: baseline with 3 copies at once
+  [1/69] 49d7ee460f04cd13  src/lib.rs:191  comparison: invalid
+  [2/69] e4627b9131e20e39  src/lib.rs:229  assignment: invalid
+  [3/69] 1e1241e55f0c8aff  src/lib.rs:197  assignment: invalid
+  [4/69] 7ba6eb4e91639152  src/lib.rs:234  comparison: invalid
+  [5/69] 219e67dc83b434b1  src/lib.rs:263  comparison: survived
+  [6/69] ca58443a6e298eb5  src/lib.rs:272  assignment: invalid
+  [7/69] 569327ace251ff5f  src/lib.rs:282  comparison: survived
+  [8/69] 8e127f334a8e2b7d  src/lib.rs:307  comparison: invalid
+  [9/69] 3f018b9ade1b0abd  src/lib.rs:309  assignment: invalid
+  [10/69] 2d72677171ef0e9c  src/lib.rs:314  assignment: killed
+  [11/69] 52313fb888c33ba5  src/lib.rs:315  comparison: invalid
+  [12/69] 1c9bef876f17f270  src/lib.rs:320  assignment: invalid
+  [13/69] e578bf99b175b951  src/lib.rs:372  comparison: survived
+  [14/69] 693d4430804e7875  src/lib.rs:377  assignment: invalid
+  [15/69] c0146ac7a7596160  src/lib.rs:615  boolean: killed
+  [16/69] de1e74b96800b022  src/lib.rs:887  comparison: survived
+  [17/69] S01  src/lib.rs:176  extra: invalid
+  [18/69] S02  src/lib.rs:204  extra: killed
+  [19/69] S03  src/lib.rs:204  extra: killed
+  [20/69] S04  src/lib.rs:365  extra: killed
+  [21/69] S05  src/lib.rs:365  extra: killed
+  [22/69] S06  src/lib.rs:210  extra: killed
+  [23/69] S07  src/lib.rs:210  extra: killed
+  [24/69] S08  src/lib.rs:181  extra: killed
+  [25/69] S09  src/lib.rs:180  extra: killed
+  [26/69] S10  src/lib.rs:217  extra: invalid
+  [27/69] S11  src/lib.rs:220  extra: killed
+  [28/69] S12  src/lib.rs:220  extra: killed
+  [29/69] S13  src/lib.rs:225  extra: killed
+  [30/69] S14  src/lib.rs:221  extra: killed
+  [31/69] S15  src/lib.rs:237  extra: killed
+  [32/69] S16  src/lib.rs:266  extra: killed
+  [33/69] S17  src/lib.rs:285  extra: killed
+  [34/69] S18  src/lib.rs:382  extra: killed
+  [35/69] S19  src/lib.rs:379  extra: killed
+  [36/69] S20  src/lib.rs:347  extra: survived
+  [37/69] S21  src/lib.rs:352  extra: killed
+  [38/69] b27bbae1e31cc0b8  src/lib.rs:384  assignment: timeout
+  [39/69] S22  src/lib.rs:689  extra: killed
+  [40/69] S23  src/lib.rs:700  extra: killed
+  [41/69] S24  src/lib.rs:695  extra: killed
+  [42/69] S25  src/lib.rs:696  extra: killed
+  [43/69] S26  src/lib.rs:634  extra: killed
+  [44/69] S27  src/lib.rs:565  extra: killed
+  [45/69] S28  src/lib.rs:552  extra: survived
+  [46/69] S29  src/lib.rs:551  extra: killed
+  [47/69] S30  src/lib.rs:517  extra: killed
+  [48/69] S31  src/lib.rs:516  extra: killed
+  [49/69] S32  src/lib.rs:515  extra: killed
+  [50/69] S33  src/lib.rs:532  extra: killed
+  [51/69] S34  src/lib.rs:531  extra: killed
+  [52/69] S35  src/lib.rs:757  extra: killed
+  [53/69] S36  src/lib.rs:751  extra: killed
+  [54/69] S37  src/lib.rs:775  extra: survived
+  [55/69] S38  src/lib.rs:804  extra: killed
+  [56/69] S39  src/lib.rs:577  extra: killed
+  [57/69] S40  src/lib.rs:581  extra: killed
+  [58/69] S41  src/lib.rs:600  extra: killed
+  [59/69] S42  src/lib.rs:637  extra: killed
+  [60/69] S43  src/lib.rs:611  extra: killed
+  [61/69] S44  src/lib.rs:636  extra: killed
+  [62/69] S45  src/lib.rs:820  extra: killed
+  [63/69] S46  src/lib.rs:924  extra: killed
+  [64/69] S47  src/lib.rs:495  extra: survived
+  [65/69] S48  src/lib.rs:76  extra: survived
+  [66/69] S49  src/lib.rs:77  extra: survived
+  [67/69] S50  src/lib.rs:264  extra: survived
+  [68/69] S51  src/lib.rs:883  extra: survived
+  [69/69] S52  src/lib.rs:777  extra: survived
+mutate regexp-matcher-lookahead-v2: ran 69 mutants with 3 jobs (baseline 2.0 s; timeout 30 s)
+  discarded 69 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 17 (comparison 8, assignment 8, boolean 1), 52 extras
+  run: 69 (invalid 12, killed 43, timeout 1, survived 13); not run: 0
+  mutation score: 44 of 57 = 77.2% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (13):
+  unclassified (13):
+    219e67dc83b434b1  src/lib.rs:263  comparison  == → !=
+    569327ace251ff5f  src/lib.rs:282  comparison  == → !=
+    e578bf99b175b951  src/lib.rs:372  comparison  == → !=
+    de1e74b96800b022  src/lib.rs:887  comparison  == → !=
+    S20  src/lib.rs:347  extra  self.chars.is_empty() → self.units == 0  — Compute emptiness from source-unit count
+    S28  src/lib.rs:552  extra  if frame.negate || !passed { → if frame.negate {  — Leak child captures through a failed positive assertion
+    S37  src/lib.rs:775  extra  for slot in child.first_capture..child.end_capture { → for slot in (child.first_capture..child.end_capture).rev() {  — Reverse clear order
+    S47  src/lib.rs:495  extra  let (base, _) = self.scope(); // A live choice → let (base, _) = self.scope(); // A live choice  — Identity control for semantic mutants
+    S48  src/lib.rs:76  extra  const ACTIONS: usize = 2049; → const ACTIONS: usize = 2048;  — Reduce continuation limit by one
+    S49  src/lib.rs:77  extra  const FRAMES: usize = 1024; → const FRAMES: usize = 1023;  — Reduce frame limit by one
+    S50  src/lib.rs:264  extra  reserve(&mut nodes, terms.len())?; → reserve(&mut nodes, terms.len() + 1)?;  — Eagerly reserve one extra node
+    S51  src/lib.rs:883  extra  run.choices.clear(); → drop(std::mem::take(&mut run.choices));  — Release the empty choice vector allocation sooner
+    S52  src/lib.rs:777  extra  self.captures[slot] = None; → if self.captures[slot].is_some() { self.captures[slot] = No…  — Avoid redundant write for an undefined capture
+wrote gen/regexp-matcher-lookahead-v2/mutation.json
+verdict: 13 unclassified — classify every survivor (mutate regexp-matcher-lookahead-v2 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate regexp-matcher-lookahead-v2 --materialize <mutant> <dir>) and record a check-gap hole

@@ -1,0 +1,150 @@
+=== original ===
+   Compiling pigiron-regexp-matcher v0.0.0 (/private<isolated-crates>/regexp-matcher)
+   Compiling pigiron-regexp-matcher-lookahead-v2 v0.0.0 (/private<isolated-crates>/regexp-matcher-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.30s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_matcher_lookahead_v2-c8ba22e62eb96035)
+
+running 6 tests
+test allocation_probe::first_captures ... ok
+test allocation_probe::first_input_chars ... ok
+test allocation_probe::first_members ... ok
+test allocation_probe::first_nodes ... ok
+test allocation_probe::later_members ... ok
+test allocation_probe::later_scratch_growth ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+=== 219e67dc83b434b1 ===
+   Compiling pigiron-regexp-matcher-lookahead-v2 v0.0.0 (/private<isolated-crates>/regexp-matcher-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_matcher_lookahead_v2-c8ba22e62eb96035)
+
+running 6 tests
+test allocation_probe::first_captures ... ok
+test allocation_probe::first_input_chars ... ok
+test allocation_probe::first_members ... ok
+test allocation_probe::first_nodes ... FAILED
+test allocation_probe::later_members ... ok
+test allocation_probe::later_scratch_growth ... ok
+
+failures:
+
+---- allocation_probe::first_nodes stdout ----
+
+thread 'allocation_probe::first_nodes' panicked at src/lib.rs:1027:9:
+assertion `left == right` failed
+  left: (None, 2)
+ right: (Some(Resource(Allocation)), 2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    allocation_probe::first_nodes
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== 569327ace251ff5f ===
+   Compiling pigiron-regexp-matcher-lookahead-v2 v0.0.0 (/private<isolated-crates>/regexp-matcher-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_matcher_lookahead_v2-c8ba22e62eb96035)
+
+running 6 tests
+test allocation_probe::first_captures ... ok
+test allocation_probe::first_input_chars ... ok
+test allocation_probe::first_members ... FAILED
+test allocation_probe::first_nodes ... ok
+test allocation_probe::later_members ... FAILED
+test allocation_probe::later_scratch_growth ... ok
+
+failures:
+
+---- allocation_probe::first_members stdout ----
+
+thread 'allocation_probe::first_members' panicked at src/lib.rs:1027:9:
+assertion `left == right` failed
+  left: (None, 4)
+ right: (Some(Resource(Allocation)), 4)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- allocation_probe::later_members stdout ----
+
+thread 'allocation_probe::later_members' panicked at src/lib.rs:1013:9:
+assertion `left == right` failed
+  left: (289, 2)
+ right: (289, 1)
+
+
+failures:
+    allocation_probe::first_members
+    allocation_probe::later_members
+
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== e578bf99b175b951 ===
+   Compiling pigiron-regexp-matcher-lookahead-v2 v0.0.0 (/private<isolated-crates>/regexp-matcher-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_matcher_lookahead_v2-c8ba22e62eb96035)
+
+running 6 tests
+test allocation_probe::first_captures ... ok
+test allocation_probe::first_input_chars ... FAILED
+test allocation_probe::first_members ... ok
+test allocation_probe::first_nodes ... ok
+test allocation_probe::later_members ... ok
+test allocation_probe::later_scratch_growth ... ok
+
+failures:
+
+---- allocation_probe::first_input_chars stdout ----
+
+thread 'allocation_probe::first_input_chars' panicked at src/lib.rs:1027:9:
+assertion `left == right` failed
+  left: (None, 1)
+ right: (Some(Resource(Allocation)), 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    allocation_probe::first_input_chars
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+=== de1e74b96800b022 ===
+   Compiling pigiron-regexp-matcher-lookahead-v2 v0.0.0 (/private<isolated-crates>/regexp-matcher-lookahead-v2)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running unittests src/lib.rs (target/debug/deps/pigiron_regexp_matcher_lookahead_v2-c8ba22e62eb96035)
+
+running 6 tests
+test allocation_probe::first_captures ... FAILED
+test allocation_probe::first_input_chars ... ok
+test allocation_probe::first_members ... ok
+test allocation_probe::first_nodes ... ok
+test allocation_probe::later_members ... ok
+test allocation_probe::later_scratch_growth ... ok
+
+failures:
+
+---- allocation_probe::first_captures stdout ----
+
+thread 'allocation_probe::first_captures' panicked at src/lib.rs:1027:9:
+assertion `left == right` failed
+  left: (None, 7)
+ right: (Some(Resource(Allocation)), 7)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    allocation_probe::first_captures
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+Original passed all six probes. Each of four isolated mutants failed its reservation probe.
