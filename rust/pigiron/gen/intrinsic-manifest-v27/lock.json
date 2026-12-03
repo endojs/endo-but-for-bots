@@ -1,0 +1,41 @@
+{
+  "id": "intrinsic-manifest-v27",
+  "nodeHash": "1b5936f9f2395901ba8241b34b987e1a8c84fbd46ee9b4dc0f71a1eaac4fa0b5",
+  "requirements": {
+    "INTRINSIC-OBJECT-DESCRIPTORS-GLOBALS-1": "67c5b9fb655791a00589759edbc4470ea5213fe5608a5d44c6027e54623a6f03",
+    "INTRINSIC-OBJECT-DESCRIPTORS-ID-1": "3a563933fe84e5201011bc95f4b6b63f6f34cf8275f4dfe0b86b191f366a28a4",
+    "INTRINSIC-OBJECT-DESCRIPTORS-LIFT-1": "747609aabfd7bb8033bea916e4fb2ff592b7009664aa8bab32eceb09d37d989e",
+    "INTRINSIC-OBJECT-DESCRIPTORS-QUERY-1": "d6f74acbae9d016ffd8ab2dcb82cecdcec09b1f5e66b14bc0bc0b0acc2a9c004",
+    "INTRINSIC-OBJECT-DESCRIPTORS-SHAPE-1": "e843b65befaae4ca44096caa322bbb4cf19c35575b3c56d32b88492d885d3f3c"
+  },
+  "sections": {
+    "contract": "c5b8a28c28e51b7374df5284d536eb167a3efd46900ce1953ca903c905cf1ea6",
+    "vectors": "b8dd64621ced4f12b180dad41596936831800f5fde6a66c6a9a108ea2337ff70",
+    "other": "c4c11068fec7448d1e8e0b1e476fdb28f375c9b24a97e628c12917e98a5dad3f"
+  },
+  "deps": {
+    "intrinsic-manifest-v26": {
+      "contract": "ed7fcc9ed00f83a31f560470d77e90dd71d63ac7d356e64452dbf93cb43d9880",
+      "node": "e4babc2456e0481703e24fd9de0198343fff29ff8eb0573554b7e7d3a4817def"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "8709aa31f7d20432f18d000ed9f4a531d72c12696f27ca6a6428a7526fecaaa0",
+    "Cargo.toml": "32d6d776504c6fc4ab76dd8374e545403aac4fb66045af2d1c5499a4a5d870a6",
+    "check/checks.rs": "d3e06d9dcb835179c2f64dde280c9e9e9b41bdbb7a5b9df8b6c37c2042ee6fe9",
+    "check/inputs.sha256": "621fec64ebd348df2297b85e430baaf46ff7b3257401eddbe6bb23c0b074ab80",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "91ba4fe76bf0797ede09c9556befd8b4f8c0a108b6e5318a9849393f9b371dca"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  },
+  "regenerated": "Record the reviewed admission decision as an explicit input to all five manifest requirements and rerun checks."
+}

@@ -3,7 +3,7 @@ id: object-descriptor-family-admission
 kind: decision
 target: rust
 status: convention
-affects: [OBJDESC-REFERENCE-1, OBJDESC-KEYS-1, OBJDESC-READ-1, OBJDESC-CONVERT-1, OBJDESC-DEFINE-1, OBJDESC-FAIL-1, OBJDESC-WORK-1, OBJDESC-ABI-1, OBJDESC-QUAL-1]
+affects: [OBJDESC-REFERENCE-1, OBJDESC-KEYS-1, OBJDESC-READ-1, OBJDESC-CONVERT-1, OBJDESC-DEFINE-1, OBJDESC-FAIL-1, OBJDESC-WORK-1, OBJDESC-ABI-1, OBJDESC-QUAL-1, INTRINSIC-OBJECT-DESCRIPTORS-ID-1, INTRINSIC-OBJECT-DESCRIPTORS-SHAPE-1, INTRINSIC-OBJECT-DESCRIPTORS-LIFT-1, INTRINSIC-OBJECT-DESCRIPTORS-GLOBALS-1, INTRINSIC-OBJECT-DESCRIPTORS-QUERY-1]
 sources: [upstream:ecma262-property-descriptor-conversion, upstream:ecma262-object-descriptor-definition, upstream:ecma262-object-descriptor-reflection, upstream:ecma262-ordinary-own-property-keys]
 ---
 

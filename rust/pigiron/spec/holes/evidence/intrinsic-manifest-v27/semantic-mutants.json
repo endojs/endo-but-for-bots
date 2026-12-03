@@ -1,0 +1,114 @@
+[
+  {
+    "id": "OBJDESC-name",
+    "file": "src/lib.rs",
+    "find": "Identity::DefineProperties => \"Object.defineProperties\",",
+    "replace": "Identity::DefineProperties => \"Object.defineproperties\",",
+    "note": "Change the exact canonical spelling."
+  },
+  {
+    "id": "OBJDESC-position",
+    "file": "src/lib.rs",
+    "find": "if row.key == Key::String(\"defineProperty\") {",
+    "replace": "if row.key == Key::String(\"getOwnPropertyNames\") {",
+    "note": "Insert a correctly named row at the wrong position."
+  },
+  {
+    "id": "OBJDESC-alias",
+    "file": "src/lib.rs",
+    "find": "Value::Object(GET_OWN_PROPERTY_DESCRIPTORS),",
+    "replace": "Value::Object(DEFINE_PROPERTIES),",
+    "note": "Alias two independent native functions."
+  },
+  {
+    "id": "OBJDESC-construct",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "Make the methods constructible."
+  },
+  {
+    "id": "OBJDESC-length",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(0x4000_0000_0000_0000)",
+    "replace": "Value::NumberBits(0x3ff0_0000_0000_0000)",
+    "note": "Use a unary length for defineProperties."
+  },
+  {
+    "id": "OBJDESC-metadata",
+    "file": "src/lib.rs",
+    "find": "Value::String(\"getOwnPropertyDescriptors\")",
+    "replace": "Value::String(\"getOwnPropertyDescriptor\")",
+    "note": "Give the plural reader its singular display name."
+  },
+  {
+    "id": "OBJDESC-frozen",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Permit mutation of frozen data rows."
+  },
+  {
+    "id": "OBJDESC-prototype",
+    "file": "src/lib.rs",
+    "find": "let function_prototype = intrinsic(\"Function.prototype\");",
+    "replace": "let function_prototype = intrinsic(\"Object.prototype\");",
+    "note": "Resolve the wrong parent for the new callables."
+  },
+  {
+    "id": "OBJDESC-slot",
+    "file": "src/lib.rs",
+    "find": "id.as_v26().and_then(v26::scalar_slot)",
+    "replace": "id.as_v26().and_then(v26::scalar_slot).or(Some(ScalarSlot::BooleanData(false)))",
+    "note": "Synthesize a slot on an otherwise slotless intrinsic."
+  },
+  {
+    "id": "OBJDESC-accessor",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v26),",
+    "replace": "get: set.map(Id::from_v26),",
+    "note": "Lift a setter in the getter position."
+  },
+  {
+    "id": "OBJDESC-global",
+    "file": "src/lib.rs",
+    "find": "v26::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v26::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "Change a dynamic global recipe."
+  },
+  {
+    "id": "OBJDESC-lookup",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|position| objects()[position])",
+    "replace": "index(name.trim_end_matches(char::from(0))).map(|position| objects()[position])",
+    "note": "Accept trailing NUL in a canonical name."
+  },
+  {
+    "id": "OBJDESC-projection",
+    "file": "src/lib.rs",
+    "find": "            _ => None,",
+    "replace": "            _ => v26::intrinsic(\"Object\"),",
+    "note": "Project a new callable to a predecessor."
+  },
+  {
+    "id": "OBJDESC-own",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().zip(key.iter().copied()).all(|(a,b)| a == b)",
+    "note": "Accept a partial UTF-16 key match."
+  },
+  {
+    "id": "OBJDESC-protected",
+    "file": "src/lib.rs",
+    "find": "v26::is_protected(name)",
+    "replace": "v26::is_protected(name) || name == [65]",
+    "note": "Protect an additional non-global name."
+  },
+  {
+    "id": "OBJDESC-enumerate",
+    "file": "src/lib.rs",
+    "find": "ids.extend([DEFINE_PROPERTIES, GET_OWN_PROPERTY_DESCRIPTORS]);",
+    "replace": "ids.extend([DEFINE_PROPERTIES, GET_OWN_PROPERTY_DESCRIPTORS, GET_OWN_PROPERTY_DESCRIPTORS]);",
+    "note": "Enumerate the descriptor retrieval callable twice."
+  }
+]

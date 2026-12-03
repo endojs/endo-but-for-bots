@@ -1,0 +1,244 @@
+{
+  "implHash": "e0c52d5cd69bc5237c931a30c94bf7172b60b5488bd796ee9faf53a442f24d34",
+  "checkHash": "ba9fe12d218d6a5921c8ec137212da1e7f90109fa0a5082abb724280e07c3dc0",
+  "baselineMs": 25802,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "OBJDESC-name",
+      "file": "src/lib.rs",
+      "line": 31,
+      "op": "extra",
+      "original": "Identity::DefineProperties => \"Object.defineProperties\",",
+      "replacement": "Identity::DefineProperties => \"Object.defineproperties\",",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_unique_sorted_and_exact",
+        "new_callables_have_complete_frozen_metadata",
+        "plural_method_spellings_have_only_their_own_registrations"
+      ],
+      "class": null,
+      "note": "Change the exact canonical spelling."
+    },
+    {
+      "id": "OBJDESC-projection",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "            _ => None,",
+      "replacement": "            _ => v26::intrinsic(\"Object\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_unique_sorted_and_exact",
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Project a new callable to a predecessor."
+    },
+    {
+      "id": "OBJDESC-accessor",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v26),",
+      "replacement": "get: set.map(Id::from_v26),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_objects_keep_identity_and_ordered_rows"
+      ],
+      "class": null,
+      "note": "Lift a setter in the getter position."
+    },
+    {
+      "id": "OBJDESC-frozen",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Permit mutation of frozen data rows."
+    },
+    {
+      "id": "OBJDESC-length",
+      "file": "src/lib.rs",
+      "line": 143,
+      "op": "extra",
+      "original": "Value::NumberBits(0x4000_0000_0000_0000)",
+      "replacement": "Value::NumberBits(0x3ff0_0000_0000_0000)",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Use a unary length for defineProperties."
+    },
+    {
+      "id": "OBJDESC-metadata",
+      "file": "src/lib.rs",
+      "line": 148,
+      "op": "extra",
+      "original": "Value::String(\"getOwnPropertyDescriptors\")",
+      "replacement": "Value::String(\"getOwnPropertyDescriptor\")",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Give the plural reader its singular display name."
+    },
+    {
+      "id": "OBJDESC-position",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "if row.key == Key::String(\"defineProperty\") {",
+      "replacement": "if row.key == Key::String(\"getOwnPropertyNames\") {",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Insert a correctly named row at the wrong position."
+    },
+    {
+      "id": "OBJDESC-alias",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "extra",
+      "original": "Value::Object(GET_OWN_PROPERTY_DESCRIPTORS),",
+      "replacement": "Value::Object(DEFINE_PROPERTIES),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Alias two independent native functions."
+    },
+    {
+      "id": "OBJDESC-enumerate",
+      "file": "src/lib.rs",
+      "line": 179,
+      "op": "extra",
+      "original": "ids.extend([DEFINE_PROPERTIES, GET_OWN_PROPERTY_DESCRIPTORS]);",
+      "replacement": "ids.extend([DEFINE_PROPERTIES, GET_OWN_PROPERTY_DESCRIPTORS, GET_OWN_PROPERTY_DESCRIPTORS]);",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_unique_sorted_and_exact"
+      ],
+      "class": null,
+      "note": "Enumerate the descriptor retrieval callable twice."
+    },
+    {
+      "id": "OBJDESC-lookup",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "index(name).map(|position| objects()[position])",
+      "replacement": "index(name.trim_end_matches(char::from(0))).map(|position| objects()[position])",
+      "outcome": "killed",
+      "killedBy": [
+        "all_queries_use_exact_own_keys_and_canonical_names"
+      ],
+      "class": null,
+      "note": "Accept trailing NUL in a canonical name."
+    },
+    {
+      "id": "OBJDESC-prototype",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "let function_prototype = intrinsic(\"Function.prototype\");",
+      "replacement": "let function_prototype = intrinsic(\"Object.prototype\");",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Resolve the wrong parent for the new callables."
+    },
+    {
+      "id": "OBJDESC-construct",
+      "file": "src/lib.rs",
+      "line": 226,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Make the methods constructible."
+    },
+    {
+      "id": "OBJDESC-own",
+      "file": "src/lib.rs",
+      "line": 239,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().zip(key.iter().copied()).all(|(a,b)| a == b)",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata",
+        "all_queries_use_exact_own_keys_and_canonical_names"
+      ],
+      "class": null,
+      "note": "Accept a partial UTF-16 key match."
+    },
+    {
+      "id": "OBJDESC-slot",
+      "file": "src/lib.rs",
+      "line": 253,
+      "op": "extra",
+      "original": "id.as_v26().and_then(v26::scalar_slot)",
+      "replacement": "id.as_v26().and_then(v26::scalar_slot).or(Some(ScalarSlot::BooleanData(false)))",
+      "outcome": "killed",
+      "killedBy": [
+        "all_predecessor_objects_keep_identity_and_ordered_rows",
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Synthesize a slot on an otherwise slotless intrinsic."
+    },
+    {
+      "id": "OBJDESC-global",
+      "file": "src/lib.rs",
+      "line": 266,
+      "op": "extra",
+      "original": "v26::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v26::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_symbols_preserve_predecessor_semantics"
+      ],
+      "class": null,
+      "note": "Change a dynamic global recipe."
+    },
+    {
+      "id": "OBJDESC-protected",
+      "file": "src/lib.rs",
+      "line": 279,
+      "op": "extra",
+      "original": "v26::is_protected(name)",
+      "replacement": "v26::is_protected(name) || name == [65]",
+      "outcome": "killed",
+      "killedBy": [
+        "protection_matches_predecessor_on_known_and_generated_spellings"
+      ],
+      "class": null,
+      "note": "Protect an additional non-global name."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
