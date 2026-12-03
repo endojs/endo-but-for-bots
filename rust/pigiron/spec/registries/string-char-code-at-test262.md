@@ -57,3 +57,8 @@ An original harness error remains a harness error in the official results.
 Use independent directed guest checks to isolate compiler and native behavior
 when upstream scaffolding prevents reaching it. Count every reached applicable
 body divergence attributable to this method as a qualification failure.
+
+The native runner accepts `--shard string-char-code-at-development` for the
+44 strict records eligible to execute under the pinned applicability policy.
+The full report also retains the 47 sloppy exclusions, two strict exclusions
+and one strict unclassified direct-eval record from this table.

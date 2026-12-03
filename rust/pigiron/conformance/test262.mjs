@@ -55,24 +55,38 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name */
 const developmentShard = name => {
-  if (name === 'bigint-arithmetic-development') {
+  if (
+    name === 'bigint-arithmetic-development' ||
+    name === 'string-char-code-at-development'
+  ) {
+    const charCodeAt = name === 'string-char-code-at-development';
+    const file = charCodeAt
+      ? 'string-char-code-at-test262.tsv'
+      : 'bigint-arithmetic-test262-cases.tsv';
+    const digest = charCodeAt
+      ? 'e785ffa54ad15c728d3139ca4e5a45849b123825493cdfdafbbe162affec9af3'
+      : '0939ba4940bd977334d32dd39c3da999cc5c7d7ed5e3f9146ee68f53adf0d9ae';
     const source = readFileSync(
-      new URL(
-        '../spec/registries/bigint-arithmetic-test262-cases.tsv',
-        import.meta.url,
-      ),
+      new URL(`../spec/registries/${file}`, import.meta.url),
       'utf8',
     );
-    if (
-      sha256().update(source).digest('hex') !==
-      '0939ba4940bd977334d32dd39c3da999cc5c7d7ed5e3f9146ee68f53adf0d9ae'
-    ) {
+    if (sha256().update(source).digest('hex') !== digest) {
       throw Error(`${name} differs from its reviewed case inventory`);
     }
-    return source
-      .trimEnd()
-      .split('\n')
-      .filter(id => id.endsWith('#strict'));
+    const rows = source.trimEnd().split('\n');
+    if (charCodeAt) {
+      return rows
+        .slice(1)
+        .map(line => line.split('\t', 4))
+        .filter(
+          ([, variant, , outcome]) =>
+            variant === 'strict' &&
+            outcome !== 'excluded' &&
+            outcome !== 'unclassified',
+        )
+        .map(([path, variant]) => `${path}#${variant}`);
+    }
+    return rows.filter(id => id.endsWith('#strict'));
   }
   const reviewedInventories = {
     'async-generators-development': {
@@ -761,6 +775,7 @@ const main = async () => {
     '45',
     '46',
     '47',
+    '48',
   ];
   const { values } = parseArgs({
     options: {
@@ -796,7 +811,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47'].includes(scriptProfile ?? '') &&
+    ['44', '45', '46', '47', '48'].includes(scriptProfile ?? '') &&
     values.target !== 'native'
   )
     throw Error(
