@@ -152,6 +152,48 @@ before resumed guest effects.
 An arithmetic fuel trap after resume rolls back the wake's staged writes, jobs
 and effects, with the previous durable suspension available for retry.
 
+## Super property updates
+
+For a named or computed super property update, prepare the inherited super reference
+and emit `SuperGet 02; SuperFinish mode`.
+The get retains the selected base and canonical property key with the original
+effective receiver in the inherited super reference representation.
+The receiver is explicit in a derived receiver context and implicit in the frame
+otherwise.
+
+Under profile 47, the inherited opcode `66` (SuperFinish) admits four additional
+one-byte modes.
+
+| Mode (hex) | Update |
+| --- | --- |
+| 05 | Prefix increment |
+| 06 | Prefix decrement |
+| 07 | Postfix increment |
+| 08 | Postfix decrement |
+
+Each mode consumes `[…, base, canonicalKey, old]` and yields `[…, result]`;
+when the reference has an explicit receiver, it is consumed immediately below base.
+The verifier requires the inherited canonical non-loop super reference and one
+ordinary Value above it. The modes obey inherited method-home, layout, throw,
+private-expression and whole-stream verification.
+Profiles through 46 reject these modes and keep their original lowering.
+
+Pay the ordinary instruction debit for each instruction, and the inherited
+super reference preparation, read and write charges.
+At SuperFinish, apply ToNumeric once to old, use the increment or decrement
+adapter with its implicit unit, and perform one strict write through the saved
+reference. The write uses the already converted key and effective receiver.
+Pay the inherited write dispatch before the property write and retain the result
+after it succeeds. Prefix returns the new Value and postfix returns the old
+converted Value. A conversion, arithmetic or write failure produces no result.
+
+Exercise dot and bracket forms, prefix and postfix for both directions, and
+both explicit and implicit receiver layouts. Verify conversion once, exact
+BigInt results and receiver identity for a getter and setter, including when
+the key or numeric coercion changes the method home’s prototype.
+Check that a throwing conversion or arithmetic trap prevents the write and
+that profiles through 46 retain their prior Number behavior.
+
 ## Leaf and adapter
 
 Use the locked [BigInt arithmetic leaf](../nodes/bigint-arithmetic.md) as the
