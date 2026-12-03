@@ -69,6 +69,7 @@ enum Form {
     Coalesce(Box<Expr>, Box<Expr>),
     Conditional(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign(Option<Binary>, Box<Expr>, Box<Expr>),
+    AssignPattern(Box<Pattern>, Box<Expr>),
     LogicalAssign(LogicalAssignment, Box<Expr>, Box<Expr>),
     Sequence(Box<Expr>, Box<Expr>),
     Object(Vec<ObjectProperty>),
@@ -1323,7 +1324,7 @@ impl Parser {
                         let mut invalid_target = None;
                         let pattern = self.assignment_pattern(&mut invalid_target);
                         self.for_target = enclosing_target;
-                        pattern?;
+                        let pattern = pattern?;
                         if !self.is(match delimiter {
                             PatternLoop::In => "in",
                             PatternLoop::Of | PatternLoop::AwaitOf => "of",
@@ -1334,7 +1335,7 @@ impl Parser {
                             return Err(if delimiter == PatternLoop::In {
                                 self.for_in_error(ForInError::InvalidAssignmentTarget, start, end)
                             } else {
-                                Syntax
+                                self.assignment_pattern_syntax()
                             });
                         }
                         if asynchronous && delimiter == PatternLoop::In {
@@ -1344,12 +1345,13 @@ impl Parser {
                                 self.offset,
                             ));
                         }
-                        self.unsupported_pattern = true;
-                        return self.property_or_iterator_loop(
-                            IterationTarget::Discard,
-                            loop_ids,
-                            delimiter,
-                        );
+                        let target = if self.profile.supports_assignment_patterns() {
+                            IterationTarget::Pattern(pattern, None)
+                        } else {
+                            self.unsupported_pattern = true;
+                            IterationTarget::Discard
+                        };
+                        return self.property_or_iterator_loop(target, loop_ids, delimiter);
                     }
                     let enclosing_target =
                         mem::replace(&mut self.for_target, self.profile.has_for_in());
@@ -1385,6 +1387,13 @@ impl Parser {
                             }
                             Form::SuperMember(key) => IterationTarget::SuperMember(key),
                             Form::OptionalChain(..) if !for_in => return Err(OptionalChainSyntax),
+                            Form::Array(_) | Form::Object(_) | Form::Literal(Op::This)
+                                if !for_in
+                                    && initializer.grouped
+                                    && self.profile.supports_assignment_patterns() =>
+                            {
+                                return Err(self.assignment_pattern_syntax());
+                            }
                             Form::Class(_) if !for_in => return Err(ClassSyntax),
                             Form::Template(..) => return Err(TemplateSyntax),
                             Form::Binary(Binary::Exponentiate, ..) if !for_in => {
@@ -2781,14 +2790,19 @@ impl Parser {
             && self.starts_assignment_pattern()
         {
             let mut invalid_target = None;
-            self.assignment_pattern(&mut invalid_target)?;
+            let pattern = self.assignment_pattern(&mut invalid_target)?;
             if invalid_target.is_some() {
-                return Err(Syntax);
+                return Err(self.assignment_pattern_syntax());
             }
             self.expect("=")?;
-            self.expression(2)?;
-            self.unsupported_pattern = true;
-            Expr::new(Form::Literal(Op::Undefined), 0)?
+            let rhs = self.expression(2)?;
+            if self.profile.supports_assignment_patterns() {
+                let depth = rhs.depth.max(pattern.depth());
+                Expr::new(Form::AssignPattern(Box::new(pattern), Box::new(rhs)), depth)?
+            } else {
+                self.unsupported_pattern = true;
+                Expr::new(Form::Literal(Op::Undefined), 0)?
+            }
         } else if matches!(self.token(), Token::PrivateName(_)) {
             // PrivateIdentifier is only an operand of the dedicated relational
             // production. Parsing at shift precedence excludes other relations.
@@ -2881,6 +2895,13 @@ impl Parser {
                     Form::Name(name) if strict_binding_name(name, self.await_allowed) => (),
                     Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => (),
                     Form::OptionalChain(..) => return Err(OptionalChainSyntax),
+                    Form::Array(_) | Form::Object(_)
+                        if self.profile.supports_assignment_patterns()
+                            && left.grouped
+                            && matches!(operator, Infix::Assign(None)) =>
+                    {
+                        return Err(self.assignment_pattern_syntax());
+                    }
                     _ if matches!(operator, Infix::LogicalAssign(_))
                         && self
                             .profile
@@ -4090,6 +4111,11 @@ impl Parser {
                 self.patch(alternate);
                 self.lower(*no);
                 self.patch(end);
+            }
+            Form::AssignPattern(pattern, rhs) => {
+                self.lower(*rhs);
+                self.ops.push(Op::Dup);
+                self.lower_pattern(*pattern, BindingMode::Assign);
             }
             Form::Assign(operator, target, value) => match target.form {
                 Form::Name(name) => {

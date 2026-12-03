@@ -140,7 +140,11 @@ impl Structure<'_> {
                 self.derived_paths[pc] = derived_path;
                 self.region_counts[pc] = self.region_depth(pc, stack.len(), phase_depths);
             }
-            if derived_path && leaves_private_expression(op) {
+            if derived_path
+                && leaves_private_expression(op)
+                && !(context.has_assignment_patterns
+                    && super::bindings::is_assignment_pattern_flow(op))
+            {
                 return Err(WireError::ControlFlow);
             }
             let inner = stack.last_mut();

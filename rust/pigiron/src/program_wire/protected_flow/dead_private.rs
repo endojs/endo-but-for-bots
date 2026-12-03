@@ -68,16 +68,17 @@ impl Flow<'_> {
         for state in &self.states {
             dead_count.push(dead_count.last().unwrap() + usize::from(state.is_none()));
         }
-        let dead_reference_tail = derived
+        let dead_reference_tail = (derived || self.structure.assignment_patterns)
             && ops.iter().enumerate().any(|(pc, op)| {
                 self.states[pc].is_none() && matches!(op, Op::SuperGet(_) | Op::SuperFinish(_))
             });
         let dead_super_reference = !derived
-            && (self
-                .structure
-                .logical_members
-                .members()
-                .any(|site| site.kind == 1 && self.states[site.branch].is_none())
+            && (self.structure.assignment_patterns && dead_reference_tail
+                || self
+                    .structure
+                    .logical_members
+                    .members()
+                    .any(|site| site.kind == 1 && self.states[site.branch].is_none())
                 || ops.iter().enumerate().any(|(pc, op)| {
                     self.states[pc].is_none()
                         && op.pattern_assignment_reference()
@@ -185,7 +186,10 @@ impl Flow<'_> {
                 let held_source = check_reference
                     && index > end
                     && self.seed_dead_assignment_pattern(op, end, &mut layout, derived)?;
-                let binding_allowed = logical_arm || ordinary_super || held_source;
+                let binding_allowed = logical_arm
+                    || ordinary_super
+                    || held_source
+                    || self.structure.assignment_patterns;
                 let binding = binding_allowed
                     && matches!(
                         op,

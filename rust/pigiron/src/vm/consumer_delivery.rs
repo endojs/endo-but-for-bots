@@ -60,6 +60,8 @@ pub const ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE;
 pub const ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE;
+pub const ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -95,6 +95,7 @@ fn verify(
             is_generator: false,
             has_templates: false,
             has_patterns: true,
+            has_assignment_patterns: false,
             has_spread: true,
             has_object_rest_spread: true,
             has_object_methods: false,

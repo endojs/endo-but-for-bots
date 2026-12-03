@@ -1,6 +1,6 @@
 //! Verify typed computed-name, member reference and yielded-head operands.
 
-use crate::compiler::{ClassName, ExpressionOperandKind, LoopKind, Op};
+use crate::compiler::{ClassName, ExpressionOperandKind, LoopKind, Op, PatternAssignmentReference};
 
 use super::{operand_effect, Flow, FunctionContext, Layout, PrivateRole, Structure, WireError};
 
@@ -13,8 +13,13 @@ pub(super) enum Role {
     Member {
         prep: usize,
     },
+    RawPatternMember {
+        extract: usize,
+        public: bool,
+    },
     Super {
         prep: usize,
+        pattern_extract: Option<usize>,
         canonical: bool,
         head: bool,
         derived: bool,
@@ -46,7 +51,9 @@ impl ExpressionSlot {
         self.position
             + match self.role {
                 Role::Super { derived: true, .. } => 3,
-                Role::Member { .. } | Role::Super { .. } => 2,
+                Role::Member { .. }
+                | Role::RawPatternMember { public: true, .. }
+                | Role::Super { .. } => 2,
                 _ => 1,
             }
     }
@@ -196,6 +203,7 @@ impl Flow<'_> {
             + usize::from(matches!(
                 role,
                 Role::Member { .. }
+                    | Role::RawPatternMember { .. }
                     | Role::Super { .. }
                     | Role::PrivateLogicalReceiver
                     | Role::Head { .. }
@@ -299,6 +307,16 @@ impl Flow<'_> {
                 return Err(WireError::ControlFlow);
             }
         }
+        let expected_extract = self.structure.pattern_extracts.get(&pc).copied();
+        if let Some(extract) = expected_extract {
+            let (_, slot) = top.ok_or(WireError::ControlFlow)?;
+            if !matches!(slot.role,
+                Role::RawPatternMember { extract: owner, .. }
+                | Role::Super { pattern_extract: Some(owner), .. } if owner == extract)
+            {
+                return Err(WireError::ControlFlow);
+            }
+        }
         match op {
             PatternGetWithReference(keys, _, reference)
             | PatternObjectRestWithReference(keys, reference) => {
@@ -317,6 +335,7 @@ impl Flow<'_> {
                     if !matches!(pair.role, Role::Super {
                         canonical: false,
                         head: false,
+                        pattern_extract: None,
                         derived: actual,
                         ..
                     } if actual == derived)
@@ -333,6 +352,18 @@ impl Flow<'_> {
                 } else {
                     Err(WireError::ControlFlow)
                 }
+            }
+            Set | PrivateSet { mode: 0, .. } if expected_extract.is_some() => {
+                let (parent, slot) = top.ok_or(WireError::ControlFlow)?;
+                if !matches!(slot.role, Role::RawPatternMember { public, .. }
+                    if public == matches!(op, Set))
+                    || slot.position < private_floor
+                    || layout.operands != slot.floor() + 1
+                {
+                    return Err(WireError::ControlFlow);
+                }
+                layout.expressions = parent;
+                Ok(None)
             }
             PrivateSet { .. } if setter.is_some() => {
                 let (parent, slot) = top.ok_or(WireError::ControlFlow)?;
@@ -451,6 +482,7 @@ impl Flow<'_> {
                     canonical,
                     head,
                     derived,
+                    pattern_extract,
                     ..
                 } = pair.role
                 else {
@@ -465,6 +497,7 @@ impl Flow<'_> {
                 let yielded = !get && *mode == 3;
                 let above = take - 2 - usize::from(derived) - usize::from(yielded);
                 if pair.logical != setter.map(|site| site.branch)
+                    || pattern_extract != expected_extract
                     || (setter.is_some() && !canonical)
                     || head != yielded
                     || required.is_some_and(|required| canonical != required)
@@ -581,6 +614,7 @@ impl Flow<'_> {
                     layout.operands,
                     Role::Super {
                         prep: pc,
+                        pattern_extract: None,
                         head: *mode == 1,
                         canonical: false,
                         derived,
@@ -597,6 +631,7 @@ impl Flow<'_> {
                     pair.position,
                     Role::Super {
                         prep,
+                        pattern_extract: None,
                         head: false,
                         canonical: true,
                         derived,
@@ -604,11 +639,29 @@ impl Flow<'_> {
                     logical,
                 );
             }
-            PatternGetWithReference(_, _, _) | PatternObjectRestWithReference(..) => {
-                if let Some(pair) = old_pair {
-                    let retained = usize::from(matches!(op, PatternGetWithReference(_, true, _)));
-                    self.push_expression(layout, layout.operands + retained, pair.role);
-                }
+            PatternGetWithReference(_, _, reference)
+            | PatternObjectRestWithReference(_, reference) => {
+                let retained = usize::from(matches!(op, PatternGetWithReference(_, true, _)));
+                let role = if let Some(pair) = old_pair {
+                    let Role::Super { prep, .. } = pair.role else {
+                        return Err(WireError::ControlFlow);
+                    };
+                    Role::Super {
+                        prep,
+                        pattern_extract: self.structure.pattern_writes.contains(&pc).then_some(pc),
+                        head: false,
+                        canonical: false,
+                        derived,
+                    }
+                } else if self.structure.pattern_writes.contains(&pc) {
+                    Role::RawPatternMember {
+                        extract: pc,
+                        public: *reference == PatternAssignmentReference::Public,
+                    }
+                } else {
+                    return Ok(());
+                };
+                self.push_expression(layout, layout.operands + retained, role);
             }
             SuperHeadBegin | SuperFinish(3) => {
                 let acquire = self.structure.loops.paths[pc].ok_or(WireError::ControlFlow)?;
@@ -648,6 +701,9 @@ impl Flow<'_> {
                     result.push((position, MemberReceiver));
                     result.push((position + 1, MemberKey));
                 }
+                // Both values in a raw member reference have ordinary Value
+                // encoding. In particular its key has not been coerced.
+                Role::RawPatternMember { .. } => {}
                 Role::PrivateLogicalReceiver => result.push((position, PrivateLogicalReceiver)),
                 Role::SuperCall { .. } => result.push((position, SuperClassSnapshot)),
                 Role::SuperReceiver { .. } => result.push((position, DerivedSuperReceiver)),

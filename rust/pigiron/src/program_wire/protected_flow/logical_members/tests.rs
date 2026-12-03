@@ -25,6 +25,7 @@ fn verify_ops(ops: &[Op], has_home: bool) -> Result<VerifiedFlow, WireError> {
             is_generator: false,
             has_templates: true,
             has_patterns: true,
+            has_assignment_patterns: false,
             has_spread: true,
             has_object_rest_spread: true,
             has_object_methods: true,

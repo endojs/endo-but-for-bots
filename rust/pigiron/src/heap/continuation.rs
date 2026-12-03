@@ -89,6 +89,13 @@ impl SuspensionId {
         matches!(self, Self::Generator(_) | Self::AsyncGenerator(_))
     }
 
+    pub(crate) fn supports_script_lexical_reference(
+        self,
+        profile: crate::compiler::ScriptProfile,
+    ) -> bool {
+        matches!(self, Self::AsyncGenerator(_)) || profile.supports_assignment_patterns()
+    }
+
     pub(crate) fn literal_owner(self, slot: u32) -> Vec<u8> {
         match self {
             Self::AsyncGenerator(id) => {
@@ -1292,7 +1299,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             [0, bytes @ ..] => ObjectId::read(bytes).map(ReferenceBase::Scope),
             [1] => Ok(ReferenceBase::Global),
             [2] => Ok(ReferenceBase::Unresolvable),
-            [3] if matches!(id, SuspensionId::AsyncGenerator(_)) => {
+            [3] if id.supports_script_lexical_reference(self.script_profile()) => {
                 Ok(ReferenceBase::ScriptLexical)
             }
             _ => Err(corrupt("invalid binding reference record")),
@@ -1838,6 +1845,56 @@ mod tests {
             object_literals: vec![],
             patterns: vec![],
             references: vec![],
+        }
+    }
+
+    #[test]
+    fn script_lexical_reference_tag_has_profile_specific_frame_kinds() {
+        use crate::compiler::ScriptProfile;
+        let offset = 0x1234;
+        for profile in [
+            ScriptProfile::AsyncGenerators,
+            ScriptProfile::AssignmentPatterns,
+        ] {
+            let store = MemoryStore::new();
+            let mut group = store.begin(None).unwrap();
+            if profile == ScriptProfile::AssignmentPatterns {
+                group.enable_assignment_patterns_format().unwrap();
+            } else {
+                group.enable_async_generators_format().unwrap();
+            }
+            group.begin_delivery().unwrap();
+
+            let point = [0, 0, 0x12, 0x34, 3];
+            let ids = [
+                SuspensionId::Async(ContinuationId(1)),
+                SuspensionId::Generator(ObjectId::from_bytes(2_u64.to_be_bytes())),
+                SuspensionId::AsyncGenerator(ContinuationId(3)),
+            ];
+            for id in ids {
+                let key = reference_key(id, 0);
+                group
+                    .stage(&[Change::Put(key.clone(), point.to_vec())], &[])
+                    .unwrap();
+                let expected = profile == ScriptProfile::AssignmentPatterns
+                    || matches!(id, SuspensionId::AsyncGenerator(_));
+                let mut heap = Heap::new(&mut group);
+                if expected {
+                    assert_eq!(
+                        heap.continuation_reference(id, 0, offset).unwrap(),
+                        ReferenceBase::ScriptLexical
+                    );
+                } else {
+                    assert!(heap.continuation_reference(id, 0, offset).is_err());
+                }
+                assert!(heap.continuation_reference(id, 0, offset + 1).is_err());
+
+                let extra_byte = [&point[..], &[0]].concat();
+                group.stage(&[Change::Put(key, extra_byte)], &[]).unwrap();
+                assert!(Heap::new(&mut group)
+                    .continuation_reference(id, 0, offset)
+                    .is_err());
+            }
         }
     }
 

@@ -55,7 +55,7 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name */
 const developmentShard = name => {
-  const asyncGeneratorInventories = {
+  const reviewedInventories = {
     'async-generators-development': {
       file: 'async-iteration-test262-cases.tsv',
       family: 'successor',
@@ -64,6 +64,15 @@ const developmentShard = name => {
         '0ce44b5d802fe86a6bdf82c53ff054e01dc1afcd00b2835c8a002be4dc7a8d39',
       idsDigest:
         'b0c6a1657ede49731f99c6b3a496a12d23ec861753c585fbc48cf2e269da4b9d',
+    },
+    'assignment-patterns-development': {
+      file: 'assignment-patterns-test262-cases.tsv',
+      family: undefined,
+      count: 602,
+      tableDigest:
+        '093853d9c0021751618d40938aa82b549b10f6e20612a958a22ff00d2572734c',
+      idsDigest:
+        '191d17b8fb21f9ba1c7158cdf18f861006a43aa0f771b8f6f5867368d373f546',
     },
     'async-generators-audit': {
       file: 'async-generators-test262-audit.tsv',
@@ -77,10 +86,11 @@ const developmentShard = name => {
   };
   if (
     name === 'async-generators-development' ||
-    name === 'async-generators-audit'
+    name === 'async-generators-audit' ||
+    name === 'assignment-patterns-development'
   ) {
     const { file, family, count, tableDigest, idsDigest } =
-      asyncGeneratorInventories[name];
+      reviewedInventories[name];
     const source = readFileSync(
       new URL(`../spec/registries/${file}`, import.meta.url),
       'utf8',
@@ -706,6 +716,7 @@ const main = async () => {
     '39',
     '40',
     '41',
+    '42',
   ];
   const { values } = parseArgs({
     options: {

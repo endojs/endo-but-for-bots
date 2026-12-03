@@ -65,6 +65,15 @@ record ordering and owner namespaces. Do not re-resolve a stored Global or
 Unresolvable reference from current guest property presence, since extraction
 or suspension may have allowed intervening guest changes.
 
+In 42, PatternBind for a saved Global Assign reference invokes strict
+Global Environment Record SetMutableBinding: use the current declarative
+binding if present, otherwise use the Object Environment Record.
+If its binding object no longer has the property, throw ReferenceError.
+This applies to inherited strict var binding patterns and for-await
+assignment patterns as well as the new expression and loop placements.
+Profiles through 41 retain the original direct property write for a
+saved Global reference.
+
 Meter each instruction and each nested operation at its inherited debit and
 ordering. The extra RHS duplication pays the ordinary instruction dispatch
 debit. Existing held-reference operand movement adds no variable debit.

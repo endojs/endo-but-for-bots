@@ -258,6 +258,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::AsyncGenerators => {
             group.enable_async_generators_consumer_message_delivery_format()?
         }
+        ScriptProfile::AssignmentPatterns => {
+            group.enable_assignment_patterns_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

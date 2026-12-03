@@ -14,6 +14,7 @@ const MAX_FORMALS: usize = 1024;
 pub(super) enum Pattern {
     Name(String),
     AssignmentTarget(Box<Expr>),
+    GroupedAssignmentName(String),
     Object(Vec<Property>, Option<Box<Pattern>>),
     Array(Vec<Option<Element>>, Option<Box<Pattern>>),
 }
@@ -58,6 +59,32 @@ enum BindingOrigin {
 }
 
 impl Pattern {
+    pub(super) fn depth(&self) -> usize {
+        match self {
+            Self::Name(_) | Self::GroupedAssignmentName(_) => 0,
+            Self::AssignmentTarget(target) => target.depth,
+            Self::Object(properties, rest) => properties
+                .iter()
+                .map(|property| {
+                    let key = match &property.key {
+                        PropertyName::Computed(key) => key.depth,
+                        _ => 0,
+                    };
+                    key.max(property.element.depth())
+                })
+                .chain(rest.iter().map(|rest| rest.depth()))
+                .max()
+                .unwrap_or(0),
+            Self::Array(elements, rest) => elements
+                .iter()
+                .flatten()
+                .map(Element::depth)
+                .chain(rest.iter().map(|rest| rest.depth()))
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
     pub(super) fn bound_names(&self) -> Vec<String> {
         let mut names = Vec::new();
         self.append_names(&mut names);
@@ -67,7 +94,7 @@ impl Pattern {
     fn append_names(&self, names: &mut Vec<String>) {
         match self {
             Self::Name(name) => names.push(name.clone()),
-            Self::AssignmentTarget(_) => {}
+            Self::AssignmentTarget(_) | Self::GroupedAssignmentName(_) => {}
             Self::Object(properties, rest) => {
                 for property in properties {
                     property.element.pattern.append_names(names);
@@ -90,7 +117,7 @@ impl Pattern {
     fn contains_expression(&self) -> bool {
         match self {
             Self::Name(_) => false,
-            Self::AssignmentTarget(_) => true,
+            Self::AssignmentTarget(_) | Self::GroupedAssignmentName(_) => true,
             Self::Object(properties, rest) => {
                 properties.iter().any(|property| {
                     matches!(property.key, PropertyName::Computed(_))
@@ -106,6 +133,12 @@ impl Pattern {
 }
 
 impl Element {
+    fn depth(&self) -> usize {
+        self.pattern
+            .depth()
+            .max(self.initializer.as_ref().map_or(0, |expr| expr.depth))
+    }
+
     fn contains_expression(&self) -> bool {
         self.initializer.is_some() || self.pattern.contains_expression()
     }
@@ -187,8 +220,13 @@ impl Parser {
         let mut rest = None;
         while !self.eat("}") {
             if self.eat("...") {
+                if self.profile.supports_assignment_patterns()
+                    && self.starts_nested_assignment_pattern()
+                {
+                    return Err(self.assignment_pattern_syntax());
+                }
                 rest = Some(Box::new(self.assignment_reference(invalid_target)?));
-                self.expect("}")?;
+                self.expect_assignment_boundary("}")?;
                 break;
             }
             let start = self.offset;
@@ -196,17 +234,17 @@ impl Parser {
             let pattern = if self.eat(":") {
                 self.assignment_element_target(invalid_target)?
             } else if let Some(name) = shorthand {
-                if !strict_binding_name(&name, self.await_allowed) {
+                if !self.assignment_identifier(&name) {
                     invalid_target.get_or_insert((start, self.offset));
                 }
                 Pattern::Name(name)
             } else {
-                return Err(Syntax);
+                return Err(self.assignment_pattern_syntax());
             };
             let element = self.binding_element(pattern)?;
             properties.push(Property { key, element });
             if !self.eat(",") {
-                self.expect("}")?;
+                self.expect_assignment_boundary("}")?;
                 break;
             }
         }
@@ -223,13 +261,13 @@ impl Parser {
             }
             if self.eat("...") {
                 rest = Some(Box::new(self.assignment_element_target(invalid_target)?));
-                self.expect("]")?;
+                self.expect_assignment_boundary("]")?;
                 break;
             }
             let pattern = self.assignment_element_target(invalid_target)?;
             elements.push(Some(self.binding_element(pattern)?));
             if !self.eat(",") {
-                self.expect("]")?;
+                self.expect_assignment_boundary("]")?;
                 break;
             }
         }
@@ -240,7 +278,15 @@ impl Parser {
         &mut self,
         invalid_target: &mut Option<(usize, usize)>,
     ) -> Parsed<Pattern> {
-        let nested_pattern = matches!(self.token(), Token::Punct("[" | "{"))
+        if self.starts_nested_assignment_pattern() {
+            self.assignment_pattern(invalid_target)
+        } else {
+            self.assignment_reference(invalid_target)
+        }
+    }
+
+    fn starts_nested_assignment_pattern(&self) -> bool {
+        matches!(self.token(), Token::Punct("[" | "{"))
             && !self
                 .cover_pattern_end(self.offset)
                 .and_then(|end| self.tokens.get(end + 1))
@@ -249,12 +295,27 @@ impl Parser {
                         next.token,
                         Token::Punct("." | "?." | "[" | "(") | Token::TemplateStart(_)
                     )
-                });
-        if nested_pattern {
-            self.assignment_pattern(invalid_target)
+                })
+    }
+
+    fn assignment_identifier(&self, name: &str) -> bool {
+        strict_binding_name(name, self.await_allowed)
+            && !(self.profile.supports_assignment_patterns()
+                && name == "await"
+                && (self.static_await_forbidden || self.formal_await_forbidden))
+    }
+
+    pub(super) fn assignment_pattern_syntax(&self) -> super::CompileError {
+        if self.profile.supports_assignment_patterns() {
+            super::CompileError::AssignmentPatternSyntax
         } else {
-            self.assignment_reference(invalid_target)
+            Syntax
         }
+    }
+
+    fn expect_assignment_boundary(&mut self, boundary: &str) -> Parsed<()> {
+        self.expect(boundary)
+            .map_err(|_| self.assignment_pattern_syntax())
     }
 
     fn assignment_reference(
@@ -262,14 +323,26 @@ impl Parser {
         invalid_target: &mut Option<(usize, usize)>,
     ) -> Parsed<Pattern> {
         let start = self.offset;
+        if self.profile.supports_assignment_patterns()
+            && self.await_allowed
+            && matches!(self.token(), Token::Name(name, true) if name == "await")
+        {
+            return Err(self.assignment_pattern_syntax());
+        }
         let prefix = self.nested(Self::prefix)?;
         let target = self.suffix(prefix, true)?;
         if self.profile.has_coalescing() && self.is("??") {
             return Err(CoalescingSyntax);
         }
         match target.form {
-            Form::Name(name) if strict_binding_name(&name, self.await_allowed) => {
-                return Ok(Pattern::Name(name));
+            Form::Name(name) if self.assignment_identifier(&name) => {
+                return Ok(
+                    if target.grouped && self.profile.supports_assignment_patterns() {
+                        Pattern::GroupedAssignmentName(name)
+                    } else {
+                        Pattern::Name(name)
+                    },
+                );
             }
             Form::Member(..) | Form::PrivateMember(..) | Form::SuperMember(_) => {}
             Form::OptionalChain(..) => return Err(super::OptionalChainSyntax),
@@ -623,7 +696,9 @@ impl Parser {
             initializer,
         } = element;
         match pattern {
-            Pattern::Name(ref name) => self.ops.push(Op::PatternResolve(mode, name.clone())),
+            Pattern::Name(ref name) | Pattern::GroupedAssignmentName(ref name) => {
+                self.ops.push(Op::PatternResolve(mode, name.clone()));
+            }
             Pattern::AssignmentTarget(target) => {
                 let (reference, write) = self.prepare_pattern_assignment(*target);
                 self.ops.extend(extract.map(|op| match op {
@@ -648,7 +723,7 @@ impl Parser {
         };
         self.lower_pattern_initializer(initializer, name);
         match pattern {
-            Pattern::Name(_) => self.ops.push(Op::PatternBind),
+            Pattern::Name(_) | Pattern::GroupedAssignmentName(_) => self.ops.push(Op::PatternBind),
             Pattern::AssignmentTarget(_) => unreachable!("member target handled before extraction"),
             Pattern::Object(properties, rest) => {
                 self.ops.push(Op::PatternObject);

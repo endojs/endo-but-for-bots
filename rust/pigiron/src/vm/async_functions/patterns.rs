@@ -1,4 +1,4 @@
-//! Capture and restore the private state of binding initialization at verified await sites.
+//! Capture and restore binding and assignment pattern state at verified suspension sites.
 
 use crate::compiler::{AwaitSite, BindingMode, Op, PatternOperandKind};
 use crate::heap::continuation::{
@@ -104,7 +104,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 BindingBase::Global => ReferenceBase::Global,
                 BindingBase::Unresolvable => ReferenceBase::Unresolvable,
-                BindingBase::ScriptLexical if matches!(id, SuspensionId::AsyncGenerator(_)) => {
+                BindingBase::ScriptLexical
+                    if id.supports_script_lexical_reference(self.profile) =>
+                {
                     ReferenceBase::ScriptLexical
                 }
                 BindingBase::ScriptLexical => {

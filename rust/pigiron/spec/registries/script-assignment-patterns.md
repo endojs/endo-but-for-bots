@@ -90,7 +90,10 @@ The internal enumerator supplies no guest return hook.
 Assignment heads do not introduce per-iteration bindings.
 These profile-42 assignment-head rules take precedence over the earlier
 for-in and for-of admission exclusions. Earlier profiles retain those exclusions.
-Preserve all profile-41 for-await and declaration-head behavior.
+Retain for-await and declaration-head admission and evaluation order.
+In profile 42, inherited for-await assignment patterns and strict var binding
+patterns use the same saved strict Global reference write described above.
+Profiles through 41 retain their original Global reference write behavior.
 
 The increment applies in admitted strict Script function, method, and expression
 contexts.

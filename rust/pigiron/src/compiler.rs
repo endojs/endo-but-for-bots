@@ -62,6 +62,7 @@ pub enum ScriptProfile {
     OptionalChainsAndLogicalAssignment = 39,
     AsyncIteration = 40,
     AsyncGenerators = 41,
+    AssignmentPatterns = 42,
 }
 
 impl ScriptProfile {
@@ -108,6 +109,7 @@ impl ScriptProfile {
             39 => Self::OptionalChainsAndLogicalAssignment,
             40 => Self::AsyncIteration,
             41 => Self::AsyncGenerators,
+            42 => Self::AssignmentPatterns,
             _ => return None,
         })
     }
@@ -270,6 +272,10 @@ impl ScriptProfile {
         self.includes(Self::AsyncGenerators)
     }
 
+    pub const fn supports_assignment_patterns(self) -> bool {
+        self.includes(Self::AssignmentPatterns)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_async_generators() {
             crate::realm_manifest::RealmManifest::V17
@@ -351,6 +357,7 @@ impl ScriptProfile {
             Self::OptionalChainsAndLogicalAssignment => "pigiron-script-work-39",
             Self::AsyncIteration => "pigiron-script-work-40",
             Self::AsyncGenerators => "pigiron-script-work-41",
+            Self::AssignmentPatterns => "pigiron-script-work-42",
         }
     }
 }
@@ -358,6 +365,8 @@ impl ScriptProfile {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CompileError {
     Syntax,
+    /// A parse error proved by the recognized destructuring assignment grammar.
+    AssignmentPatternSyntax,
     /// A parse error proved by the recognized template grammar.
     TemplateSyntax,
     /// A parse error proved by the recognized new.target grammar.

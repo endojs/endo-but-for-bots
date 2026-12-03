@@ -196,6 +196,7 @@ fn template_literal_join_checks_types_and_captures_only_retained_strings() {
                 is_generator: false,
                 has_templates: true,
                 has_patterns: true,
+                has_assignment_patterns: false,
                 has_spread: true,
                 has_object_rest_spread: true,
                 has_object_methods: true,

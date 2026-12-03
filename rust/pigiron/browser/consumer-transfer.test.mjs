@@ -40,6 +40,7 @@ const profiles = {
   ],
   'consumer-invoke-async-iteration': ['40', 'async-iteration', 87],
   'consumer-invoke-async-generators': ['41', 'async-generators', 91],
+  'consumer-invoke-assignment-patterns': ['42', 'assignment-patterns', 95],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];

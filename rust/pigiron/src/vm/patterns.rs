@@ -231,21 +231,36 @@ impl<G: StoreGroup> Vm<'_, G> {
         let Some(Op::PatternResolve(mode, name)) = ops.get(reference.resolve) else {
             return Err(invalid_code("invalid binding reference origin"));
         };
-        let key = match reference.base {
-            BindingBase::Scope(scope) => scoped_key(scope, name),
-            BindingBase::ScriptLexical => lexical_key(self.frame.compartment, name),
+        let (key, cell) = match reference.base {
+            BindingBase::Scope(scope) => (scoped_key(scope, name), None),
+            BindingBase::ScriptLexical => (lexical_key(self.frame.compartment, name), None),
             BindingBase::Global => {
-                return self.set_property(
-                    &Value::Object(self.frame.global),
-                    &key_units(name),
-                    &value,
-                );
+                let receiver = Value::Object(self.frame.global);
+                if self.profile.supports_assignment_patterns() {
+                    // A selected Global Environment delegates to its current
+                    // declarative record before its strict Object Environment.
+                    let lexical = lexical_key(self.frame.compartment, name);
+                    if let Some(cell) = self.read_cell(lexical.clone())? {
+                        (lexical, Some(cell))
+                    } else {
+                        let key = key_units(name);
+                        if !self.has_binding_property(&receiver, &key)? {
+                            return Err(Stop::REFERENCE_ERROR);
+                        }
+                        return self.set_property(&receiver, &key, &value);
+                    }
+                } else {
+                    return self.set_property(&receiver, &key_units(name), &value);
+                }
             }
             BindingBase::Unresolvable => return Err(Stop::REFERENCE_ERROR),
         };
-        let mut cell = self
-            .read_cell(key.clone())?
-            .ok_or_else(|| invalid_code("missing resolved pattern cell"))?;
+        let mut cell = match cell {
+            Some(cell) => cell,
+            None => self
+                .read_cell(key.clone())?
+                .ok_or_else(|| invalid_code("missing resolved pattern cell"))?,
+        };
         cell.assign(value, *mode == BindingMode::Initialize)?;
         self.heap
             .group()

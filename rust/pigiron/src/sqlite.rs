@@ -22,7 +22,8 @@ use crate::store::{
     selected_format, validate_artifact_key, ConsumerEnrollment, Store, StoreGroup,
     AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
     ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
-    ARRAY_METHODS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -460,6 +461,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
         | ASYNC_ITERATION_FORMAT
         | ASYNC_GENERATORS_FORMAT
+        | ASSIGNMENT_PATTERNS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1470,6 +1472,15 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_assignment_patterns_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1534,6 +1545,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_async_generators_format(&mut self) -> Result<(), StoreError> {
         self.select_format(ASYNC_GENERATORS_FORMAT)
+    }
+    fn enable_assignment_patterns_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ASSIGNMENT_PATTERNS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

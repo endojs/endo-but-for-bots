@@ -14,7 +14,8 @@ use super::{
     OutboundRecord, Output, PointKey, Publication, Reconciliation, Store, StoreError,
     StoreErrorKind, StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT,
+    ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT,
+    ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
     ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
     ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
     BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
@@ -622,6 +623,18 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         self.select_format(ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_assignment_patterns_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -686,6 +699,9 @@ impl StoreGroup for MemoryGroup<'_> {
     }
     fn enable_async_generators_format(&mut self) -> Result<(), StoreError> {
         self.select_format(ASYNC_GENERATORS_FORMAT)
+    }
+    fn enable_assignment_patterns_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ASSIGNMENT_PATTERNS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

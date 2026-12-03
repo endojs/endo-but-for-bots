@@ -106,3 +106,54 @@ canonical. Verify rejection before dispatch and equality of the pre-attempt
 checkpoint and guest log. Exercise old-reader rejection, exact old replay,
 same-profile transfer, and rejection of mixed authority at import/wake.
 Record artifact headers, release tuple, exact observations and traces.
+
+## Native qualification results
+
+With the original harness, the 602-case selection produced 147 trusted strict parse
+passes, 453 harness errors at the inherited assignment to `Test262Error.prototype.toString`,
+and two compile-time unsupported cases containing BigInt literals.
+Ninety of the parse passes are new in profile 42.
+The own-method diagnostic passed 544 cases, including the same 147 parse cases.
+A separate harness diagnostic enabled the remaining 56 admitted positive bodies to
+run their original property assertions. Two further diagnostic programs removed only
+the unsupported BigInt receiver and exercised the other iterator-close assertions.
+
+The complete native run reproduced all 103,719 profile 41 rows with the candidate.
+Profile 42 changed 579 rows, including 541 in the selected inventory.
+Among the 38 other changes, 35 newly admitted programs reached the inherited harness
+assignment, and three invalid parenthesized object covers raised a parse-phase SyntaxError.
+The two previously recorded Unicode-version failures retain their classifications.
+
+| Full strict inventory outcome | Profile 41 | Profile 42 |
+| --- | ---: | ---: |
+| passed | 2,277 | 2,370 |
+| harness-error | 31,407 | 31,893 |
+| unimplemented | 4,451 | 3,872 |
+| failed | 2 | 2 |
+| unclassified | 614 | 614 |
+| excluded | 11,511 | 11,511 |
+
+Reproduce the official native shard with the pinned corpus and the
+[repository runner](../../conformance/README.md). From the repository root:
+
+```sh
+cargo build --offline --locked --release -p pigiron --features conformance-cli --bin pigiron-test262
+node rust/pigiron/conformance/test262.mjs --target native --corpus "$corpus" \
+  --engine target/release/pigiron-test262 --script-profile 42 \
+  --shard assignment-patterns-development --report "$report_dir/assignment.json"
+```
+
+Omit `--shard assignment-patterns-development` for the full inventory.
+Use a separate output file when running `--diagnose-own-method`.
+The archived adapter digest is `276b6f3b0dde9e7de5d03c8d2266ebebd8f8875785e7475de3f092f89926a9c2`.
+The full profile 42 report digest is `bf6ea2e917f8a4a926814dcd03465a947117091703ab024f2e03a900c8bd271c` and the
+exact attribution ledger digest is `e8e81dd78e5db018419d32cfb70200c7251e6f98e5dbc869c13aa9b86b94b7c0`.
+
+The [native three-process replay test](../../tests/assignment_patterns_checkpoint.rs)
+preserves every point of a parked SQLite checkpoint after a one-credit-short attempt.
+Cold settlement and verification produce the same final points and outbound bytes as
+uninterrupted execution. The normal and abrupt settlement costs measured in guest credits
+were 118 and 102 for a synchronous generator, 197 and 152 for an async function,
+and 298 and 201 for an async generator.
+The frozen profile 41 generator checkpoint reopened without readmission and retained
+its exact 247-credit settlement and both ordered output records.

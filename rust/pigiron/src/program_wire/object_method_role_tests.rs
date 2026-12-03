@@ -115,6 +115,7 @@ fn forged_loop_head_cannot_replace_yield_or_use_an_expression_pair() {
                 is_generator: false,
                 has_templates: false,
                 has_patterns: true,
+                has_assignment_patterns: false,
                 has_spread: true,
                 has_object_rest_spread: true,
                 has_object_methods: true,

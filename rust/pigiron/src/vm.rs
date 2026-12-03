@@ -26,9 +26,9 @@ mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
-    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE, BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE,
-    BITWISE_CONSUMER_INVOKE_SCHEDULE,
+    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE,
+    ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE, ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
     BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
     DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
     GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
@@ -531,6 +531,19 @@ pub fn create_async_generators_compartment(
         compartment,
         endowments,
         ScriptProfile::AsyncGenerators,
+    )
+}
+/// Provision a compartment with assignment patterns.
+pub fn create_assignment_patterns_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::AssignmentPatterns,
     )
 }
 

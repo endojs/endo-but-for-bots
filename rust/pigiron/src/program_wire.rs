@@ -89,6 +89,8 @@ mod object_method_header_tests {
 }
 
 #[cfg(test)]
+mod assignment_pattern_tests;
+#[cfg(test)]
 mod async_generator_tests;
 #[cfg(test)]
 mod async_iteration_tests;
@@ -143,13 +145,13 @@ use crate::compiler::{
 };
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
-    AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT, ASYNC_FORMAT,
-    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
-    BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT,
-    COALESCING_FORMAT, DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
-    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT, GENERATORS_FORMAT,
-    GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT,
-    NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_FORMAT, ARRAY_METHODS_FORMAT,
+    ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT,
+    BASE_CLASSES_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT,
+    DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
+    FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT,
@@ -197,6 +199,7 @@ const PRIVATE_CLASS_ELEMENTS_HEADER: [u8; 12] = [2, 0, 38, 0, 1, 0, 0, 0, 0, 0, 
 const OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_HEADER: [u8; 12] =
     [2, 0, 39, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_ITERATION_HEADER: [u8; 12] = [2, 0, 40, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const ASSIGNMENT_PATTERNS_HEADER: [u8; 12] = [2, 0, 42, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
@@ -505,6 +508,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         }
         ASYNC_ITERATION_FORMAT => ScriptProfile::AsyncIteration,
         ASYNC_GENERATORS_FORMAT => ScriptProfile::AsyncGenerators,
+        ASSIGNMENT_PATTERNS_FORMAT => ScriptProfile::AssignmentPatterns,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -552,6 +556,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::AsyncGenerators) => {
             group.enable_async_generators_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::AssignmentPatterns) => {
+            group.enable_assignment_patterns_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -624,6 +631,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         }
         ScriptProfile::AsyncIteration => &ASYNC_ITERATION_HEADER,
         ScriptProfile::AsyncGenerators => &ASYNC_GENERATORS_HEADER,
+        ScriptProfile::AssignmentPatterns => &ASSIGNMENT_PATTERNS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -785,6 +793,7 @@ fn verify_body_bindings(
     functions: &[Function],
     selected: &mut std::collections::BTreeSet<u32>,
     body: usize,
+    has_assignment_patterns: bool,
 ) -> Result<(), WireError> {
     let Some(Op::InstantiateBody(bindings, hoisted, vars)) = ops.get(body) else {
         return Err(WireError::ControlFlow);
@@ -841,7 +850,9 @@ fn verify_body_bindings(
             }
             Op::InstantiateBody(..) if pc != body => return Err(WireError::ControlFlow),
             Op::PatternResolve(BindingMode::Assign, name)
-                if pc >= async_loop_end && !var_names.contains(name) =>
+                if !has_assignment_patterns
+                    && pc >= async_loop_end
+                    && !var_names.contains(name) =>
             {
                 // Ordinary declaration patterns assign only a declared var.
                 return Err(WireError::ControlFlow);
@@ -1098,6 +1109,7 @@ fn encode_with_proofs(
                 program.functions(),
                 &mut selected,
                 body,
+                program.profile().supports_assignment_patterns(),
             )?;
         }
         class_elements::verify_body(program, index, class_role, ops)?;
@@ -1185,6 +1197,7 @@ fn encode_with_proofs(
                     is_generator,
                     has_templates: program.profile().supports_template_literals(),
                     has_patterns: program.profile().has_patterns(),
+                    has_assignment_patterns: program.profile().supports_assignment_patterns(),
                     has_spread: program.profile().has_spread(),
                     has_object_rest_spread: program.profile().has_object_rest_spread(),
                     has_object_methods: program.profile().has_object_methods(),

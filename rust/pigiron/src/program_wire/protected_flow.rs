@@ -44,6 +44,7 @@ pub(super) struct FunctionContext<'a> {
     pub(super) is_generator: bool,
     pub(super) has_templates: bool,
     pub(super) has_patterns: bool,
+    pub(super) has_assignment_patterns: bool,
     pub(super) has_spread: bool,
     pub(super) has_object_rest_spread: bool,
     pub(super) has_object_methods: bool,
@@ -79,6 +80,10 @@ struct Structure<'a> {
     parents: Vec<PhasePath>,
     loops: LoopStructure,
     patterns: Vec<Option<usize>>,
+    assignment_patterns: bool,
+    pattern_reference_paths: Vec<Option<usize>>,
+    pattern_extracts: BTreeMap<usize, usize>,
+    pattern_writes: BTreeSet<usize>,
     private_paths: Vec<Option<usize>>,
     builder_paths: Vec<Option<usize>>,
     derived_paths: Vec<bool>,
@@ -186,6 +191,13 @@ impl<'a> Structure<'a> {
             parents: vec![None; regions.len()],
             loops: LoopStructure::default(),
             patterns: vec![None; ops.len()],
+            assignment_patterns: context.has_assignment_patterns,
+            pattern_reference_paths: vec![
+                None;
+                ops.len() * usize::from(context.has_assignment_patterns)
+            ],
+            pattern_extracts: BTreeMap::new(),
+            pattern_writes: BTreeSet::new(),
             private_paths: vec![None; ops.len()],
             builder_paths: vec![None; ops.len()],
             derived_paths: vec![false; ops.len() * usize::from(context.has_derived_classes)],
@@ -406,6 +418,8 @@ impl<'a> Structure<'a> {
                     || result.private_paths[to] != result.private_paths[pc]
                     || result.class_progress.get(to) != result.class_progress.get(pc)
                     || result.sequential_entries.contains(&to)
+                    || result.pattern_reference_paths.get(to)
+                        != result.pattern_reference_paths.get(pc)
                     || matches!(ops[to], SpreadEnd | ObjectLiteralEnd | SuperHeadBegin)
                     || matches!(ops[to - 1], ObjectLiteralMakeNamed(_))
                     || result.super_heads[to] != result.super_heads[pc]
@@ -1151,6 +1165,7 @@ impl Flow<'_> {
         if derived
             && private_intervals::leaves_private_expression(op)
             && self.extended_reference_depth(layout.expressions) != 0
+            && !(self.structure.assignment_patterns && bindings::is_assignment_pattern_flow(op))
         {
             return Err(WireError::ControlFlow);
         }
@@ -1601,15 +1616,18 @@ pub(super) fn verify(
                 .ok_or(WireError::ControlFlow)?;
             layout.references = parent;
             if pc < flow.structure.body {
-                let PatternResolve(BindingMode::Initialize, name) = &ops[reference.resolve] else {
-                    return Err(WireError::ControlFlow);
-                };
-                if layout.cursor == 0 && !layout.rest
-                    || context.parameters.get(layout.bound_formals) != Some(name)
-                {
-                    return Err(WireError::ControlFlow);
+                match &ops[reference.resolve] {
+                    PatternResolve(BindingMode::Initialize, name) => {
+                        if layout.cursor == 0 && !layout.rest
+                            || context.parameters.get(layout.bound_formals) != Some(name)
+                        {
+                            return Err(WireError::ControlFlow);
+                        }
+                        formal_bind = true;
+                    }
+                    PatternResolve(BindingMode::Assign, _) if context.has_assignment_patterns => {}
+                    _ => return Err(WireError::ControlFlow),
                 }
-                formal_bind = true;
             }
         }
         // For JumpIfNotNullish, the temporary decrease checks that the tested
@@ -1766,7 +1784,7 @@ pub(super) fn verify(
                     }
                     Some(scope)
                 } else {
-                    if pc < flow.structure.body {
+                    if pc < flow.structure.body && !context.has_assignment_patterns {
                         return Err(WireError::ControlFlow);
                     }
                     None

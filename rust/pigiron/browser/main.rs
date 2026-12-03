@@ -8,11 +8,13 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
         ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
-        ARRAY_METHODS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        ASYNC_ITERATION_FORMAT, BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT,
-        BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
+        ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
+        ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_ITERATION_FORMAT,
+        BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, BASE_CLASSES_FORMAT, BINDINGS_FORMAT,
+        BINDING_PATTERNS_FORMAT, BITWISE_CONSUMER_MESSAGE_DELIVERY_FORMAT, BITWISE_FORMAT,
+        BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         BOXED_SCALARS_FORMAT, COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
         DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_FORMAT,
         DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
@@ -35,14 +37,14 @@ use pigiron::{
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
         create_arguments_object_compartment, create_array_methods_compartment,
-        create_async_compartment, create_async_generators_compartment,
-        create_async_iteration_compartment, create_base_classes_compartment,
-        create_binding_pattern_compartment, create_bindings_compartment,
-        create_bitwise_compartment, create_bound_functions_compartment,
-        create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_derived_classes_compartment, create_durable_set_compartment,
-        create_exact_math_compartment, create_exception_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
+        create_assignment_patterns_compartment, create_async_compartment,
+        create_async_generators_compartment, create_async_iteration_compartment,
+        create_base_classes_compartment, create_binding_pattern_compartment,
+        create_bindings_compartment, create_bitwise_compartment,
+        create_bound_functions_compartment, create_boxed_scalars_compartment,
+        create_coalescing_compartment, create_derived_classes_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_map_iteration_compartment,
         create_native_errors_compartment, create_new_target_compartment,
@@ -434,6 +436,23 @@ const ASYNC_GENERATORS: Fixture = Fixture {
     ",
     settle: "finish(42);",
     verify: "out(yielded && completed ? 90 : 99);",
+};
+
+const ASSIGNMENT_PATTERNS: Fixture = Fixture {
+    profile: ScriptProfile::AssignmentPatterns,
+    format: ASSIGNMENT_PATTERNS_FORMAT,
+    setup: "
+        let finish, target = 0, result;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const source = { value: undefined };
+        (async function () {
+            result = ({ value: target = await gate } = source);
+            out(target === 42 && result === source ? 93 : 99);
+        })();
+        out(target === 0 && result === undefined ? 92 : 99);
+    ",
+    settle: "finish(42);",
+    verify: "out(target === 42 && result === source ? 94 : 99);",
 };
 
 const ASYNC_ITERATION: Fixture = Fixture {
@@ -935,6 +954,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::AsyncIteration => {
             create_async_iteration_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::AssignmentPatterns => {
+            create_assignment_patterns_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::AsyncGenerators => {
             create_async_generators_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1219,6 +1241,22 @@ const CONSUMER_ASYNC_GENERATORS_SETUP: &str = "
     }
 ";
 
+const CONSUMER_ASSIGNMENT_PATTERNS_SETUP: &str = "
+    var reply;
+    let target;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        const source = { value: undefined };
+        async function* run() {
+            const result = ({ value: target = await gate } = source);
+            yield target === 42 && result === source ? 95 : 99;
+        }
+        run().next().then(result => {
+            emit(new Uint8Array([!result.done ? result.value : 99]));
+        });
+    }
+";
+
 const CONSUMER_ASYNC_ITERATION_SETUP: &str = "
     var reply;
     {
@@ -1425,6 +1463,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_ASYNC_ITERATION_SETUP,
             ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_async_iteration_compartment,
+        ),
+        ScriptProfile::AssignmentPatterns => (
+            CONSUMER_ASSIGNMENT_PATTERNS_SETUP,
+            ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_assignment_patterns_compartment,
         ),
         ScriptProfile::AsyncGenerators => (
             CONSUMER_ASYNC_GENERATORS_SETUP,
@@ -1642,6 +1685,7 @@ fn main() {
         Some("private-class-elements") => &PRIVATE_CLASS_ELEMENTS,
         Some("optional-chains-and-logical-assignment") => &OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT,
         Some("async-iteration") => &ASYNC_ITERATION,
+        Some("assignment-patterns") => &ASSIGNMENT_PATTERNS,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1669,6 +1713,7 @@ fn main() {
         | ScriptProfile::OptionalChainsAndLogicalAssignment
         | ScriptProfile::AsyncIteration
         | ScriptProfile::AsyncGenerators
+        | ScriptProfile::AssignmentPatterns
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1741,6 +1786,7 @@ fn main() {
                             | ScriptProfile::OptionalChainsAndLogicalAssignment
                             | ScriptProfile::AsyncIteration
                             | ScriptProfile::AsyncGenerators
+                            | ScriptProfile::AssignmentPatterns
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1890,6 +1936,16 @@ mod native_checkpoint_tests {
             &[&[&[84]], &[&[8], &[85]], &[&[86]]],
         );
     }
+
+    #[test]
+    fn assignment_patterns_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &ASSIGNMENT_PATTERNS,
+            "assignment-patterns",
+            &[&[&[92]], &[&[8], &[93]], &[&[94]]],
+        );
+    }
+
     #[test]
     fn async_generators_reopen_pending_memory_and_sqlite_checkpoints() {
         check_restart(
@@ -2078,6 +2134,43 @@ mod native_checkpoint_tests {
     }
 
     #[test]
+    fn assignment_patterns_reopen_retained_consumer_checkpoint() {
+        let store = MemoryStore::new();
+        consumer_seed(&store, ScriptProfile::AssignmentPatterns);
+        let image = store
+            .export_checkpoint(CONSUMER_LINEAGE_HEX)
+            .unwrap()
+            .to_json();
+        let expected = consumer_reply(&store);
+        assert_eq!(
+            expected["state"]["formatVersion"],
+            ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        );
+        assert_eq!(expected["state"]["batches"][0][0]["payload"], json!([95]));
+        assert_eq!(
+            expected["fuel"]["schedule"],
+            "pigiron-script-work-42+consumer-invoke-1"
+        );
+
+        let image = LogicalCheckpoint::from_json(&image, CONSUMER_LINEAGE_HEX).unwrap();
+        let restored = MemoryStore::from_checkpoint(image);
+        assert_eq!(consumer_reply(&restored), expected);
+        assert_eq!(consumer_reply(&restored), json!({ "retired": true }));
+
+        let directory = database_directory("assignment-patterns-consumer");
+        let path = directory.0.join("checkpoint.sqlite");
+        consumer_seed(
+            &SqliteStore::open(&path).unwrap(),
+            ScriptProfile::AssignmentPatterns,
+        );
+        assert_eq!(consumer_reply(&SqliteStore::open(&path).unwrap()), expected);
+        assert_eq!(
+            consumer_reply(&SqliteStore::open(&path).unwrap()),
+            json!({ "retired": true })
+        );
+    }
+
+    #[test]
     fn strict_arguments_reopen_pending_memory_and_sqlite_checkpoints() {
         check_restart(
             &ARGUMENTS_OBJECT,
@@ -2202,14 +2295,21 @@ mod native_checkpoint_tests {
         );
     }
 
-    fn check_restart(fixture: &Fixture, lineage: &str, expected_batches: &[&[&[u8]]]) -> Value {
-        struct DatabaseDirectory(PathBuf);
-        impl Drop for DatabaseDirectory {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
-            }
+    struct DatabaseDirectory(PathBuf);
+    impl Drop for DatabaseDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
         }
+    }
 
+    fn database_directory(lineage: &str) -> DatabaseDirectory {
+        let directory =
+            std::env::temp_dir().join(format!("pigiron-{lineage}-restart-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        DatabaseDirectory(directory)
+    }
+
+    fn check_restart(fixture: &Fixture, lineage: &str, expected_batches: &[&[&[u8]]]) -> Value {
         let control = MemoryStore::new();
         let pending = seed(&control, fixture, None);
         let image = control.export_checkpoint(lineage).unwrap().to_json();
@@ -2241,10 +2341,7 @@ mod native_checkpoint_tests {
         assert_eq!(memory.export_checkpoint(lineage).unwrap().to_json(), image);
         check_cold(fixture, &memory, &resumed, &verified);
 
-        let directory =
-            std::env::temp_dir().join(format!("pigiron-{lineage}-restart-{}", std::process::id()));
-        fs::create_dir(&directory).unwrap();
-        let directory = DatabaseDirectory(directory);
+        let directory = database_directory(lineage);
         let path = directory.0.join("checkpoint.sqlite");
         assert_eq!(
             seed(&SqliteStore::open(&path).unwrap(), fixture, None),

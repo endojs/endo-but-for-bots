@@ -1,7 +1,7 @@
 //! Check binding-pattern intervals and their private operand refinements.
 use std::collections::BTreeSet;
 
-use crate::compiler::{LoopKind, Op, PatternOperandKind};
+use crate::compiler::{BindingMode, LoopKind, Op, PatternAssignmentReference, PatternOperandKind};
 
 use super::{Flow, FunctionContext, Layout, Structure, WireError, MAX_NESTING, MAX_SLOTS};
 
@@ -17,7 +17,21 @@ impl Structure<'_> {
         let region_ends: BTreeSet<_> = self.regions.iter().map(|r| r.end).collect();
         let mut stack = Vec::new();
         let mut used_end = BTreeSet::new();
+        let mut held_references = Vec::new();
         for (pc, op) in ops.iter().enumerate() {
+            if context.has_assignment_patterns {
+                self.pattern_reference_paths[pc] = held_references.last().copied();
+                if let Some(extract) = self.pattern_extracts.get(&pc) {
+                    if held_references.pop().as_ref() != Some(extract) {
+                        return Err(WireError::ControlFlow);
+                    }
+                } else if !held_references.is_empty()
+                    && super::private_intervals::leaves_private_expression(op)
+                    && !is_assignment_pattern_flow(op)
+                {
+                    return Err(WireError::ControlFlow);
+                }
+            }
             let inner = stack.last().copied();
             self.patterns[pc] = inner;
             if !context.has_patterns && is_pattern_op(op) {
@@ -119,10 +133,43 @@ impl Structure<'_> {
                 PatternGet(keys, _) | PatternObjectRest(keys) if *keys as usize >= MAX_SLOTS => {
                     return Err(WireError::Bounds);
                 }
-                PatternGetWithReference(..) | PatternObjectRestWithReference(..) => {
+                PatternGetWithReference(..) | PatternObjectRestWithReference(..)
+                    if !context.has_assignment_patterns =>
+                {
                     let acquire = self.loops.paths[pc].ok_or(WireError::ControlFlow)?;
                     if self.loops.definitions[&acquire].kind != LoopKind::ForAwait {
                         return Err(WireError::ControlFlow);
+                    }
+                }
+                PatternGetWithReference(_, _, reference)
+                | PatternObjectRestWithReference(_, reference) => {
+                    // A held reference goes straight to its writer unless the
+                    // extracted value is tested for undefined first.
+                    let write = match ops.get(pc + 1..pc + 6) {
+                        Some(
+                            [Dup, Undefined, Binary(crate::compiler::Binary::StrictEqual), JumpIfFalse(write), Pop],
+                        ) if (*write as usize) > pc + 6 => *write as usize,
+                        _ => pc + 1,
+                    };
+                    let valid_write = match reference {
+                        PatternAssignmentReference::Private => {
+                            matches!(ops.get(write), Some(PrivateSet { mode: 0, .. }))
+                        }
+                        PatternAssignmentReference::Public => ops.get(write) == Some(&Set),
+                        PatternAssignmentReference::Super => {
+                            ops.get(write) == Some(&SuperFinish(0))
+                        }
+                    };
+                    if !valid_write
+                        || ops.get(write + 1) != Some(&Pop)
+                        || self.pattern_extracts.insert(write, pc).is_some()
+                    {
+                        return Err(WireError::ControlFlow);
+                    }
+                    self.pattern_writes.insert(pc);
+                    held_references.push(pc);
+                    if held_references.len() > MAX_NESTING {
+                        return Err(WireError::Bounds);
                     }
                 }
                 _ => {}
@@ -130,6 +177,16 @@ impl Structure<'_> {
         }
         Ok(())
     }
+}
+
+pub(super) fn is_assignment_pattern_flow(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::PatternAcquire(_)
+            | Op::PatternEnd
+            | Op::PatternBind
+            | Op::PatternResolve(BindingMode::Assign, _)
+    )
 }
 
 fn is_pattern_op(op: &Op) -> bool {
