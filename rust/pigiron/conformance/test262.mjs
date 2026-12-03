@@ -53,8 +53,23 @@ const runnerPath = fileURLToPath(import.meta.url);
 const sha256 = () => createHash('sha256');
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-/** @param {string} name */
-const developmentShard = name => {
+/** @param {string} name @param {Entry[]} cases */
+const developmentShard = (name, cases) => {
+  if (name === 'array-callback-methods-development') {
+    const prefixes = [
+      'test/built-ins/Array/Symbol.species/',
+      ...['every', 'filter', 'forEach', 'map', 'some'].map(
+        method => `test/built-ins/Array/prototype/${method}/`,
+      ),
+    ];
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          prefixes.some(prefix => entry.path.startsWith(prefix)),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (
     name === 'bigint-arithmetic-development' ||
     name === 'string-char-code-at-development'
@@ -776,6 +791,7 @@ const main = async () => {
     '46',
     '47',
     '48',
+    '49',
   ];
   const { values } = parseArgs({
     options: {
@@ -811,7 +827,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48'].includes(scriptProfile ?? '') &&
+    ['44', '45', '46', '47', '48', '49'].includes(scriptProfile ?? '') &&
     values.target !== 'native'
   )
     throw Error(
@@ -837,7 +853,7 @@ const main = async () => {
     throw Error('Inventory mode does not execute tests');
   const cases = inventory(values.corpus);
   const ids = values.shard
-    ? developmentShard(values.shard)
+    ? developmentShard(values.shard, cases)
     : values.case
       ? [values.case]
       : undefined;
