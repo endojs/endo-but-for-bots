@@ -415,7 +415,7 @@ impl Parser<'_> {
                     GeneratorSyntax
                 }
                 BindingOrigin::Ordinary if self.reserved_await_identifier(&name) => BindingSyntax,
-                BindingOrigin::Ordinary => Syntax,
+                BindingOrigin::Ordinary => self.strict_binding_error(),
                 BindingOrigin::Arrow => ArrowSyntax,
                 BindingOrigin::Method => ObjectMethodSyntax,
             })
@@ -606,8 +606,15 @@ impl Parser<'_> {
         })
     }
 
-    pub(super) fn pattern_declarator(&mut self, pattern: Pattern, mode: BindingMode) -> Parsed<()> {
-        self.expect("=")?;
+    pub(super) fn pattern_declarator(
+        &mut self,
+        pattern: Pattern,
+        mode: BindingMode,
+        classic_for: bool,
+    ) -> Parsed<()> {
+        if !self.eat("=") {
+            return Err(self.missing_initializer(classic_for));
+        }
         // Only the declarator's outer initializer inherits a classic-for ~In.
         let initializer = self.expression(2)?;
         self.lower(initializer);

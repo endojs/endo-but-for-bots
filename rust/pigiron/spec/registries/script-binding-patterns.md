@@ -58,15 +58,16 @@ direct body lexical. A lexical loop head's names must be disjoint from VarDeclar
 its body in both classic for and for-of. A catch pattern's names must be disjoint from both
 LexicallyDeclaredNames and VarDeclaredNames of the catch block.
 Apply strict BindingIdentifier restrictions to leaves after escape decoding.
-A decoded name prohibited in a strict BindingIdentifier produces a parse-phase
+In profile 61, a decoded name prohibited in a strict BindingIdentifier produces a parse-phase
 SyntaxError in a recognized binding position, including binding leaves in declarations,
 loop heads, catch parameters and formals.
 A property key before a colon is an IdentifierName, while a shorthand property
 supplies a BindingIdentifier.
-An ordinary declaration or a classic for declaration with a missing required
-initializer produces a parse-phase SyntaxError once its declarator boundary is
-established. An initializer is required for every const declarator and for every
-var or let declarator with a binding pattern in these positions.
+Profile 61 also certifies a parse-phase SyntaxError for a missing required initializer
+in an ordinary declaration or a classic for declaration once its declarator boundary is
+established.
+An initializer is required for every const declarator and for every var or let
+declarator with a binding pattern in these positions.
 The for-in, for-of and for-await-of declaration heads use their own initializer rules.
 A local Use Strict Directive in a function with a non-simple parameter list is an early error
 even when an enclosing unit is already strict. Apply the formal-list YieldExpression and
@@ -465,6 +466,35 @@ one-below and exact-budget boundaries and restart comparisons before enabling ad
 Record newly passing applicable tests against the original Test262 profile and pinned
 corpus. Preserve profile- and phase-specific distinctions between source early errors,
 unsupported features, guest exceptions, and engine failures.
+
+### Profile 61 original Test262 comparison
+
+Use Test262 revision `380d42b73e4b386bdd4364655ca130b03c3ba735` with corpus tree SHA-256
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`.
+Both reports use selector SHA-256
+`3e2e9f6e1fb669a2335a0fd2361c92ce7f9e148475bca9e5673537cf126fd4f6`.
+The control is the frozen profile 61 adapter and its timeout-free full report from the
+[JSON qualification](json-guest-qualification.md#full-original-comparison).
+Run each adapter with the original harness and compare the complete ordered `cases` records.
+
+~~~sh
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
+  --engine "$adapter" --script-profile 61 --timeout 5000 --report "$report"
+~~~
+
+| Native artifact | SHA-256 |
+| --- | --- |
+| Frozen control adapter | `791c3cb4664d08632a528a36f516db21e5fe04bff8d7f4d7683cb60f1ba5034c` |
+| Frozen control full report | `006dd57a611774cce4d1f302940ae71bac5b0209fc06de5de3fde9149479cf3b` |
+| Candidate adapter | `f2c14f578878f65a5883890537915a99e0ceb4976b6c3f32fedbb2936aef9a66` |
+| Candidate full report | `cfddeed9367350da14d964f2a0058eda3408dfffa64d300ec522cf0ab5f66e1d` |
+
+Of 103,719 ordered records, 185 change from unimplemented to passed.
+Each changed variant expects a parse-phase SyntaxError and now reports that error with
+`harnessEvaluated: 0`.
+The total rises from 3,130 to 3,315 passes, and unimplemented results fall from 1,107 to 922.
+All other records match, including the JSON-family originals.
+The comparison adds parse-negative coverage and records no new positive execution coverage.
 
 ## Choices for profile review
 

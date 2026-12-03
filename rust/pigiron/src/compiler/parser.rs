@@ -772,16 +772,33 @@ impl<'a> Parser<'a> {
     }
 
     fn semicolon(&mut self) -> Parsed<()> {
-        if self.eat(";")
-            || self.is("}")
-            || matches!(self.token(), Token::End)
-            || self.tokens[self.offset].line_break
-        {
+        if self.eat(";") || self.can_insert_semicolon() {
             Ok(())
         } else if self.unsupported_infix() {
             Err(Unsupported)
         } else {
             Err(Syntax)
+        }
+    }
+
+    fn can_insert_semicolon(&self) -> bool {
+        self.is("}") || matches!(self.token(), Token::End) || self.tokens[self.offset].line_break
+    }
+
+    fn strict_binding_error(&self) -> CompileError {
+        // Earlier profile entry points keep their established diagnostics.
+        if self.profile.includes(ScriptProfile::Json61) {
+            BindingSyntax
+        } else {
+            Syntax
+        }
+    }
+
+    fn missing_initializer(&self, classic_for: bool) -> CompileError {
+        if self.is(",") || self.is(";") || !classic_for && self.can_insert_semicolon() {
+            self.strict_binding_error()
+        } else {
+            Syntax
         }
     }
 
@@ -955,6 +972,7 @@ impl<'a> Parser<'a> {
                     &mut declarations.lexicals,
                     Some(&declarations.classes),
                     duplicate_name_error.clone(),
+                    false,
                 )?;
                 self.semicolon()?;
                 true
@@ -1116,13 +1134,13 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn var_declarations(&mut self) -> Parsed<()> {
+    fn var_declarations(&mut self, classic_for: bool) -> Parsed<()> {
         self.expect("var")?;
         loop {
             if self.starts_binding_pattern() {
                 let pattern = self.binding_pattern()?;
                 self.vars.extend(pattern.bound_names());
-                self.pattern_declarator(pattern, BindingMode::Assign)?;
+                self.pattern_declarator(pattern, BindingMode::Assign, classic_for)?;
             } else {
                 let name = self.binding_name()?;
                 self.vars.push(name.clone());
@@ -1263,7 +1281,7 @@ impl<'a> Parser<'a> {
             return Ok(reachable);
         }
         if self.profile.has_bindings() && self.is("var") {
-            self.var_declarations()?;
+            self.var_declarations(false)?;
             self.semicolon()?;
             return Ok(true);
         }
@@ -1639,14 +1657,14 @@ impl<'a> Parser<'a> {
             }
             if lexical {
                 let enter_at = self.enter_scope(Vec::new());
-                self.declarations(&mut bindings, &mut lexical_names, None, Syntax)?;
+                self.declarations(&mut bindings, &mut lexical_names, None, Syntax, true)?;
                 self.set_scope_bindings(enter_at, bindings.clone());
             } else if !self.is(";") {
                 if self.is("var") {
                     if !self.profile.has_bindings() {
                         return Err(Unsupported);
                     }
-                    self.var_declarations()?;
+                    self.var_declarations(true)?;
                 } else {
                     let starts_async = self.is("async");
                     let start = self.offset;
@@ -1980,7 +1998,7 @@ impl<'a> Parser<'a> {
             return Err(if delimiter == Some(PatternLoop::In) {
                 self.for_in_error(ForInError::InvalidBinding, start, self.offset)
             } else {
-                Syntax
+                self.strict_binding_error()
             });
         }
         if let Some(delimiter) = delimiter {
@@ -2076,7 +2094,7 @@ impl<'a> Parser<'a> {
                         },
                     );
                 }
-                _ => return Err(Syntax),
+                _ => return Err(self.missing_initializer(true)),
             }
         }
         if let Some(enter_at) = enter_at {
@@ -2576,6 +2594,7 @@ impl<'a> Parser<'a> {
         names: &mut BTreeSet<String>,
         class_names: Option<&BTreeSet<String>>,
         duplicate_name_error: CompileError,
+        classic_for: bool,
     ) -> Parsed<()> {
         let conflict = |name: &str| {
             if class_names.is_some_and(|classes| classes.contains(name)) {
@@ -2597,7 +2616,7 @@ impl<'a> Parser<'a> {
                     }
                     bindings.push(Binding { name, mutable });
                 }
-                self.pattern_declarator(pattern, BindingMode::Initialize)?;
+                self.pattern_declarator(pattern, BindingMode::Initialize, classic_for)?;
                 if self.eat(",") {
                     continue;
                 }
@@ -2616,7 +2635,7 @@ impl<'a> Parser<'a> {
             } else if mutable {
                 self.ops.push(Op::Undefined);
             } else {
-                return Err(Syntax);
+                return Err(self.missing_initializer(classic_for));
             }
             self.ops.push(Op::Initialize(name.clone()));
             self.ops.push(Op::Pop);
@@ -2917,7 +2936,13 @@ impl<'a> Parser<'a> {
                 Err(GeneratorSyntax)
             }
             Token::Name(name, _) if self.reserved_await_identifier(&name) => Err(BindingSyntax),
-            Token::Name(name, _) if strict_binding_name(&name, self.await_allowed) => Ok(name),
+            Token::Name(name, _) => {
+                if strict_binding_name(&name, self.await_allowed) {
+                    Ok(name)
+                } else {
+                    Err(self.strict_binding_error())
+                }
+            }
             Token::Punct("{" | "[" | "...") => Err(Unsupported),
             _ => Err(Syntax),
         }

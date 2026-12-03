@@ -6,6 +6,44 @@ use pigiron::{
 const PROFILE: ScriptProfile = ScriptProfile::Bindings;
 
 #[test]
+fn strict_declarators_prove_only_grammar_errors_at_binding_sites() {
+    let profile = ScriptProfile::Json61;
+    for source in [
+        "var enum;",
+        r"var \u0069mplements;",
+        "let static = 1;",
+        r"const { default: \u0065val } = object;",
+        "if (false) { const missing; }",
+        "const first = 1, second, third = 3;",
+        "let [x];",
+        "var {x};",
+        "for (const x; ; ) {}",
+        "for (let [x]; ; ) {}",
+    ] {
+        assert!(
+            matches!(
+                compile_artifact_for_profile(source, profile),
+                Err(ProgramError::Compile(CompileError::BindingSyntax))
+            ),
+            "{source}"
+        );
+    }
+    for source in [
+        "const {default: x, eval: y} = {default: 1, eval: 2};",
+        "let letValue; const obj = {static: 1}; obj.static;",
+        "let await = 3; var async = 4;",
+        "let x; var y; for (let v; false;) {}",
+        "for (const x in {}) {}",
+        "for (const [x] of []) {}",
+        "async function f() { for await (const x of []) {} }",
+        "const x\n= 1;",
+    ] {
+        compile_artifact_for_profile(source, profile)
+            .unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+}
+
+#[test]
 fn body_tables_follow_source_order_and_select_the_last_function() {
     let artifact = compile_artifact_for_profile(
         "function f(p) {
