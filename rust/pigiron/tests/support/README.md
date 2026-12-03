@@ -271,6 +271,54 @@ Physical disk traffic, unannotated SQLite opcode accesses, and leaf splits fall 
 scope.
 
 
+## Cold bound Map lookup in native profile 47
+
+The fixture seeds a Map with distinct object keys and ordinary object values at 1,024 and
+1,000,000 entries.
+It binds `Map.prototype.get` to the Map, persists the bound function and middle key, and closes
+the seeder.
+A fresh process runs the admitted lookup, reads the selected value's marker and publishes the
+syscall.
+The parent checks the committed marker and selected value identity against its independent seed
+records.
+The observer includes the bytes exposed through the profile's bounded pre-copy reads.
+The SQLite probe runs from before open through the last connection close.
+
+```sh
+CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=1 CARGO_INCREMENTAL=0 \
+  python3 rust/pigiron/tests/support/sqlite-page-probe.py \
+  cold_bound_object_map_current_profile_at_two_scales --exact
+```
+
+Run `cold_bound_object_map_profile44_at_two_scales` with the same command to reproduce
+the historical profile 44 proof.
+
+The profile 47 run used physical layout 3 on arm64 macOS with the pinned SQLite amalgamation.
+
+| Counter | 1,024 entries | 1,000,000 entries |
+| --- | ---: | ---: |
+| Logical reads / bytes, including keys | 134 / 7,143 | 134 / 7,143 |
+| Map entry reads / writes | 1 / 0 | 1 / 0 |
+| Selected / unrelated value bodies read | 1 / 0 | 1 / 0 |
+| Guest fuel | 68 | 68 |
+| Adapter records read / written | 117 / 35 | 117 / 35 |
+| Adapter bytes read / written | 7,371 / 4,759 | 7,371 / 4,759 |
+| Tracked SQLite VM steps / full-scan steps | 8,750 / 0 | 8,750 / 0 |
+| Separate RegExp schema VM steps / full-scan steps | 876 / 156 | 876 / 156 |
+| Whole-process pager acquisitions | 855 | 1,052 |
+| Scoped collection acquisitions / charged bytes | 36 / 149,547 | 41 / 171,061 |
+| Mixed acquisitions included in scope | 25 | 25 |
+| VFS read / write request bytes | 307,400 / 411,380 | 352,456 / 374,432 |
+| Last-close checkpoint frames / frames on collection pages | 20 / 0 | 17 / 0 |
+
+The 48- and 84-acquisition ceilings account for cache-served visits, and the scoped byte ceilings
+are the corresponding page counts multiplied by 4,096 bytes.
+The [cold-read budget decision](../../spec/decisions/cold-read-budget.md) derives those provisional
+ceilings from a base-two search depth with room for auxiliary visits.
+The measured counts leave both ceilings intact.
+The VFS counters report requests, and the probe's scoped charges cover the annotated SQLite paths.
+
+
 ## Cold Set composition in native SQLite
 
 Run the same strict guest workloads in fresh processes at 1,024 and 1,000,000 live

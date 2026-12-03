@@ -125,7 +125,7 @@ constructor SyntaxError after the same hook, exercising both completion routes.
 Reproduce the separate-process middle-key Map wakes in 1,024- and
 1,000,000-object SQLite fixtures from before open through publication
 using `python3 rust/pigiron/tests/support/sqlite-page-probe.py
-cold_bound_object_map_current_profile_at_two_scales` from the repository
+cold_bound_object_map_profile44_at_two_scales` from the repository
 root. Exercise 44 explicitly if the existing probe defaults to an older
 profile. Record logical reads/bytes, tracked SQLite rows/bytes, VM steps
 including proof and schema work, full scans including untracked ranges,

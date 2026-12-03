@@ -26,18 +26,18 @@ use pigiron::heap::{decode_value, Heap, Native, ObjectId, ObjectKind, Value};
 use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile};
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
-    Head, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, ASSIGNMENT_PATTERNS_FORMAT,
-    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT,
-    MAP_ITERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
-    PRIVATE_CLASS_ELEMENTS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
-    REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
+    Head, PrecopyRead, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT, ASSIGNMENT_PATTERNS_FORMAT,
+    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
+    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
+    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
     create_assignment_patterns_compartment, create_async_generators_compartment,
-    create_async_iteration_compartment, create_bound_functions_compartment, create_compartment,
-    create_iterator_compartment, create_map_iteration_compartment,
-    create_optional_chains_and_logical_assignment_compartment,
+    create_async_iteration_compartment, create_bigint_arithmetic_compartment,
+    create_bound_functions_compartment, create_compartment, create_iterator_compartment,
+    create_map_iteration_compartment, create_optional_chains_and_logical_assignment_compartment,
     create_private_class_elements_compartment, create_public_class_elements_compartment,
     create_reflect_call_compartment, create_regexp_compartment,
     create_regexp_lookahead_compartment, run_delivery, DeliveryProgress, Endowment,
@@ -296,6 +296,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_regexp_lookahead_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::RegExpLookahead44
         }
+        BIGINT_ARITHMETIC_FORMAT => {
+            create_bigint_arithmetic_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::BigIntArithmetic47
+        }
         _ => panic!("unrecognized fixture format {format}"),
     };
     for source in [LOOKUP, PIN, FRESH_KEY, FOLLOW_PIN].into_iter().chain(
@@ -324,6 +328,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ASSIGNMENT_PATTERNS_FORMAT
             | REGEXP_FORMAT
             | REGEXP_LOOKAHEAD_FORMAT
+            | BIGINT_ARITHMETIC_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -394,6 +399,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | ASSIGNMENT_PATTERNS_FORMAT
             | REGEXP_FORMAT
             | REGEXP_LOOKAHEAD_FORMAT
+            | BIGINT_ARITHMETIC_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1041,21 +1047,26 @@ fn cold_bound_map_lookup_reads_the_same_records_at_both_scales() {
 }
 
 #[test]
+fn cold_bound_object_map_profile44_at_two_scales() {
+    cold_bound_object_map_at_two_scales(
+        REGEXP_LOOKAHEAD_FORMAT,
+        Some("reads=134 bytes=7143 fuel=68 sqlite_records=117 sqlite_bytes=7371"),
+    );
+}
+
+#[test]
 fn cold_bound_object_map_current_profile_at_two_scales() {
-    // Advance this current native development fixture when its checkpoint tuple changes.
-    // Keep the profile 13 case as the historical control.
+    cold_bound_object_map_at_two_scales(BIGINT_ARITHMETIC_FORMAT, None);
+}
+
+fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&str>) {
     let mut schema_baseline = None;
+    let mut counts_baseline = expected_counts.map(str::to_owned);
     for size in [1_024, 1_000_000] {
         let fixture = Fixture::new();
-        fixture.profile_child("seed-objects", size, 0, "seed", REGEXP_LOOKAHEAD_FORMAT);
+        fixture.profile_child("seed-objects", size, 0, "seed", format);
         let (value, marker) = fixture.expected(size / 2);
-        let result = fixture.profile_child(
-            "bound-object-hit",
-            size,
-            0,
-            "found",
-            REGEXP_LOOKAHEAD_FORMAT,
-        );
+        let result = fixture.profile_child("bound-object-hit", size, 0, "found", format);
         check_output(&result, &marker.to_le_bytes());
         assert_eq!(
             result
@@ -1067,10 +1078,13 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             .lines()
             .find_map(|line| line.strip_prefix("bound object wake "))
             .unwrap();
-        assert_eq!(
-            counts, "reads=134 bytes=7143 fuel=68 sqlite_records=117 sqlite_bytes=7371",
-            "bounded logical and SQLite wake work at {size}",
-        );
+        if let Some(previous) = &counts_baseline {
+            assert_eq!(
+                counts, previous,
+                "bounded logical and SQLite wake work at {size}"
+            );
+        }
+        counts_baseline = Some(counts.to_owned());
         let schema = result
             .lines()
             .find_map(|line| line.strip_prefix("adapter publish RegExp schema "))
@@ -1079,7 +1093,7 @@ fn cold_bound_object_map_current_profile_at_two_scales() {
             assert_eq!(schema, previous, "fixed schema-catalog work at {size}");
         }
         schema_baseline = Some(schema.to_owned());
-        println!("profile {REGEXP_LOOKAHEAD_FORMAT} bound Map.get at {size}: {counts}; {schema}");
+        println!("profile {format} bound Map.get at {size}: {counts}; {schema}");
     }
 }
 
@@ -1238,10 +1252,10 @@ struct Counts {
 }
 
 impl Counts {
-    fn read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
+    fn read(&mut self, key: &PointKey, result: Option<&[u8]>) {
         self.attempts += 1;
         self.found += u64::from(result.is_some());
-        self.bytes += (key.key.len() + result.map_or(0, Vec::len)) as u64;
+        self.bytes += (key.key.len() + result.map_or(0, <[u8]>::len)) as u64;
     }
 
     fn write(&mut self, key: &PointKey, bytes: usize) {
@@ -1318,6 +1332,101 @@ impl Trace {
         }
     }
 
+    fn record_read(&mut self, key: &PointKey, result: Option<&[u8]>) {
+        if matches!(
+            self.format,
+            REFLECT_CALL_FORMAT
+                | ARGUMENTS_OBJECT_FORMAT
+                | PUBLIC_CLASS_ELEMENTS_FORMAT
+                | PRIVATE_CLASS_ELEMENTS_FORMAT
+                | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+                | ASYNC_ITERATION_FORMAT
+                | ASYNC_GENERATORS_FORMAT
+                | ASSIGNMENT_PATTERNS_FORMAT
+                | REGEXP_FORMAT
+                | REGEXP_LOOKAHEAD_FORMAT
+                | BIGINT_ARITHMETIC_FORMAT
+        ) && key.space == Space::Root
+            && key.key.starts_with(b"script-global/")
+        {
+            if let Some(record) = result {
+                self.global = Some(ObjectId::from_bytes(record.try_into().unwrap()));
+            }
+        }
+        let class = self.class(key);
+        if class == "global"
+            && key.key[0] == 2
+            && key.key[9..]
+                .iter()
+                .copied()
+                .eq("emitMarker".encode_utf16().flat_map(u16::to_be_bytes))
+        {
+            if let Some(Value::Native(Native::ByteOut {
+                identity,
+                tag: OUTPUT_TAG,
+            })) = result.map(|record| decode_value(record).unwrap())
+            {
+                self.endowment = Some(identity);
+            }
+        }
+        if class == "entry" && self.phase != "control" {
+            assert_eq!(Some(identity_in(key)), self.map);
+            let prefix_bytes = if matches!(
+                self.format,
+                MAP_ITERATION_FORMAT
+                    | REFLECT_CALL_FORMAT
+                    | ARGUMENTS_OBJECT_FORMAT
+                    | PUBLIC_CLASS_ELEMENTS_FORMAT
+                    | PRIVATE_CLASS_ELEMENTS_FORMAT
+                    | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
+                    | ASYNC_ITERATION_FORMAT
+                    | ASYNC_GENERATORS_FORMAT
+                    | ASSIGNMENT_PATTERNS_FORMAT
+                    | REGEXP_FORMAT
+                    | REGEXP_LOOKAHEAD_FORMAT
+                    | BIGINT_ARITHMETIC_FORMAT
+            ) {
+                17
+            } else {
+                9
+            };
+            assert_eq!(
+                key.key.len(),
+                prefix_bytes + 9,
+                "map prefix, identity, optional generation, and fixed key"
+            );
+            if let Some(id) = self.lookup_key {
+                assert_eq!(key.key.last_chunk::<8>(), Some(&id.to_bytes()));
+            }
+            if let Some(entry) = result {
+                assert_eq!(entry.len(), 17, "ordinal and object reference");
+                self.selected = Some(object(decode_value(&entry[8..]).unwrap()));
+                if let Some(update) = &mut self.update {
+                    assert!(
+                        update.entry_reads.len() < 2,
+                        "extra Map entry read: {key:?}"
+                    );
+                    update.entry_reads.push((key.clone(), entry.to_vec()));
+                }
+            }
+        }
+        if class == "retained" {
+            let id = identity_in(key);
+            let allowed = self.update.as_ref().map(|update| update.replacement);
+            if Some(id) != allowed.or(self.selected) {
+                self.unrelated_body_reads += 1;
+            } else if key.key[0] == 2 {
+                assert_eq!(*key, property_key(id, "marker"));
+                assert_eq!(result.unwrap().len(), 9, "Number field record");
+                self.marker_reads += 1;
+            } else {
+                assert_eq!(result, Some([1].as_slice()), "ordinary body kind");
+            }
+        }
+        self.classes.entry(class).or_default().read(key, result);
+        self.add_event("read", class, key, result.map_or(0, <[u8]>::len));
+    }
+
     fn count(&self, class: &str) -> Counts {
         self.classes.get(class).copied().unwrap_or_default()
     }
@@ -1340,109 +1449,6 @@ struct Observed<'a, G> {
 }
 
 impl<G: StoreGroup> Observed<'_, G> {
-    fn record_read(&mut self, key: &PointKey, result: Option<&Vec<u8>>) {
-        if matches!(
-            self.trace.format,
-            REFLECT_CALL_FORMAT
-                | ARGUMENTS_OBJECT_FORMAT
-                | PUBLIC_CLASS_ELEMENTS_FORMAT
-                | PRIVATE_CLASS_ELEMENTS_FORMAT
-                | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
-                | ASYNC_ITERATION_FORMAT
-                | ASYNC_GENERATORS_FORMAT
-                | ASSIGNMENT_PATTERNS_FORMAT
-                | REGEXP_FORMAT
-                | REGEXP_LOOKAHEAD_FORMAT
-        ) && key.space == Space::Root
-            && key.key.starts_with(b"script-global/")
-        {
-            if let Some(record) = result {
-                self.trace.global =
-                    Some(ObjectId::from_bytes(record.as_slice().try_into().unwrap()));
-            }
-        }
-        let class = self.trace.class(key);
-        if class == "global"
-            && key.key[0] == 2
-            && key.key[9..]
-                .iter()
-                .copied()
-                .eq("emitMarker".encode_utf16().flat_map(u16::to_be_bytes))
-        {
-            if let Some(Value::Native(Native::ByteOut {
-                identity,
-                tag: OUTPUT_TAG,
-            })) = result.map(|record| decode_value(record).unwrap())
-            {
-                self.trace.endowment = Some(identity);
-            }
-        }
-        if class == "entry" && self.trace.phase != "control" {
-            assert_eq!(Some(identity_in(key)), self.trace.map);
-            let prefix_bytes = if matches!(
-                self.trace.format,
-                MAP_ITERATION_FORMAT
-                    | REFLECT_CALL_FORMAT
-                    | ARGUMENTS_OBJECT_FORMAT
-                    | PUBLIC_CLASS_ELEMENTS_FORMAT
-                    | PRIVATE_CLASS_ELEMENTS_FORMAT
-                    | OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT
-                    | ASYNC_ITERATION_FORMAT
-                    | ASYNC_GENERATORS_FORMAT
-                    | ASSIGNMENT_PATTERNS_FORMAT
-                    | REGEXP_FORMAT
-                    | REGEXP_LOOKAHEAD_FORMAT
-            ) {
-                17
-            } else {
-                9
-            };
-            assert_eq!(
-                key.key.len(),
-                prefix_bytes + 9,
-                "map prefix, identity, optional generation, and fixed key"
-            );
-            if let Some(id) = self.trace.lookup_key {
-                assert_eq!(key.key.last_chunk::<8>(), Some(&id.to_bytes()));
-            }
-            if let Some(entry) = result {
-                assert_eq!(entry.len(), 17, "ordinal and object reference");
-                self.trace.selected = Some(object(decode_value(&entry[8..]).unwrap()));
-                if let Some(update) = &mut self.trace.update {
-                    assert!(
-                        update.entry_reads.len() < 2,
-                        "extra Map entry read: {key:?}"
-                    );
-                    update.entry_reads.push((key.clone(), entry.clone()));
-                }
-            }
-        }
-        if class == "retained" {
-            let id = identity_in(key);
-            let allowed = self.trace.update.as_ref().map(|update| update.replacement);
-            if Some(id) != allowed.or(self.trace.selected) {
-                self.trace.unrelated_body_reads += 1;
-            } else if key.key[0] == 2 {
-                assert_eq!(*key, property_key(id, "marker"));
-                assert_eq!(result.unwrap().len(), 9, "Number field record");
-                self.trace.marker_reads += 1;
-            } else {
-                assert_eq!(
-                    result.map(Vec::as_slice),
-                    Some([1].as_slice()),
-                    "ordinary body kind"
-                );
-            }
-        }
-        self.trace
-            .classes
-            .entry(class)
-            .or_default()
-            .read(key, result);
-        self.trace
-            .add_event("read", class, key, result.map_or(0, Vec::len));
-    }
-
     fn changes(&mut self, changes: &[Change]) {
         for change in changes {
             let (key, bytes) = match change {
@@ -1515,7 +1521,7 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
     fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         let results = self.group.read(keys)?;
         for (key, result) in keys.iter().zip(&results) {
-            self.record_read(key, result.as_ref());
+            self.trace.record_read(key, result.as_deref());
         }
         Ok(results)
     }
@@ -1526,7 +1532,25 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let result = self.group.read_bounded(key, max_bytes)?;
-        self.record_read(key, result.as_ref());
+        self.trace.record_read(key, result.as_deref());
+        Ok(result)
+    }
+
+    fn read_bounded_with(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<PrecopyRead, StoreError> {
+        // Charge the borrowed bytes even if the VM refuses the copy.
+        let result = self.group.read_bounded_with(key, max_bytes, &mut |body| {
+            let approved = approve(body);
+            self.trace.record_read(key, Some(body));
+            approved
+        })?;
+        if matches!(result, PrecopyRead::Missing) {
+            self.trace.record_read(key, None);
+        }
         Ok(result)
     }
 
@@ -1798,6 +1822,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         ),
         REGEXP_FORMAT => (REGEXP_FORMAT, ScriptProfile::RegExp43),
         REGEXP_LOOKAHEAD_FORMAT => (REGEXP_LOOKAHEAD_FORMAT, ScriptProfile::RegExpLookahead44),
+        BIGINT_ARITHMETIC_FORMAT => (BIGINT_ARITHMETIC_FORMAT, ScriptProfile::BigIntArithmetic47),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -1860,7 +1885,10 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         fuel.consumed, adapter.read_records, adapter.read_bytes
     );
     println!("adapter publish released syscall {adapter:?}");
-    if matches!(format, REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT) {
+    if matches!(
+        format,
+        REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT | BIGINT_ARITHMETIC_FORMAT
+    ) {
         println!(
             "adapter publish RegExp schema {:?}",
             store.regexp_schema_work()
@@ -1952,8 +1980,10 @@ fn cold_guest_child() {
     let before = store.snapshot().unwrap().unwrap();
     assert_eq!(before.format_version, format);
     println!("adapter open {:?}", store.work());
-    if matches!(format.as_str(), REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT)
-        && mode == "bound-object-hit"
+    if matches!(
+        format.as_str(),
+        REGEXP_FORMAT | REGEXP_LOOKAHEAD_FORMAT | BIGINT_ARITHMETIC_FORMAT
+    ) && mode == "bound-object-hit"
     {
         println!(
             "adapter open RegExp schema {:?}",

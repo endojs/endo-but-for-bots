@@ -56,4 +56,4 @@ Each read 134 logical points (7,143 bytes), 117 SQLite records (7,371 bytes), an
 including 25 mixed-page acquisitions in each run. The scoped charges were 149,547
 and 171,100 bytes. These results fit the provisional 48- and 84-page budgets defined
 in [vat wake](../nodes/vat-wake.md).
-Reproduce with `python3 rust/pigiron/tests/support/sqlite-page-probe.py cold_bound_object_map_current_profile_at_two_scales`.
+Reproduce with `python3 rust/pigiron/tests/support/sqlite-page-probe.py cold_bound_object_map_profile44_at_two_scales`.
