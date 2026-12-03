@@ -1,0 +1,727 @@
+{
+  "implHash": "f2525d1db39f36257e5ecd0315fe2d8be210e8a622622f04c265fb27fda0785d",
+  "checkHash": "dd1b758d5748af3bbdbcd665de89fde503886d49f99dbe62a1ed52392f9bd4c8",
+  "baselineMs": 11668,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "adv-v18-lift-accessor-to-inert",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "Self(Identity::Predecessor(id))",
+      "replacement": "Self(Identity::Predecessor(if id.name().contains(\".get \") { v17::intrinsic(\"InertFunction\").unwrap() } else { id }))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge",
+        "every_predecessor_shape_and_edge_lifts"
+      ],
+      "class": null,
+      "note": "Coalesces predecessor accessor identities at the bridge."
+    },
+    {
+      "id": "adv-v18-project-drops-accessors",
+      "file": "src/lib.rs",
+      "line": 61,
+      "op": "extra",
+      "original": "Identity::Predecessor(id) => Some(id),",
+      "replacement": "Identity::Predecessor(id) => (!id.name().contains(\".get \")).then_some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Drops historical accessor identities from the predecessor projection."
+    },
+    {
+      "id": "adv-v18-project-added-to-shadow",
+      "file": "src/lib.rs",
+      "line": 62,
+      "op": "extra",
+      "original": "Identity::Added(_) => None,",
+      "replacement": "Identity::Added(_) => v17::intrinsic(\"Object.prototype\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Treats added IDs as predecessor aliases during projection."
+    },
+    {
+      "id": "adv-v18-enumeration-missing-species",
+      "file": "src/lib.rs",
+      "line": 118,
+      "op": "extra",
+      "original": "        Self::Species,\n        Self::Prototype,",
+      "replacement": "        Self::Exec,\n        Self::Prototype,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge",
+        "ordered_locked_regexp_shapes",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Omits the species getter while duplicating exec in the reservation list."
+    },
+    {
+      "id": "adv-v18-species-runtime-name",
+      "file": "src/lib.rs",
+      "line": 139,
+      "op": "extra",
+      "original": "Self::Species => \"RegExp.get [@@species]\",",
+      "replacement": "Self::Species => \"RegExp.get [Symbol.species]\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge",
+        "ordered_locked_regexp_shapes",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Uses the guest function-name spelling as the canonical identity."
+    },
+    {
+      "id": "adv-v18-constructor-length-arity",
+      "file": "src/lib.rs",
+      "line": 167,
+      "op": "extra",
+      "original": "Self::RegExp => Some((2.0, \"RegExp\")),",
+      "replacement": "Self::RegExp => Some((1.0, \"RegExp\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Reports only the pattern argument in constructor length."
+    },
+    {
+      "id": "adv-v18-species-name-short",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "Self::Species => Some((0.0, \"get [Symbol.species]\")),",
+      "replacement": "Self::Species => Some((0.0, \"get species\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Drops the brackets and Symbol qualifier from reflected species name."
+    },
+    {
+      "id": "adv-v18-tostring-length-one",
+      "file": "src/lib.rs",
+      "line": 182,
+      "op": "extra",
+      "original": "Self::ToString => Some((0.0, \"toString\")),",
+      "replacement": "Self::ToString => Some((1.0, \"toString\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Gives the generic toString method a guest-facing arity of one."
+    },
+    {
+      "id": "adv-v18-function-own-order",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "                    data(\"length\", Value::NumberBits(length.to_bits())),\n                    data(\"name\", Value::String(name)),",
+      "replacement": "                    data(\"name\", Value::String(name)),\n                    data(\"length\", Value::NumberBits(length.to_bits())),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Orders callable metadata name before length."
+    },
+    {
+      "id": "adv-v18-species-match-descriptor",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "symbol(\"species\").expect(\"registered species symbol\")",
+      "replacement": "symbol(\"match\").expect(\"registered species symbol\")",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Uses the match symbol for the static species accessor."
+    },
+    {
+      "id": "adv-v18-species-string-descriptor",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "frozen_getter(Key::Symbol(species), Species)",
+      "replacement": "frozen_getter(Key::String(species.name()), Species)",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Creates species as an own string accessor."
+    },
+    {
+      "id": "adv-v18-method-construct-enabled",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "                } else {\n                    Absent\n                };\n                (\"Function.prototype\", Native, construct, own)",
+      "replacement": "                } else {\n                    Native\n                };\n                (\"Function.prototype\", Native, construct, own)",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Lets methods and getters construct."
+    },
+    {
+      "id": "adv-v18-constructor-call-absent",
+      "file": "src/lib.rs",
+      "line": 207,
+      "op": "extra",
+      "original": "(\"Function.prototype\", Native, construct, own)",
+      "replacement": "(\"Function.prototype\", if self == RegExp { Absent } else { Native }, construct, own)",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Makes the constructor construct-only."
+    },
+    {
+      "id": "adv-v18-prototype-inherits-function",
+      "file": "src/lib.rs",
+      "line": 210,
+      "op": "extra",
+      "original": "                \"Object.prototype\",\n                Absent,",
+      "replacement": "                \"Function.prototype\",\n                Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Gives the canonical ordinary RegExp prototype function inheritance."
+    },
+    {
+      "id": "adv-v18-exec-aliases-test",
+      "file": "src/lib.rs",
+      "line": 215,
+      "op": "extra",
+      "original": "data(\"exec\", Exec.value()),",
+      "replacement": "data(\"exec\", Test.value()),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Points the exec descriptor at the test method."
+    },
+    {
+      "id": "adv-v18-prototype-has-brand-slot",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "getter(\"sticky\", Sticky),",
+      "replacement": "getter(\"sticky\", Sticky),\n                    data(\"lastIndex\", Value::NumberBits(0)),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Gives the canonical prototype an instance-style lastIndex descriptor."
+    },
+    {
+      "id": "adv-v18-prototype-order",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "                    getter(\"sticky\", Sticky),\n                    data(\"test\", Test.value()),",
+      "replacement": "                    data(\"test\", Test.value()),\n                    getter(\"sticky\", Sticky),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Reorders a late prototype getter and method."
+    },
+    {
+      "id": "adv-v18-getter-swap",
+      "file": "src/lib.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "getter(\"unicodeSets\", UnicodeSets),",
+      "replacement": "getter(\"unicodeSets\", Unicode),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Aliases the Unicode Sets getter to the Unicode getter."
+    },
+    {
+      "id": "adv-v18-new-extensibility",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "            extensible: false,",
+      "replacement": "            extensible: self == Prototype,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Leaves the canonical ordinary RegExp prototype extensible."
+    },
+    {
+      "id": "adv-v18-accessor-enumerable",
+      "file": "src/lib.rs",
+      "line": 245,
+      "op": "extra",
+      "original": "        enumerable: false,\n        configurable: false,\n        property: Property::Accessor",
+      "replacement": "        enumerable: true,\n        configurable: false,\n        property: Property::Accessor",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "Enumerates native accessor descriptors."
+    },
+    {
+      "id": "adv-v18-get-slot-dropped",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "            get: Some(getter.id()),",
+      "replacement": "            get: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Drops the getter identity from native accessor descriptors."
+    },
+    {
+      "id": "adv-v18-set-slot-invented",
+      "file": "src/lib.rs",
+      "line": 249,
+      "op": "extra",
+      "original": "            set: None,",
+      "replacement": "            set: Some(getter.id()),",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Uses the getter as the setter when building descriptors."
+    },
+    {
+      "id": "adv-v18-data-writable",
+      "file": "src/lib.rs",
+      "line": 261,
+      "op": "extra",
+      "original": "            writable: false,\n        },\n    }\n}",
+      "replacement": "            writable: true,\n        },\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Keeps native data descriptors writable instead of fully locking them."
+    },
+    {
+      "id": "adv-v18-enumeration-case-order",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Uses folded display-name sorting for canonical enumeration."
+    },
+    {
+      "id": "adv-v18-enumeration-reverse",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.name()));",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Sorts name order descending."
+    },
+    {
+      "id": "adv-v18-lookup-accessor-path",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    index(name).map(|i| objects()[i]).or_else(|| {\n        let (owner, key) = name.rsplit_once('.')?;\n        index(&format!(\"{owner}.get {key}\")).map(|i| objects()[i])\n    })",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Admits property paths as canonical getter identities."
+    },
+    {
+      "id": "adv-v18-lookup-ascii-trim",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    index(name.trim_ascii()).map(|i| objects()[i])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Ignores leading and trailing ASCII whitespace in canonical names."
+    },
+    {
+      "id": "adv-v18-lookup-case-folded",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    objects().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Performs ASCII case-insensitive canonical lookup."
+    },
+    {
+      "id": "adv-v18-lookup-interior-spaces",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    let normalized = name.split(' ').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(\" \");\n    let name = if name.starts_with(' ') || name.ends_with(' ') { name } else { &normalized };\n    index(name).map(|i| objects()[i])",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Collapses repeated interior spaces while preserving boundaries."
+    },
+    {
+      "id": "adv-v18-lookup-leaf-shortcut",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    index(name).map(|i| objects()[i]).or_else(|| {\n        objects().iter().copied().find(|id| id.name().rsplit_once('.').is_some_and(|(_, leaf)| leaf == name))\n    })",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Allows an unqualified property suffix to stand for a canonical identity."
+    },
+    {
+      "id": "adv-v18-lookup-percent-wrapper",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    let name = name.strip_prefix('%').and_then(|name| name.strip_suffix('%')).unwrap_or(name);\n    index(name).map(|i| objects()[i])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Admits percent-wrapped canonical names through notation handling."
+    },
+    {
+      "id": "adv-v18-lookup-prefix-terminated",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    index(name.split_once('\\0').map_or(name, |(prefix, _)| prefix)).map(|i| objects()[i])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Treats embedded NUL as the end of a canonical name."
+    },
+    {
+      "id": "adv-v18-lookup-utf8-bom",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "    index(name).map(|i| objects()[i])",
+      "replacement": "    index(name.trim_start_matches('\\u{feff}')).map(|i| objects()[i])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_enumeration_and_revision_bridge"
+      ],
+      "class": null,
+      "note": "Strips a leading BOM from canonical names."
+    },
+    {
+      "id": "adv-v18-lift-erases-getter",
+      "file": "src/lib.rs",
+      "line": 311,
+      "op": "extra",
+      "original": "                get: get.map(Id::from_v17),",
+      "replacement": "                get: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_predecessor_shape_and_edge_lifts"
+      ],
+      "class": null,
+      "note": "Erases predecessor accessor getter identities."
+    },
+    {
+      "id": "adv-v18-lift-erases-setter",
+      "file": "src/lib.rs",
+      "line": 312,
+      "op": "extra",
+      "original": "                set: set.map(Id::from_v17),",
+      "replacement": "                set: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_predecessor_shape_and_edge_lifts"
+      ],
+      "class": null,
+      "note": "Erases the canonical predecessor accessor setter."
+    },
+    {
+      "id": "adv-v18-own-inherited",
+      "file": "src/lib.rs",
+      "line": 348,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| object(id).prototype.and_then(|prototype| own_string(prototype, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes"
+      ],
+      "class": null,
+      "note": "Walks the prototype chain on an own-string miss."
+    },
+    {
+      "id": "adv-v18-own-symbol-strings",
+      "file": "src/lib.rs",
+      "line": 348,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(|own| {\n        let name = match own.key { Key::String(name) => name, Key::Symbol(symbol) => symbol.name() };\n        name.encode_utf16().eq(key.iter().copied())\n    })",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_keys_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "Looks at symbol descriptions during string lookup."
+    },
+    {
+      "id": "adv-v18-own-fold-interior-nul",
+      "file": "src/lib.rs",
+      "line": 349,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().enumerate().filter_map(|(index, unit)| (unit != 0 || index + 1 == key.len()).then_some(unit)))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Ignores embedded NUL separators but preserves a final terminator."
+    },
+    {
+      "id": "adv-v18-own-lenient-invalid",
+      "file": "src/lib.rs",
+      "line": 349,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xD800..=0xDFFF).contains(unit)))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_keys_and_symbol_lookup"
+      ],
+      "class": null,
+      "note": "Silently drops surrogate units before comparing exact keys."
+    },
+    {
+      "id": "adv-v18-own-lossy-latin1",
+      "file": "src/lib.rs",
+      "line": 349,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().map(|unit| unit & 0xFF))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Truncates key units to eight bits during metadata lookup."
+    },
+    {
+      "id": "adv-v18-own-utf16-prefix",
+      "file": "src/lib.rs",
+      "line": 349,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "key.iter().copied().zip(name.encode_utf16()).all(|(query, unit)| query == unit)",
+      "outcome": "killed",
+      "killedBy": [
+        "ordered_locked_regexp_shapes",
+        "exact_own_keys_and_symbol_lookup",
+        "every_predecessor_shape_and_edge_lifts",
+        "graph_closure_and_repeated_alias_resolution"
+      ],
+      "class": null,
+      "note": "Treats any agreeing shared prefix as an exact key."
+    },
+    {
+      "id": "adv-v18-symbol-first",
+      "file": "src/lib.rs",
+      "line": 358,
+      "op": "extra",
+      "original": ".find(|own| own.key == Key::Symbol(key))",
+      "replacement": ".find(|own| matches!(own.key, Key::Symbol(_)))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_keys_and_symbol_lookup",
+        "every_predecessor_shape_and_edge_lifts"
+      ],
+      "class": null,
+      "note": "Returns the first symbol descriptor regardless of identity."
+    },
+    {
+      "id": "adv-v18-symbol-inherited",
+      "file": "src/lib.rs",
+      "line": 358,
+      "op": "extra",
+      "original": "        .find(|own| own.key == Key::Symbol(key))\n}",
+      "replacement": "        .find(|own| own.key == Key::Symbol(key))\n        .or_else(|| object(id).prototype.and_then(|prototype| own_symbol(prototype, key)))\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_own_keys_and_symbol_lookup",
+        "every_predecessor_shape_and_edge_lifts"
+      ],
+      "class": null,
+      "note": "Walks the prototype chain on an own-symbol miss."
+    },
+    {
+      "id": "adv-v18-scalar-prototype-boxed",
+      "file": "src/lib.rs",
+      "line": 363,
+      "op": "extra",
+      "original": "    id.as_v17().and_then(v17::scalar_slot)",
+      "replacement": "    let old = id.as_v17().or_else(|| (id.0 == Identity::Added(Added::Prototype)).then(|| v17::intrinsic(\"String.prototype\").unwrap()));\n    old.and_then(v17::scalar_slot)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Reuses the String prototype scalar slot for the RegExp prototype."
+    },
+    {
+      "id": "adv-v18-global-prefix-order",
+      "file": "src/lib.rs",
+      "line": 383,
+      "op": "extra",
+      "original": "            .chain(std::iter::once(Global {",
+      "replacement": "            .rev().chain(std::iter::once(Global {",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_recipe_protection_and_symbol_delta"
+      ],
+      "class": null,
+      "note": "Reverses historical recipe order before appending RegExp."
+    },
+    {
+      "id": "adv-v18-global-alias-value",
+      "file": "src/lib.rs",
+      "line": 385,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Added::RegExp.value()),",
+      "replacement": "value: GlobalValue::Static(Added::Prototype.value()),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_recipe_protection_and_symbol_delta"
+      ],
+      "class": null,
+      "note": "Binds the global to the canonical prototype."
+    },
+    {
+      "id": "adv-v18-global-deferred-kind",
+      "file": "src/lib.rs",
+      "line": 385,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Added::RegExp.value()),",
+      "replacement": "value: GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_recipe_protection_and_symbol_delta"
+      ],
+      "class": null,
+      "note": "Installs the compartment constructor in the RegExp recipe."
+    },
+    {
+      "id": "adv-v18-protection-fold-byte",
+      "file": "src/lib.rs",
+      "line": 396,
+      "op": "extra",
+      "original": "Added::RegExp.name().encode_utf16().eq(name.iter().copied()) ||",
+      "replacement": "Added::RegExp.name().encode_utf16().eq(name.iter().map(|unit| unit & 0xFF)) ||",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Ignores high bytes in UTF-16 units when protecting RegExp."
+    },
+    {
+      "id": "adv-v18-protection-omits-function",
+      "file": "src/lib.rs",
+      "line": 396,
+      "op": "extra",
+      "original": "|| v17::is_protected(name)",
+      "replacement": "|| (v17::is_protected(name) && !name.iter().copied().eq(\"Function\".encode_utf16()))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_recipe_protection_and_symbol_delta"
+      ],
+      "class": null,
+      "note": "Drops historical Function reservation."
+    },
+    {
+      "id": "adv-v18-protection-prefix",
+      "file": "src/lib.rs",
+      "line": 396,
+      "op": "extra",
+      "original": "Added::RegExp.name().encode_utf16().eq(name.iter().copied()) ||",
+      "replacement": "Added::RegExp.name().encode_utf16().eq(name.iter().copied().take(6)) ||",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_recipe_protection_and_symbol_delta"
+      ],
+      "class": null,
+      "note": "Protects names starting with the RegExp binding."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

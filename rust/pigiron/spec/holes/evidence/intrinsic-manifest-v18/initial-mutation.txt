@@ -1,0 +1,65 @@
+mutate intrinsic-manifest-v18: baseline run of the unmodified suite
+mutate intrinsic-manifest-v18: baseline with 3 copies at once
+  [1/50] adv-v18-project-added-to-shadow  src/lib.rs:62  extra: killed
+  [2/50] adv-v18-lift-accessor-to-inert  src/lib.rs:55  extra: killed
+  [3/50] adv-v18-project-drops-accessors  src/lib.rs:61  extra: killed
+  [4/50] adv-v18-enumeration-reverse  src/lib.rs:276  extra: invalid
+  [5/50] adv-v18-enumeration-case-order  src/lib.rs:276  extra: invalid
+  [6/50] adv-v18-enumeration-missing-species  src/lib.rs:118  extra: killed
+  [7/50] adv-v18-species-runtime-name  src/lib.rs:139  extra: killed
+  [8/50] adv-v18-lookup-percent-wrapper  src/lib.rs:287  extra: killed
+  [9/50] adv-v18-lookup-ascii-trim  src/lib.rs:287  extra: killed
+  [10/50] adv-v18-lookup-utf8-bom  src/lib.rs:287  extra: killed
+  [11/50] adv-v18-lookup-accessor-path  src/lib.rs:287  extra: killed
+  [12/50] adv-v18-lookup-prefix-terminated  src/lib.rs:287  extra: killed
+  [13/50] adv-v18-lookup-case-folded  src/lib.rs:287  extra: killed
+  [14/50] adv-v18-lookup-interior-spaces  src/lib.rs:287  extra: survived
+  [15/50] adv-v18-lookup-leaf-shortcut  src/lib.rs:287  extra: killed
+  [16/50] adv-v18-prototype-inherits-function  src/lib.rs:210  extra: killed
+  [17/50] adv-v18-constructor-length-arity  src/lib.rs:167  extra: killed
+  [18/50] adv-v18-species-name-short  src/lib.rs:168  extra: killed
+  [19/50] adv-v18-tostring-length-one  src/lib.rs:182  extra: killed
+  [20/50] adv-v18-constructor-call-absent  src/lib.rs:207  extra: killed
+  [21/50] adv-v18-method-construct-enabled  src/lib.rs:204  extra: killed
+  [22/50] adv-v18-function-own-order  src/lib.rs:196  extra: killed
+  [23/50] adv-v18-prototype-order  src/lib.rs:223  extra: killed
+  [24/50] adv-v18-getter-swap  src/lib.rs:227  extra: killed
+  [25/50] adv-v18-exec-aliases-test  src/lib.rs:215  extra: killed
+  [26/50] adv-v18-prototype-has-brand-slot  src/lib.rs:223  extra: killed
+  [27/50] adv-v18-species-string-descriptor  src/lib.rs:202  extra: killed
+  [28/50] adv-v18-species-match-descriptor  src/lib.rs:201  extra: killed
+  [29/50] adv-v18-get-slot-dropped  src/lib.rs:248  extra: killed
+  [30/50] adv-v18-set-slot-invented  src/lib.rs:249  extra: killed
+  [31/50] adv-v18-data-writable  src/lib.rs:261  extra: killed
+  [32/50] adv-v18-accessor-enumerable  src/lib.rs:245  extra: killed
+  [33/50] adv-v18-new-extensibility  src/lib.rs:236  extra: killed
+  [34/50] adv-v18-own-inherited  src/lib.rs:348  extra: killed
+  [35/50] adv-v18-own-utf16-prefix  src/lib.rs:349  extra: killed
+  [36/50] adv-v18-own-lenient-invalid  src/lib.rs:349  extra: killed
+  [37/50] adv-v18-own-lossy-latin1  src/lib.rs:349  extra: survived
+  [38/50] adv-v18-own-symbol-strings  src/lib.rs:348  extra: killed
+  [39/50] adv-v18-own-fold-interior-nul  src/lib.rs:349  extra: survived
+  [40/50] adv-v18-symbol-inherited  src/lib.rs:358  extra: killed
+  [41/50] adv-v18-symbol-first  src/lib.rs:358  extra: killed
+  [42/50] adv-v18-lift-erases-setter  src/lib.rs:312  extra: killed
+  [43/50] adv-v18-lift-erases-getter  src/lib.rs:311  extra: killed
+  [44/50] adv-v18-scalar-prototype-boxed  src/lib.rs:363  extra: survived
+  [45/50] adv-v18-global-deferred-kind  src/lib.rs:385  extra: killed
+  [46/50] adv-v18-global-prefix-order  src/lib.rs:383  extra: killed
+  [47/50] adv-v18-global-alias-value  src/lib.rs:385  extra: killed
+  [48/50] adv-v18-protection-omits-function  src/lib.rs:396  extra: killed
+  [49/50] adv-v18-protection-fold-byte  src/lib.rs:396  extra: survived
+  [50/50] adv-v18-protection-prefix  src/lib.rs:396  extra: killed
+mutate intrinsic-manifest-v18: ran 50 mutants with 3 jobs (baseline 11.7 s; timeout 47 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 50 extras
+  run: 50 (invalid 2, killed 43, timeout 0, survived 5); not run: 0
+  mutation score: 43 of 48 = 89.6% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (5):
+  unclassified (5):
+    adv-v18-lookup-interior-spaces  src/lib.rs:287  extra  index(name).map(|i| objects()[i]) → let normalized = name.split(' ').filter(|part| !part.is_emp…  — Collapses repeated interior spaces while preserving boundaries.
+    adv-v18-own-lossy-latin1  src/lib.rs:349  extra  name.encode_utf16().eq(key.iter().copied()) → name.encode_utf16().eq(key.iter().map(|unit| unit & 0xFF))  — Truncates key units to eight bits during metadata lookup.
+    adv-v18-own-fold-interior-nul  src/lib.rs:349  extra  name.encode_utf16().eq(key.iter().copied()) → name.encode_utf16().eq(key.iter().copied().enumerate().filt…  — Ignores embedded NUL separators but preserves a final terminator.
+    adv-v18-scalar-prototype-boxed  src/lib.rs:363  extra  id.as_v17().and_then(v17::scalar_slot) → let old = id.as_v17().or_else(|| (id.0 == Identity::Added(A…  — Reuses the String prototype scalar slot for the RegExp prototype.
+    adv-v18-protection-fold-byte  src/lib.rs:396  extra  Added::RegExp.name().encode_utf16().eq(name.iter().copied()… → Added::RegExp.name().encode_utf16().eq(name.iter().map(|uni…  — Ignores high bytes in UTF-16 units when protecting RegExp.
+wrote gen/intrinsic-manifest-v18/mutation.json
+verdict: 5 unclassified — classify every survivor (mutate intrinsic-manifest-v18 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v18 --materialize <mutant> <dir>) and record a check-gap hole

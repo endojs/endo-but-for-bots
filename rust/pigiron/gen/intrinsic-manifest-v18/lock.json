@@ -1,0 +1,40 @@
+{
+  "id": "intrinsic-manifest-v18",
+  "nodeHash": "9b1f84987aaa79704283224635d35c53105646a642751838e4223760523a98df",
+  "requirements": {
+    "INTRINSIC-V18-GLOBALS-1": "55434dda87d8370bd81b400ed8a81dc480d8c4ef4e375f381d3cff1e2af667e9",
+    "INTRINSIC-V18-ID-1": "b6e701d3301690c0a4a38ebbb56f335d1e789ebd0530e924b33b1d2180e416e6",
+    "INTRINSIC-V18-REALM-1": "f420245e4881a812b469a8a1d7e923770f2ef2ca056252d8f7e882ae4b1446ea",
+    "INTRINSIC-V18-SHAPE-1": "e863137c620eae1258986c523fe5fc4ec2f86adcb998bf45e8ec06432dd7fb4c"
+  },
+  "sections": {
+    "contract": "6e8856ff9912fa3cf6c5a93ad5f96fc0ee1480b607a778a484af55da8c78375d",
+    "vectors": "c1abf68f86fdfe19251353da7af49427a264de5d8a7957cb16d6acafd1be278c",
+    "other": "584a572b42c6083e7999bd36c39a23a8dbafa599220b3fa1e42da65c1982c361"
+  },
+  "deps": {
+    "intrinsic-manifest-v17": {
+      "contract": "56b9968eef4380d09e16ba932f4d17b9e26c85d78198442fe77aa3e792efaed7",
+      "node": "a717e3d525f0b3a46c2bfef9aba4ca5b130a505f6002fda6dbdd8f133d07b319"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "a4a36f6097f616033fae110955b554407cee6351386d42da29ba4490472fbc61",
+    "Cargo.toml": "f8bc21cadd96a8088d20d3ce603adb69d15884d06001403cdaf1c7b2b5513125",
+    "check/adv-query.rs": "9fd50dae70097524974d19bc96218be4d7476167b9aabfb3eed8a5c3e1b90701",
+    "check/checks.rs": "c69e5745f056e6f492236321ad139651529e6be32de799ed33d592ee9b8bea04",
+    "check/inputs.sha256": "bfbe1b6a3f392d695658740b5317af85f2222559fe4c4ad2d17ec4166183ad58",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "eeff3ee18e7373a13d0b505e109004b692f20de5acc50d42e557496e53a11121"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

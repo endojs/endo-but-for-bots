@@ -1,0 +1,8 @@
+mutate intrinsic-manifest-v18: classified adv-v18-scalar-prototype-boxed as equivalent; wrote gen/intrinsic-manifest-v18/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 52 extras
+  run: 52 (invalid 2, killed 49, timeout 0, survived 1); not run: 0
+  mutation score: 49 of 49 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (1):
+  equivalent (1):
+    adv-v18-scalar-prototype-boxed  src/lib.rs:363  extra  id.as_v17().and_then(v17::scalar_slot) → let old = id.as_v17().or_else(|| (id.0 == Identity::Added(A…  — The predecessor scalar_slot for String.prototype is absent. RegExp.prototype must also have an absent slot. The replacement changes no ID result. The Number.prototype substitution has an observable +0 slot and fails the native shape checks.
+verdict: no unclassified survivor and no gap
