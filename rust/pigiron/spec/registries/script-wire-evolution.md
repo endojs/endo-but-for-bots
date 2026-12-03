@@ -47,6 +47,17 @@ new decision. Exhausting the u16 ID space likewise requires a new decision.
 The [ordinary strict arguments registry](script-arguments-object.md) registers the staged
 profile 36 row and retains manifest v16.
 
+The [Array reduction registry](script-array-reduction.md) assigns Script profile 53
+(`ArrayReduction53`) to the cumulative profile 52 instruction set with
+`locked-realm-bootstrap-v23`.
+The twelve bytes after the magic are `02 00 35 00 01 00 00 00 00 00 00 00`.
+The fresh base tuple uses checkpoint `53` and schedule `pigiron-script-work-53`.
+The fresh consumer tuple uses checkpoint `53+consumer-invoke-1` and schedule
+`pigiron-script-work-53+consumer-invoke-1`.
+Stored references to the two new intrinsic methods resolve to their frozen identities
+from this manifest across reopen and typed handoff.
+Earlier tuples retain their original intrinsic sets.
+
 ## Canonical envelope and digests
 
 Wire 2 uses the existing 56-byte header and all multibyte fields remain little-endian.
