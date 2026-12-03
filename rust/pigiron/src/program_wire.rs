@@ -158,7 +158,7 @@ use crate::store::{
     PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
     REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT, SET_COMPOSITION_FORMAT,
     SPREAD_FORMAT, STRING_CHAR_CODE_AT_FORMAT, STRING_CODE_UNITS_FORMAT, STRING_ITERATORS_FORMAT,
-    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+    TEMPLATE_LITERALS_FORMAT, TYPED_ARRAY_SET_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 #[cfg(test)]
@@ -213,6 +213,7 @@ const STRING_CHAR_CODE_AT_HEADER: [u8; 12] = [2, 0, 48, 0, 1, 0, 0, 0, 0, 0, 0, 
 // req: INTRINSIC-ARRCB-ID-1
 const ARRAY_CALLBACK_METHODS_HEADER: [u8; 12] = [2, 0, 49, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const LARGE_BYTE_VIEWS_HEADER: [u8; 12] = [2, 0, 50, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const TYPED_ARRAY_SET_HEADER: [u8; 12] = [2, 0, 51, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -531,6 +532,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         STRING_CHAR_CODE_AT_FORMAT => ScriptProfile::StringCharCodeAt48,
         ARRAY_CALLBACK_METHODS_FORMAT => ScriptProfile::ArrayCallbackMethods49,
         LARGE_BYTE_VIEWS_FORMAT => ScriptProfile::LargeByteViews50,
+        TYPED_ARRAY_SET_FORMAT => ScriptProfile::TypedArraySet51,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -603,6 +605,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::LargeByteViews50) => {
             group.enable_large_byte_views_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::TypedArraySet51) => {
+            group.enable_typed_array_set_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -684,6 +689,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::StringCharCodeAt48 => &STRING_CHAR_CODE_AT_HEADER,
         ScriptProfile::ArrayCallbackMethods49 => &ARRAY_CALLBACK_METHODS_HEADER,
         ScriptProfile::LargeByteViews50 => &LARGE_BYTE_VIEWS_HEADER,
+        ScriptProfile::TypedArraySet51 => &TYPED_ARRAY_SET_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

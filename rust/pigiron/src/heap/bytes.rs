@@ -197,7 +197,21 @@ impl<G: StoreGroup> Heap<'_, G> {
         if index >= view.length {
             return Ok(());
         }
-        let address = view.offset + index;
+        self.set_uint8_view_byte(view, index, byte)
+    }
+
+    /// Write one byte using an in-range index and an already validated view.
+    pub(crate) fn set_uint8_view_byte(
+        &mut self,
+        view: Uint8View,
+        index: u32,
+        byte: u8,
+    ) -> Result<(), StoreError> {
+        let address = view
+            .offset
+            .checked_add(index)
+            .filter(|_| index < view.length)
+            .ok_or_else(|| corrupt("byte index extends beyond its view"))?;
         let page_number = address / PAGE_BYTES;
         let mut page = self
             .read_page(view.buffer, page_number)?
@@ -207,7 +221,89 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Ok(());
         }
         *slot = byte;
-        let key = page_key(view.buffer, page_number);
+        self.stage_uint8_page(view.buffer, page_number, page)
+    }
+
+    /// Copy a fitting range between already validated views, like memmove.
+    pub(crate) fn copy_uint8_range(
+        &mut self,
+        target: Uint8View,
+        offset: u32,
+        source: Uint8View,
+    ) -> Result<(), StoreError> {
+        if offset > target.length || source.length > target.length - offset {
+            return Err(corrupt("byte copy extends beyond its target view"));
+        }
+        let destination = target.offset + offset;
+        let same_buffer = target.buffer == source.buffer;
+        if same_buffer && destination == source.offset {
+            return Ok(());
+        }
+        let backwards = same_buffer
+            && destination > source.offset
+            && destination < source.offset + source.length;
+        let mut start = destination;
+        let mut end = start + source.length;
+        let mut bytes = [0; Uint8View::PAGE_BYTES];
+        while start < end {
+            let edge = if backwards { end - 1 } else { start };
+            let page_number = edge / PAGE_BYTES;
+            let page_start = page_number * PAGE_BYTES;
+            let first = start.max(page_start);
+            let page_offset = first - page_start;
+            let count = (end - first).min(PAGE_BYTES - page_offset);
+            let last = first + count;
+            let count = count as usize;
+
+            // Read the entire source slice for this page before any write.
+            // Its interval spans at most two adjacent source pages.
+            let mut address = source.offset + (first - destination);
+            let mut remaining = &mut bytes[..count];
+            while !remaining.is_empty() {
+                let within_page = (address % PAGE_BYTES) as usize;
+                let copied = remaining.len().min(Uint8View::PAGE_BYTES - within_page);
+                let chunk = &mut remaining[..copied];
+                if let Some(page) = self.read_page(source.buffer, address / PAGE_BYTES)? {
+                    chunk.copy_from_slice(&page[within_page..within_page + copied]);
+                } else {
+                    chunk.fill(0);
+                }
+                address += copied as u32;
+                remaining = &mut remaining[copied..];
+            }
+
+            let begin = page_offset as usize;
+            let range = begin..begin + count;
+            let copied = &bytes[..count];
+            match self.read_page(target.buffer, page_number)? {
+                Some(mut page) if page[range.clone()] != *copied => {
+                    page[range].copy_from_slice(copied);
+                    self.stage_uint8_page(target.buffer, page_number, page)?;
+                }
+                None if copied.iter().any(|byte| *byte != 0) => {
+                    let mut page = vec![0; Uint8View::PAGE_BYTES];
+                    page[range].copy_from_slice(copied);
+                    self.stage_uint8_page(target.buffer, page_number, page)?;
+                }
+                _ => {}
+            }
+
+            if backwards {
+                end = first;
+            } else {
+                start = last;
+            }
+        }
+        Ok(())
+    }
+
+    fn stage_uint8_page(
+        &mut self,
+        buffer: ObjectId,
+        page_number: u32,
+        page: Vec<u8>,
+    ) -> Result<(), StoreError> {
+        let key = page_key(buffer, page_number);
         let change = if page.iter().any(|byte| *byte != 0) {
             Change::Put(key, page)
         } else {

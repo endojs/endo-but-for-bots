@@ -466,6 +466,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 Ok(Value::Number(f64::from(self.heap.buffer_length(*id)?)))
             }
+            "TypedArray.prototype.set" => self.typed_array_set(receiver, args),
             "TypedArray.prototype.get length"
             | "TypedArray.prototype.get byteLength"
             | "TypedArray.prototype.get byteOffset"

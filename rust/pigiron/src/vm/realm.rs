@@ -13,6 +13,7 @@ mod scalar_objects;
 mod set_composition;
 mod set_objects;
 mod string_objects;
+mod typed_array_set;
 
 use std::borrow::Cow;
 

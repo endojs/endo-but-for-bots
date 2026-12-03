@@ -587,6 +587,27 @@ mod tests {
     use crate::store::{MemoryStore, Store, StoreGroup};
 
     #[test]
+    fn saved_typed_array_set_is_admitted_only_by_its_manifest() {
+        let name = "TypedArray.prototype.set";
+        let mut record = vec![7, 17];
+        record.extend_from_slice(name.as_bytes());
+        let profile = ScriptProfile::TypedArraySet51;
+        let id = profile.manifest().intrinsic(name).unwrap();
+        let method = Value::Native(Native::from_manifest_id(id));
+        assert_eq!(encode_value(&method), record);
+        assert_eq!(decode_value_for_profile(&record, profile).unwrap(), method);
+
+        for id in 1..profile as u16 {
+            let earlier = ScriptProfile::from_id(id).unwrap();
+            assert!(earlier.manifest().intrinsic(name).is_none());
+            assert!(decode_value_for_profile(&record, earlier).is_err());
+        }
+        record.push(0);
+        assert!(decode_value_for_profile(&record, profile).is_err());
+        assert!(decode_value_for_profile(&[7, 51], profile).is_err());
+    }
+
+    #[test]
     fn compact_intrinsics_share_name_identity_in_bindings_profiles() {
         for profile in [
             ScriptProfile::Bindings,

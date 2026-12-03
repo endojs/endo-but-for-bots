@@ -3,7 +3,7 @@
 use super::{check_schema, database_error, Connection, NextHead, SqliteStore, StoreError};
 use crate::store::{
     consumer_format, problem, StoreErrorKind, ARRAY_CALLBACK_METHODS_FORMAT,
-    LARGE_BYTE_VIEWS_FORMAT,
+    LARGE_BYTE_VIEWS_FORMAT, TYPED_ARRAY_SET_FORMAT,
 };
 use rusqlite::params;
 
@@ -19,7 +19,7 @@ const HISTORY: &str = "CREATE TABLE pigiron_retained_head (
 pub(super) fn supports_format(format: &str) -> bool {
     matches!(
         format,
-        ARRAY_CALLBACK_METHODS_FORMAT | LARGE_BYTE_VIEWS_FORMAT
+        ARRAY_CALLBACK_METHODS_FORMAT | LARGE_BYTE_VIEWS_FORMAT | TYPED_ARRAY_SET_FORMAT
     ) || consumer_format(format).is_some()
 }
 

@@ -157,6 +157,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | super::STRING_CHAR_CODE_AT_FORMAT
             | super::ARRAY_CALLBACK_METHODS_FORMAT
             | LARGE_BYTE_VIEWS_FORMAT
+            | super::TYPED_ARRAY_SET_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT

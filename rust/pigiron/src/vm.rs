@@ -41,7 +41,7 @@ pub use consumer_delivery::{
     REGEXP_CONSUMER_INVOKE_SCHEDULE, REGEXP_LOOKAHEAD_CONSUMER_INVOKE_SCHEDULE,
     SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, STRING_CHAR_CODE_AT_CONSUMER_INVOKE_SCHEDULE,
     STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
-    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    TYPED_ARRAY_SET_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -658,6 +658,20 @@ pub fn create_large_byte_views_compartment(
         compartment,
         endowments,
         ScriptProfile::LargeByteViews50,
+    )
+}
+
+/// Provision a native compartment with profile 51 typed array set.
+pub fn create_typed_array_set_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::TypedArraySet51,
     )
 }
 

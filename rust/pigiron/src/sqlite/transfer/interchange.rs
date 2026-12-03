@@ -11,7 +11,8 @@ use crate::store::{
     problem,
     transfer::{HistoryEntry, LogicalCheckpoint},
     ARRAY_CALLBACK_METHODS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    LARGE_BYTE_VIEWS_FORMAT,
+    LARGE_BYTE_VIEWS_FORMAT, TYPED_ARRAY_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    TYPED_ARRAY_SET_FORMAT,
 };
 
 fn corrupt(detail: &str) -> StoreError {
@@ -182,6 +183,8 @@ impl SqliteStore {
             ARRAY_CALLBACK_METHODS_FORMAT
                 | LARGE_BYTE_VIEWS_FORMAT
                 | LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+                | TYPED_ARRAY_SET_FORMAT
+                | TYPED_ARRAY_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT
         ) {
             checkpoint.validate_generator_export()?;
         } else if let Some(profile) = regexp_profile {

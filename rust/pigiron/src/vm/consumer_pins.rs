@@ -283,6 +283,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::LargeByteViews50 => {
             group.enable_large_byte_views_consumer_message_delivery_format()?
         }
+        ScriptProfile::TypedArraySet51 => {
+            group.enable_typed_array_set_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {
