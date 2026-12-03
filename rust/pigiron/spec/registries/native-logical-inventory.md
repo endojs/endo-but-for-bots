@@ -175,26 +175,10 @@ automatic index on point tables. Record pager and transaction work separately.
 
 ## Fresh-process continuation
 
-Provide a separate bookmark version for the current inventory.
-The historical format-16 bookmark never restores into this walk, and the new bookmark never
-restores into the historical walk.
-The new encoding binds the trusted source identifier, exact raw path bytes, physical layout,
-full expected head, phase and exclusive position.
-Use explicit variants for range start, ordinary/collection after-key, pack after-row and
-within-pack after-slot.
-Require canonical framing, full input consumption and valid variant/phase combinations.
-A within-pack key has exact representative width, and its slot fits the fixed packing domain.
-Validate live representative and slot consistency when the restored cursor next probes the
-pack, within that step's grant.
-Copy no variable cursor field before admission by the bookmark grant.
-Capture and restore must validate the same head/proof and current layout, then charge one
-operation plus the complete encoded bookmark width before retention or parsing.
-One bookmark operation and enough bytes for the complete blob and binding suffice in addition
-to the documented admission costs.
-Bookmark restoration is a trusted positional hint and does not prove any prefix coverage.
-Restoring the same bytes twice repeats the same suffix. A malformed encoding, stale head,
-replaced lineage, absent path, different path or incompatible layout cannot produce a cursor.
-No bookmark or cursor owns an open SQLite transaction, file lock, or watcher.
+The [current bookmark contract](native-logical-inventory-bookmarks.md) defines
+the versioned encoding and metered capture and restore over this live cursor.
+Bookmarks are trusted positional hints. The same bytes replay a suffix and establish
+no proof of prior coverage.
 
 ## Qualification vectors
 
@@ -218,9 +202,8 @@ No bookmark or cursor owns an open SQLite transaction, file lock, or watcher.
 3. Add the versioned bookmark codec and restart/fault tests after the live cursor is usable.
    Keep bookmark candidates severable from any claims about completeness or reclamation.
 
-The first usable increment is live bounded enumeration under the same open source, with all
-three ranges and no durable cursor.
-Durable continuation can follow without changing its ordering or corruption rules.
+Live bounded enumeration covers all three ranges under the same open source.
+Durable continuations preserve the same ordering and corruption rules across reopening.
 
 ### Native evidence for live enumeration
 
