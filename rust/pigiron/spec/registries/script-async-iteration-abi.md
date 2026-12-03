@@ -36,6 +36,31 @@ All offsets are unsigned, function-relative byte offsets. Immediates are little-
 | 87 | ForAwaitRepeat | none | Merge V and jump to the interval step. |
 
 Use inherited head helpers, destructuring, scopes and transfer sinks.
+Within a for-await assignment head, a property target can already hold a
+reference when an object pattern extracts its source property or rest object.
+In the existing 32-bit count immediate of PatternGet (4c) and PatternObjectRest
+(4d), bits 0–9 count retained exclusion keys. Bits 10–29 must be zero.
+Bits 30–31 select no held reference (0), private receiver (1), public receiver
+and raw key (2), or super base and raw key (3). The super form also carries
+the effective receiver where the existing derived-super layout requires it.
+Only profile 40 and its successors admit nonzero selectors, and only in a
+verified for-await assignment head. Prove the same constraints in dead code.
+The existing retain byte of 4c and all earlier encodings keep their meaning.
+
+PatternGet starts with the checked source, retained exclusions, canonical
+selected source key and held reference operands, in that order.
+It preserves the source and exclusions, retains the selected key when
+requested, then leaves the held operands and extracted value on top.
+PatternObjectRest consumes the source and exclusions and leaves the held
+operands followed by the copied object. Array pattern iterators already
+produce their next or rest value above the reference.
+Prove the held roles through suspended defaults, nested regions and the
+matching setter. Check the original receiver and raw target key as guest
+Values. A primitive base can still reach the eventual PutValue and throw.
+Resolve the source key before evaluating the target reference, evaluate
+the target before extracting the property, and convert a public target key
+at PutValue. No extraction or target conversion is repeated after wake.
+The bounded movement of at most three operands adds no variable fuel charge.
 Reserve all three opcodes to 40 and later rows that explicitly inherit them.
 They are valid only in an admitted async body role, including in dead Code.
 Use the for-of interval proof: step immediately follows acquire, continue sink

@@ -5,7 +5,7 @@ target: rust
 world: closed
 prefix: ASYNCITER
 depends: [optional-chains-and-logical-assignment, promise-jobs, promise-codec, intrinsic-manifest-v16]
-sources: [upstream:ecma262-async-iteration-get, upstream:ecma262-async-iteration-close, upstream:ecma262-async-iteration-loop, upstream:ecma262-async-iteration-body, upstream:ecma262-async-iteration-prototypes]
+sources: [upstream:ecma262-async-iteration-get, upstream:ecma262-async-iteration-close, upstream:ecma262-async-iteration-loop, upstream:ecma262-async-iteration-body, upstream:ecma262-async-iteration-prototypes, upstream:ecma262-async-iteration-assignment-head]
 ---
 
 # Persistent native asynchronous iteration
