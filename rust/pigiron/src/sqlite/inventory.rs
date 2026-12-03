@@ -1,0 +1,342 @@
+//! Bounded inventory of authoritative native checkpoint points.
+
+use std::{path::PathBuf, sync::Arc};
+
+use rusqlite::{params, Connection, OptionalExtension, Statement, StatementStatus};
+
+use super::{
+    database_error, incompatible_format, problem, Head, Layout, PointKey, PointTable, Space,
+    SqliteStore, StoreError, StoreErrorKind, OBJECT_METHODS_FORMAT,
+};
+
+/// The two independent limits on a single inventory step.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct InventoryBudget {
+    pub record_operations: u64,
+    pub logical_bytes: u64,
+}
+
+/// Work observed during one inventory step, including unsuccessful probes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct InventoryWork {
+    pub record_operations: u64,
+    pub logical_bytes: u64,
+    pub vm_steps: u64,
+    pub fullscan_steps: u64,
+    pub sorts: u64,
+    pub autoindex_rows: u64,
+}
+
+/// Exclusive position in the inventory of one committed database revision.
+pub struct InventoryCursor {
+    path: Arc<PathBuf>,
+    revision: String,
+    table: PointTable,
+    space: Space,
+    after: Option<PointKey>,
+}
+
+impl InventoryCursor {
+    /// The point consumed by this step, if the step returned a point.
+    pub fn key(&self) -> Option<&PointKey> {
+        self.after.as_ref()
+    }
+}
+
+/// Progress through point storage only. Exhaustion conveys no liveness proof.
+pub enum InventoryProgress {
+    Deferred,
+    Point {
+        cursor: InventoryCursor,
+        value: Vec<u8>,
+    },
+    RangeBoundary(InventoryCursor),
+    Exhausted,
+}
+
+/// The step's outcome and its work, including work before errors.
+pub struct InventoryStep {
+    pub progress: Result<InventoryProgress, StoreError>,
+    pub work: InventoryWork,
+}
+
+struct Meter {
+    budget: InventoryBudget,
+    work: InventoryWork,
+}
+
+impl Meter {
+    fn reserve_probe(&mut self, bytes: u64) -> bool {
+        if self.work.record_operations == self.budget.record_operations
+            || bytes > self.remaining_bytes()
+        {
+            return false;
+        }
+        self.work.record_operations += 1;
+        self.work.logical_bytes += bytes;
+        true
+    }
+
+    fn remaining_bytes(&self) -> u64 {
+        self.budget.logical_bytes - self.work.logical_bytes
+    }
+
+    fn observe(&mut self, statement: &Statement<'_>) {
+        let counter = |status| statement.reset_status(status) as u32 as u64;
+        self.work.vm_steps += counter(StatementStatus::VmStep);
+        self.work.fullscan_steps += counter(StatementStatus::FullscanStep);
+        self.work.sorts += counter(StatementStatus::Sort);
+        self.work.autoindex_rows += counter(StatementStatus::AutoIndex);
+    }
+
+    fn query<T>(
+        &mut self,
+        connection: &Connection,
+        sql: &str,
+        query: impl FnOnce(&mut Statement<'_>) -> rusqlite::Result<T>,
+    ) -> Result<T, StoreError> {
+        let mut statement = connection.prepare_cached(sql).map_err(database_error)?;
+        let result = query(&mut statement);
+        self.observe(&statement);
+        result.map_err(database_error)
+    }
+}
+
+const HEAD_LENGTH: &str = "SELECT octet_length(version),
+    coalesce(octet_length(revision), 0), octet_length(frontier), length(consumer)
+    FROM pigiron_meta WHERE id = 1";
+
+const PACKED_MASK_EXISTS: &str = "SELECT EXISTS(SELECT 1 FROM pigiron_set_mask_pack)";
+
+// Charge two eight-byte lengths for a seek. The point contributes its own
+// space byte and the key and value bytes only when the whole point fits.
+macro_rules! point_query {
+    ($table:literal, $range:literal) => {
+        concat!(
+            "SELECT octet_length(key), octet_length(value),
+                CASE WHEN octet_length(key) + octet_length(value) + 1 <= ?1 THEN key END,
+                CASE WHEN octet_length(key) + octet_length(value) + 1 <= ?1 THEN value END
+            FROM ",
+            $table,
+            $range,
+            " ORDER BY key LIMIT 1"
+        )
+    };
+}
+
+fn seek_query(table: PointTable, has_lower_bound: bool) -> &'static str {
+    match (table, has_lower_bound) {
+        (PointTable::Record, false) => point_query!("pigiron_record", " WHERE space = ?2"),
+        (PointTable::Record, true) => {
+            point_query!("pigiron_record", " WHERE space = ?2 AND key > ?3")
+        }
+        (PointTable::Collection, false) => {
+            point_query!("pigiron_collection", " WHERE space = ?2")
+        }
+        (PointTable::Collection, true) => {
+            point_query!("pigiron_collection", " WHERE space = ?2 AND key > ?3")
+        }
+    }
+}
+
+fn next_record_space(space: Space) -> Option<Space> {
+    match space {
+        Space::Root => Some(Space::Heap),
+        Space::Heap => Some(Space::Code),
+        Space::Code => Some(Space::Execution),
+        Space::Execution => Some(Space::Allocation),
+        Space::Allocation => None,
+    }
+}
+
+impl SqliteStore {
+    /// Read one point or advance across an inventory range boundary in the expected
+    /// committed snapshot. Resumption assumes the path still names the same
+    /// lineage, whose publisher must use distinct revisions for distinct heads.
+    ///
+    /// Logical accounting includes empty probes and retries. A sufficiently
+    /// large allowance is four operations and bytes for 50 fixed bytes, the
+    /// head's encoded fields (twice the text byte lengths for UTF-16 SQLite
+    /// databases), the lower-bound key, and the next point.
+    pub fn inventory_next(
+        &self,
+        expected: &Head,
+        cursor: Option<&InventoryCursor>,
+        budget: InventoryBudget,
+    ) -> InventoryStep {
+        let mut meter = Meter {
+            budget,
+            work: InventoryWork::default(),
+        };
+        let progress = if !meter.reserve_probe(32) {
+            Ok(InventoryProgress::Deferred)
+        } else {
+            self.read_transaction(|transaction| {
+                self.inventory_in_snapshot(transaction, expected, cursor, &mut meter)
+            })
+        };
+        InventoryStep {
+            progress,
+            work: meter.work,
+        }
+    }
+
+    fn inventory_in_snapshot(
+        &self,
+        transaction: &Connection,
+        expected: &Head,
+        cursor: Option<&InventoryCursor>,
+        meter: &mut Meter,
+    ) -> Result<InventoryProgress, StoreError> {
+        let (version, revision, frontier, consumer): (u64, u64, u64, u64) =
+            meter.query(transaction, HEAD_LENGTH, |statement| {
+                statement.query_row([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })
+            })?;
+        // UTF-8 is the native schema default. Allow for native databases with
+        // UTF-16 storage, where UTF-8 conversion can expand up to 3/2 times.
+        let maximum_head_bytes = 2 * (version + revision + frontier) + consumer;
+        if meter.remaining_bytes() < maximum_head_bytes || !meter.reserve_probe(0) {
+            return Ok(InventoryProgress::Deferred);
+        }
+        let head = meter.query(transaction, super::READ_HEAD, |statement| {
+            statement.query_row([], super::head_row)
+        });
+        meter.work.logical_bytes += head
+            .as_ref()
+            .map_or(maximum_head_bytes, |head| super::head_bytes(head) as u64);
+        let observed = super::decode_head(head?)?;
+        let Some(observed) = observed.filter(|observed| observed == expected) else {
+            return Err(problem(
+                StoreErrorKind::Stale,
+                "snapshot revision is no longer current",
+            ));
+        };
+        if let Some(cursor) = cursor {
+            if *cursor.path != self.path || cursor.revision != observed.revision {
+                return Err(problem(
+                    StoreErrorKind::Stale,
+                    "inventory cursor belongs to a different database path or revision",
+                ));
+            }
+        }
+        if observed.format_version != OBJECT_METHODS_FORMAT {
+            return Err(incompatible_format());
+        }
+        if matches!(self.layout, Layout::PackedSet) {
+            if !meter.reserve_probe(1) {
+                return Ok(InventoryProgress::Deferred);
+            }
+            let packed: bool = meter.query(transaction, PACKED_MASK_EXISTS, |statement| {
+                statement.query_row([], |row| row.get(0))
+            })?;
+            if packed {
+                return Err(incompatible_format());
+            }
+        }
+
+        let table = cursor.map_or(PointTable::Record, |cursor| cursor.table);
+        let space = cursor.map_or(Space::Root, |cursor| cursor.space);
+        let after = cursor.and_then(InventoryCursor::key);
+        let bound_bytes = 1 + after.map_or(0, |key| key.key.len() as u64);
+        if !meter.reserve_probe(16 + bound_bytes) {
+            return Ok(InventoryProgress::Deferred);
+        }
+        let sql = seek_query(table, after.is_some());
+        let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
+        let mut point_bytes = 0;
+        let record = meter.query(transaction, sql, |statement| {
+            let mut row = |row: &rusqlite::Row<'_>| {
+                let bytes = 1 + row.get::<_, i64>(0)? + row.get::<_, i64>(1)?;
+                if bytes > remaining {
+                    return Ok(None);
+                }
+                point_bytes = bytes as u64;
+                Ok(Some((row.get::<_, Vec<u8>>(2)?, row.get::<_, Vec<u8>>(3)?)))
+            };
+            match after {
+                Some(after) => statement
+                    .query_row(params![remaining, space as u8, after.key], &mut row)
+                    .optional(),
+                None => statement
+                    .query_row(params![remaining, space as u8], &mut row)
+                    .optional(),
+            }
+        });
+        meter.work.logical_bytes += point_bytes;
+
+        let next_cursor = |table, space, after| InventoryCursor {
+            path: cursor.map_or_else(|| Arc::new(self.path.clone()), |cursor| cursor.path.clone()),
+            revision: observed.revision,
+            table,
+            space,
+            after,
+        };
+        match record? {
+            Some(Some((key, value))) => Ok(InventoryProgress::Point {
+                cursor: next_cursor(table, space, Some(PointKey { space, key })),
+                value,
+            }),
+            Some(None) => Ok(InventoryProgress::Deferred),
+            None if matches!(table, PointTable::Record) => {
+                if let Some(space) = next_record_space(space) {
+                    return Ok(InventoryProgress::RangeBoundary(next_cursor(
+                        table, space, None,
+                    )));
+                }
+                if matches!(self.layout, Layout::Shared) {
+                    return Ok(InventoryProgress::Exhausted);
+                }
+                Ok(InventoryProgress::RangeBoundary(next_cursor(
+                    PointTable::Collection,
+                    Space::Heap,
+                    None,
+                )))
+            }
+            None => Ok(InventoryProgress::Exhausted),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_continuation_uses_both_columns_of_primary_key() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(super::super::MAP_AND_SET_TABLES.0)
+            .unwrap();
+        connection
+            .execute_batch(super::super::MAP_AND_SET_TABLES.1)
+            .unwrap();
+        for table in [PointTable::Record, PointTable::Collection] {
+            let sql = format!("EXPLAIN {}", seek_query(table, true));
+            let mut statement = connection.prepare(&sql).unwrap();
+            let opcodes = statement
+                .query_map(params![0, Space::Heap as u8, b"cursor"], |row| {
+                    Ok((row.get::<_, String>(1)?, row.get::<_, Option<String>>(5)?))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert!(
+                opcodes.iter().any(|(opcode, fields)| {
+                    opcode == "SeekGT" && fields.as_deref() == Some("2")
+                }),
+                "{opcodes:?}"
+            );
+            assert!(
+                opcodes.iter().all(|(opcode, _)| {
+                    !matches!(
+                        opcode.as_str(),
+                        "Rewind" | "Sort" | "OpenAutoindex" | "SorterOpen"
+                    )
+                }),
+                "{opcodes:?}"
+            );
+        }
+    }
+}

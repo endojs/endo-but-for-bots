@@ -3,7 +3,7 @@ id: native-reclamation-roots
 kind: registry
 target: rust
 depends: [heap, store, heap-reclamation]
-affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-COMPAT-1]
+affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-COMPAT-1]
 ---
 
 # Native checkpoint root and edge inventory
@@ -131,3 +131,94 @@ The remaining classifier can be added in dependency order.
    survive without treating a retired token or consumer bytes as roots.
 5. Cross-check the complete tuple inventories with native transfer validation and independent
    checkpoint inventories before qualifying bounded scan or planning.
+
+## Bounded native SQLite point inventory
+
+The native adapter exposes an explicit read-only step for the plain format 16 checkpoint.
+The step takes the expected committed head, optional opaque continuation, and separate
+record-operation and logical-byte allowances.
+It returns one raw point with its exclusive continuation, a continuation at an inventory
+range boundary, a deferral that leaves the input continuation reusable, or inventory exhaustion.
+Exhaustion certifies traversal of the supported authoritative point tables at that head.
+Role classification, cross-record checks, liveness, and removal are separate work.
+There is no inventory work during ordinary open, wake, delivery, publication or close.
+
+The private cursor belongs to the database path and revision.
+Resumption assumes the path still names the same lineage and revisions are unique within it.
+The cursor keeps its table and namespace range and last consumed BLOB key, or the start of
+the next range.
+The traversal visits the record table and then the collection table when present, each
+in its primary-key order.
+The record table has a range for each namespace and the collection table has a Heap range.
+Schema routing makes the point sets disjoint.
+Within a range the step uses its namespace and, after the first point,
+`WHERE space = ? AND key > ? ORDER BY key LIMIT 1`.
+The strict two-column primary-key seek avoids a row-value comparison that can re-read a
+candidate's key in the SQLite virtual machine.
+An empty seek ends its range. There is no OFFSET, sort or application-level index.
+The cursor survives reopening with the same path and revision while the host retains it.
+It has no durable encoding. After process loss the caller starts a fresh inventory.
+
+Each step that seeks verifies the exact expected head in the same SQLite read transaction.
+An intervening publication stales the old head and its continuation.
+A cursor with a different path or revision yields stale.
+The adapter supports shared and split layouts and the packed-capable layout when a probe
+finds the pack table empty in that snapshot.
+Another logical format, including every consumer-message-delivery format, or a nonempty
+pack is unsupported by this operation.
+The opaque head consumer bytes are compared and charged as metadata.
+Pin authority and output disposition have separate contracts.
+The traversal does not certify pins, inspect output batches or transfer bookkeeping, or
+observe a private writer's changes.
+
+| Issued probe | Operations | Logical bytes |
+| --- | --- | --- |
+| Head length | 1 | 32 for four native length fields. |
+| Head contents | 1 | Actual UTF-8 format, revision and frontier bytes and opaque consumer bytes. Preflight bounds TEXT conversion with twice the stored text lengths. |
+| Packed table existence, when applicable | 1 | 1 for the Boolean result. |
+| Successor within the range | 1 | 16 for key and value lengths, 1 for the namespace and the lower-bound key bytes when present. Add 1 and the returned key and value lengths when materializing a point. |
+
+These are logical bytes at the inventory boundary. A reserved point is charged before
+copying it into Rust. A failed head materialization conservatively charges its reservation.
+Each executed statement, including an absence probe, is charged even if it defers or is
+repeated by another step. The cursor's key is borrowed as the SQL lower bound and is
+charged before binding. A point and its cursor share the returned key, and the cursor
+takes ownership of the observed revision without copying the opaque head contents.
+Zero allowance in either dimension issues no probe and charges zero.
+Reserve fixed probe costs before each statement.
+SQLite storage lengths gate variable-size projection, so oversize head and point data
+do not cross the result boundary.
+
+A sufficient grant for the next quantum is four operations and 50 fixed bytes, twice
+the stored head text lengths, the head consumer length, any bound-key bytes and the full
+encoded successor (namespace, key and value), if any.
+The largest encoded head and point for the selected store therefore give an allowance
+independent of graph size. A finite stable inventory reaches exhaustion after one
+advancing step per point and at most six range-ending steps.
+
+The SQLite statement counters are separate from the allowance.
+The native opcode probe verifies that continuations use both primary-key columns with
+`SeekGT`, and the history and adapter fixtures check full-scan steps, sorts, automatic
+indexes, and virtual-machine steps.
+The seek uses a bounded number of search comparisons per index level and advances by at
+most one successor within the range.
+In a `WITHOUT ROWID` table SQLite may allocate and read an entire overflow cell for a
+B-tree comparison, including bytes of values the step never projects. Native search
+space and pager work therefore also depend on the largest encountered encoded index cell.
+A short-grant probe cannot bound those costs by the reported logical bytes.
+A physical budget that limits this internal overflow work remains an adapter qualification
+gap for reclamation.
+
+An instrumented fresh-process probe used the shared layout and three increasing one-byte
+keys in one namespace. The middle row held the deferred value and the other values were
+one byte. At each width the program compared an open plus the first point with an open,
+the same first point and a deferred continuation (four operations and 256 bytes granted).
+Both continuations charged 3 operations and 55 logical bytes and observed 63 VM steps,
+zero full-scan steps, zero sorts and zero automatic-index rows. Subtracting the matching
+baseline in the repository's bundled SQLite page probe gives these acquisition counts.
+Acquisitions include SQLite cache hits.
+
+| Deferred value bytes | Additional ordinary page acquisitions | Additional overflow page acquisitions | Additional B-tree payload bytes requested |
+| --- | --- | --- | --- |
+| 512 | 2 | 0 | 0 |
+| 131,072 | 2 | 64 | 262,158 |

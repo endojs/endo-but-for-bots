@@ -11,7 +11,10 @@ use std::{
 
 use pigiron::{
     program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
-    sqlite::{classify_point, PointEdge, PointKey, PointRole, Space, SqliteStore},
+    sqlite::{
+        classify_point, InventoryBudget, InventoryProgress, PointEdge, PointKey, PointRole, Space,
+        SqliteStore,
+    },
     store::{Head, NextHead, Publication, StoreGroup, OBJECT_METHODS_FORMAT},
     vm::{create_object_methods_compartment, run_delivery, DeliveryProgress, Endowment},
 };
@@ -380,6 +383,75 @@ fn native_history_and_publication_baseline() {
     }
 }
 
+fn verify_bounded_history_inventory(path: &Path, store: &SqliteStore, head: &Head) {
+    let independent = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut expected = Vec::new();
+    for sql in [
+        "SELECT space, key, value FROM pigiron_record ORDER BY space, key",
+        "SELECT space, key, value FROM pigiron_collection ORDER BY space, key",
+    ] {
+        let mut statement = independent.prepare(sql).unwrap();
+        expected.extend(
+            statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, u8>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap(),
+        );
+    }
+    let reopened = SqliteStore::open(path).unwrap();
+    let budget = InventoryBudget {
+        record_operations: 4,
+        logical_bytes: 128 * 1024,
+    };
+    let mut cursor = None;
+    let mut compared = 0;
+    let mut exhausted = false;
+    // Each point advances once, and each of the six namespaces/ranges ends once.
+    for _ in 0..expected.len() + 6 {
+        let reader = if compared < expected.len() / 2 {
+            store
+        } else {
+            &reopened
+        };
+        let reply = reader.inventory_next(head, cursor.as_ref(), budget);
+        assert_eq!(reply.work.record_operations, budget.record_operations);
+        assert!(reply.work.logical_bytes <= budget.logical_bytes);
+        assert!(reply.work.vm_steps < 200);
+        assert_eq!(reply.work.fullscan_steps, 0);
+        assert_eq!(reply.work.sorts, 0);
+        assert_eq!(reply.work.autoindex_rows, 0);
+        match reply.progress.unwrap() {
+            InventoryProgress::Point {
+                cursor: next,
+                value,
+            } => {
+                let key = next.key().unwrap();
+                let (space, expected_key, expected_value) = &expected[compared];
+                assert_eq!(key.space as u8, *space);
+                assert_eq!(&key.key, expected_key);
+                assert_eq!(&value, expected_value);
+                compared += 1;
+                cursor = Some(next);
+            }
+            InventoryProgress::RangeBoundary(next) => cursor = Some(next),
+            InventoryProgress::Exhausted => {
+                exhausted = true;
+                break;
+            }
+            InventoryProgress::Deferred => panic!("history point did not fit its grant"),
+        }
+    }
+    assert!(exhausted);
+    assert_eq!(compared, expected.len());
+}
+
 #[test]
 fn native_history_inventory_distinguishes_cycles_and_active_roots() {
     for count in [8, 16] {
@@ -392,6 +464,7 @@ fn native_history_inventory_distinguishes_cycles_and_active_roots() {
             run(&mut group, STEP);
         }
         let pending = publish(&store, group, "pending", &[setup.revision]);
+        verify_bounded_history_inventory(&path, &store, &pending);
         // Find witnesses independently of the classifier. Read their bytes
         // through the revision-checked native adapter on each observation.
         let connection =
@@ -525,6 +598,7 @@ fn native_history_inventory_distinguishes_cycles_and_active_roots() {
 
         settle(&store, &pending);
         let settled = store.snapshot().unwrap().unwrap();
+        verify_bounded_history_inventory(&path, &store, &settled);
         assert!(read(&settled, &roots).iter().all(Option::is_none));
         assert!(read(&settled, &frames).iter().all(Option::is_none));
         assert!(read(&settled, &cycles).iter().all(Option::is_some));

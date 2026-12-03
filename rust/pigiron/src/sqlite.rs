@@ -51,8 +51,13 @@ use crate::store::{
 
 pub use crate::heap::inventory::{classify_point, PointEdge, PointRole};
 
+mod inventory;
 mod mask_pack;
 mod transfer;
+
+pub use inventory::{
+    InventoryBudget, InventoryCursor, InventoryProgress, InventoryStep, InventoryWork,
+};
 
 const APPLICATION: i64 = 0x50494749; // PIGI
 const SHARED_LAYOUT: i64 = 0;
@@ -498,6 +503,44 @@ fn revision(head: Option<&Head>) -> Option<&str> {
     head.map(|head| head.revision.as_str())
 }
 
+const READ_HEAD: &str =
+    "SELECT version, revision, frontier, consumer FROM pigiron_meta WHERE id = 1";
+
+type HeadRow = (String, Option<String>, String, Vec<u8>);
+
+fn head_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<HeadRow> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+}
+
+fn head_bytes((version, revision, frontier, consumer): &HeadRow) -> usize {
+    version.len() + revision.as_ref().map_or(0, String::len) + frontier.len() + consumer.len()
+}
+
+fn decode_head(
+    (format_version, revision, frontier, consumer): HeadRow,
+) -> Result<Option<Head>, StoreError> {
+    validate_format(&format_version)?;
+    if frontier.is_empty()
+        || !frontier.bytes().all(|b| b.is_ascii_digit())
+        || (frontier.len() > 1 && frontier.starts_with('0'))
+    {
+        return Err(problem(StoreErrorKind::Corrupt, "invalid input frontier"));
+    }
+    match revision {
+        None if format_version == FORMAT && frontier == "0" && consumer.is_empty() => Ok(None),
+        Some(revision) if !revision.is_empty() => Ok(Some(Head {
+            revision,
+            format_version,
+            frontier,
+            consumer,
+        })),
+        _ => Err(problem(
+            StoreErrorKind::Corrupt,
+            "invalid checkpoint revision",
+        )),
+    }
+}
+
 impl SqliteStore {
     /// Validate layout and initialize a database only when its schema is empty.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
@@ -583,46 +626,13 @@ impl SqliteStore {
 
     fn read_head(&self, connection: &Connection) -> Result<Option<Head>, StoreError> {
         let mut statement = connection
-            .prepare_cached(
-                "SELECT version, revision, frontier, consumer FROM pigiron_meta WHERE id = 1",
-            )
+            .prepare_cached(READ_HEAD)
             .map_err(database_error)?;
-        let result = statement.query_row([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        });
+        let result = statement.query_row([], head_row);
         self.note_statement(&statement);
-        let (format_version, revision, frontier, consumer): (
-            String,
-            Option<String>,
-            String,
-            Vec<u8>,
-        ) = result.map_err(database_error)?;
-        self.note_read(
-            format_version.len()
-                + revision.as_ref().map_or(0, String::len)
-                + frontier.len()
-                + consumer.len(),
-        );
-        validate_format(&format_version)?;
-        if frontier.is_empty()
-            || !frontier.bytes().all(|b| b.is_ascii_digit())
-            || (frontier.len() > 1 && frontier.starts_with('0'))
-        {
-            return Err(problem(StoreErrorKind::Corrupt, "invalid input frontier"));
-        }
-        match revision {
-            None if format_version == FORMAT && frontier == "0" && consumer.is_empty() => Ok(None),
-            Some(revision) if !revision.is_empty() => Ok(Some(Head {
-                revision,
-                format_version,
-                frontier,
-                consumer,
-            })),
-            _ => Err(problem(
-                StoreErrorKind::Corrupt,
-                "invalid checkpoint revision",
-            )),
-        }
+        let head = result.map_err(database_error)?;
+        self.note_read(head_bytes(&head));
+        decode_head(head)
     }
 
     pub fn snapshot(&self) -> Result<Option<Head>, StoreError> {
