@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: open
 prefix: JSON
-depends: [intrinsic-manifest-v27, object-descriptor-guest-family, bigint-guest-objects, fuel-balance]
+depends: [intrinsic-manifest-v28, object-descriptor-guest-family, bigint-guest-objects, fuel-balance]
 sources: [upstream:ecma262-json-parse, upstream:ecma262-json-stringify]
 ---
 
@@ -165,6 +165,22 @@ See the [admission decision](../decisions/json-guest-admission.md) and
   Retain exact original-harness classifications, including excluded cases,
   unsupported features and harness setup failures.
 
+## Reserved exact tuple
+
+| Field | Candidate |
+| --- | --- |
+| Script profile | 61 |
+| Header following PIGIRON including NUL | `02 00 3d 00 01 00 00 00 00 00 00 00` |
+| Code wire and goal | Wire 2, Script 1, reserved zero |
+| Base checkpoint and schedule | `61`, `pigiron-script-work-61` |
+| Consumer checkpoint and schedule | `61+consumer-invoke-1`, `pigiron-script-work-61+consumer-invoke-1` |
+| Manifest | `locked-realm-bootstrap-v28` for both tuples |
+| Physical and logical layouts | Inherit the profile 60 layouts and continuation codecs |
+
+These names and layouts reserve the successor routing and compatibility boundary.
+Executable admission requires the exact work schedule and independent qualification
+for the corresponding tuple. Inheriting a layout adds no offline feature admission.
+
 ## Vectors
 
 | Vector | Requirements | Observation |
@@ -186,7 +202,7 @@ See the [admission decision](../decisions/json-guest-admission.md) and
 
 ## Open questions
 
-The successor tuple, manifest leaf and exact meter schedule are undecided.
+The exact meter schedule and qualification of executable admission remain open.
 Choose a bounded parser and numeric conversion strategy, a bounded traversal and
 guest-call representation, and builder and snapshot representations that realize
 the observable order, precharge rules, and live limits above.
