@@ -33,7 +33,8 @@ pub use consumer_delivery::{
     BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
     CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
     DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
+    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -643,6 +644,20 @@ pub fn create_array_callback_methods_compartment(
         compartment,
         endowments,
         ScriptProfile::ArrayCallbackMethods49,
+    )
+}
+
+/// Provision a native compartment with profile 50 fixed byte views.
+pub fn create_large_byte_views_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::LargeByteViews50,
     )
 }
 

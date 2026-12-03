@@ -73,6 +73,7 @@ pub enum ScriptProfile {
     BigIntArithmetic47 = 47,
     StringCharCodeAt48 = 48,
     ArrayCallbackMethods49 = 49,
+    LargeByteViews50 = 50,
 }
 
 impl ScriptProfile {
@@ -127,6 +128,7 @@ impl ScriptProfile {
             47 => Self::BigIntArithmetic47,
             48 => Self::StringCharCodeAt48,
             49 => Self::ArrayCallbackMethods49,
+            50 => Self::LargeByteViews50,
             _ => return None,
         })
     }
@@ -139,7 +141,7 @@ impl ScriptProfile {
     }
 
     // Each Script artifact ABI inherits every feature of the previous ABI.
-    const fn includes(self, first: Self) -> bool {
+    pub(crate) const fn includes(self, first: Self) -> bool {
         self as u16 >= first as u16
     }
 
@@ -401,6 +403,7 @@ impl ScriptProfile {
             Self::BigIntArithmetic47 => "pigiron-script-work-47",
             Self::StringCharCodeAt48 => "pigiron-script-work-48",
             Self::ArrayCallbackMethods49 => "pigiron-script-work-49",
+            Self::LargeByteViews50 => "pigiron-script-work-50",
         }
     }
 }

@@ -1,7 +1,10 @@
 //! Retained publishing heads and explicit logical interchange.
 
 use super::{check_schema, database_error, Connection, NextHead, SqliteStore, StoreError};
-use crate::store::{consumer_format, problem, StoreErrorKind, ARRAY_CALLBACK_METHODS_FORMAT};
+use crate::store::{
+    consumer_format, problem, StoreErrorKind, ARRAY_CALLBACK_METHODS_FORMAT,
+    LARGE_BYTE_VIEWS_FORMAT,
+};
 use rusqlite::params;
 
 // Position increases relative to the heads still retained.
@@ -14,7 +17,10 @@ const HISTORY: &str = "CREATE TABLE pigiron_retained_head (
 ) STRICT";
 
 pub(super) fn supports_format(format: &str) -> bool {
-    format == ARRAY_CALLBACK_METHODS_FORMAT || consumer_format(format).is_some()
+    matches!(
+        format,
+        ARRAY_CALLBACK_METHODS_FORMAT | LARGE_BYTE_VIEWS_FORMAT
+    ) || consumer_format(format).is_some()
 }
 
 pub(super) fn create_history(connection: &Connection) -> Result<(), StoreError> {

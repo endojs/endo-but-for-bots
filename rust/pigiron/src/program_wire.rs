@@ -151,14 +151,14 @@ use crate::store::{
     BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
     BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT,
     EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
-    GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
-    NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
-    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
-    PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
-    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
-    REGEXP_LOOKAHEAD_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_CHAR_CODE_AT_FORMAT,
-    STRING_CODE_UNITS_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
-    UINT8ARRAY_ITERATION_FORMAT,
+    GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
+    MAP_ITERATION_FORMAT, NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
+    OBJECT_REST_SPREAD_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
+    PRIVATE_CLASS_ELEMENTS_FORMAT, PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT,
+    PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
+    REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT, SET_COMPOSITION_FORMAT,
+    SPREAD_FORMAT, STRING_CHAR_CODE_AT_FORMAT, STRING_CODE_UNITS_FORMAT, STRING_ITERATORS_FORMAT,
+    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 #[cfg(test)]
@@ -212,6 +212,7 @@ const BIGINT_ARITHMETIC_HEADER: [u8; 12] = [2, 0, 47, 0, 1, 0, 0, 0, 0, 0, 0, 0]
 const STRING_CHAR_CODE_AT_HEADER: [u8; 12] = [2, 0, 48, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 // req: INTRINSIC-ARRCB-ID-1
 const ARRAY_CALLBACK_METHODS_HEADER: [u8; 12] = [2, 0, 49, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const LARGE_BYTE_VIEWS_HEADER: [u8; 12] = [2, 0, 50, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -529,6 +530,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         BIGINT_ARITHMETIC_FORMAT => ScriptProfile::BigIntArithmetic47,
         STRING_CHAR_CODE_AT_FORMAT => ScriptProfile::StringCharCodeAt48,
         ARRAY_CALLBACK_METHODS_FORMAT => ScriptProfile::ArrayCallbackMethods49,
+        LARGE_BYTE_VIEWS_FORMAT => ScriptProfile::LargeByteViews50,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -598,6 +600,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::ArrayCallbackMethods49) => {
             group.enable_array_callback_methods_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::LargeByteViews50) => {
+            group.enable_large_byte_views_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -678,6 +683,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::BigIntArithmetic47 => &BIGINT_ARITHMETIC_HEADER,
         ScriptProfile::StringCharCodeAt48 => &STRING_CHAR_CODE_AT_HEADER,
         ScriptProfile::ArrayCallbackMethods49 => &ARRAY_CALLBACK_METHODS_HEADER,
+        ScriptProfile::LargeByteViews50 => &LARGE_BYTE_VIEWS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

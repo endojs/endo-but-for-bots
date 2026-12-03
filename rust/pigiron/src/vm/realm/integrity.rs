@@ -245,6 +245,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 } else if kind == ObjectKind::Uint8Array {
                     let length = self.heap.uint8_length(*object)?;
                     self.charge(u64::from(length))?;
+                    if self.profile.includes(ScriptProfile::LargeByteViews50)
+                        && length as usize > MAX_OWN_KEYS
+                    {
+                        return Err(Stop::Resource("own-properties"));
+                    }
                     indices.extend((0..length).map(|index| (index, key_units(&index.to_string()))));
                 }
                 for key in self.binding_own_keys(*object)? {

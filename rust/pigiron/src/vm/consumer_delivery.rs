@@ -75,6 +75,8 @@ pub const STRING_CHAR_CODE_AT_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::STRING_CHAR_CODE_AT_CONSUMER_INVOKE_SCHEDULE;
 pub const ARRAY_CALLBACK_METHODS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::ARRAY_CALLBACK_METHODS_CONSUMER_INVOKE_SCHEDULE;
+pub const LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

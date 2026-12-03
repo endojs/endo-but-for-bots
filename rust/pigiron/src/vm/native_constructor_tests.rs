@@ -24,6 +24,90 @@ fn fuel(amount: u64) -> FuelAccounting {
     }
 }
 
+#[test]
+fn profile_50_uint8_initializer_retention_and_conversion_order() {
+    use crate::vm::DeliveryProgress;
+
+    let profile = ScriptProfile::LargeByteViews50;
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    provision_compartment(&mut group, 1, &[], profile).unwrap();
+    let cases = [
+        r#"
+            const source = [];
+            source.length = 1048577;
+            Object.defineProperty(source, Symbol.iterator, { get() { throw 1; } });
+            Object.defineProperty(source, "0", { get() { throw 2; } });
+            new Uint8Array(source);
+        "#,
+        r#"
+            let trace = "";
+            const source = [99];
+            Object.defineProperty(source, Symbol.iterator, { value: function () {
+                trace += "i";
+                let n = 0;
+                return { next() {
+                    trace += "n";
+                    const index = ++n;
+                    if (index === 3) return { done: true };
+                    return { done: false, value: { valueOf() {
+                        trace += "v";
+                        return 256 + index;
+                    } } };
+                }, return() { throw 3; } };
+            } });
+            function Target() {}
+            Target.prototype = Uint8Array.prototype;
+            const bytes = Reflect.construct(Uint8Array, [source], Target);
+            const direct = new Uint8Array(source);
+            trace === "innnvv" && bytes.length === 2 &&
+                bytes[0] === 1 && bytes[1] === 2 && direct.length === 1 && direct[0] === 99;
+        "#,
+        r#"
+            let order = "";
+            const indexed = [];
+            Object.defineProperty(indexed, Symbol.iterator, { value: null });
+            indexed.length = 4097;
+            Object.defineProperty(indexed, "4095", { get() {
+                order += "g";
+                return { valueOf() { order += "c"; indexed[4096] = 42; return 41; } };
+            } });
+            function Alternate() {}
+            Alternate.prototype = Uint8Array.prototype;
+            const paged = Reflect.construct(Uint8Array, [indexed], Alternate);
+            order === "gc" && paged.length === 4097 && paged[0] === 0 &&
+                paged[4095] === 41 && paged[4096] === 42;
+        "#,
+    ];
+    for (index, source) in cases.into_iter().enumerate() {
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut group, 1, &artifact, profile).unwrap();
+        let (progress, result) = evaluate_delivery(&mut group, 1, source, BUDGET).unwrap();
+        match (index, progress, result) {
+            (
+                0,
+                DeliveryProgress::ResourceExhausted {
+                    resource: "initializer-values",
+                    fuel,
+                },
+                None,
+            ) => {
+                assert!(fuel.consumed < 20_000);
+                println!(
+                    "indexed initializer retention preflight: {} credits",
+                    fuel.consumed
+                );
+            }
+            (1 | 2, DeliveryProgress::Quiescent { fuel }, Some(Ok(Value::Bool(true)))) => {
+                println!("initializer case {index}: {} credits", fuel.consumed);
+            }
+            (_, progress, _) => {
+                panic!("unexpected initializer case {index} progress: {progress:?}")
+            }
+        }
+    }
+}
+
 const SETUP: &str = r#"
     var trace = '';
     var selected = null;

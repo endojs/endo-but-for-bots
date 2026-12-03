@@ -11,6 +11,10 @@ pub struct Uint8View {
     pub length: u32,
 }
 
+impl Uint8View {
+    pub(crate) const PAGE_BYTES: usize = PAGE_BYTES as usize;
+}
+
 impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn allocate_array_buffer(&mut self, length: u32) -> Result<ObjectId, StoreError> {
         self.allocate_object(Object::ArrayBuffer(length))
@@ -42,6 +46,65 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(id)
     }
 
+    /// Copy an already validated source into a new backing buffer.
+    pub(crate) fn copy_uint8_view(&mut self, source: Uint8View) -> Result<ObjectId, StoreError> {
+        let id = self.allocate_uint8_array(source.length)?;
+        let target = self.uint8_view(id)?;
+        let mut address = source.offset;
+        let end = address + source.length;
+        let mut target_page = [0; Uint8View::PAGE_BYTES];
+        let mut target_index = 0;
+        let mut used = 0;
+        while address < end {
+            let source_page = self.read_page(source.buffer, address / PAGE_BYTES)?;
+            let offset = (address % PAGE_BYTES) as usize;
+            let available = ((end - address) as usize).min(Uint8View::PAGE_BYTES - offset);
+            let mut copied = 0;
+            while copied < available {
+                let count = (available - copied).min(Uint8View::PAGE_BYTES - used);
+                if let Some(page) = &source_page {
+                    let start = offset + copied;
+                    target_page[used..used + count].copy_from_slice(&page[start..start + count]);
+                }
+                copied += count;
+                used += count;
+                if used == Uint8View::PAGE_BYTES {
+                    self.initialize_uint8_page(target, target_index, &target_page)?;
+                    target_page.fill(0);
+                    target_index += 1;
+                    used = 0;
+                }
+            }
+            address += available as u32;
+        }
+        if used != 0 {
+            self.initialize_uint8_page(target, target_index, &target_page[..used])?;
+        }
+        Ok(id)
+    }
+
+    /// Initialize one page of a newly allocated whole view.
+    pub(crate) fn initialize_uint8_page(
+        &mut self,
+        view: Uint8View,
+        index: u32,
+        bytes: &[u8],
+    ) -> Result<(), StoreError> {
+        let length = index
+            .checked_mul(PAGE_BYTES)
+            .and_then(|start| view.length.checked_sub(start))
+            .map(|remaining| remaining.min(PAGE_BYTES) as usize);
+        if view.offset != 0 || bytes.is_empty() || length != Some(bytes.len()) {
+            return Err(corrupt("incorrect whole-view page initializer"));
+        }
+        if bytes.iter().any(|byte| *byte != 0) {
+            let mut page = vec![0; Uint8View::PAGE_BYTES];
+            page[..bytes.len()].copy_from_slice(bytes);
+            self.stage(&[Change::Put(page_key(view.buffer, index), page)])?;
+        }
+        Ok(())
+    }
+
     /// Bulk-fill a newly allocated, whole Uint8Array backing buffer.
     pub(crate) fn initialize_uint8_bytes(
         &mut self,
@@ -53,11 +116,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("incorrect whole-view initializer"));
         }
         for (index, chunk) in bytes.chunks(PAGE_BYTES as usize).enumerate() {
-            if chunk.iter().any(|byte| *byte != 0) {
-                let mut page = vec![0; PAGE_BYTES as usize];
-                page[..chunk.len()].copy_from_slice(chunk);
-                self.stage(&[Change::Put(page_key(view.buffer, index as u32), page)])?;
-            }
+            self.initialize_uint8_page(view, index as u32, chunk)?;
         }
         Ok(())
     }

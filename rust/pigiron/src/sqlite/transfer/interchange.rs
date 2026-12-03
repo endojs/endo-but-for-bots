@@ -10,7 +10,8 @@ use crate::sqlite::{
 use crate::store::{
     problem,
     transfer::{HistoryEntry, LogicalCheckpoint},
-    ARRAY_CALLBACK_METHODS_FORMAT,
+    ARRAY_CALLBACK_METHODS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    LARGE_BYTE_VIEWS_FORMAT,
 };
 
 fn corrupt(detail: &str) -> StoreError {
@@ -132,7 +133,7 @@ fn require_format(head: &Head) -> Result<(), StoreError> {
     if !supports_format(&head.format_version) {
         return Err(problem(
             StoreErrorKind::UnsupportedFormat,
-            "SQLite transfer requires a consumer message delivery format or base profile 49",
+            "SQLite transfer requires a consumer message delivery format or supported base format",
         ));
     }
     Ok(())
@@ -175,7 +176,12 @@ impl SqliteStore {
         require_format(&checkpoint.head)?;
         checkpoint.validate_consumer_records(enrolled_lineage)?;
         let regexp_profile = crate::sqlite::regexp::profile(&checkpoint.head.format_version);
-        if checkpoint.head.format_version == ARRAY_CALLBACK_METHODS_FORMAT {
+        if matches!(
+            checkpoint.head.format_version.as_str(),
+            ARRAY_CALLBACK_METHODS_FORMAT
+                | LARGE_BYTE_VIEWS_FORMAT
+                | LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        ) {
             checkpoint.validate_generator_export()?;
         } else if let Some(profile) = regexp_profile {
             crate::heap::regexp::validate_points(&checkpoint.points, profile, |source, flags| {

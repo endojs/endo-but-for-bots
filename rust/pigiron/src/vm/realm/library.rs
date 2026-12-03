@@ -431,7 +431,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.array_callback_method(ArrayCallbackMethod::Filter, receiver, args)
             }
             "Array.prototype.map"
-                if self.profile == crate::compiler::ScriptProfile::ArrayCallbackMethods49 =>
+                if self
+                    .profile
+                    .includes(crate::compiler::ScriptProfile::ArrayCallbackMethods49) =>
             {
                 self.array_callback_method(ArrayCallbackMethod::Map, receiver, args)
             }

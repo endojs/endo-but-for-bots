@@ -1,7 +1,7 @@
 use pigiron_intrinsic_manifest as manifest;
 
 use crate::{
-    heap::{BoxedScalarData, ErrorKind, Native, ObjectId, ObjectKind, Value},
+    heap::{BoxedScalarData, ErrorKind, Native, ObjectId, ObjectKind, Uint8View, Value},
     store::{Output, StoreGroup},
 };
 
@@ -10,7 +10,9 @@ use super::{
     Vm, VmResult,
 };
 
-const MAX_VIEW_BYTES: u32 = 65_536;
+const LEGACY_MAX_VIEW_BYTES: u32 = 65_536;
+const LARGE_MAX_VIEW_BYTES: u32 = 104_857_600;
+const MAX_INITIALIZER_VALUES: u32 = 1_048_576;
 const MAX_OUTPUT_BYTES: u32 = 65_536;
 const MAX_OUTPUT_RECORDS: u32 = 1_024;
 const MAX_INITIALIZER_STRING_UNITS: usize = 1 << 20;
@@ -1156,10 +1158,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .transpose()?;
             let length = match self.heap.kind(*source)? {
                 ObjectKind::Uint8Array => {
-                    let length = self.heap.uint8_length(*source)?;
-                    self.charge_byte_allocation(length)?;
-                    let bytes = self.heap.uint8_bytes(*source)?;
-                    let id = self.heap.allocate_uint8_bytes(&bytes)?;
+                    let view = self.heap.uint8_view(*source)?;
+                    self.charge_byte_allocation(view.length)?;
+                    let id = if self.has_large_byte_views() {
+                        self.heap.copy_uint8_view(view)?
+                    } else {
+                        let bytes = self.heap.uint8_bytes(*source)?;
+                        self.heap.allocate_uint8_bytes(&bytes)?
+                    };
                     self.install_native_prototype(id, prototype.as_ref(), "Uint8Array.prototype")?;
                     return Ok(Value::Object(id));
                 }
@@ -1175,6 +1181,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 _ => return Err(Stop::UNSUPPORTED),
             };
             self.charge_byte_allocation(length)?;
+            // This constructor collects indexed values before running coercions.
+            if self.has_large_byte_views() && length > MAX_INITIALIZER_VALUES {
+                return Err(Stop::Resource("initializer-values"));
+            }
             self.charge(u64::from(length))?;
             let mut values = Vec::with_capacity(length as usize);
             let mut string_units = 0;
@@ -1228,14 +1238,19 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<Value> {
         let method = self.iterator_get_method(input, &self.well_known_key("iterator")?)?;
         let (length, values) = if let Some(method) = method {
+            let (limit, outcome) = if self.has_large_byte_views() {
+                (MAX_INITIALIZER_VALUES, "initializer-values")
+            } else {
+                (LEGACY_MAX_VIEW_BYTES, "view-bytes")
+            };
             self.charge(1)?;
             let iterator = self.call(input, &method, &[])?;
             let mut iterator = self.get_iterator_direct(iterator)?;
             let mut values = Vec::new();
             let mut string_units = 0;
             while let Some(value) = self.iterator_step_value(&mut iterator)? {
-                if values.len() == MAX_VIEW_BYTES as usize {
-                    return Err(Stop::Resource("view-bytes"));
+                if values.len() == limit as usize {
+                    return Err(Stop::Resource(outcome));
                 }
                 self.charge(1)?;
                 if let Value::String(units) = &value {
@@ -1257,6 +1272,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let view = self.heap.allocate_uint8_array(length)?;
         self.install_native_prototype(view, Some(prototype), "Uint8Array.prototype")?;
+        if self.has_large_byte_views() && values.is_none() {
+            self.initialize_uint8_from_indexed(view, input)?;
+            return Ok(Value::Object(view));
+        }
         let mut bytes = Vec::with_capacity(length as usize);
         if let Some(values) = values {
             for value in values {
@@ -1270,6 +1289,24 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         self.heap.initialize_uint8_bytes(view, &bytes)?;
         Ok(Value::Object(view))
+    }
+
+    fn initialize_uint8_from_indexed(&mut self, id: ObjectId, input: &Value) -> VmResult<()> {
+        let view = self.heap.uint8_view(id)?;
+        let mut page = [0; Uint8View::PAGE_BYTES];
+        let page_bytes = Uint8View::PAGE_BYTES as u32;
+        for start in (0..view.length).step_by(Uint8View::PAGE_BYTES) {
+            let length = (view.length - start).min(page_bytes) as usize;
+            let bytes = &mut page[..length];
+            for (offset, slot) in bytes.iter_mut().enumerate() {
+                let key = key_units(&(start + offset as u32).to_string());
+                let value = self.get_property(input, &key)?;
+                *slot = byte(self.number(&value)?);
+            }
+            self.heap
+                .initialize_uint8_page(view, start / page_bytes, bytes)?;
+        }
+        Ok(())
     }
 
     fn construct_buffer_view(
@@ -1331,7 +1368,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn byte_allocation_length(&mut self, length: f64) -> VmResult<u32> {
-        if length > f64::from(MAX_VIEW_BYTES) {
+        if length > f64::from(self.max_view_bytes()) {
             return Err(Stop::Resource("view-bytes"));
         }
         let length = length as u32;
@@ -1340,10 +1377,23 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     fn charge_byte_allocation(&mut self, length: u32) -> VmResult<()> {
-        if length > MAX_VIEW_BYTES {
+        if length > self.max_view_bytes() {
             return Err(Stop::Resource("view-bytes"));
         }
         self.charge_units(length as usize)
+    }
+
+    fn max_view_bytes(&self) -> u32 {
+        if self.has_large_byte_views() {
+            LARGE_MAX_VIEW_BYTES
+        } else {
+            LEGACY_MAX_VIEW_BYTES
+        }
+    }
+
+    fn has_large_byte_views(&self) -> bool {
+        self.profile
+            .includes(crate::compiler::ScriptProfile::LargeByteViews50)
     }
 }
 

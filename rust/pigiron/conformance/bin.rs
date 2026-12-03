@@ -22,8 +22,9 @@ use pigiron::{
         create_derived_classes_compartment, create_durable_set_compartment,
         create_exact_math_compartment, create_exponentiation_compartment,
         create_for_in_compartment, create_generators_compartment, create_guest_symbols_compartment,
-        create_native_errors_compartment, create_new_target_compartment,
-        create_object_methods_compartment, create_object_rest_spread_compartment,
+        create_large_byte_views_compartment, create_native_errors_compartment,
+        create_new_target_compartment, create_object_methods_compartment,
+        create_object_rest_spread_compartment,
         create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
@@ -305,6 +306,9 @@ fn create_compartment(
         ScriptProfile::ArrayCallbackMethods49 => {
             create_array_callback_methods_compartment(group, compartment, &[])
         }
+        ScriptProfile::LargeByteViews50 => {
+            create_large_byte_views_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -369,6 +373,7 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(47) => ScriptProfile::BigIntArithmetic47,
         Some(value) if value.as_u64() == Some(48) => ScriptProfile::StringCharCodeAt48,
         Some(value) if value.as_u64() == Some(49) => ScriptProfile::ArrayCallbackMethods49,
+        Some(value) if value.as_u64() == Some(50) => ScriptProfile::LargeByteViews50,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

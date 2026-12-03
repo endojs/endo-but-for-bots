@@ -280,6 +280,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::ArrayCallbackMethods49 => {
             group.enable_array_callback_methods_consumer_message_delivery_format()?
         }
+        ScriptProfile::LargeByteViews50 => {
+            group.enable_large_byte_views_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {
