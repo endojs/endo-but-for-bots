@@ -21,10 +21,10 @@ use pigiron::{
     },
     vm::{
         create_array_prototype_to_string_compartment, create_bigint_comparisons_compartment,
-        create_bigint_objects_compartment, create_large_byte_views_compartment,
-        create_named_async_functions_compartment, create_regexp_properties_compartment,
-        create_string_from_code_point_compartment, create_typed_array_set_compartment, evaluate,
-        DeliveryProgress, Evaluation,
+        create_bigint_objects_compartment, create_bigint_operators_compartment,
+        create_large_byte_views_compartment, create_named_async_functions_compartment,
+        create_regexp_properties_compartment, create_string_from_code_point_compartment,
+        create_typed_array_set_compartment, evaluate, DeliveryProgress, Evaluation,
     },
 };
 
@@ -36,6 +36,7 @@ const PROFILE_55: ScriptProfile = ScriptProfile::StringFromCodePoint55;
 const PROFILE_56: ScriptProfile = ScriptProfile::ArrayPrototypeToString56;
 const PROFILE_57: ScriptProfile = ScriptProfile::BigIntObjects57;
 const PROFILE_58: ScriptProfile = ScriptProfile::BigIntComparisons58;
+const PROFILE_59: ScriptProfile = ScriptProfile::BigIntOperators59;
 const ONE_MIB: u32 = 1 << 20;
 const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
@@ -336,6 +337,7 @@ fn seed(
         PROFILE_56 => create_array_prototype_to_string_compartment(&mut group, 1, &[]),
         PROFILE_57 => create_bigint_objects_compartment(&mut group, 1, &[]),
         PROFILE_58 => create_bigint_comparisons_compartment(&mut group, 1, &[]),
+        PROFILE_59 => create_bigint_operators_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
@@ -467,7 +469,7 @@ fn reopen_uint8_harden_child() {
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
     let profile = [
         PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56, PROFILE_57,
-        PROFILE_58,
+        PROFILE_58, PROFILE_59,
     ]
     .into_iter()
     .find(|profile| profile.schedule() == schedule)
@@ -566,6 +568,12 @@ fn native_uint8_harden_profile_57_workload() {
 fn native_uint8_harden_profile_58_workload() {
     run_workload(PROFILE_58);
     run_rollback_workload(PROFILE_58);
+}
+
+#[test]
+fn native_uint8_harden_profile_59_workload() {
+    run_workload(PROFILE_59);
+    run_rollback_workload(PROFILE_59);
 }
 
 const BASELINE_WORK: Work = Work {
@@ -670,6 +678,11 @@ fn native_uint8_harden_profile_58_100_mib_dense() {
     run_dense_workload(PROFILE_58);
 }
 
+#[test]
+fn native_uint8_harden_profile_59_100_mib_dense() {
+    run_dense_workload(PROFILE_59);
+}
+
 fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
@@ -682,7 +695,7 @@ fn run_dense_workload(profile: ScriptProfile) {
     let scratch = Scratch::new(profile, variant.name, false);
     let path = scratch.db();
     let store = SqliteStore::open(&path).unwrap();
-    let rollback = profile == PROFILE_58;
+    let rollback = matches!(profile, PROFILE_58 | PROFILE_59);
     seed(
         &store,
         profile,

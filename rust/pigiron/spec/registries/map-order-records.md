@@ -298,3 +298,17 @@ full-scan steps at both sizes.
 cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
   --test vat_wake cold_bound_object_map_profile58_at_two_scales -- --exact --nocapture
 ```
+
+### Native bound Map lookup on profile 59
+
+A fresh native SQLite process looked up an object value by object key through the
+persisted bound `Map.prototype.get`.
+The 1,024-entry and 1,000,000-entry cases used identical work under
+`pigiron-script-work-59`.
+Both consumed 68 credits and 134 logical point reads (7,143 bytes).
+The native adapter returned 117 records (7,371 bytes) and wrote 36 records (4,766 bytes).
+The fixture measured 9,349 SQLite VM steps, zero foreground full-scan steps, zero
+unrelated object bodies and zero collection writes.
+The checkpoint files were 606,208 and 522,444,800 bytes respectively.
+Reproduce with the profile 58 command above using
+`cold_bound_object_map_profile59_at_two_scales`.

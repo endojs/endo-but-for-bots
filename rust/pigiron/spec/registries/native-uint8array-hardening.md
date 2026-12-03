@@ -289,3 +289,19 @@ cargo build --release --locked -p pigiron --features browser-cli \
 PIGIRON_WASM=target/wasm32-wasip1/release/pigiron-browser.wasm \
   PIGIRON_VM_PROFILE=dense-large-byte-views node rust/pigiron/browser/test-vm.mjs
 ```
+
+## Native release profile 59
+
+The same native fixture ran three times under `pigiron-script-work-59` on Darwin arm64.
+The dense 100 MiB backing contained 25,600 populated 4 KiB pages.
+Both the full dense and sparse views used 22 credits, 59 metadata reads (1,332 bytes)
+and nine metadata writes (180 bytes), with zero backing-page reads or writes.
+Median full-view hardening took 0.620 ms warm and 2.544 ms in a fresh process on the
+dense backing, and 0.415 ms warm and 2.099 ms in a fresh process on the sparse backing.
+The timed region covers the guest hardening delivery on an existing backing store.
+A separate fresh process exhausted 21 credits, checked the original descriptors across
+discard and reopen, and replayed successfully with 22 credits.
+Dense replay took a median of 0.828 ms.
+The subsequent alias test confirmed that the hardened view still observed a byte written
+through another view of the same buffer.
+Reproduce with the profile 58 command above using `native_uint8_harden_profile_59`.
