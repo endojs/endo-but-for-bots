@@ -26,9 +26,9 @@ pub use consumer_delivery::{
     CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
     DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
     NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
-    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
-    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
-    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE, PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE,
+    REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -457,6 +457,19 @@ pub fn create_arguments_object_compartment(
         ScriptProfile::ArgumentsObject,
     )
 }
+/// Provision a compartment with public class elements.
+pub fn create_public_class_elements_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::PublicClassElements,
+    )
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -851,6 +864,8 @@ struct Frame {
     new_target: Value,
     derived: Option<derived::DerivedContext>,
     method_home: Option<ObjectId>,
+    element_origin: Option<ObjectId>,
+    field_key: Option<realm::PropertyKey>,
     code: Option<[u8; 32]>,
     operands: Vec<Value>,
     scopes: Vec<Option<ObjectId>>,
@@ -884,6 +899,8 @@ impl Frame {
             new_target: Value::Undefined,
             derived: None,
             method_home: None,
+            element_origin: None,
+            field_key: None,
             code,
             operands: Vec::new(),
             scopes: scopes.into_iter().map(Some).collect(),
@@ -1489,7 +1506,19 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.class_method(*entry, offset, *is_static, key.as_deref())?;
                 return Ok(Instruction::Next);
             }
-            Op::ClassEnd => self.class_end(index, ops)?,
+            Op::ClassField { key, .. } => {
+                let offset = program
+                    .class_site_offset(function, index)
+                    .ok_or_else(|| invalid_code("missing verified class field"))?;
+                self.class_field(offset, key.is_none())?;
+                return Ok(Instruction::Next);
+            }
+            Op::ClassStaticBlock(_) => {
+                self.class_static_block()?;
+                return Ok(Instruction::Next);
+            }
+            Op::ClassFieldMakeNamed(entry) => self.class_field_make_named(*entry)?,
+            Op::ClassEnd => self.class_end(program, function, index, ops)?,
             Op::ObjectLiteralBegin(end) => {
                 let offset = program
                     .object_literal_begin_offset(function, index)
@@ -1581,6 +1610,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 return Ok(Instruction::Next);
             }
             Op::InstantiateBody(bindings, functions, vars) => {
+                if function != 0
+                    && program.functions()[function - 1].class_role
+                        == Some(crate::compiler::ClassRole::FieldInitializer)
+                {
+                    self.frame.scopes.push(None);
+                    return Ok(Instruction::Next);
+                }
                 let separate_vars = function != 0
                     && program.functions()[function - 1]
                         .formals

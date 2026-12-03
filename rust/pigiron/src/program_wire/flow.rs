@@ -139,6 +139,9 @@ pub(super) fn verify(
             | ObjectLiteralEnd
             | ObjectLiteralKey
             | ObjectLiteralDefineComputed
+            | ClassField { .. }
+            | ClassStaticBlock(_)
+            | ClassFieldMakeNamed(_)
             | ObjectLiteralMakeNamed(_)
             | ObjectLiteralMethod(_)
             | SuperReference(_)
@@ -231,12 +234,13 @@ pub(super) fn operand_effect(op: &Op) -> Result<(usize, usize), WireError> {
         SuperCallBegin { .. } | SuperReceiverBegin { .. } => (0, 1),
         SuperCall(n) => (n.checked_add(1).ok_or(WireError::Bounds)? as usize, 1),
         ClassKey => (1, 1),
-        ClassMethod { key, .. } => (usize::from(key.is_none()), 0),
+        ClassMethod { key, .. } | ClassField { key, .. } => (usize::from(key.is_none()), 0),
         ObjectLiteralDefine(_) | ObjectLiteralSpread | ObjectLiteralSetPrototype => (1, 0),
         ObjectLiteralEnd | SuperHeadBegin => (0, 0),
         ObjectLiteralKey => (1, 1),
         ObjectLiteralDefineComputed => (2, 0),
-        ObjectLiteralMakeNamed(_) => (0, 1),
+        ObjectLiteralMakeNamed(_) | ClassFieldMakeNamed(_) => (0, 1),
+        ClassStaticBlock(_) => (0, 0),
         ObjectLiteralMethod(_) => (1, 0),
         GetMemberReference => (2, 3),
         SetMemberReference => (3, 1),

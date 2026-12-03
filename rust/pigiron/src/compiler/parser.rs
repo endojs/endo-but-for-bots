@@ -183,6 +183,7 @@ enum LogicalAssignment {
 #[derive(Clone, Copy)]
 enum Scope<'a> {
     Script,
+    StaticBlock,
     Block,
     Catch(&'a str),
     PatternCatch(&'a BTreeSet<String>),
@@ -268,6 +269,10 @@ pub(super) struct Parser {
     new_target_allowed: bool,
     super_allowed: bool,
     derived_receiver: bool,
+    class_arguments_forbidden: bool,
+    static_await_forbidden: bool,
+    synthetic_home: bool,
+    unsupported_field_suspension: bool,
     formal_await_forbidden: bool,
     await_allowed: bool,
     yield_allowed: bool,
@@ -312,6 +317,10 @@ impl Parser {
             new_target_allowed: false,
             super_allowed: false,
             derived_receiver: false,
+            class_arguments_forbidden: false,
+            static_await_forbidden: false,
+            synthetic_home: false,
+            unsupported_field_suspension: false,
             formal_await_forbidden: false,
             await_allowed: false,
             yield_allowed: false,
@@ -331,7 +340,7 @@ impl Parser {
         if self.statement_list(Scope::Script)? || self.protected_profile() {
             self.ops.push(Op::ReturnScript);
         }
-        if self.unsupported_pattern {
+        if self.unsupported_pattern || self.unsupported_field_suspension {
             return Err(Unsupported);
         }
         self.finish_protected(0);
@@ -465,7 +474,12 @@ impl Parser {
         }
         self.check_var_conflicts(&declarations, var_start, Syntax)?;
         self.set_scope_bindings(enter_at, declarations.bindings);
-        if self.profile.has_bindings() && matches!(scope, Scope::Script | Scope::Function(..)) {
+        if self.profile.has_bindings()
+            && matches!(
+                scope,
+                Scope::Script | Scope::StaticBlock | Scope::Function(..)
+            )
+        {
             let mut seen = declarations.functions;
             let vars = self
                 .vars
@@ -486,7 +500,12 @@ impl Parser {
             Scope::Script => (),
             _ => self.expect("}")?,
         }
-        self.leave_scope(!matches!(scope, Scope::Script | Scope::Function(..)) && reachable);
+        self.leave_scope(
+            !matches!(
+                scope,
+                Scope::Script | Scope::StaticBlock | Scope::Function(..)
+            ) && reachable,
+        );
         Ok(reachable)
     }
 
@@ -554,7 +573,10 @@ impl Parser {
                     });
                 }
                 let body_function = self.profile.has_bindings()
-                    && matches!(scope, Scope::Script | Scope::Function(..));
+                    && matches!(
+                        scope,
+                        Scope::Script | Scope::StaticBlock | Scope::Function(..)
+                    );
                 if !declarations.functions.insert(name.clone()) && !body_function {
                     return Err(
                         if matches!(
@@ -1048,6 +1070,9 @@ impl Parser {
     fn for_statement(&mut self, loop_ids: Option<(Option<u32>, Option<u32>)>) -> Parsed<bool> {
         let asynchronous = self.profile.has_iterators() && self.is("await");
         if asynchronous {
+            if self.static_await_forbidden {
+                return Err(ClassSyntax);
+            }
             if !self.profile.has_patterns() {
                 return Err(Unsupported);
             }
@@ -1697,6 +1722,8 @@ impl Parser {
             mem::replace(&mut self.formal_yield_forbidden, self.yield_allowed);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
         let enclosing_formal_await = mem::take(&mut self.formal_await_forbidden);
+        let enclosing_arguments = mem::take(&mut self.class_arguments_forbidden);
+        let enclosing_home = mem::take(&mut self.synthetic_home);
         self.expect("(")?;
         if self.profile.has_patterns() {
             self.formal_await_forbidden = is_async;
@@ -1713,7 +1740,10 @@ impl Parser {
             self.yield_allowed = enclosing_yield;
             self.formal_yield_forbidden = enclosing_formal_yield;
             self.expect("{")?;
-            return self.patterned_function(formals, flavor, false, false, None, None);
+            let result = self.patterned_function(formals, flavor, false, false, None, None);
+            self.synthetic_home = enclosing_home;
+            self.class_arguments_forbidden = enclosing_arguments;
+            return result;
         }
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
@@ -1736,14 +1766,17 @@ impl Parser {
         self.yield_allowed = enclosing_yield;
         self.formal_yield_forbidden = enclosing_formal_yield;
         self.expect("{")?;
-        self.function_body(
+        let result = self.function_body(
             parameters,
             names,
             flavor,
             FunctionKind::Ordinary,
             false,
             None,
-        )
+        );
+        self.synthetic_home = enclosing_home;
+        self.class_arguments_forbidden = enclosing_arguments;
+        result
     }
 
     fn reserve_function(&mut self, class_role: Option<ClassRole>) -> u32 {
@@ -1793,6 +1826,7 @@ impl Parser {
         let enclosing_in = self.in_allowed;
         self.in_allowed = !concise || enclosing_in;
         let enclosing_vars = mem::take(&mut self.vars);
+        let enclosing_static_await = mem::take(&mut self.static_await_forbidden);
         let enclosing_yield = mem::replace(&mut self.yield_allowed, is_generator);
         let enclosing_formal_yield = mem::take(&mut self.formal_yield_forbidden);
         let enclosing_await = mem::replace(&mut self.await_allowed, is_async);
@@ -1826,6 +1860,7 @@ impl Parser {
         self.await_allowed = enclosing_await;
         self.yield_allowed = enclosing_yield;
         self.formal_yield_forbidden = enclosing_formal_yield;
+        self.static_await_forbidden = enclosing_static_await;
         self.in_allowed = enclosing_in;
         self.vars = enclosing_vars;
         self.loop_depth = enclosing_loop_depth;
@@ -1856,7 +1891,7 @@ impl Parser {
                 _ => false,
             });
         let inherits_home = inherits_home
-            && (!derived_receiver
+            && (!(derived_receiver || self.synthetic_home)
                 || self.ops.iter().any(|op| match op {
                     Op::SuperReference(_) => true,
                     Op::MakeFunction(child) | Op::ObjectLiteralMakeNamed(child) => {
@@ -2868,6 +2903,7 @@ impl Parser {
                         return Err(Unsupported)
                     }
                     "yield" if self.profile.supports_generators() => return Err(GeneratorSyntax),
+                    "arguments" if self.class_arguments_forbidden => return Err(ClassSyntax),
                     _ if reserved(&name) => return Err(Syntax),
                     _ => return Expr::new(Form::Name(name), 0),
                 };
@@ -3256,6 +3292,9 @@ impl Parser {
             return Err(Unsupported);
         }
         if let (Some(name), LiteralName::Static(key)) = (shorthand, key) {
+            if self.class_arguments_forbidden && name == "arguments" {
+                return Err(ClassSyntax);
+            }
             if !reserved(&name)
                 && (!self.profile.has_bindings()
                     || !(self.await_allowed || self.formal_await_forbidden)
@@ -3289,6 +3328,8 @@ impl Parser {
         let enclosing_new_target = mem::replace(&mut self.new_target_allowed, true);
         let derived_receiver = constructor.is_some_and(|entry| self.is_derived_constructor(entry));
         let enclosing_derived = mem::replace(&mut self.derived_receiver, derived_receiver);
+        let enclosing_arguments = mem::take(&mut self.class_arguments_forbidden);
+        let enclosing_home = mem::take(&mut self.synthetic_home);
         let formals = self.formal_parameters(false, Some(method));
         self.derived_receiver = enclosing_derived;
         self.super_allowed = enclosing_super;
@@ -3299,7 +3340,11 @@ impl Parser {
         self.new_target_allowed = enclosing_new_target;
         let formals = formals?;
         self.expect("{")?;
-        self.patterned_function(formals, flavor, false, false, Some(method), constructor)
+        let result =
+            self.patterned_function(formals, flavor, false, false, Some(method), constructor);
+        self.synthetic_home = enclosing_home;
+        self.class_arguments_forbidden = enclosing_arguments;
+        result
     }
 
     fn jump(&mut self, op: Op) -> usize {

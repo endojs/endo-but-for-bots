@@ -14,7 +14,7 @@ use crate::{
 use super::{
     arrow_new_target::{arrow_new_target_key, decode_arrow_new_target, ARROW_NEW_TARGET_PREFIX},
     class_transfer::allocation_frontier,
-    classes::{class_constructor_key, class_member_key},
+    classes::{class_constructor_key, class_element_arrow_key, class_member_key},
     compartment::CONSTRUCTOR,
     corrupt,
     derived::derived_arrow_key,
@@ -36,6 +36,7 @@ struct EntryKind {
     class_role: Option<ClassRole>,
     captures_new_target: bool,
     captures_derived_receiver: bool,
+    synthetic_arrow_home: bool,
 }
 
 /// Retain only the flags needed to validate closures after the artifact pass.
@@ -52,7 +53,9 @@ impl MethodEntries {
             program
                 .functions()
                 .iter()
-                .map(|function| EntryKind {
+                .enumerate()
+                .map(|(index, function)| EntryKind {
+                    synthetic_arrow_home: program.class_arrow_home(index as u32 + 1).is_some(),
                     home: if function.method.is_some() {
                         HomeKind::Method
                     } else if function.inherits_home {
@@ -147,6 +150,24 @@ impl MethodEntries {
             .and_then(|entries| entries.get((index - 1) as usize))
             .ok_or_else(|| corrupt("missing verified closure entry in transfer"))?;
         let metadata = points.get(&object_key(closure, 1)).map(Vec::as_slice);
+        if matches!(
+            kind.class_role,
+            Some(ClassRole::FieldInitializer | ClassRole::StaticBlock)
+        ) {
+            return Err(corrupt("private class element entry exposed as a closure"));
+        }
+        if profile.supports_public_class_elements() {
+            if points.contains_key(&class_element_arrow_key(closure)) != kind.synthetic_arrow_home {
+                return Err(corrupt(
+                    "transferred arrow differs from its synthetic home role",
+                ));
+            }
+            if kind.synthetic_arrow_home {
+                crate::vm::class_transfer::validate_class_element_arrow_transfer(
+                    view, closure, profile, class_code,
+                )?;
+            }
+        }
         if profile.supports_new_target() {
             super::generator_transfer::validate_home_admission(
                 points,

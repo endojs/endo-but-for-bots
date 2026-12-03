@@ -697,6 +697,58 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.write_receiver_data(*id, key, value, own.as_ref())
     }
 
+    pub(super) fn define_class_field(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        value: &Value,
+    ) -> VmResult<()> {
+        self.charge(1)?;
+        if let Value::String(units) = value {
+            self.charge_units(units.len())?;
+        }
+        let Value::Object(id) = receiver else {
+            // Native objects lack mutable own-property storage.
+            return Err(Stop::TYPE_ERROR);
+        };
+        let desc = indexed::IndexedDescriptor {
+            value: Some(value),
+            writable: Some(true),
+            enumerable: Some(true),
+            configurable: Some(true),
+            accessor: false,
+        };
+        if self.define_indexed_property(receiver, key, desc)? {
+            return Ok(());
+        }
+        let own = self.binding_own_property_validated(receiver, key)?;
+        if own
+            .as_ref()
+            .is_some_and(|property| !property.configurable())
+            || own.is_none() && !self.heap.is_extensible(*id)?
+        {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let accepted = match key {
+            PropertyKey::String(units) => self
+                .heap
+                .define_data_property(*id, units, value, true, true, true)?,
+            _ => self.heap.define_symbol_data_property(
+                *id,
+                key.symbol_key().unwrap(),
+                value,
+                true,
+                true,
+                true,
+            )?,
+        };
+        if accepted {
+            Ok(())
+        } else {
+            Err(Stop::TYPE_ERROR)
+        }
+    }
+
     fn write_receiver_data(
         &mut self,
         id: ObjectId,

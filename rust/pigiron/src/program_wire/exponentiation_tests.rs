@@ -84,6 +84,7 @@ fn protected_pair_producer_sites_must_agree_at_joins() {
             &[],
             &[],
             protected_flow::FunctionContext {
+                public_class_elements: false,
                 index: 1,
                 functions: 1,
                 is_async: false,

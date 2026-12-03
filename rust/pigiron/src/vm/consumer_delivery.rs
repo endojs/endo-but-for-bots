@@ -50,6 +50,8 @@ pub const REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE;
 pub const ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE;
+pub const PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

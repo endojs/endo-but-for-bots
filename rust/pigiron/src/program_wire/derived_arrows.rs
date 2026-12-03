@@ -44,7 +44,9 @@ pub(super) fn verify_derived_arrows(
                     uses_receiver[owner] = true;
                     needs_derived[owner] = true;
                 }
-                Op::MakeFunction(id) | Op::ObjectLiteralMakeNamed(id) => {
+                Op::MakeFunction(id)
+                | Op::ObjectLiteralMakeNamed(id)
+                | Op::ClassFieldMakeNamed(id) => {
                     let child = *id as usize;
                     let entry = child
                         .checked_sub(1)

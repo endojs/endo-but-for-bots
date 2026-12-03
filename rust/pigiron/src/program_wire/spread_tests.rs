@@ -153,6 +153,7 @@ fn spread_floor_counts_peeks_and_nested_opening_groups() {
             &[],
             &[],
             protected_flow::FunctionContext {
+                public_class_elements: false,
                 index: 0,
                 functions: 0,
                 is_async: false,
@@ -245,6 +246,7 @@ fn exceptional_edge_retires_inner_builder_and_preserves_outer_prefix() {
         parent: None,
     };
     let context = protected_flow::FunctionContext {
+        public_class_elements: false,
         index: 0,
         functions: 0,
         is_async: false,

@@ -29,6 +29,7 @@ type UnwindPath = (PhasePath, Option<usize>);
 
 #[derive(Clone, Copy)]
 pub(super) struct FunctionContext<'a> {
+    pub(super) public_class_elements: bool,
     pub(super) index: usize,
     pub(super) functions: usize,
     pub(super) is_async: bool,
@@ -1106,7 +1107,12 @@ impl Flow<'_> {
         }
         if matches!(
             op,
-            ClassKey | ClassMethod { .. } | ClassEnd | DerivedClassHeritage
+            ClassKey
+                | ClassMethod { .. }
+                | ClassField { .. }
+                | ClassStaticBlock(_)
+                | ClassEnd
+                | DerivedClassHeritage
         ) {
             let (_, slot) = self
                 .private
@@ -1183,7 +1189,7 @@ impl Flow<'_> {
                     },
                 );
             }
-            ClassMethod { .. } | DerivedClassHeritage => {
+            ClassMethod { .. } | ClassField { .. } | ClassStaticBlock(_) | DerivedClassHeritage => {
                 let (parent, mut slot) = self
                     .private
                     .pop(layout.private)
@@ -1497,7 +1503,10 @@ pub(super) fn verify(
             return Err(WireError::ControlFlow);
         }
         flow.preserve_pattern(layout, pattern)?;
-        if can_throw(op) || context.derived_receiver && matches!(op, This) {
+        if can_throw(op)
+            || context.derived_receiver && matches!(op, This)
+            || context.public_class_elements && matches!(op, ClassEnd)
+        {
             flow.route_at(
                 pc,
                 !matches!(op, PatternEnd),
@@ -1849,7 +1858,7 @@ pub(super) fn verify(
     }
 
     if context.has_derived_classes {
-        flow.check_dead_private(ops, context.derived_receiver)?;
+        flow.check_dead_private(ops, context.derived_receiver, context.public_class_elements)?;
     }
 
     if flow
@@ -2091,7 +2100,11 @@ pub(super) fn verify(
             .filter_map(|(pc, op)| {
                 matches!(
                     op,
-                    ClassBegin { .. } | DerivedClassBegin { .. } | ClassMethod { .. }
+                    ClassBegin { .. }
+                        | DerivedClassBegin { .. }
+                        | ClassMethod { .. }
+                        | ClassField { .. }
+                        | ClassStaticBlock(_)
                 )
                 .then_some((pc, offsets[pc]))
             })

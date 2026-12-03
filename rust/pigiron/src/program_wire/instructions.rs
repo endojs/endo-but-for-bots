@@ -85,7 +85,7 @@ pub(super) fn collect_constants(ops: &[Op]) -> Result<BTreeSet<Vec<u8>>, WireErr
                     keys.insert(text_key(name.iter().copied()));
                 }
             }
-            ClassMethod { key: Some(key), .. } => {
+            ClassMethod { key: Some(key), .. } | ClassField { key: Some(key), .. } => {
                 keys.insert(text_key(key.iter().copied()));
             }
             TemplateObject(segments) => {
@@ -161,6 +161,23 @@ pub(super) fn encode_code(
             op,
             ClassBegin { .. } | ClassKey | ClassMethod { .. } | ClassEnd
         ) && !profile.supports_base_classes()
+        {
+            return Err(WireError::Incompatible);
+        }
+        if matches!(
+            op,
+            ClassField { .. }
+                | ClassStaticBlock(_)
+                | ClassFieldMakeNamed(_)
+                | ClassBegin {
+                    name: ClassName::FieldKey,
+                    ..
+                }
+                | DerivedClassBegin {
+                    name: ClassName::FieldKey,
+                    ..
+                }
+        ) && !profile.supports_public_class_elements()
         {
             return Err(WireError::Incompatible);
         }
@@ -254,6 +271,9 @@ pub(super) fn encode_code(
             ClassKey => 0x72,
             ClassMethod { .. } => 0x73,
             ClassEnd => 0x74,
+            ClassField { .. } => 0x7b,
+            ClassStaticBlock(_) => 0x7c,
+            ClassFieldMakeNamed(_) => 0x7d,
             LoadNewTarget => 0x75,
             DerivedClassBegin { .. } => 0x76,
             DerivedClassHeritage => 0x77,
@@ -321,7 +341,10 @@ pub(super) fn encode_code(
             UpdateMember(mode) => {
                 bytes.push(UPDATE_MODES.iter().position(|item| item == mode).unwrap() as u8);
             }
-            ObjectLiteralMakeNamed(index) | ObjectLiteralMethod(index) => {
+            ObjectLiteralMakeNamed(index)
+            | ObjectLiteralMethod(index)
+            | ClassStaticBlock(index)
+            | ClassFieldMakeNamed(index) => {
                 bytes.extend_from_slice(&index.to_le_bytes());
             }
             SuperReference(mode) | SuperGet(mode) | SuperFinish(mode) => {
@@ -421,6 +444,7 @@ pub(super) fn encode_code(
                     ClassName::Binding => (0, 0),
                     ClassName::Inferred(name) => (1, table[&text_key(name.iter().copied())] + 1),
                     ClassName::Computed => (2, 0),
+                    ClassName::FieldKey => (3, 0),
                 };
                 if mode != 0 && binding != 0 {
                     return Err(WireError::Format);
@@ -433,12 +457,13 @@ pub(super) fn encode_code(
                 }
             }
             SuperCall(n) => bytes.extend_from_slice(&n.to_le_bytes()),
-            ClassMethod {
-                function,
-                is_static,
-                key,
-            } => {
-                bytes.extend_from_slice(&function.to_le_bytes());
+            ClassMethod { is_static, key, .. } | ClassField { is_static, key, .. } => {
+                let entry = match op {
+                    ClassMethod { function, .. } => *function,
+                    ClassField { initializer, .. } => initializer.unwrap_or(0),
+                    _ => unreachable!(),
+                };
+                bytes.extend_from_slice(&entry.to_le_bytes());
                 bytes.push(u8::from(*is_static) | (u8::from(key.is_none()) << 1));
                 let key = key
                     .as_ref()
@@ -805,6 +830,9 @@ pub(super) fn decode_code(
                         remaining,
                     )?),
                     (2, 0, false) => ClassName::Computed,
+                    (3, 0, false) if profile.supports_public_class_elements() => {
+                        ClassName::FieldKey
+                    }
                     _ => return Err(WireError::Format),
                 };
                 if tag == 0x76 {
@@ -825,7 +853,10 @@ pub(super) fn decode_code(
                 }
             }
             0x72 if profile.supports_base_classes() => Op::ClassKey,
-            0x73 if profile.supports_base_classes() => {
+            tag @ (0x73 | 0x7b)
+                if (tag == 0x73 && profile.supports_base_classes())
+                    || (tag == 0x7b && profile.supports_public_class_elements()) =>
+            {
                 let function = r.u32()?;
                 let flags = r.byte()?;
                 let index = r.u32()?;
@@ -837,10 +868,19 @@ pub(super) fn decode_code(
                     (2 | 3, 0) => None,
                     _ => return Err(WireError::Format),
                 };
-                Op::ClassMethod {
-                    function,
-                    is_static: flags & 1 != 0,
-                    key,
+                let is_static = flags & 1 != 0;
+                if tag == 0x73 {
+                    Op::ClassMethod {
+                        function,
+                        is_static,
+                        key,
+                    }
+                } else {
+                    Op::ClassField {
+                        initializer: (function != 0).then_some(function),
+                        is_static,
+                        key,
+                    }
                 }
             }
             0x74 if profile.supports_base_classes() => Op::ClassEnd,
@@ -849,7 +889,9 @@ pub(super) fn decode_code(
             0x78 if profile.supports_derived_classes() => Op::SuperCallBegin { end: r.u32()? },
             0x79 if profile.supports_derived_classes() => Op::SuperCall(r.u32()?),
             0x7a if profile.supports_derived_classes() => Op::SuperReceiverBegin { end: r.u32()? },
-            0x32..=0x7a => return Err(WireError::Incompatible),
+            0x7c if profile.supports_public_class_elements() => Op::ClassStaticBlock(r.u32()?),
+            0x7d if profile.supports_public_class_elements() => Op::ClassFieldMakeNamed(r.u32()?),
+            0x32..=0x7d => return Err(WireError::Incompatible),
             _ => return Err(WireError::Format),
         };
         ops.push(op);

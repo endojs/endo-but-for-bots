@@ -68,6 +68,11 @@ pub(crate) fn validate_class_closure(
             | ClassRole::DefaultDerivedConstructor => {
                 vm.validate_class_constructor(id, &closure, &program, None)?;
             }
+            ClassRole::FieldInitializer | ClassRole::StaticBlock => {
+                return Err(super::invalid_code(
+                    "transferred Closure selects a private class entry",
+                ));
+            }
             ClassRole::Member => {
                 vm.validate_class_member(id, &closure, &program, None)?;
             }
@@ -116,7 +121,7 @@ pub(crate) fn validate_new_target_transfer(
         vm.check_guest_function_kind(id, function)?;
         vm.validate_ordinary_closure_realm(&closure)?;
         vm.validate_closure_scopes(id, &closure, function)?;
-        vm.read_new_target(id, function)?;
+        vm.read_new_target(id, function, &program, &closure)?;
         Ok(())
     })
 }
@@ -158,8 +163,60 @@ pub(crate) fn validate_derived_arrow_transfer(
         vm.check_guest_function_kind(id, function)?;
         vm.validate_ordinary_closure_realm(&closure)?;
         vm.validate_closure_scopes(id, &closure, function)?;
-        let target = vm.read_new_target(id, function)?;
+        let target = vm.read_new_target(id, function, &program, &closure)?;
         vm.restore_derived_arrow(id, &closure, &program, target.as_ref())?;
         Ok(())
+    })
+}
+
+pub(crate) fn validate_class_element_arrow_transfer(
+    group: &mut impl StoreGroup,
+    id: ObjectId,
+    profile: ScriptProfile,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<(), StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let closure = vm.read_closure(id)?;
+        let program = vm.load_closure_program(closure.code)?;
+        let function = program
+            .functions()
+            .get((closure.function - 1) as usize)
+            .ok_or_else(|| super::invalid_code("missing transferred class arrow entry"))?;
+        if !profile.supports_public_class_elements()
+            || !function.is_arrow
+            || !function.inherits_home
+            || program.class_arrow_home(closure.function).is_none()
+        {
+            return Err(super::invalid_code(
+                "invalid transferred class element arrow",
+            ));
+        }
+        vm.check_guest_function_kind(id, function)?;
+        vm.validate_ordinary_closure_realm(&closure)?;
+        vm.validate_closure_scopes(id, &closure, function)?;
+        let home = vm.restore_method_home(id, function, true)?;
+        let receiver = vm.read_arrow_this(id)?;
+        vm.restore_class_element_origin(id, &closure, &program, home, Some(&receiver))?;
+        Ok(())
+    })
+}
+
+pub(crate) fn class_element_program_for_transfer(
+    group: &mut impl StoreGroup,
+    id: ObjectId,
+    profile: ScriptProfile,
+    code_cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+) -> Result<Rc<ScriptProgram>, StoreError> {
+    with_transfer_vm(group, profile, id, code_cache, |vm| {
+        let closure = vm.read_closure(id)?;
+        let program = vm.load_closure_program(closure.code)?;
+        let (companion, _) = vm.validate_class_constructor(id, &closure, &program, None)?;
+        if matches!(
+            program.class_site_at_offset(companion.function, companion.opener),
+            Some((_, crate::compiler::Op::ClassBegin { .. }))
+        ) {
+            vm.validate_derived_closure_grant(closure.compartment, &program)?;
+        }
+        Ok(program)
     })
 }

@@ -20,11 +20,12 @@ use pigiron::{
         NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
         OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
-        PROMISE_METHODS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
-        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
-        STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        UINT8ARRAY_ITERATION_FORMAT,
+        PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        REFLECT_CALL_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+        TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT, TEMPLATE_LITERALS_FORMAT,
+        UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -41,12 +42,12 @@ use pigiron::{
         create_native_errors_compartment, create_new_target_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
         create_promise_combinators_compartment, create_promise_methods_compartment,
-        create_reflect_call_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_iterator_compartment,
-        create_template_literals_compartment, create_uint8array_iteration_compartment,
-        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
-        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
-        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_public_class_elements_compartment, create_reflect_call_compartment,
+        create_set_composition_compartment, create_spread_compartment,
+        create_string_iterator_compartment, create_template_literals_compartment,
+        create_uint8array_iteration_compartment, initialize_consumer_for_profile, open_consumer,
+        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
+        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -403,6 +404,24 @@ const AGGREGATE_ERROR: Fixture = Fixture {
     ",
 };
 
+const PUBLIC_CLASS_ELEMENTS: Fixture = Fixture {
+    profile: ScriptProfile::PublicClassElements,
+    format: PUBLIC_CLASS_ELEMENTS_FORMAT,
+    setup: "
+        let finish, C, early, key = Symbol('read');
+        const gate = new Promise(resolve => { finish = resolve; });
+        class Base { get value() { return this.n; } }
+        C = class extends Base {
+            static { early = new this(); }
+            n = 42;
+            [key] = () => super.value;
+        };
+        async function verifyPending() { await gate; out(early[key]() === 42 ? 73 : 99); }
+        verifyPending(); out(early instanceof C ? 72 : 99);
+    ",
+    settle: "finish();",
+    verify: "const another = new C(); out(another[key]() === 42 && another[key] !== early[key] ? 74 : 99);",
+};
 const ARGUMENTS_OBJECT: Fixture = Fixture {
     profile: ScriptProfile::ArgumentsObject,
     format: ARGUMENTS_OBJECT_FORMAT,
@@ -810,6 +829,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::ArgumentsObject => {
             create_arguments_object_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::PublicClassElements => {
+            create_public_class_elements_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::DerivedClasses => {
             create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1072,6 +1094,15 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_PUBLIC_CLASS_ELEMENTS_SETUP: &str = "
+    var reply;
+    {
+        class Pending { static key = 'expected'; ['expected'] = 42; }
+        const gate = new Promise(resolve => { reply = resolve; });
+        const snapshot = new Pending();
+        gate.then(v => emit(new Uint8Array([v === snapshot.expected ? 75 : 99])));
+    }
+";
 const CONSUMER_ARGUMENTS_OBJECT_SETUP: &str = "
     var reply;
     {
@@ -1212,6 +1243,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_ARGUMENTS_OBJECT_SETUP,
             ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_arguments_object_compartment,
+        ),
+        ScriptProfile::PublicClassElements => (
+            CONSUMER_PUBLIC_CLASS_ELEMENTS_SETUP,
+            PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_public_class_elements_compartment,
         ),
         ScriptProfile::DerivedClasses => (
             CONSUMER_DERIVED_CLASSES_SETUP,
@@ -1420,6 +1456,7 @@ fn main() {
         Some("base-classes") => &BASE_CLASSES,
         Some("reflect-call") => &REFLECT_CALL,
         Some("arguments-object") => &ARGUMENTS_OBJECT,
+        Some("public-class-elements") => &PUBLIC_CLASS_ELEMENTS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
@@ -1441,6 +1478,7 @@ fn main() {
         | ScriptProfile::NewTarget
         | ScriptProfile::ReflectCall
         | ScriptProfile::ArgumentsObject
+        | ScriptProfile::PublicClassElements
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1508,6 +1546,7 @@ fn main() {
                             | ScriptProfile::NewTarget
                             | ScriptProfile::ReflectCall
                             | ScriptProfile::ArgumentsObject
+                            | ScriptProfile::PublicClassElements
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1619,6 +1658,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn public_class_elements_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &PUBLIC_CLASS_ELEMENTS,
+            "public-class-elements",
+            &[&[&[72]], &[&[8], &[73]], &[&[74]]],
         );
     }
 

@@ -1,11 +1,17 @@
 //! Private class construction and immutable Code-to-heap associations.
 
 use crate::{
-    compiler::{ActiveClass, ClassName, ClassRole, Function, MethodKind, Op, ScriptProgram},
+    compiler::{
+        ActiveClass, ClassElementPlan, ClassName, ClassRole, Function, MethodKind, Op,
+        ScriptProgram,
+    },
     heap::{
         classes::{
-            class_constructor_key, class_member_key, ClassConstructor, ClassLifecycle, ClassMember,
+            class_constructor_key, class_element_arrow_key, class_field_key, class_member_key,
+            decode_class_field_key, ClassConstructor, ClassLifecycle, ClassMember,
+            MAX_CLASS_FIELD_KEY_BYTES,
         },
+        encode_value, encoded_value_width,
         method_home::method_home_key,
         OwnProperty,
     },
@@ -18,8 +24,16 @@ use super::{
     object_literal::AccessorKey,
     read_point,
     realm::PropertyKey,
-    scoped_key, Cell, ObjectId, ObjectKind, Stop, StoreGroup, Value, Vm, VmResult,
+    scoped_key, Cell, Frame, ObjectId, ObjectKind, Stop, StoreGroup, Value, Vm, VmResult,
 };
+
+#[derive(Clone, Copy)]
+struct ClassElementOwner<'a> {
+    program: &'a ScriptProgram,
+    constructor: ObjectId,
+    companion: ClassConstructor,
+    closure: &'a Closure,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct LiveClass {
@@ -268,16 +282,277 @@ impl<G: StoreGroup> Vm<'_, G> {
         if !defined {
             return Err(Stop::TYPE_ERROR);
         }
+        self.advance_class_discovery()
+    }
+
+    pub(super) fn class_field(&mut self, offset: u32, computed: bool) -> VmResult<()> {
+        let class = self.active_class(usize::from(computed))?;
+        let (constructor, _) = class
+            .formed
+            .ok_or_else(|| invalid_code("field before heritage commit"))?;
+        if computed {
+            let value = self.pop()?;
+            match &value {
+                Value::String(_) | Value::Symbol(_) => {}
+                Value::DynamicSymbol(id) => {
+                    self.validate_dynamic_symbol(*id)?;
+                }
+                _ => return Err(invalid_code("noncanonical active class field key")),
+            }
+            let width = encoded_value_width(&value);
+            if width > MAX_CLASS_FIELD_KEY_BYTES {
+                return Err(Stop::Resource("string-code-units"));
+            }
+            self.charge(1 + width as u64)?;
+            self.heap.group().stage(
+                &[Change::Put(
+                    class_field_key(constructor, offset),
+                    encode_value(&value),
+                )],
+                &[],
+            )?;
+        }
+        self.advance_class_discovery()
+    }
+
+    pub(super) fn class_static_block(&mut self) -> VmResult<()> {
+        if self.active_class(0)?.formed.is_none() {
+            return Err(invalid_code("static block before heritage commit"));
+        }
+        self.advance_class_discovery()
+    }
+
+    fn advance_class_discovery(&mut self) -> VmResult<()> {
         self.frame
             .classes
             .last_mut()
-            .expect("active builder")
+            .ok_or_else(|| invalid_code("missing class discovery slot"))?
             .layout
             .next_member += 1;
         Ok(())
     }
 
-    pub(super) fn class_end(&mut self, end: usize, ops: &[Op]) -> VmResult<Value> {
+    pub(super) fn class_field_make_named(&mut self, entry: u32) -> VmResult<Value> {
+        let key = self
+            .frame
+            .field_key
+            .take()
+            .ok_or_else(|| invalid_code("missing active field key"))?;
+        let result = self.make_literal_callable(entry, Some(&key), None);
+        self.frame.field_key = Some(key);
+        result.map(|(value, _)| value)
+    }
+
+    pub(super) fn read_class_field_key(
+        &mut self,
+        constructor: ObjectId,
+        offset: u32,
+    ) -> VmResult<PropertyKey> {
+        self.charge(1)?;
+        let bytes = read_point(
+            self.heap.group(),
+            class_field_key(constructor, offset),
+            MAX_CLASS_FIELD_KEY_BYTES,
+        )?
+        .ok_or_else(|| invalid_code("missing computed class field key"))?;
+        self.charge(bytes.len() as u64)?;
+        let key = PropertyKey::from_value(decode_class_field_key(&bytes, self.profile)?)?;
+        self.validate_dynamic_key(&key)?;
+        Ok(key)
+    }
+
+    fn class_field_offset(program: &ScriptProgram, owner: u32, site: usize) -> VmResult<u32> {
+        program
+            .class_site_offset(owner as usize, site)
+            .ok_or_else(|| invalid_code("missing verified class field offset"))
+    }
+
+    fn delete_class_field_key(&mut self, constructor: ObjectId, offset: u32) -> VmResult<()> {
+        self.charge(1)?;
+        self.heap
+            .group()
+            .stage(&[Change::Delete(class_field_key(constructor, offset))], &[])?;
+        Ok(())
+    }
+
+    fn class_element(
+        &mut self,
+        owner: ClassElementOwner<'_>,
+        receiver: &Value,
+        site: usize,
+        static_cursor: Option<&mut usize>,
+    ) -> VmResult<()> {
+        let ClassElementOwner {
+            program,
+            constructor,
+            companion,
+            ..
+        } = owner;
+        self.charge(1)?;
+        let ops = if companion.function == 0 {
+            program.ops()
+        } else {
+            &program.functions()[(companion.function - 1) as usize].ops
+        };
+        match ops.get(site) {
+            Some(Op::ClassField {
+                initializer,
+                is_static,
+                key,
+            }) => {
+                let field_key = match key {
+                    Some(units) => {
+                        self.charge_units(units.len())?;
+                        PropertyKey::String(units.clone())
+                    }
+                    None => {
+                        let offset = Self::class_field_offset(program, companion.function, site)?;
+                        let key = self.read_class_field_key(constructor, offset)?;
+                        if let Some(cursor) = static_cursor {
+                            self.delete_class_field_key(constructor, offset)?;
+                            *cursor += 1;
+                        }
+                        key
+                    }
+                };
+                let (value, field_key) = if let Some(entry) = initializer {
+                    let (value, key) = self.run_class_element(
+                        owner,
+                        if *is_static {
+                            constructor
+                        } else {
+                            companion.prototype
+                        },
+                        receiver,
+                        *entry,
+                        Some(field_key),
+                    )?;
+                    (
+                        value,
+                        key.ok_or_else(|| invalid_code("field entry lost its key"))?,
+                    )
+                } else {
+                    (Value::Undefined, field_key)
+                };
+                self.define_class_field(receiver, &field_key, &value)
+            }
+            Some(Op::ClassStaticBlock(entry)) => {
+                self.run_class_element(owner, constructor, receiver, *entry, None)?;
+                Ok(())
+            }
+            _ => Err(invalid_code("invalid verified class element site")),
+        }
+    }
+
+    fn run_class_element(
+        &mut self,
+        owner: ClassElementOwner<'_>,
+        home: ObjectId,
+        receiver: &Value,
+        entry: u32,
+        field_key: Option<PropertyKey>,
+    ) -> VmResult<(Value, Option<PropertyKey>)> {
+        let ClassElementOwner {
+            program,
+            constructor,
+            closure,
+            ..
+        } = owner;
+        self.with_call_depth(|vm| {
+            vm.charge(1)?;
+            vm.charge(closure.scopes.len() as u64)?;
+            let mut scopes = closure.scopes.clone();
+            if field_key.is_none() {
+                vm.charge(1)?;
+                let parameter_scope = vm.heap.allocate(ObjectKind::Ordinary)?;
+                vm.charge(1)?;
+                let arguments = vm.create_strict_arguments(&[])?;
+                vm.heap.group().stage(
+                    &[super::closures::arguments_cell(
+                        parameter_scope,
+                        arguments,
+                        false,
+                    )],
+                    &[],
+                )?;
+                scopes.push(parameter_scope);
+            }
+            let mut frame = Frame::new(
+                closure.compartment,
+                closure.global,
+                receiver.clone(),
+                Some(closure.code),
+                scopes,
+            );
+            frame.method_home = Some(home);
+            frame.element_origin = Some(constructor);
+            frame.field_key = field_key;
+            let caller = std::mem::replace(&mut vm.frame, frame);
+            let result = vm.execute(program, entry as usize);
+            let frame = std::mem::replace(&mut vm.frame, caller);
+            result.map(|value| (value, frame.field_key))
+        })
+    }
+
+    pub(super) fn instance_field_plan(
+        program: &ScriptProgram,
+        companion: ClassConstructor,
+    ) -> VmResult<&ClassElementPlan> {
+        let (opener, _) = program
+            .class_site_at_offset(companion.function, companion.opener)
+            .ok_or_else(|| invalid_code("missing instance plan opener"))?;
+        program
+            .class_element_plan(companion.function, opener)
+            .ok_or_else(|| invalid_code("missing instance field plan"))
+    }
+
+    pub(super) fn check_class_point_owner(&mut self, owner: ObjectId) -> VmResult<()> {
+        self.charge(1)?;
+        if owner > self.heap.derived_object_frontier()? {
+            return Err(invalid_code("class point owner exceeds object frontier"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn initialize_instance_fields(
+        &mut self,
+        program: &ScriptProgram,
+        constructor: ObjectId,
+        companion: ClassConstructor,
+        closure: &Closure,
+        receiver: &Value,
+        grant_checked: bool,
+    ) -> VmResult<()> {
+        if !self.profile.supports_public_class_elements() {
+            return Ok(());
+        }
+        let plan = Self::instance_field_plan(program, companion)?;
+        if !plan.instance_fields.is_empty() && !grant_checked {
+            self.validate_derived_closure_grant(closure.compartment, program)?;
+        }
+        for &site in &plan.instance_fields {
+            self.class_element(
+                ClassElementOwner {
+                    program,
+                    constructor,
+                    companion,
+                    closure,
+                },
+                receiver,
+                site,
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn class_end(
+        &mut self,
+        program: &ScriptProgram,
+        function: usize,
+        end: usize,
+        ops: &[Op],
+    ) -> VmResult<Value> {
         let class = self.active_class(0)?;
         let (constructor, mut companion) = class
             .formed
@@ -290,6 +565,17 @@ impl<G: StoreGroup> Vm<'_, G> {
         else {
             return Err(invalid_code("missing active class opener"));
         };
+        let plan = if self.profile.supports_public_class_elements() {
+            let plan = program
+                .class_element_plan(function as u32, class.layout.opener)
+                .ok_or_else(|| invalid_code("missing verified class plan"))?;
+            if plan.discovery.len() != class.layout.next_member {
+                return Err(invalid_code("incomplete class discovery"));
+            }
+            Some(plan)
+        } else {
+            None
+        };
         self.leave_scope()?;
         if let Some(binding) = binding {
             self.add_cell(
@@ -301,7 +587,36 @@ impl<G: StoreGroup> Vm<'_, G> {
         companion.lifecycle = ClassLifecycle::Complete;
         self.write_class_companion(constructor, companion)?;
         self.frame.classes.pop();
-        Ok(Value::Object(constructor))
+        let receiver = Value::Object(constructor);
+        if let Some(plan) = plan.filter(|plan| !plan.static_elements.is_empty()) {
+            self.charge(1)?;
+            let closure = self.read_closure(constructor)?;
+            self.validate_derived_closure_grant(closure.compartment, program)?;
+            let mut cursor = 0;
+            for &site in &plan.static_elements {
+                if let Err(stop) = self.class_element(
+                    ClassElementOwner {
+                        program,
+                        constructor,
+                        companion,
+                        closure: &closure,
+                    },
+                    &receiver,
+                    site,
+                    Some(&mut cursor),
+                ) {
+                    if matches!(stop, Stop::Abrupt(_) | Stop::Throw(_)) {
+                        for &pending in &plan.computed_static_fields[cursor..] {
+                            let offset =
+                                Self::class_field_offset(program, companion.function, pending)?;
+                            self.delete_class_field_key(constructor, offset)?;
+                        }
+                    }
+                    return Err(stop);
+                }
+            }
+        }
+        Ok(receiver)
     }
 
     fn write_class_companion(
@@ -328,10 +643,125 @@ impl<G: StoreGroup> Vm<'_, G> {
                 break;
             }
             if let Some((constructor, mut companion)) = class.formed {
+                if self.profile.supports_public_class_elements() {
+                    let code = self
+                        .frame
+                        .code
+                        .ok_or_else(|| invalid_code("missing abandoned class code"))?;
+                    let program = self.load_closure_program(code)?;
+                    let keys = program
+                        .class_element_plan(companion.function, class.layout.opener)
+                        .and_then(|plan| plan.computed_prefix(class.layout.next_member))
+                        .ok_or_else(|| {
+                            invalid_code("invalid abandoned class discovery progress")
+                        })?;
+                    for &site in keys {
+                        let offset = Self::class_field_offset(&program, companion.function, site)?;
+                        self.delete_class_field_key(constructor, offset)?;
+                    }
+                }
                 companion.lifecycle = ClassLifecycle::Abandoned;
                 self.write_class_companion(constructor, companion)?;
             }
             self.frame.classes.pop();
+        }
+        Ok(())
+    }
+
+    pub(super) fn restore_class_element_origin(
+        &mut self,
+        id: ObjectId,
+        closure: &Closure,
+        program: &ScriptProgram,
+        home: Option<ObjectId>,
+        receiver: Option<&Value>,
+    ) -> VmResult<Option<ObjectId>> {
+        if program.class_arrow_home(closure.function).is_none() {
+            return Ok(None);
+        }
+        self.charge(1)?;
+        let origin = read_point(self.heap.group(), class_element_arrow_key(id), 8)?
+            .ok_or_else(|| invalid_code("missing synthetic class arrow origin"))?;
+        let constructor = ObjectId::read(&origin)?;
+        let receiver =
+            receiver.ok_or_else(|| invalid_code("missing synthetic class arrow receiver"))?;
+        self.validate_class_element_arrow(id, closure, program, constructor, home, receiver)?;
+        Ok(Some(constructor))
+    }
+
+    pub(super) fn validate_class_element_arrow(
+        &mut self,
+        id: ObjectId,
+        arrow: &Closure,
+        program: &ScriptProgram,
+        constructor: ObjectId,
+        home: Option<ObjectId>,
+        receiver: &Value,
+    ) -> VmResult<()> {
+        let site = program
+            .class_arrow_home(arrow.function)
+            .ok_or_else(|| invalid_code("unverified synthetic class arrow origin"))?;
+        self.charge(1)?;
+        let frontier = self.heap.derived_object_frontier()?;
+        if constructor >= id || id > frontier {
+            return Err(invalid_code("invalid class element arrow allocation order"));
+        }
+        self.charge(1)?;
+        let closure = self.read_closure(constructor)?;
+        if closure.code != arrow.code
+            || closure.compartment != arrow.compartment
+            || closure.global != arrow.global
+        {
+            return Err(invalid_code("class element arrow realm or Code mismatch"));
+        }
+        let (companion, _) = self.validate_class_constructor(
+            constructor,
+            &closure,
+            program,
+            Some(ClassLifecycle::Complete),
+        )?;
+        if companion.function != site.owner
+            || program.class_site_offset(site.owner as usize, site.opener) != Some(companion.opener)
+        {
+            return Err(invalid_code(
+                "class element arrow has an incorrect defining opener",
+            ));
+        }
+        let opener = program.class_site_at_offset(companion.function, companion.opener);
+        if matches!(opener, Some((_, Op::ClassBegin { .. }))) {
+            self.validate_derived_closure_grant(closure.compartment, program)?;
+        }
+        for (index, capture) in closure.scopes.iter().enumerate() {
+            self.charge(1)?;
+            if arrow.scopes.get(index) != Some(capture) {
+                return Err(invalid_code("class element arrow capture prefix mismatch"));
+            }
+        }
+        if site.is_static {
+            if home != Some(constructor) || receiver != &Value::Object(constructor) {
+                return Err(invalid_code(
+                    "class element arrow has an invalid static context",
+                ));
+            }
+        } else {
+            if home != Some(companion.prototype)
+                || !matches!(receiver, Value::Object(_) | Value::Native(_))
+            {
+                return Err(invalid_code(
+                    "class element arrow has an invalid instance context",
+                ));
+            }
+            let identity = match receiver {
+                Value::Object(id)
+                | Value::Native(crate::heap::Native::ByteOut { identity: id, .. }) => Some(*id),
+                _ => None,
+            };
+            if identity.is_some_and(|id| id > frontier) {
+                return Err(invalid_code(
+                    "class element receiver exceeds object frontier",
+                ));
+            }
+            self.check_derived_object_reference(receiver)?;
         }
         Ok(())
     }
@@ -360,6 +790,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 )?;
                 Ok(home)
             }
+            Some(ClassRole::FieldInitializer | ClassRole::StaticBlock) => Err(invalid_code(
+                "private class element dispatched from a closure",
+            )),
             Some(ClassRole::Member) => self
                 .validate_class_member(id, closure, program, Some(ClassLifecycle::Complete))
                 .map(Some),
@@ -618,6 +1051,25 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("invalid suspended class scope identity"));
         }
         self.compare_class_captures(&closure.scopes, captures.iter().flatten().copied())?;
+        if self.profile.supports_public_class_elements() {
+            let plan = frame
+                .program
+                .class_element_plan(companion.function, layout.opener)
+                .ok_or_else(|| invalid_code("missing restored class discovery plan"))?;
+            if !plan.computed_fields.is_empty() {
+                self.check_class_point_owner(constructor)?;
+            }
+            let keys = plan
+                .computed_prefix(layout.next_member)
+                .ok_or_else(|| invalid_code("invalid restored class discovery progress"))?;
+            if !keys.is_empty() {
+                self.validate_derived_closure_grant(closure.compartment, frame.program)?;
+            }
+            for &site in keys {
+                let offset = Self::class_field_offset(frame.program, companion.function, site)?;
+                self.read_class_field_key(constructor, offset)?;
+            }
+        }
         Ok(LiveClass {
             layout,
             scope: companion.scope,

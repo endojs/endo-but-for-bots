@@ -66,6 +66,7 @@ const coldReadPrefix = {
   'derived-classes': framePrefix,
   'reflect-call': framePrefix,
   'arguments-object': framePrefix,
+  'public-class-elements': framePrefix,
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = ['binary', 'map', 'string-iterators'].includes(profile)
@@ -642,6 +643,7 @@ try {
                 'derived-classes',
                 'reflect-call',
                 'arguments-object',
+                'public-class-elements',
               ].includes(profile)
                 ? fixture.retry.seed.setupExhausted.initial
                 : undefined,
@@ -793,6 +795,7 @@ try {
           'derived-classes',
           'reflect-call',
           'arguments-object',
+          'public-class-elements',
         ].includes(profile)
       ) {
         const image = /** @type {WireTransfer} */ (evidence.browserExport);
@@ -850,6 +853,7 @@ try {
           'derived-classes',
           'reflect-call',
           'arguments-object',
+          'public-class-elements',
         ].includes(profile)
           ? 'abort'
           : 'resume')
@@ -1172,6 +1176,7 @@ try {
                   'derived-classes',
                   'reflect-call',
                   'arguments-object',
+                  'public-class-elements',
                 ].includes(profile)
               ? framePrefix
               : pendingPrefix;
@@ -1200,6 +1205,7 @@ try {
           'derived-classes': 1,
           'reflect-call': 1,
           'arguments-object': 1,
+          'public-class-elements': 1,
         }[profile];
         if (
           expectedPending !== undefined &&
@@ -1250,6 +1256,7 @@ try {
             'derived-classes',
             'reflect-call',
             'arguments-object',
+            'public-class-elements',
           ].includes(profile) && phase === 'resume';
         const observation = await runVm(module, target, {
           command: phase,

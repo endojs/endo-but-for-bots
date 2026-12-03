@@ -87,6 +87,7 @@ fn verify(
         regions,
         destinations,
         protected_flow::FunctionContext {
+            public_class_elements: false,
             index: 0,
             functions: 0,
             is_async: false,

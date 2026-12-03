@@ -657,25 +657,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         if accessor && data {
             return Err(Stop::TYPE_ERROR);
         }
-        if let (Value::Object(object), PropertyKey::String(key)) = (input, key) {
-            let desc = indexed::IndexedDescriptor {
-                value: value.as_ref(),
-                writable,
-                enumerable,
-                configurable,
-                accessor,
-            };
-            match self.checked_kind(*object)? {
-                ObjectKind::Array if is_key(key, "length") => {
-                    return self.define_array_length(*object, desc);
-                }
-                ObjectKind::Uint8Array => {
-                    if let Some(index) = index_key_for_profile(key, self.profile) {
-                        return self.define_uint8_index(*object, index, desc);
-                    }
-                }
-                _ => {}
-            }
+        let desc = indexed::IndexedDescriptor {
+            value: value.as_ref(),
+            writable,
+            enumerable,
+            configurable,
+            accessor,
+        };
+        if self.define_indexed_property(input, key, desc)? {
+            return Ok(());
         }
         let old = self.binding_own_property(input, key)?;
         let old_configurable = old.as_ref().is_some_and(OwnProperty::configurable);

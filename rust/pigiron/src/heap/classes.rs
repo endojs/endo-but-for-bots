@@ -1,13 +1,49 @@
-//! Profile 32 class companions and private suspension ownership points.
+//! Class companions, suspension ownership, and public element points.
 
-use crate::store::{PointKey, Space, StoreError};
+use crate::{
+    compiler::ScriptProfile,
+    store::{PointKey, Space, StoreError},
+};
 
-use super::{corrupt, ObjectId};
+use super::{corrupt, decode_value_for_profile, encode_value, ObjectId, Value, MAX_STRING_UNITS};
 
 pub(crate) const CLASS_CONSTRUCTOR_PREFIX: &[u8] = b"script-class-constructor/";
 pub(crate) const CLASS_MEMBER_PREFIX: &[u8] = b"script-class-member/";
 pub(crate) const CLASS_BUILDER_PREFIX: &[u8] = b"script-class-builder/";
 pub(crate) const CLASS_BUILDER_OWNER_PREFIX: &[u8] = b"script-class-builder-owner/";
+
+pub(crate) const CLASS_FIELD_KEY_PREFIX: &[u8] = b"script-class-field-key/";
+pub(crate) const CLASS_ELEMENT_ARROW_PREFIX: &[u8] = b"script-class-element-arrow/";
+pub(crate) const MAX_CLASS_FIELD_KEY_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
+
+pub(crate) fn class_field_key(constructor: ObjectId, offset: u32) -> PointKey {
+    let mut suffix = [0; 12];
+    suffix[..8].copy_from_slice(&constructor.to_bytes());
+    suffix[8..].copy_from_slice(&offset.to_be_bytes());
+    point(CLASS_FIELD_KEY_PREFIX, &suffix)
+}
+
+pub(crate) fn class_element_arrow_key(id: ObjectId) -> PointKey {
+    point(CLASS_ELEMENT_ARROW_PREFIX, &id.to_bytes())
+}
+
+pub(crate) fn decode_class_field_key(
+    bytes: &[u8],
+    profile: ScriptProfile,
+) -> Result<Value, StoreError> {
+    if !profile.supports_public_class_elements() || bytes.len() > MAX_CLASS_FIELD_KEY_BYTES {
+        return Err(corrupt("invalid class field key profile or length"));
+    }
+    let value = decode_value_for_profile(bytes, profile)?;
+    if !matches!(
+        &value,
+        Value::String(_) | Value::Symbol(_) | Value::DynamicSymbol(_)
+    ) || encode_value(&value) != bytes
+    {
+        return Err(corrupt("invalid canonical class field key"));
+    }
+    Ok(value)
+}
 
 fn point(prefix: &[u8], suffix: &[u8]) -> PointKey {
     PointKey {

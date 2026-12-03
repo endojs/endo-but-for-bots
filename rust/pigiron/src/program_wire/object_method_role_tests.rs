@@ -107,6 +107,7 @@ fn forged_loop_head_cannot_replace_yield_or_use_an_expression_pair() {
             &[],
             &destinations,
             protected_flow::FunctionContext {
+                public_class_elements: false,
                 index: 1,
                 functions: 1,
                 is_async: false,

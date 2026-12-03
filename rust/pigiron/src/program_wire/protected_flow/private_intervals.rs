@@ -94,6 +94,15 @@ impl Structure<'_> {
         for (pc, op) in ops.iter().enumerate() {
             if let Some(&(begin, progress)) = classes.last() {
                 self.class_progress[pc] = progress;
+                if context.public_class_elements
+                    && matches!(
+                        op,
+                        Jump(target) | JumpIfFalse(target) | JumpIfTrue(target) | JumpIfNotNullish(target)
+                            if *target as usize <= pc
+                    )
+                {
+                    return Err(WireError::ControlFlow);
+                }
                 if self.paths[pc] != self.paths[begin]
                     || self.loops.paths[pc] != self.loops.paths[begin]
                     || matches!(
@@ -263,7 +272,11 @@ impl Structure<'_> {
                 });
             } else {
                 match *op {
-                    ClassEnd | ClassKey | ClassMethod { .. } => {
+                    ClassEnd
+                    | ClassKey
+                    | ClassMethod { .. }
+                    | ClassField { .. }
+                    | ClassStaticBlock(_) => {
                         let region = inner.ok_or(WireError::ControlFlow)?;
                         if !matches!(region.kind, Kind::Class { .. }) {
                             return Err(WireError::ControlFlow);
@@ -282,24 +295,39 @@ impl Structure<'_> {
                                 classes.pop();
                             }
                             ClassKey => {
-                                if !matches!(ops.get(pc + 1), Some(ClassMethod { key: None, .. })) {
+                                if !matches!(
+                                    ops.get(pc + 1),
+                                    Some(
+                                        ClassMethod { key: None, .. }
+                                            | ClassField { key: None, .. }
+                                    )
+                                ) {
                                     return Err(WireError::ControlFlow);
                                 }
                             }
-                            ClassMethod { is_static, key, .. } => {
+                            ClassMethod { is_static, key, .. }
+                            | ClassField { is_static, key, .. } => {
                                 if let Some(key) = key {
-                                    let reserved = if *is_static {
-                                        "prototype"
-                                    } else {
-                                        "constructor"
-                                    };
-                                    if key.iter().copied().eq(reserved.encode_utf16()) {
+                                    let constructor =
+                                        key.iter().copied().eq("constructor".encode_utf16());
+                                    let prototype =
+                                        key.iter().copied().eq("prototype".encode_utf16());
+                                    if constructor
+                                        && (!is_static || matches!(op, ClassField { .. }))
+                                        || prototype && *is_static
+                                    {
                                         return Err(WireError::Format);
                                     }
                                 } else if pc == 0 || ops[pc - 1] != ClassKey {
                                     return Err(WireError::ControlFlow);
                                 }
-                                self.class_method_owners.insert(pc, *begin);
+                                if matches!(op, ClassMethod { .. }) {
+                                    self.class_method_owners.insert(pc, *begin);
+                                }
+                                self.sequential_entries.insert(pc);
+                                *progress += 1;
+                            }
+                            ClassStaticBlock(_) => {
                                 self.sequential_entries.insert(pc);
                                 *progress += 1;
                             }

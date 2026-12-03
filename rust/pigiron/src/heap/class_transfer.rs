@@ -9,10 +9,10 @@ use pigiron_promise_jobs::ContinuationId;
 
 use super::{
     classes::{
-        class_builder_key, class_builder_owner_key, class_constructor_key, ClassBuilder,
-        ClassBuilderOwner, ClassConstructor, ClassLifecycle, ClassMember,
+        class_builder_key, class_builder_owner_key, class_constructor_key, decode_class_field_key,
+        ClassBuilder, ClassBuilderOwner, ClassConstructor, ClassLifecycle, ClassMember,
         CLASS_BUILDER_OWNER_PREFIX, CLASS_BUILDER_PREFIX, CLASS_CONSTRUCTOR_PREFIX,
-        CLASS_MEMBER_PREFIX,
+        CLASS_ELEMENT_ARROW_PREFIX, CLASS_FIELD_KEY_PREFIX, CLASS_MEMBER_PREFIX,
     },
     continuation::{GeneratorHeader, SuspendedHeader},
     corrupt,
@@ -43,6 +43,8 @@ enum ClassPoint {
     ReceiverArrow,
     Heritage,
     HeritageOwner,
+    FieldKey,
+    ElementArrow,
 }
 
 impl ClassPoint {
@@ -56,6 +58,8 @@ impl ClassPoint {
             (Self::ReceiverArrow, DERIVED_ARROW_PREFIX),
             (Self::Heritage, DERIVED_HERITAGE_PREFIX),
             (Self::HeritageOwner, DERIVED_HERITAGE_OWNER_PREFIX),
+            (Self::FieldKey, CLASS_FIELD_KEY_PREFIX),
+            (Self::ElementArrow, CLASS_ELEMENT_ARROW_PREFIX),
         ]
         .into_iter()
         .find_map(|(family, prefix)| key.strip_prefix(prefix).map(|suffix| (family, suffix)))
@@ -170,6 +174,7 @@ pub(crate) fn validate_transfer(
     let mut class_objects = BTreeSet::new();
     let mut member_sites = BTreeMap::<ObjectId, BTreeSet<u32>>::new();
     let mut suspended = BTreeMap::new();
+    let mut elements = ElementRecords::default();
     for (key, bytes) in points {
         if key.space == Space::Heap
             && key.key.first() == Some(&1)
@@ -186,6 +191,8 @@ pub(crate) fn validate_transfer(
             if !enabled
                 || key.space != Space::Execution
                 || family.requires_derived() && !profile.supports_derived_classes()
+                || matches!(family, ClassPoint::FieldKey | ClassPoint::ElementArrow)
+                    && !profile.supports_public_class_elements()
             {
                 return Err(corrupt("unavailable class point in transfer"));
             }
@@ -201,6 +208,9 @@ pub(crate) fn validate_transfer(
                         return Err(corrupt("transferred class prototype or scope is shared"));
                     }
                     record(points, closure_key(id))?;
+                    if profile.supports_public_class_elements() {
+                        elements.constructors.insert(id, class);
+                    }
                     let owner = points.get(&class_builder_owner_key(id));
                     if owner.is_some() != (class.lifecycle == ClassLifecycle::Building) {
                         return Err(corrupt("class ownership disagrees with lifecycle"));
@@ -268,6 +278,29 @@ pub(crate) fn validate_transfer(
                         ));
                     }
                 }
+                ClassPoint::FieldKey => {
+                    let (owner, offset) = suffix
+                        .split_at_checked(8)
+                        .ok_or_else(|| corrupt("invalid transferred class field key"))?;
+                    let owner = ObjectId::read(owner)?;
+                    let offset = u32::from_be_bytes(
+                        offset
+                            .try_into()
+                            .map_err(|_| corrupt("invalid transferred class field offset"))?,
+                    );
+                    let key_value = decode_class_field_key(bytes, profile)?;
+                    super::symbol::validate_value_reference(points, &key_value)?;
+                    elements.keys.entry(owner).or_default().insert(offset);
+                }
+                ClassPoint::ElementArrow => {
+                    let arrow = ObjectId::read(suffix)?;
+                    let constructor = ObjectId::read(bytes)?;
+                    check_object(arrow, object_frontier)?;
+                    check_object(constructor, object_frontier)?;
+                    record(points, closure_key(arrow))?;
+                    record(points, class_constructor_key(constructor))?;
+                    // MethodEntries also requires the reverse edge on every eligible closure.
+                }
                 ClassPoint::HeritageOwner => {
                     let scope = ObjectId::read(suffix)?;
                     let owner = ClassBuilderOwner::decode(bytes)?;
@@ -289,6 +322,9 @@ pub(crate) fn validate_transfer(
             }
         }
     }
+    if profile.supports_public_class_elements() {
+        return elements.validate(profile, view, &mut cache, &suspended, &member_sites);
+    }
     for (id, (next_member, offset)) in suspended {
         let sites = member_sites.get(&id);
         if sites.map_or(0, BTreeSet::len) != next_member as usize
@@ -302,4 +338,103 @@ pub(crate) fn validate_transfer(
         }
     }
     Ok(())
+}
+
+/// Only the explicit transfer pass enumerates every constructor and field point.
+#[derive(Default)]
+struct ElementRecords {
+    constructors: BTreeMap<ObjectId, ClassConstructor>,
+    keys: BTreeMap<ObjectId, BTreeSet<u32>>,
+}
+
+impl ElementRecords {
+    fn validate(
+        mut self,
+        profile: ScriptProfile,
+        view: &mut impl StoreGroup,
+        cache: &mut BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+        suspended: &BTreeMap<ObjectId, (u32, u32)>,
+        members: &BTreeMap<ObjectId, BTreeSet<u32>>,
+    ) -> Result<(), StoreError> {
+        use crate::compiler::Op;
+        for (id, class) in self.constructors {
+            let program = crate::vm::class_transfer::class_element_program_for_transfer(
+                view, id, profile, cache,
+            )?;
+            let (opener, _) = program
+                .class_site_at_offset(class.function, class.opener)
+                .ok_or_else(|| corrupt("missing transferred class opener"))?;
+            let plan = program
+                .class_element_plan(class.function, opener)
+                .ok_or_else(|| corrupt("missing verified class element plan"))?;
+            let mut found = self.keys.remove(&id).unwrap_or_default();
+            let expected = match class.lifecycle {
+                ClassLifecycle::Abandoned => &[][..],
+                ClassLifecycle::Complete => plan.computed_fields.as_slice(),
+                ClassLifecycle::Building => {
+                    let &(next, frame_offset) = suspended
+                        .get(&id)
+                        .ok_or_else(|| corrupt("missing transferred class formation progress"))?;
+                    let prefix = plan
+                        .discovery
+                        .get(..next as usize)
+                        .ok_or_else(|| corrupt("invalid transferred class discovery ordinal"))?;
+                    let mut expected_methods = BTreeSet::new();
+                    for &site in prefix {
+                        let offset = program
+                            .class_site_offset(class.function as usize, site)
+                            .ok_or_else(|| corrupt("missing transferred class discovery site"))?;
+                        let (_, op) = program
+                            .class_site_at_offset(class.function, offset)
+                            .ok_or_else(|| {
+                                corrupt("missing verified class discovery instruction")
+                            })?;
+                        if offset >= frame_offset {
+                            return Err(corrupt("transferred class progress exceeds parked site"));
+                        }
+                        if matches!(op, Op::ClassMethod { .. }) {
+                            expected_methods.insert(offset);
+                        }
+                    }
+                    if !expected_methods
+                        .iter()
+                        .eq(members.get(&id).into_iter().flatten())
+                    {
+                        return Err(corrupt("transferred class methods disagree with discovery"));
+                    }
+                    plan.computed_prefix(next as usize)
+                        .ok_or_else(|| corrupt("invalid computed class field prefix"))?
+                }
+            };
+            for &site in expected {
+                let offset = program
+                    .class_site_offset(class.function as usize, site)
+                    .ok_or_else(|| corrupt("missing verified computed class field"))?;
+                let (_, op) = program
+                    .class_site_at_offset(class.function, offset)
+                    .ok_or_else(|| corrupt("invalid verified class field offset"))?;
+                if class.lifecycle == ClassLifecycle::Complete
+                    && matches!(
+                        op,
+                        Op::ClassField {
+                            is_static: true,
+                            ..
+                        }
+                    )
+                {
+                    continue;
+                }
+                if !found.remove(&offset) {
+                    return Err(corrupt("missing transferred computed class field key"));
+                }
+            }
+            if !found.is_empty() {
+                return Err(corrupt("unexpected transferred computed class field key"));
+            }
+        }
+        if !self.keys.is_empty() {
+            return Err(corrupt("transferred field key has no class owner"));
+        }
+        Ok(())
+    }
 }

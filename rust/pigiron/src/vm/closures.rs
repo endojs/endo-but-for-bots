@@ -26,10 +26,12 @@ struct CallContext<'a> {
     receiver: &'a Value,
     new_target: Value,
     derived: Option<super::derived::DerivedContext>,
+    class_companion: Option<ClassConstructor>,
 }
 
 const MAX_ARROW_THIS_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
 
+#[derive(Clone)]
 pub(super) struct Closure {
     pub(super) code: [u8; 32],
     pub(super) function: u32,
@@ -366,7 +368,44 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ));
             }
         }
+        if let Some(program) = &program {
+            if program.class_arrow_home(function.get()).is_some() {
+                let constructor = self
+                    .frame
+                    .element_origin
+                    .ok_or_else(|| invalid_code("missing active synthetic class arrow origin"))?;
+                let receiver = self.frame.receiver.clone();
+                self.validate_class_element_arrow(
+                    id,
+                    &Closure {
+                        code,
+                        function: function.get(),
+                        compartment: record.compartment,
+                        global: record.global.into(),
+                        scopes: record.scopes.iter().copied().map(ObjectId::from).collect(),
+                    },
+                    program,
+                    constructor,
+                    home,
+                    &receiver,
+                )?;
+                self.charge(1)?;
+                changes.push(Change::Put(
+                    crate::heap::classes::class_element_arrow_key(id),
+                    constructor.to_bytes().to_vec(),
+                ));
+            }
+        }
         if entry.is_some_and(|entry| entry.captures_new_target) {
+            if program
+                .as_ref()
+                .is_some_and(|program| program.class_arrow_new_target_is_synthetic(function.get()))
+                && self.frame.new_target != Value::Undefined
+            {
+                return Err(invalid_code(
+                    "synthetic arrow captured a defined new.target",
+                ));
+            }
             changes.push(self.capture_new_target(id)?);
         }
         let bytes = closure_codec::encode(&record).ok_or(Stop::Resource("capture-scopes"))?;
@@ -402,6 +441,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             ClassName::Inferred(name) => {
                 self.charge_name_units(name.len(), true)?;
                 Ok(name.clone())
+            }
+            ClassName::FieldKey => {
+                let key = self
+                    .frame
+                    .field_key
+                    .take()
+                    .ok_or_else(|| invalid_code("missing active field name"))?;
+                let result = self.callable_name(Some(&key), None, &[], true);
+                self.frame.field_key = Some(key);
+                result
             }
             ClassName::Computed => {
                 let key = match self.object_literal_pending_key()? {
@@ -541,6 +590,12 @@ impl<G: StoreGroup> Vm<'_, G> {
         id: ObjectId,
         function: &crate::compiler::Function,
     ) -> VmResult<()> {
+        if matches!(
+            function.class_role,
+            Some(ClassRole::FieldInitializer | ClassRole::StaticBlock)
+        ) {
+            return Err(invalid_code("private class entry represented by a Closure"));
+        }
         if function.class_role.is_none()
             && self.profile.has_promise_methods()
             && self.heap.is_constructible_guest_function(id)?
@@ -617,7 +672,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let new_target = match constructor_target {
             Some(target) => target,
             None => self
-                .read_new_target(id, function)?
+                .read_new_target(id, function, &program, &closure)?
                 .unwrap_or(Value::Undefined),
         };
         if matches!(
@@ -658,6 +713,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 receiver,
                 new_target,
                 derived,
+                class_companion: None,
             },
             args,
         )
@@ -688,6 +744,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         } else {
             None
         };
+        let element_origin = self.restore_class_element_origin(
+            id,
+            &closure,
+            program,
+            context.method_home,
+            captured_receiver.as_ref(),
+        )?;
         let asynchronous = if function.is_async {
             Some(self.start_async(id, closure.function, closure.compartment)?)
         } else {
@@ -714,6 +777,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 scope,
                 constructor: id,
                 target: context.new_target.clone(),
+                fields: self.derived_field_authority(context.class_companion, &closure, program)?,
             });
             scope
         } else {
@@ -766,6 +830,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             scopes,
         );
         frame.method_home = context.method_home;
+        frame.element_origin = element_origin;
         frame.new_target = context.new_target;
         frame.derived = derived;
         frame.async_activation = asynchronous.map(|(activation, _)| activation);
@@ -851,17 +916,30 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(Stop::Resource("call-depth"));
         }
         let class_role = function.class_role;
-        let class_home = if class_role.is_some() {
-            self.invocation_method_home(id, &closure, &program, function, true)?
+        let (class_companion, class_home) = if class_role.is_some() {
+            let (companion, home) = self.validate_class_constructor(
+                id,
+                &closure,
+                &program,
+                Some(crate::heap::classes::ClassLifecycle::Complete),
+            )?;
+            if self.profile.supports_public_class_elements()
+                && !Self::instance_field_plan(&program, companion)?
+                    .instance_fields
+                    .is_empty()
+            {
+                self.check_class_point_owner(id)?;
+            }
+            (Some(companion), home)
         } else {
             if compartment_global(self.heap.group(), closure.compartment)? != Some(closure.global)
                 || self.checked_kind(closure.global)? != ObjectKind::Ordinary
             {
                 return Err(invalid_code("persisted constructor realm mismatch"));
             }
-            None
+            (None, None)
         };
-        self.read_new_target(id, function)?;
+        self.read_new_target(id, function, &program, &closure)?;
         if matches!(
             class_role,
             Some(ClassRole::DefaultDerivedConstructor | ClassRole::ExplicitDerivedConstructor)
@@ -871,7 +949,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         if class_role == Some(ClassRole::DefaultDerivedConstructor) {
             return self.with_call_depth(|vm| {
                 let superclass = vm.super_class_snapshot(id)?;
-                vm.super_class_construct(&superclass, new_target, args)
+                let receiver = vm.super_class_construct(&superclass, new_target, args)?;
+                vm.initialize_instance_fields(
+                    &program,
+                    id,
+                    class_companion.expect("derived class companion"),
+                    &closure,
+                    &receiver,
+                    true,
+                )?;
+                Ok(receiver)
             });
         }
         if class_role == Some(ClassRole::ExplicitDerivedConstructor) {
@@ -885,6 +972,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     receiver: &Value::Undefined,
                     new_target: new_target.clone(),
                     derived: None,
+                    class_companion,
                 },
                 args,
             );
@@ -900,6 +988,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.write_binding_prototype(receiver, &prototype)?;
         }
         let receiver = Value::Object(receiver);
+        if let Some(companion) = class_companion {
+            self.initialize_instance_fields(&program, id, companion, &closure, &receiver, false)?;
+        }
         let result = match class_role {
             Some(ClassRole::DefaultConstructor) => return Ok(receiver),
             Some(ClassRole::ExplicitConstructor) => {
@@ -913,6 +1004,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         receiver: &receiver,
                         new_target: new_target.clone(),
                         derived: None,
+                        class_companion,
                     },
                     args,
                 )?
@@ -1001,7 +1093,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(id)
     }
 
-    fn create_strict_arguments(&mut self, args: &[Value]) -> VmResult<ObjectId> {
+    pub(super) fn create_strict_arguments(&mut self, args: &[Value]) -> VmResult<ObjectId> {
         self.charge(1)?;
         let id = self.heap.allocate(ObjectKind::Arguments)?;
         let defined = self.heap.define_data_property(
@@ -1068,7 +1160,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
-fn arguments_cell(parameter_scope: ObjectId, id: ObjectId, mutable: bool) -> Change {
+pub(super) fn arguments_cell(parameter_scope: ObjectId, id: ObjectId, mutable: bool) -> Change {
     let cell = Cell {
         mutable,
         value: Some(Value::Object(id)),

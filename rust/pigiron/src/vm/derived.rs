@@ -1,9 +1,11 @@
 //! Live derived receiver bindings and superclass dispatch.
 
+use std::rc::Rc;
+
 use crate::{
     compiler::{ClassRole, ScriptProgram},
     heap::{
-        classes::ClassLifecycle,
+        classes::{ClassConstructor, ClassLifecycle},
         derived::{
             derived_arrow_key, derived_binding_key, DerivedBinding, MAX_DERIVED_BINDING_BYTES,
         },
@@ -20,6 +22,7 @@ pub(super) struct DerivedContext {
     pub(super) scope: ObjectId,
     pub(super) constructor: ObjectId,
     pub(super) target: Value,
+    pub(super) fields: Option<(ClassConstructor, Rc<Closure>)>,
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -112,7 +115,37 @@ impl<G: StoreGroup> Vm<'_, G> {
             &[Change::Put(derived_binding_key(scope), binding.encode())],
             &[],
         )?;
+        let authority = self
+            .frame
+            .derived
+            .as_ref()
+            .and_then(|context| context.fields.clone());
+        if let Some((companion, closure)) = authority {
+            let program = self.load_closure_program(closure.code)?;
+            self.initialize_instance_fields(
+                &program,
+                binding.constructor,
+                companion,
+                &closure,
+                &receiver,
+                true,
+            )?;
+        }
         Ok(receiver)
+    }
+
+    pub(super) fn derived_field_authority(
+        &self,
+        companion: Option<ClassConstructor>,
+        closure: &Closure,
+        program: &ScriptProgram,
+    ) -> VmResult<Option<(ClassConstructor, Rc<Closure>)>> {
+        if !self.profile.supports_public_class_elements() {
+            return Ok(None);
+        }
+        let companion = companion.ok_or_else(|| invalid_code("missing derived field authority"))?;
+        let plan = Self::instance_field_plan(program, companion)?;
+        Ok((!plan.instance_fields.is_empty()).then(|| (companion, Rc::new(closure.clone()))))
     }
 
     pub(super) fn check_no_derived_arrow_capture(&mut self, id: ObjectId) -> VmResult<()> {
@@ -153,7 +186,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         scope: ObjectId,
         binding: &DerivedBinding,
         arrow: Option<ObjectId>,
-    ) -> VmResult<Closure> {
+    ) -> VmResult<(Closure, ClassConstructor)> {
         self.charge(1)?;
         let frontier = self.heap.derived_object_frontier()?;
         for value in std::iter::once(&binding.target).chain(binding.receiver.iter()) {
@@ -187,7 +220,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if function.class_role != Some(ClassRole::ExplicitDerivedConstructor) {
             return Err(invalid_code("invalid derived binding constructor role"));
         }
-        self.validate_class_constructor(
+        let (companion, _) = self.validate_class_constructor(
             binding.constructor,
             &constructor,
             &program,
@@ -199,7 +232,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if let Some(receiver) = &binding.receiver {
             self.check_derived_object_reference(receiver)?;
         }
-        Ok(constructor)
+        Ok((constructor, companion))
     }
 
     pub(super) fn restore_derived_arrow(
@@ -228,7 +261,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             ));
         }
         let binding = self.read_derived_binding(scope)?;
-        let constructor = self.validate_derived_binding_authority(scope, &binding, Some(id))?;
+        let (constructor, companion) =
+            self.validate_derived_binding_authority(scope, &binding, Some(id))?;
         if constructor.code != closure.code
             || constructor.function != site.constructor
             || constructor.compartment != closure.compartment
@@ -254,6 +288,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 scope,
                 constructor: binding.constructor,
                 target: binding.target,
+                fields: self.derived_field_authority(Some(companion), &constructor, program)?,
             },
             binding.receiver,
         ))

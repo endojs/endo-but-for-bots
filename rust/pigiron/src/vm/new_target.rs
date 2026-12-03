@@ -12,7 +12,7 @@ use crate::{
     store::{Change, StoreGroup},
 };
 
-use super::{invalid_code, read_point, Stop, Vm, VmResult, MAX_CALL_DEPTH};
+use super::{closures::Closure, invalid_code, read_point, Stop, Vm, VmResult, MAX_CALL_DEPTH};
 
 pub(super) fn same_target(left: &Value, right: &Value) -> bool {
     match (left, right) {
@@ -47,6 +47,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         owner: ObjectId,
         function: &Function,
+        program: &crate::compiler::ScriptProgram,
+        closure: &Closure,
     ) -> VmResult<Option<Value>> {
         if !self.profile.supports_new_target() {
             return Ok(None);
@@ -68,6 +70,16 @@ impl<G: StoreGroup> Vm<'_, G> {
             return Err(invalid_code("unexpected arrow new.target companion"));
         }
         let value = decode_arrow_new_target(&record, self.profile)?;
+        if program.class_arrow_new_target_is_synthetic(closure.function) {
+            if value != Value::Undefined {
+                return Err(invalid_code(
+                    "synthetic arrow has a defined new.target capture",
+                ));
+            }
+            if program.class_arrow_home(closure.function).is_none() {
+                self.validate_derived_closure_grant(closure.compartment, program)?;
+            }
+        }
         if matches!(value, Value::Object(_)) && !self.authenticate_new_target(&value)? {
             return Err(invalid_code("captured new.target is not a constructor"));
         }
@@ -160,6 +172,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 | ClassRole::DefaultDerivedConstructor,
             ) => {
                 self.invocation_method_home(id, &closure, &program, function, true)?;
+            }
+            Some(ClassRole::FieldInitializer | ClassRole::StaticBlock) => {
+                return Err(invalid_code(
+                    "private class element is not an effective constructor",
+                ))
             }
             Some(ClassRole::Member) => return Ok(false),
             None => {

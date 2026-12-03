@@ -57,6 +57,7 @@ pub enum ScriptProfile {
     DerivedClasses = 34,
     ReflectCall = 35,
     ArgumentsObject = 36,
+    PublicClassElements = 37,
 }
 
 impl ScriptProfile {
@@ -98,6 +99,7 @@ impl ScriptProfile {
             34 => Self::DerivedClasses,
             35 => Self::ReflectCall,
             36 => Self::ArgumentsObject,
+            37 => Self::PublicClassElements,
             _ => return None,
         })
     }
@@ -240,6 +242,10 @@ impl ScriptProfile {
         self.includes(Self::ArgumentsObject)
     }
 
+    pub const fn supports_public_class_elements(self) -> bool {
+        self.includes(Self::PublicClassElements)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
         if self.supports_reflect_call() {
             crate::realm_manifest::RealmManifest::V16
@@ -314,6 +320,7 @@ impl ScriptProfile {
             Self::DerivedClasses => "pigiron-script-work-34",
             Self::ReflectCall => "pigiron-script-work-35",
             Self::ArgumentsObject => "pigiron-script-work-36",
+            Self::PublicClassElements => "pigiron-script-work-37",
         }
     }
 }
@@ -469,10 +476,13 @@ pub enum ClassRole {
     ExplicitDerivedConstructor,
     DefaultDerivedConstructor,
     Member,
+    FieldInitializer,
+    StaticBlock,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClassName {
+    FieldKey,
     Binding,
     Inferred(Vec<u16>),
     Computed,
@@ -608,6 +618,13 @@ pub enum Op {
         is_static: bool,
         key: Option<Vec<u16>>,
     },
+    ClassField {
+        initializer: Option<u32>,
+        is_static: bool,
+        key: Option<Vec<u16>>,
+    },
+    ClassStaticBlock(u32),
+    ClassFieldMakeNamed(u32),
     ClassEnd,
     Nop,
 }
@@ -775,6 +792,7 @@ pub struct ScriptProgram {
     protected: Vec<Protection>,
     template_offsets: Vec<Vec<u32>>,
     derived_arrow_sites: Vec<Option<DerivedArrowSite>>,
+    class_element_indexes: ClassElementIndexes,
 }
 
 /// Verified lexical creation site and explicit derived constructor of an arrow.
@@ -783,6 +801,42 @@ pub struct DerivedArrowSite {
     pub owner: u32,
     pub op_index: usize,
     pub constructor: u32,
+}
+
+/// Verified instruction indexes for one class evaluation site.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClassElementPlan {
+    pub discovery: Vec<usize>,
+    pub instance_fields: Vec<usize>,
+    pub static_elements: Vec<usize>,
+    pub computed_fields: Vec<usize>,
+    pub computed_static_fields: Vec<usize>,
+    pub(crate) computed_prefix_lengths: Vec<usize>,
+}
+
+impl ClassElementPlan {
+    pub fn computed_prefix(&self, ordinal: usize) -> Option<&[usize]> {
+        self.computed_fields
+            .get(..*self.computed_prefix_lengths.get(ordinal)?)
+    }
+}
+
+/// Exact class declaration site of a private entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassElementSite {
+    pub owner: u32,
+    pub opener: usize,
+    pub site: usize,
+    pub is_static: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ClassElementIndexes {
+    pub(crate) plans: BTreeMap<(u32, usize), ClassElementPlan>,
+    pub(crate) owners: BTreeMap<(u32, usize), usize>,
+    pub(crate) private_sites: Vec<Option<ClassElementSite>>,
+    pub(crate) arrow_homes: Vec<Option<ClassElementSite>>,
+    pub(crate) synthetic_new_targets: Vec<bool>,
 }
 
 impl ScriptProgram {
@@ -803,6 +857,7 @@ impl ScriptProgram {
             protected,
             template_offsets: Vec::new(),
             derived_arrow_sites: Vec::new(),
+            class_element_indexes: ClassElementIndexes::default(),
         }
     }
 
@@ -822,6 +877,46 @@ impl ScriptProgram {
             .get(entry as usize)
             .copied()
             .flatten()
+    }
+
+    pub(crate) fn with_class_element_indexes(mut self, indexes: ClassElementIndexes) -> Self {
+        self.class_element_indexes = indexes;
+        self
+    }
+
+    pub fn class_element_plan(&self, owner: u32, opener: usize) -> Option<&ClassElementPlan> {
+        self.class_element_indexes.plans.get(&(owner, opener))
+    }
+
+    pub fn class_element_owner(&self, owner: u32, site: usize) -> Option<usize> {
+        self.class_element_indexes
+            .owners
+            .get(&(owner, site))
+            .copied()
+    }
+
+    pub fn class_private_site(&self, entry: u32) -> Option<ClassElementSite> {
+        self.class_element_indexes
+            .private_sites
+            .get(entry as usize)
+            .copied()
+            .flatten()
+    }
+
+    pub fn class_arrow_home(&self, entry: u32) -> Option<ClassElementSite> {
+        self.class_element_indexes
+            .arrow_homes
+            .get(entry as usize)
+            .copied()
+            .flatten()
+    }
+
+    pub fn class_arrow_new_target_is_synthetic(&self, entry: u32) -> bool {
+        self.class_element_indexes
+            .synthetic_new_targets
+            .get(entry as usize)
+            .copied()
+            .unwrap_or(false)
     }
 
     fn function_ops(&self, function: u32) -> Option<&[Op]> {

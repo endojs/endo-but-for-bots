@@ -177,6 +177,8 @@ pub const DERIVED_CLASSES_FORMAT: &str = "34";
 pub const REFLECT_CALL_FORMAT: &str = "35";
 /// Checkpoint format for strict arguments objects.
 pub const ARGUMENTS_OBJECT_FORMAT: &str = "36";
+/// Checkpoint format for public class elements.
+pub const PUBLIC_CLASS_ELEMENTS_FORMAT: &str = "37";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -209,6 +211,8 @@ pub const DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "34+consumer-
 pub const REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "35+consumer-invoke-1";
 /// strict arguments objects with retained consumer invocation.
 pub const ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "36+consumer-invoke-1";
+/// public class elements with retained consumer invocation.
+pub const PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "37+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -241,6 +245,8 @@ pub(crate) const REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-35+consumer-invoke-1";
 pub(crate) const ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-36+consumer-invoke-1";
+pub(crate) const PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-37+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -330,6 +336,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: ARGUMENTS_OBJECT_FORMAT,
             schedule: ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE,
         },
+        PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: PUBLIC_CLASS_ELEMENTS_FORMAT,
+            schedule: PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -381,6 +392,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(DERIVED_CLASSES_FORMAT) => DERIVED_CLASSES_FORMAT,
         Some(REFLECT_CALL_FORMAT) => REFLECT_CALL_FORMAT,
         Some(ARGUMENTS_OBJECT_FORMAT) => ARGUMENTS_OBJECT_FORMAT,
+        Some(PUBLIC_CLASS_ELEMENTS_FORMAT) => PUBLIC_CLASS_ELEMENTS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -636,6 +648,10 @@ pub trait StoreGroup {
     fn enable_arguments_object_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select public class elements at a fresh administrative safe point.
+    fn enable_public_class_elements_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -739,6 +755,12 @@ pub trait StoreGroup {
     }
     /// Select strict arguments objects and retained invocation on a fresh group.
     fn enable_arguments_object_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select public class elements and retained invocation on a fresh group.
+    fn enable_public_class_elements_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
         Err(incompatible_format())

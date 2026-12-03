@@ -14,6 +14,7 @@ impl Flow<'_> {
         &mut self,
         ops: &[Op],
         derived: bool,
+        public_class_elements: bool,
     ) -> Result<(), WireError> {
         let mut checked = vec![false; ops.len()];
         let mut dead_count = Vec::with_capacity(ops.len() + 1);
@@ -30,6 +31,7 @@ impl Flow<'_> {
                 Op::DerivedClassBegin { end, .. } | Op::SuperCallBegin { end } => {
                     (*end as usize, false)
                 }
+                Op::ClassBegin { end, .. } if public_class_elements => (*end as usize, false),
                 Op::SuperReceiverBegin { end } => (*end as usize, true),
                 _ => continue,
             };
@@ -42,7 +44,10 @@ impl Flow<'_> {
             let mut initial = Layout::default();
             if matches!(
                 op,
-                Op::DerivedClassBegin {
+                Op::ClassBegin {
+                    name: ClassName::Computed,
+                    ..
+                } | Op::DerivedClassBegin {
                     name: ClassName::Computed,
                     ..
                 }

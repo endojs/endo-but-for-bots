@@ -702,7 +702,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let method_home =
             self.invocation_method_home(header.callee, &closure, program, function, !generator)?;
         let new_target = self
-            .read_new_target(header.callee, function)?
+            .read_new_target(header.callee, function, program, &closure)?
             .unwrap_or(Value::Undefined);
         if !function.captures_derived_receiver
             && site.active_classes.iter().any(|class| class.preformation)
@@ -1071,6 +1071,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         let classes =
             self.restore_classes(id, &site.active_classes, &class_frame, &mut ownership)?;
         let protected = ProtectedFrame::restore(scope_prefix, site.active_regions, pending);
+        let element_origin = self.restore_class_element_origin(
+            header.callee,
+            &closure,
+            program,
+            method_home,
+            Some(&receiver),
+        )?;
         let frame = Frame {
             compartment: header.home.0,
             global: header.global,
@@ -1078,6 +1085,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             new_target,
             derived,
             method_home,
+            element_origin,
+            field_key: None,
             code: Some(header.artifact),
             operands,
             scopes,

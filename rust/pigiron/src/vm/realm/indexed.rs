@@ -17,6 +17,31 @@ pub(super) struct IndexedDescriptor<'v> {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn define_indexed_property(
+        &mut self,
+        input: &Value,
+        key: &PropertyKey,
+        desc: IndexedDescriptor<'_>,
+    ) -> VmResult<bool> {
+        let (Value::Object(object), PropertyKey::String(key)) = (input, key) else {
+            return Ok(false);
+        };
+        match self.checked_kind(*object)? {
+            ObjectKind::Array if is_key(key, "length") => {
+                self.define_array_length(*object, desc)?;
+                Ok(true)
+            }
+            ObjectKind::Uint8Array => {
+                let Some(index) = index_key_for_profile(key, self.profile) else {
+                    return Ok(false);
+                };
+                self.define_uint8_index(*object, index, desc)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     pub(super) fn set_uint8_element(
         &mut self,
         object: ObjectId,
