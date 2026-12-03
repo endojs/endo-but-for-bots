@@ -1,0 +1,19 @@
+mutate intrinsic-manifest-v20: baseline run of the unmodified suite
+mutate intrinsic-manifest-v20: baseline with 2 copies at once
+  [1/5] S01  src/lib.rs:232  extra: survived
+  [2/5] S02  src/lib.rs:244  extra: survived
+  [3/5] S03  src/lib.rs:269  extra: survived
+  [4/5] S04  src/lib.rs:245  extra: survived
+  [5/5] S05  src/lib.rs:244  extra: killed
+mutate intrinsic-manifest-v20: ran 5 mutants with 2 jobs (baseline 15.1 s; timeout 61 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 5 extras
+  run: 5 (invalid 0, killed 1, timeout 0, survived 4); not run: 0
+  mutation score: 1 of 5 = 20.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (4):
+  unclassified (4):
+    S01  src/lib.rs:232  extra  lookup(name).ok().map → lookup(name.trim_matches(' ')).ok().map  — Canonical query incorrectly trims ASCII spaces.
+    S02  src/lib.rs:244  extra  name.encode_utf16().eq(key.iter().copied()) → name.encode_utf16().eq(key.strip_suffix(&[0x0020]).unwrap_o…  — Own-string query ignores a single trailing ASCII space.
+    S03  src/lib.rs:269  extra  v19::is_protected(name) → v19::is_protected(name.strip_prefix(&[0x0020]).unwrap_or(na…  — Protected-name query ignores a single leading ASCII space.
+    S04  src/lib.rs:245  extra  Key::Symbol(_) => false, → Key::Symbol(id) => id.name().encode_utf16().eq(key.iter().c…  — Own-string lookup interprets registry symbol names as string keys.
+wrote gen/intrinsic-manifest-v20/mutation.json
+verdict: 4 unclassified — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole

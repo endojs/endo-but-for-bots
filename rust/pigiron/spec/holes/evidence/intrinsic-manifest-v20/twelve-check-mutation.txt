@@ -1,0 +1,73 @@
+mutate intrinsic-manifest-v20: baseline run of the unmodified suite
+mutate intrinsic-manifest-v20: baseline with 2 copies at once
+  [1/60] S01  src/lib.rs:113  extra: killed
+  [2/60] S02  src/lib.rs:114  extra: invalid
+  [3/60] S03  src/lib.rs:114  extra: invalid
+  [4/60] S04  src/lib.rs:36  extra: killed
+  [5/60] S05  src/lib.rs:42  extra: killed
+  [6/60] S06  src/lib.rs:43  extra: killed
+  [7/60] S07  src/lib.rs:195  extra: killed
+  [8/60] S08  src/lib.rs:148  extra: killed
+  [9/60] S09  src/lib.rs:152  extra: killed
+  [10/60] S10  src/lib.rs:153  extra: killed
+  [11/60] S11  src/lib.rs:153  extra: killed
+  [12/60] S12  src/lib.rs:164  extra: killed
+  [13/60] S13  src/lib.rs:165  extra: killed
+  [14/60] S14  src/lib.rs:123  extra: killed
+  [15/60] S15  src/lib.rs:162  extra: killed
+  [16/60] S16  src/lib.rs:168  extra: killed
+  [17/60] S17  src/lib.rs:144  extra: killed
+  [18/60] S18  src/lib.rs:144  extra: killed
+  [19/60] S19  src/lib.rs:198  extra: killed
+  [20/60] S20  src/lib.rs:197  extra: killed
+  [21/60] S21  src/lib.rs:259  extra: survived
+  [22/60] S22  src/lib.rs:192  extra: killed
+  [23/60] S23  src/lib.rs:192  extra: killed
+  [24/60] S24  src/lib.rs:192  extra: killed
+  [25/60] S25  src/lib.rs:192  extra: killed
+  [26/60] S26  src/lib.rs:192  extra: killed
+  [27/60] S27  src/lib.rs:210  extra: killed
+  [28/60] S28  src/lib.rs:213  extra: killed
+  [29/60] S29  src/lib.rs:214  extra: killed
+  [30/60] S30  src/lib.rs:215  extra: killed
+  [31/60] S31  src/lib.rs:207  extra: killed
+  [32/60] S32  src/lib.rs:208  extra: killed
+  [33/60] S33  src/lib.rs:207  extra: killed
+  [34/60] S34  src/lib.rs:182  extra: killed
+  [35/60] S35  src/lib.rs:232  extra: killed
+  [36/60] S36  src/lib.rs:232  extra: killed
+  [37/60] S37  src/lib.rs:232  extra: killed
+  [38/60] S38  src/lib.rs:232  extra: killed
+  [39/60] S39  src/lib.rs:232  extra: killed
+  [40/60] S40  src/lib.rs:232  extra: killed
+  [41/60] S41  src/lib.rs:243  extra: killed
+  [42/60] S42  src/lib.rs:243  extra: killed
+  [43/60] S43  src/lib.rs:243  extra: killed
+  [44/60] S44  src/lib.rs:243  extra: killed
+  [45/60] S45  src/lib.rs:243  extra: killed
+  [46/60] S46  src/lib.rs:243  extra: killed
+  [47/60] S47  src/lib.rs:254  extra: killed
+  [48/60] S48  src/lib.rs:269  extra: killed
+  [49/60] S49  src/lib.rs:269  extra: killed
+  [50/60] S50  src/lib.rs:269  extra: killed
+  [51/60] S51  src/lib.rs:8  extra: killed
+  [52/60] S52  src/lib.rs:8  extra: killed
+  [53/60] S53  src/lib.rs:114  extra: survived
+  [54/60] S54  src/lib.rs:244  extra: survived
+  [55/60] S55  src/lib.rs:259  extra: killed
+  [56/60] Q01  src/lib.rs:232  extra: killed
+  [57/60] Q02  src/lib.rs:244  extra: killed
+  [58/60] Q03  src/lib.rs:269  extra: killed
+  [59/60] Q04  src/lib.rs:245  extra: killed
+  [60/60] Q05  src/lib.rs:244  extra: killed
+mutate intrinsic-manifest-v20: ran 60 mutants with 2 jobs (baseline 13.9 s; timeout 55 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 60 extras
+  run: 60 (invalid 2, killed 55, timeout 0, survived 3); not run: 0
+  mutation score: 55 of 58 = 94.8% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (3):
+  unclassified (3):
+    S21  src/lib.rs:259  extra  id.as_v19().and_then(v19::scalar_slot) → id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic("S…  — Assign the String prototype slot to objects without slots
+    S53  src/lib.rs:114  extra  ids.sort_unstable_by_key(|id| id.name().as_bytes()); → ids.sort_by_key(|id| id.name().as_bytes());  — Use stable an instead of unstable sort for unique names
+    S54  src/lib.rs:244  extra  key.iter().copied() → key.iter().cloned()  — Clone Copy UTF-16 code units instead of copying
+wrote gen/intrinsic-manifest-v20/mutation.json
+verdict: 3 unclassified — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole

@@ -1,0 +1,12 @@
+mutate intrinsic-manifest-v20: classified F20-01 as gap, F20-02 as gap, F20-03 as gap, F20-04 as gap, F20-05 as gap; wrote gen/intrinsic-manifest-v20/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 5 extras
+  run: 5 (invalid 0, killed 0, timeout 0, survived 5); not run: 0
+  mutation score: 0 of 5 = 0.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (5):
+  gap (5):
+    F20-03  src/lib.rs:8  extra  pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbol,… → pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbols}…  — INTRINSIC-STRCCA-API-1: predecessor symbol lookup accepts iterator and rejects Symbol.iterator.
+    F20-05  src/lib.rs:232  extra  lookup(name).ok().map(|index| objects()[index]) → lookup(name.strip_suffix('\0').unwrap_or(name)).ok().map(|i…  — INTRINSIC-STRCCA-API-1: retained canonical String must reject an appended U+0000.
+    F20-04  src/lib.rs:243  extra  object(id).own.iter().find(|row| match row.key { → let key = if id.as_v19().is_some() && id.name() != "String.…  — INTRINSIC-STRCCA-API-1: UTF-16 lookup on Array must reject a leading BOM before length.
+    F20-01  src/lib.rs:245  extra  Key::Symbol(_) => false, }) } → Key::Symbol(_) => false, }) .or_else(|| { id.as_v19()?; obj…  — INTRINSIC-STRCCA-API-1: Array.prototype does not own hasOwnProperty, though Object.prototype does.
+    F20-02  src/lib.rs:269  extra  v19::is_protected(name) } → v19::is_protected(name) || String::from_utf16(name).is_ok_a…  — INTRINSIC-STRCCA-ID-1: Array.prototype is an intrinsic canonical name and is absent from the protected global names.
+verdict: 5 gap — classify every survivor (mutate intrinsic-manifest-v20 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v20 --materialize <mutant> <dir>) and record a check-gap hole

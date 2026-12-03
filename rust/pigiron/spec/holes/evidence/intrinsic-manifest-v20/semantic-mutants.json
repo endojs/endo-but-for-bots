@@ -1,0 +1,464 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "        ids.push(Id(Identity::CharCodeAt));",
+    "replace": "        let _ = Id(Identity::CharCodeAt);",
+    "note": "Forget to reserve the successor identity"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "        ids.sort_unstable_by_key(|id| std::cmp::Reverse(id.name().as_bytes()));",
+    "note": "Invert byte ordering"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());\n        ids.dedup_by_key(|id| id.name().split('.').next());",
+    "note": "Confuse first path segment with canonical identity"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "        Self(Identity::Retained(id))",
+    "replace": "        if id.name() == \"String\" { Self(Identity::CharCodeAt) } else { Self(Identity::Retained(id)) }",
+    "note": "Lose one retained lift"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "            Identity::Retained(id) => Some(id),",
+    "replace": "            Identity::Retained(id) => Some(if id.name() == \"String\" { v19::intrinsic(\"Object\").unwrap() } else { id }),",
+    "note": "Project retained String to the wrong identity"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "            Identity::CharCodeAt => None,",
+    "replace": "            Identity::CharCodeAt => v19::intrinsic(\"String.prototype.slice\"),",
+    "note": "Back-project a novel object as a neighboring method"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "prototype: prior.prototype.map(Id::from_v19),",
+    "replace": "prototype: None,",
+    "note": "Drop retained prototype edges"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),",
+    "replace": "value: if matches!(value, v19::Value::Object(_)) { Value::Undefined } else { lift_value(value) },",
+    "note": "Drop object-valued own edges"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v19),",
+    "replace": "get: None.or(get.filter(|_| false).map(Id::from_v19)),",
+    "note": "Drop getter edges"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v19),",
+    "replace": "set: set.or(get).map(Id::from_v19),",
+    "note": "Fill missing setter with getter identity"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v19),",
+    "replace": "set: set.filter(|_| false).map(Id::from_v19),",
+    "note": "Drop setter edges"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "GlobalValue::Static(lift_value(value)),",
+    "replace": "GlobalValue::Static(if matches!(value, v19::Value::Object(_)) { Value::Undefined } else { lift_value(value) }),",
+    "note": "Drop object-valued globals"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "v19::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v19::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "Confuse the two compartment recipes"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "        let globals = v19::initial_globals().iter().map(lift_global).collect();",
+    "replace": "        let globals = v19::initial_globals().iter().rev().map(lift_global).collect();",
+    "note": "Change global enumeration order"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "        name: row.name,",
+    "replace": "        name: if row.name == \"String\" { \"string\" } else { row.name },",
+    "note": "Lose exact spelling of a global name"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "        writable: row.writable,",
+    "replace": "        writable: !row.writable,",
+    "note": "Flip global writability"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "        enumerable: row.enumerable,\n        configurable: row.configurable,\n        property:",
+    "replace": "        enumerable: !row.enumerable,\n        configurable: row.configurable,\n        property:",
+    "note": "Flip retained own enumerability"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "        enumerable: row.enumerable,\n        configurable: row.configurable,\n        property:",
+    "replace": "        enumerable: row.enumerable,\n        configurable: !row.configurable,\n        property:",
+    "note": "Flip retained own configurability"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "        extensible: prior.extensible,",
+    "replace": "        extensible: !prior.extensible,",
+    "note": "Flip retained extensibility"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "        construct: prior.construct,",
+    "replace": "        construct: prior.call,",
+    "note": "Use retained call dispatch for construction"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "    id.as_v19().and_then(v19::scalar_slot)",
+    "replace": "    id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic(\"String.prototype\").and_then(v19::scalar_slot))",
+    "note": "Assign the String prototype slot to objects without slots"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "own.insert(2, locked_data(\"charCodeAt\", Value::Object(method)));",
+    "replace": "own.insert(3, locked_data(\"charCodeAt\", Value::Object(method)));",
+    "note": "Insert the owner descriptor one position too late"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "own.insert(2, locked_data(\"charCodeAt\", Value::Object(method)));",
+    "replace": "own.insert(2, locked_data(\"charCodeAt\", Value::Object(Id::from_v19(id))));",
+    "note": "Wire the new descriptor to the owning prototype instead of the function"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "own.insert(2, locked_data(\"charCodeAt\", Value::Object(method)));",
+    "replace": "own.insert(2, OwnProperty { configurable: true, ..locked_data(\"charCodeAt\", Value::Object(method)) });",
+    "note": "Leave the owner method configurable"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "own.insert(2, locked_data(\"charCodeAt\", Value::Object(method)));",
+    "replace": "own.insert(2, OwnProperty { enumerable: true, ..locked_data(\"charCodeAt\", Value::Object(method)) });",
+    "note": "Make the owner method enumerable"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "own.insert(2, locked_data(\"charCodeAt\", Value::Object(method)));",
+    "replace": "own.insert(2, locked_data(\"charCodeAt\", Value::Undefined));\n        let _ = method;",
+    "note": "Lose the shared new method identity"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "    let prototype = v19::intrinsic(\"Function.prototype\").expect(\"v19 reserves Function.prototype\");",
+    "replace": "    let prototype = v19::intrinsic(\"Object.prototype\").expect(\"v19 reserves Object.prototype\");",
+    "note": "Use ordinary object prototype instead of function prototype"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "        call: Dispatch::Native,",
+    "replace": "        call: Dispatch::Absent,",
+    "note": "Make the new function noncallable"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,",
+    "replace": "        construct: Dispatch::Native,",
+    "note": "Make the new function constructible"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "        extensible: false,",
+    "replace": "        extensible: true,",
+    "note": "Leave the new function extensible"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "0x3ff0_0000_0000_0000",
+    "replace": "0x4000_0000_0000_0000",
+    "note": "Use length two from a neighboring String method"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "locked_data(\"name\", Value::String(\"charCodeAt\")),",
+    "replace": "locked_data(\"name\", Value::String(CHAR_CODE_AT)),",
+    "note": "Use canonical identity as function name instead of the display name"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "        locked_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),\n        locked_data(\"name\", Value::String(\"charCodeAt\")),",
+    "replace": "        locked_data(\"name\", Value::String(\"charCodeAt\")),\n        locked_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),",
+    "note": "Reverse new function own-key order"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "Leave new data properties writable"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name.trim()).ok().map(|index| objects()[index])",
+    "note": "Trim surrounding whitespace in canonical queries"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name.trim_end_matches('.')).ok().map(|index| objects()[index])",
+    "note": "Ignore trailing field separators in canonical queries"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name.strip_prefix(\"%\").and_then(|name| name.strip_suffix(\"%\")).unwrap_or(name)).ok().map(|index| objects()[index])",
+    "note": "Accept spec-style percent-delimited names"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name).ok().map(|index| objects()[index])\n        .or_else(|| objects().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name)))",
+    "note": "Use case-insensitive fallback for canonical queries"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name).ok().map(|index| objects()[index])\n        .or_else(|| name.strip_prefix(\"globalThis.\").and_then(intrinsic))",
+    "note": "Use global root qualifier as an alias"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name.split('\\0').next().unwrap_or(name)).ok().map(|index| objects()[index])",
+    "note": "Interpret a NUL as the end of the input name"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })\n    .or_else(|| object(id).prototype.and_then(|parent| own_string(parent, key)))",
+    "note": "Traverse prototype chain for an own string query"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0 || id.name() == \"String.prototype\")),\n        Key::Symbol(_) => false,\n    })",
+    "note": "Discard NUL in retained own-key queries outside the new owner"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit) || id.name() == \"String.prototype\")),\n        Key::Symbol(_) => false,\n    })",
+    "note": "Discard unmatched surrogates in retained own-key queries outside the new owner"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || (name != \"charCodeAt\" && String::from_utf16(key).is_ok_and(|input| name.eq_ignore_ascii_case(input.as_str()))),\n        Key::Symbol(_) => false,\n    })",
+    "note": "Fold ASCII case for retained own string keys only"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || (name != \"charCodeAt\" && String::from_utf16(key).is_ok_and(|input| name == input.trim())),\n        Key::Symbol(_) => false,\n    })",
+    "note": "Trim whitespace for retained own string keys only"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(_) => false,\n    })",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),\n    })",
+    "note": "Allow lookup of an own symbol by its bare string spelling"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "        .find(|row| row.key == Key::Symbol(key))",
+    "replace": "        .find(|row| row.key == Key::Symbol(key))\n        .or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "Traverse prototype chain for an own symbol query"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)",
+    "replace": "    v19::is_protected(name) || name.strip_prefix(&[32]).is_some_and(v19::is_protected)",
+    "note": "Accept a space before an otherwise protected name"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)",
+    "replace": "    v19::is_protected(name) || name.strip_suffix(&[0]).is_some_and(|plain| plain != [83, 116, 114, 105, 110, 103] && v19::is_protected(plain))",
+    "note": "Treat other protected names as C strings but retain exact String check"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)",
+    "replace": "    v19::is_protected(name) || name.strip_prefix(&[0xfeff]).is_some_and(|plain| plain != [83, 116, 114, 105, 110, 103] && v19::is_protected(plain))",
+    "note": "Strip BOM for retained protected names other than the new owner family"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v19::symbol(name.trim())\n}",
+    "note": "Accidentally normalize symbol names in a revision-specific wrapper"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "find": "pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v19::symbol(name).or_else(|| symbols().iter().copied().find(|id| id.name().eq_ignore_ascii_case(name)))\n}",
+    "note": "Add case-insensitive symbol-name fallback"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "find": "        ids.sort_unstable_by_key(|id| id.name().as_bytes());",
+    "replace": "        ids.sort_by_key(|id| id.name().as_bytes());",
+    "note": "Use stable an instead of unstable sort for unique names"
+  },
+  {
+    "id": "S54",
+    "file": "src/lib.rs",
+    "find": "key.iter().copied()",
+    "replace": "key.iter().cloned()",
+    "note": "Clone Copy UTF-16 code units instead of copying"
+  },
+  {
+    "id": "S55",
+    "file": "src/lib.rs",
+    "find": "    id.as_v19().and_then(v19::scalar_slot)",
+    "replace": "    id.as_v19().and_then(v19::scalar_slot).or(v19::intrinsic(\"Boolean.prototype\").and_then(v19::scalar_slot))",
+    "note": "Fill absent scalar slots with the present Boolean prototype scalar"
+  },
+  {
+    "id": "Q01",
+    "file": "src/lib.rs",
+    "find": "lookup(name).ok().map",
+    "replace": "lookup(name.trim_matches(' ')).ok().map",
+    "note": "Canonical query incorrectly trims ASCII spaces."
+  },
+  {
+    "id": "Q02",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.strip_suffix(&[0x0020]).unwrap_or(key).iter().copied())",
+    "note": "Own-string query ignores a single trailing ASCII space."
+  },
+  {
+    "id": "Q03",
+    "file": "src/lib.rs",
+    "find": "v19::is_protected(name)",
+    "replace": "v19::is_protected(name.strip_prefix(&[0x0020]).unwrap_or(name))",
+    "note": "Protected-name query ignores a single leading ASCII space."
+  },
+  {
+    "id": "Q04",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(_) => false,",
+    "replace": "Key::Symbol(id) => id.name().encode_utf16().eq(key.iter().copied()),",
+    "note": "Own-string lookup interprets registry symbol names as string keys."
+  },
+  {
+    "id": "Q05",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.split(|&unit| unit == 0).next().unwrap_or_default().iter().copied())",
+    "note": "Own-string query incorrectly treats NUL as a terminator."
+  },
+  {
+    "id": "F20-01",
+    "file": "src/lib.rs",
+    "find": "        Key::Symbol(_) => false,\n    })\n}",
+    "replace": "        Key::Symbol(_) => false,\n    })\n    .or_else(|| {\n        id.as_v19()?;\n        object(id).prototype.and_then(|parent| own_string(parent, key))\n    })\n}",
+    "note": "Using inherited property lookup as a fallback for retained identities"
+  },
+  {
+    "id": "F20-02",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)\n}",
+    "replace": "    v19::is_protected(name)\n        || String::from_utf16(name).is_ok_and(|name| v19::intrinsic(&name).is_some())\n}",
+    "note": "Confusing canonical intrinsic names with protected global names"
+  },
+  {
+    "id": "F20-03",
+    "file": "src/lib.rs",
+    "find": "pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v19::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\n\n// req: INTRINSIC-STRCCA-API-1\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v19::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n}",
+    "note": "Accepting qualified well-known symbol spellings from familiar JavaScript syntax"
+  },
+  {
+    "id": "F20-04",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    let key = if id.as_v19().is_some() && id.name() != \"String.prototype\" {\n        key.strip_prefix(&[0xfeff]).unwrap_or(key)\n    } else {\n        key\n    };\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "Accidentally stripping BOM in retained property queries outside the changed owner"
+  },
+  {
+    "id": "F20-05",
+    "file": "src/lib.rs",
+    "find": "    lookup(name).ok().map(|index| objects()[index])",
+    "replace": "    lookup(name.strip_suffix('\\0').unwrap_or(name)).ok().map(|index| objects()[index])\n        .filter(|id| id.as_v19().is_some() || !name.ends_with('\\0'))",
+    "note": "Allowing NUL-terminated retained names while requiring exact new names"
+  },
+  {
+    "id": "F20-06",
+    "file": "src/lib.rs",
+    "find": "    v19::is_protected(name)",
+    "replace": "    initial_globals().iter().any(|row| row.name.encode_utf16().eq(name.iter().copied()))",
+    "note": "Derive protected names from globals and lose the reserved names eval and Function"
+  }
+]

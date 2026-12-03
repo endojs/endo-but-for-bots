@@ -1,0 +1,7 @@
+[
+  {"id":"S01","file":"src/lib.rs","find":"lookup(name).ok().map","replace":"lookup(name.trim_matches(' ')).ok().map","note":"Canonical query incorrectly trims ASCII spaces."},
+  {"id":"S02","file":"src/lib.rs","find":"name.encode_utf16().eq(key.iter().copied())","replace":"name.encode_utf16().eq(key.strip_suffix(&[0x0020]).unwrap_or(key).iter().copied())","note":"Own-string query ignores a single trailing ASCII space."},
+  {"id":"S03","file":"src/lib.rs","find":"v19::is_protected(name)","replace":"v19::is_protected(name.strip_prefix(&[0x0020]).unwrap_or(name))","note":"Protected-name query ignores a single leading ASCII space."},
+  {"id":"S04","file":"src/lib.rs","find":"Key::Symbol(_) => false,","replace":"Key::Symbol(id) => id.name().encode_utf16().eq(key.iter().copied()),","note":"Own-string lookup interprets registry symbol names as string keys."},
+  {"id":"S05","file":"src/lib.rs","find":"name.encode_utf16().eq(key.iter().copied())","replace":"name.encode_utf16().eq(key.split(|&unit| unit == 0).next().unwrap_or_default().iter().copied())","note":"Own-string query incorrectly treats NUL as a terminator."}
+]
