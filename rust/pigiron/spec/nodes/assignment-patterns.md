@@ -45,9 +45,10 @@ See the [language](../registries/script-assignment-patterns.md),
 ## Decisions
 
 [Select profile 42](../decisions/assignment-patterns-profile.md).
-Implementation and independent qualification are pending.
 
 ## Open questions
 
-No language or ABI questions remain for the selected profile.
-Executable and qualification evidence is pending.
+The explicit profile is implemented.
+The [native qualification](../registries/assignment-patterns-test262.md) records its
+official Test262 results, separate diagnostic runs and fresh-process SQLite evidence.
+Default-profile selection follows the release gates.
