@@ -1,0 +1,34 @@
+{
+  "id": "regexp-property-data",
+  "nodeHash": "1b9b35d76a5b6ed098ad61bdfc7bfb596eac52c7e5bb40316de8be95cc425725",
+  "requirements": {
+    "REPROP-ALIAS-1": "330ef2b4bf656e56811853eaf6a67a3abb4568641b480135001a39e7df581f1f",
+    "REPROP-DATA-1": "b1448f0cb3d860c5aa6a16de6bcc1299f4490c9e0e5e76fa527f86f0e14760d9",
+    "REPROP-QUERY-1": "ff5a1ce994fc4f1b90b271c7a67e7ee110338c9aec908ab19576c5976d1ea92b"
+  },
+  "sections": {
+    "contract": "9a2daf1b3ec02c4b94696c04e521b2592085d29f19e58b5d23aea73013810dc6",
+    "vectors": "01f667e89ffb1ff97244e32d9f4f97298d987fdc730f9aebe7dfd33a2ac516a9",
+    "other": "4c30e575662d14af722eae73ebb30c1cdcfd79c214f4403b14c7eb13f01d9623"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "058b02d0e472bd7d1bab764aae2b5459d7a86534d2c560a446113bc8cd33dc88",
+    "Cargo.toml": "9ff6ed5b03eab364e4a262cab774d66244238ab9ee6ad0bd5dd58d2ae21069e2",
+    "check/checks.rs": "5c825dea82e4cfe14f260bc0bbc6203558bde955c22bf1ff7b3d8874c00c2779",
+    "check/inputs.sha256": "f9361b6983e0c622c8d28a312e3c7e921b0a8168433329aead40988857d52364",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "2e5acee55275a3e863cb431020259c40f87e929cea31a0cf7f0902da94a013cb",
+    "src/tables.rs": "5c78b37e87be1bdea523629f42f77bd7f15e453c4fc2b56c826852396a04a988"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

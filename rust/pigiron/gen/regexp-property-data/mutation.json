@@ -1,0 +1,267 @@
+{
+  "implHash": "6779cd2e00d5b4b0bc6ff63a71034a5b84c98a3f80a8eec6eed969cea42fc2e6",
+  "checkHash": "c0a41e2bf17e055c9c6b32d6b405ae5c6c660c65e823cca415f881b6c3b3a74f",
+  "baselineMs": 1037,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 1
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "alias-length",
+      "file": "src/lib.rs",
+      "line": 36,
+      "op": "extra",
+      "original": "spelling.len() > 28",
+      "replacement": "spelling.len() > 27",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_aliases_and_distinct_identities",
+        "complete_canonical_range_fingerprints",
+        "maximal_ranges_and_membership_edges",
+        "exact_spelling_and_utf16_rejections"
+      ],
+      "class": null,
+      "note": "Exclude the longest admitted binary spelling"
+    },
+    {
+      "id": "alias-width",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "name.bytes().map(u16::from).cmp(spelling.iter().copied())",
+      "replacement": "name.bytes().cmp(spelling.iter().map(|&unit| unit as u8))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_spelling_and_utf16_rejections"
+      ],
+      "class": null,
+      "note": "Discard high bits of alias code units"
+    },
+    {
+      "id": "alias-case",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "    lookup(spelling, tables::CATEGORY)",
+      "replacement": "    if spelling == [97, 115, 99, 105, 105] {\n        return Some(PropertyId(0));\n    }\n    lookup(spelling, tables::CATEGORY)",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_spelling_and_utf16_rejections"
+      ],
+      "class": null,
+      "note": "Accept lowercase ascii as an alias for ASCII"
+    },
+    {
+      "id": "lone-script",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "        .or_else(|| lookup(spelling, tables::BINARY))",
+      "replacement": "        .or_else(|| lookup(spelling, tables::BINARY))\n        .or_else(|| lookup(spelling, tables::SCRIPT).map(|id| tables::SCRIPT_OFFSET + id))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_aliases_and_distinct_identities",
+        "exact_spelling_and_utf16_rejections"
+      ],
+      "class": null,
+      "note": "Recognize script values as lone properties"
+    },
+    {
+      "id": "wide-property",
+      "file": "src/lib.rs",
+      "line": 54,
+      "op": "extra",
+      "original": "let id = match lookup(name, tables::FAMILY)? {",
+      "replacement": "if lookup(name, tables::BINARY).is_some() && value == [89, 101, 115] {\n        return lookup(name, tables::BINARY).map(PropertyId);\n    }\n    let id = match lookup(name, tables::FAMILY)? {",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_spelling_and_utf16_rejections"
+      ],
+      "class": null,
+      "note": "Allow a binary property name in a name-value pair"
+    },
+    {
+      "id": "scx-as-script",
+      "file": "src/lib.rs",
+      "line": 58,
+      "op": "extra",
+      "original": "tables::SCRIPT_EXTENSIONS_OFFSET + lookup(value, tables::SCRIPT)?",
+      "replacement": "tables::SCRIPT_OFFSET + lookup(value, tables::SCRIPT)?",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_aliases_and_distinct_identities",
+        "complete_canonical_range_fingerprints",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Resolve Script_Extensions values as Script identities"
+    },
+    {
+      "id": "domain",
+      "file": "src/lib.rs",
+      "line": 73,
+      "op": "extra",
+      "original": "if code_point > 0x10FFFF {\n        return false;",
+      "replacement": "if code_point > 0x10FFFF {\n        return true;",
+      "outcome": "killed",
+      "killedBy": [
+        "maximal_ranges_and_membership_edges"
+      ],
+      "class": null,
+      "note": "Accept invalid code points above the domain"
+    },
+    {
+      "id": "fa327049494676d2",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "boolean",
+      "original": "false",
+      "replacement": "true",
+      "outcome": "killed",
+      "killedBy": [
+        "maximal_ranges_and_membership_edges"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "range-first",
+      "file": "src/lib.rs",
+      "line": 78,
+      "op": "extra",
+      "original": "code_point < range.first",
+      "replacement": "code_point <= range.first",
+      "outcome": "killed",
+      "killedBy": [
+        "maximal_ranges_and_membership_edges",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Treat first inclusive endpoints as excluded"
+    },
+    {
+      "id": "range-last",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "code_point > range.last",
+      "replacement": "code_point >= range.last",
+      "outcome": "killed",
+      "killedBy": [
+        "maximal_ranges_and_membership_edges",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Treat last inclusive endpoints as excluded"
+    },
+    {
+      "id": "alias-omission",
+      "file": "src/tables.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "    (\"space\", 50),",
+      "replacement": "    (\"space\", 51),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_aliases_and_distinct_identities"
+      ],
+      "class": null,
+      "note": "Resolve the ECMAScript space alias to a different binary property"
+    },
+    {
+      "id": "empty-identity",
+      "file": "src/tables.rs",
+      "line": 314,
+      "op": "extra",
+      "original": "    (\"Hrkt\", 57),",
+      "replacement": "    (\"Hrkt\", 56),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_aliases_and_distinct_identities",
+        "complete_canonical_range_fingerprints",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Conflate Katakana_Or_Hiragana with a separate Script identity"
+    },
+    {
+      "id": "alias-duplicate",
+      "file": "src/tables.rs",
+      "line": 447,
+      "op": "extra",
+      "original": "    (\"Qaac\", 24),",
+      "replacement": "    (\"Qaac\", 25),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_aliases_and_distinct_identities"
+      ],
+      "class": null,
+      "note": "Move the historical Coptic alias to the next script identity"
+    },
+    {
+      "id": "script-default",
+      "file": "src/tables.rs",
+      "line": 805,
+      "op": "extra",
+      "original": "    (19797, 174),\n    (19971, 729),",
+      "replacement": "    (19797, 174),\n    (0, 0),",
+      "outcome": "killed",
+      "killedBy": [
+        "complete_canonical_range_fingerprints",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Discard the complete Unknown Script membership"
+    },
+    {
+      "id": "script-extension-override",
+      "file": "src/tables.rs",
+      "line": 976,
+      "op": "extra",
+      "original": "    (21672, 28),\n    (21700, 159),",
+      "replacement": "    (21672, 28),\n    (19797, 174),",
+      "outcome": "killed",
+      "killedBy": [
+        "complete_canonical_range_fingerprints",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Use Script Common in place of its explicit Script_Extensions membership"
+    },
+    {
+      "id": "ascii-boundary",
+      "file": "src/tables.rs",
+      "line": 982,
+      "op": "extra",
+      "original": "    Range::new(0x000000, 0x00007F),",
+      "replacement": "    Range::new(0x000000, 0x000080),",
+      "outcome": "killed",
+      "killedBy": [
+        "complete_canonical_range_fingerprints",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Extend the ASCII property one code point past its upper edge"
+    },
+    {
+      "id": "surrogate-boundary",
+      "file": "src/tables.rs",
+      "line": 14903,
+      "op": "extra",
+      "original": "    Range::new(0x00D800, 0x00DFFF),",
+      "replacement": "    Range::new(0x00D801, 0x00DFFF),",
+      "outcome": "killed",
+      "killedBy": [
+        "complete_canonical_range_fingerprints",
+        "source_defaults_and_independent_witnesses"
+      ],
+      "class": null,
+      "note": "Remove the first leading surrogate from General_Category Surrogate"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

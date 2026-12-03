@@ -1,0 +1,114 @@
+[
+  {
+    "id": "alias-width",
+    "file": "src/lib.rs",
+    "find": "name.bytes().map(u16::from).cmp(spelling.iter().copied())",
+    "replace": "name.bytes().cmp(spelling.iter().map(|&unit| unit as u8))",
+    "note": "Discard high bits of alias code units"
+  },
+  {
+    "id": "alias-length",
+    "file": "src/lib.rs",
+    "find": "spelling.len() > 28",
+    "replace": "spelling.len() > 27",
+    "note": "Exclude the longest admitted binary spelling"
+  },
+  {
+    "id": "alias-case",
+    "file": "src/lib.rs",
+    "find": "    lookup(spelling, tables::CATEGORY)",
+    "replace": "    if spelling == [97, 115, 99, 105, 105] {\n        return Some(PropertyId(0));\n    }\n    lookup(spelling, tables::CATEGORY)",
+    "note": "Accept lowercase ascii as an alias for ASCII"
+  },
+  {
+    "id": "wide-property",
+    "file": "src/lib.rs",
+    "find": "let id = match lookup(name, tables::FAMILY)? {",
+    "replace": "if lookup(name, tables::BINARY).is_some() && value == [89, 101, 115] {\n        return lookup(name, tables::BINARY).map(PropertyId);\n    }\n    let id = match lookup(name, tables::FAMILY)? {",
+    "note": "Allow a binary property name in a name-value pair"
+  },
+  {
+    "id": "lone-script",
+    "file": "src/lib.rs",
+    "find": "        .or_else(|| lookup(spelling, tables::BINARY))",
+    "replace": "        .or_else(|| lookup(spelling, tables::BINARY))\n        .or_else(|| lookup(spelling, tables::SCRIPT).map(|id| tables::SCRIPT_OFFSET + id))",
+    "note": "Recognize script values as lone properties"
+  },
+  {
+    "id": "scx-as-script",
+    "file": "src/lib.rs",
+    "find": "tables::SCRIPT_EXTENSIONS_OFFSET + lookup(value, tables::SCRIPT)?",
+    "replace": "tables::SCRIPT_OFFSET + lookup(value, tables::SCRIPT)?",
+    "note": "Resolve Script_Extensions values as Script identities"
+  },
+  {
+    "id": "alias-duplicate",
+    "file": "src/tables.rs",
+    "find": "    (\"Qaac\", 24),",
+    "replace": "    (\"Qaac\", 25),",
+    "note": "Move the historical Coptic alias to the next script identity"
+  },
+  {
+    "id": "alias-omission",
+    "file": "src/tables.rs",
+    "find": "    (\"space\", 50),",
+    "replace": "    (\"space\", 51),",
+    "note": "Resolve the ECMAScript space alias to a different binary property"
+  },
+  {
+    "id": "empty-identity",
+    "file": "src/tables.rs",
+    "find": "    (\"Hrkt\", 57),",
+    "replace": "    (\"Hrkt\", 56),",
+    "note": "Conflate Katakana_Or_Hiragana with a separate Script identity"
+  },
+  {
+    "id": "ascii-boundary",
+    "file": "src/tables.rs",
+    "find": "    Range::new(0x000000, 0x00007F),",
+    "replace": "    Range::new(0x000000, 0x000080),",
+    "note": "Extend the ASCII property one code point past its upper edge"
+  },
+  {
+    "id": "surrogate-boundary",
+    "file": "src/tables.rs",
+    "find": "    Range::new(0x00D800, 0x00DFFF),",
+    "replace": "    Range::new(0x00D801, 0x00DFFF),",
+    "note": "Remove the first leading surrogate from General_Category Surrogate"
+  },
+  {
+    "id": "script-default",
+    "file": "src/tables.rs",
+    "find": "    (19797, 174),\n    (19971, 729),",
+    "replace": "    (19797, 174),\n    (0, 0),",
+    "note": "Discard the complete Unknown Script membership"
+  },
+  {
+    "id": "script-extension-override",
+    "file": "src/tables.rs",
+    "find": "    (21672, 28),\n    (21700, 159),",
+    "replace": "    (21672, 28),\n    (19797, 174),",
+    "note": "Use Script Common in place of its explicit Script_Extensions membership"
+  },
+  {
+    "id": "range-first",
+    "file": "src/lib.rs",
+    "find": "code_point < range.first",
+    "replace": "code_point <= range.first",
+    "note": "Treat first inclusive endpoints as excluded"
+  },
+  {
+    "id": "range-last",
+    "file": "src/lib.rs",
+    "find": "code_point > range.last",
+    "replace": "code_point >= range.last",
+    "note": "Treat last inclusive endpoints as excluded"
+  },
+  {
+    "id": "domain",
+    "file": "src/lib.rs",
+    "find": "if code_point > 0x10FFFF {\n        return false;",
+    "replace": "if code_point > 0x10FFFF {\n        return true;",
+    "note": "Accept invalid code points above the domain"
+  }
+]

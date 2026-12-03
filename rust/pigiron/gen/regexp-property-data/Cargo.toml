@@ -1,0 +1,17 @@
+[package]
+name = "pigiron-regexp-property-data"
+version = "0.0.0"
+edition = "2024"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "checks"
+path = "check/checks.rs"
