@@ -19,10 +19,11 @@ use pigiron::{
         NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
         OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
-        PROMISE_METHODS_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
-        TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT, TEMPLATE_LITERALS_FORMAT,
-        UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+        PROMISE_METHODS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
+        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
+        STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        UINT8ARRAY_ITERATION_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -38,11 +39,12 @@ use pigiron::{
         create_native_errors_compartment, create_new_target_compartment,
         create_object_methods_compartment, create_object_rest_spread_compartment,
         create_promise_combinators_compartment, create_promise_methods_compartment,
-        create_set_composition_compartment, create_spread_compartment,
-        create_string_iterator_compartment, create_template_literals_compartment,
-        create_uint8array_iteration_compartment, initialize_consumer_for_profile, open_consumer,
-        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
-        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_reflect_call_compartment, create_set_composition_compartment,
+        create_spread_compartment, create_string_iterator_compartment,
+        create_template_literals_compartment, create_uint8array_iteration_compartment,
+        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
+        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
+        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -397,6 +399,29 @@ const AGGREGATE_ERROR: Fixture = Fixture {
         out(caught === error && caught instanceof AggregateError && list[1] === member
             && caught.cause.back === caught && list.length === 2 ? 38 : 99);
     ",
+};
+
+const REFLECT_CALL: Fixture = Fixture {
+    profile: ScriptProfile::ReflectCall,
+    format: REFLECT_CALL_FORMAT,
+    setup: "
+        let finish, result;
+        const gate = new Promise(resolve => { finish = resolve; });
+        const apply = Reflect.apply;
+        const construct = Reflect.construct.bind(undefined);
+        function Box(value) { this.value = value; this.target = new.target; }
+        function Target() {}
+        const receiver = {};
+        async function consume(value) {
+            await gate;
+            result = construct(Box, {0: value, length: 1}, Target);
+            out(this === receiver && result.value === 41 ? 65 : 99);
+        }
+        apply(consume, receiver, {0: 41, length: 1});
+        out(apply === Reflect.apply ? 64 : 99);
+    ",
+    settle: "finish();",
+    verify: "out(result instanceof Target && result.target === Target ? 66 : 99);",
 };
 
 const DERIVED_CLASSES: Fixture = Fixture {
@@ -755,6 +780,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         ScriptProfile::TemplateLiterals => {
             create_template_literals_compartment(&mut group, COMPARTMENT, &endowments)
         }
+        ScriptProfile::ReflectCall => {
+            create_reflect_call_compartment(&mut group, COMPARTMENT, &endowments)
+        }
         ScriptProfile::DerivedClasses => {
             create_derived_classes_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1017,6 +1045,19 @@ const CONSUMER_NATIVE_ERRORS_SETUP: &str = r#"
         })();
     }
 "#;
+const CONSUMER_REFLECT_CALL_SETUP: &str = "
+    var reply;
+    {
+        const gate = new Promise(resolve => { reply = resolve; });
+        const apply = Reflect.apply.bind(null);
+        const receiver = {};
+        async function consume(expected) {
+            const value = await gate;
+            emit(new Uint8Array([this === receiver && value === expected ? 67 : 99]));
+        }
+        apply(consume, receiver, {0: 42, length: 1});
+    }
+";
 const CONSUMER_DERIVED_CLASSES_SETUP: &str = "
     var reply;
     {
@@ -1118,6 +1159,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             CONSUMER_TEMPLATE_SETUP,
             TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_template_literals_compartment,
+        ),
+        ScriptProfile::ReflectCall => (
+            CONSUMER_REFLECT_CALL_SETUP,
+            REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_reflect_call_compartment,
         ),
         ScriptProfile::DerivedClasses => (
             CONSUMER_DERIVED_CLASSES_SETUP,
@@ -1324,6 +1370,7 @@ fn main() {
         Some("template-literals") => &TEMPLATE_LITERALS,
         Some("uint8array-iteration") => &UINT8ARRAY_ITERATION,
         Some("base-classes") => &BASE_CLASSES,
+        Some("reflect-call") => &REFLECT_CALL,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
@@ -1343,6 +1390,7 @@ fn main() {
         | ScriptProfile::Uint8ArrayIteration
         | ScriptProfile::BaseClasses
         | ScriptProfile::NewTarget
+        | ScriptProfile::ReflectCall
         | ScriptProfile::DerivedClasses => fixture.profile,
         _ => ScriptProfile::Exponentiation,
     };
@@ -1408,6 +1456,7 @@ fn main() {
                             | ScriptProfile::Uint8ArrayIteration
                             | ScriptProfile::BaseClasses
                             | ScriptProfile::NewTarget
+                            | ScriptProfile::ReflectCall
                             | ScriptProfile::DerivedClasses
                     ) {
                         if let Some(budget) = short_budget {
@@ -1519,6 +1568,15 @@ mod native_checkpoint_tests {
             &AGGREGATE_ERROR,
             "aggregate-error",
             &[&[&[36]], &[&[8], &[37]], &[&[38]]],
+        );
+    }
+
+    #[test]
+    fn reflective_calls_reopen_pending_memory_and_sqlite_checkpoints() {
+        check_restart(
+            &REFLECT_CALL,
+            "reflect-call",
+            &[&[&[64]], &[&[8], &[65]], &[&[66]]],
         );
     }
 

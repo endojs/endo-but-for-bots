@@ -351,6 +351,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<Option<OwnProperty>> {
+        self.binding_own_property_with_string_meter(receiver, key, false)
+    }
+
+    fn binding_own_property_with_string_meter(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        meter_strings: bool,
+    ) -> VmResult<Option<OwnProperty>> {
         match receiver {
             Value::Native(native) => {
                 let Some(id) = manifest_identity(*native) else {
@@ -363,6 +372,19 @@ impl<G: StoreGroup> Vm<'_, G> {
                     PropertyKey::Symbol(key) => manifest.own_symbol(id, *key),
                     PropertyKey::DynamicSymbol(_) => None,
                 };
+                if meter_strings {
+                    if let Some(manifest::OwnProperty {
+                        property:
+                            manifest::Property::Data {
+                                value: manifest::Value::String(text),
+                                ..
+                            },
+                        ..
+                    }) = property
+                    {
+                        self.charge_units(text.encode_utf16().count())?;
+                    }
+                }
                 Ok(property.map(|own| match own.property {
                     manifest::Property::Data { value, writable } => descriptor(
                         manifest_value(value),
@@ -398,7 +420,14 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                     _ => {}
                 }
-                Ok(self.heap.own_property(*id, key)?)
+                if meter_strings {
+                    let fuel = &mut self.fuel;
+                    self.heap.own_property_with_string_meter(*id, key, |units| {
+                        Self::debit(fuel, (units as u64).div_ceil(64))
+                    })
+                } else {
+                    Ok(self.heap.own_property(*id, key)?)
+                }
             }
             Value::String(units) => Ok(Self::primitive_string_own_property(units, key)),
             _ => Ok(None),
@@ -430,6 +459,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         meter_edges: bool,
     ) -> VmResult<Option<OwnProperty>> {
+        self.lookup_binding_property_with_string_meter(receiver, key, meter_edges, false)
+    }
+
+    fn lookup_binding_property_with_string_meter(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        meter_edges: bool,
+        meter_strings: bool,
+    ) -> VmResult<Option<OwnProperty>> {
         if self.profile.has_guest_symbols()
             && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
         {
@@ -443,7 +482,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             if seen.contains(current.as_ref()) {
                 return Err(invalid_code("cyclic stored prototype chain"));
             }
-            if let Some(property) = self.binding_own_property_validated(&current, key)? {
+            if let Some(property) =
+                self.binding_own_property_with_string_meter(&current, key, meter_strings)?
+            {
                 return Ok(Some(property));
             }
             // Integer-indexed exotic misses never follow the prototype.
@@ -517,7 +558,27 @@ impl<G: StoreGroup> Vm<'_, G> {
         if matches!(base, Value::Null | Value::Undefined) {
             return Err(Stop::TYPE_ERROR);
         }
-        match self.lookup_binding_property(base, key, meter_edges)? {
+        let property = self.lookup_binding_property(base, key, meter_edges)?;
+        self.finish_property_get(receiver, property)
+    }
+
+    pub(super) fn get_reflect_list_property(
+        &mut self,
+        receiver: &Value,
+        units: Vec<u16>,
+    ) -> VmResult<Value> {
+        let key = PropertyKey::String(units);
+        let property =
+            self.lookup_binding_property_with_string_meter(receiver, &key, false, true)?;
+        self.finish_property_get(receiver, property)
+    }
+
+    fn finish_property_get(
+        &mut self,
+        receiver: &Value,
+        property: Option<OwnProperty>,
+    ) -> VmResult<Value> {
+        match property {
             None | Some(OwnProperty::Accessor { get: None, .. }) => Ok(Value::Undefined),
             Some(OwnProperty::Accessor { get: Some(get), .. }) => {
                 self.invoke_getter(receiver, &get)

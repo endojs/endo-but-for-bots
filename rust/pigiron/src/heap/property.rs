@@ -537,16 +537,29 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     fn read_own_property(&mut self, key: PointKey) -> Result<Option<OwnProperty>, StoreError> {
-        let bindings = self.is_bindings_format();
-        let record = if bindings {
+        self.read_own_property_with_string_meter(key, |_| Ok(()))
+    }
+
+    fn read_own_property_with_string_meter<E: From<StoreError>>(
+        &mut self,
+        key: PointKey,
+        meter: impl FnOnce(usize) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
+        let record = if self.is_bindings_format() {
             self.group.read_bounded(&key, MAX_PROPERTY_BYTES)?
         } else {
             self.read(key)?
         };
-        record
-            .as_deref()
-            .map(|record| OwnProperty::decode(record, self.script_profile()))
-            .transpose()
+        let Some(record) = record else {
+            return Ok(None);
+        };
+        if let [5, units @ ..]
+        | [FUNCTION_METADATA_TAG, 5, units @ ..]
+        | [DATA_DESCRIPTOR_TAG, _, 5, units @ ..] = record.as_slice()
+        {
+            meter(units.len() / 2)?;
+        }
+        Ok(Some(OwnProperty::decode(&record, self.script_profile())?))
     }
 }
 
@@ -560,6 +573,15 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ObjectId,
         name: &[u16],
     ) -> Result<Option<OwnProperty>, StoreError> {
+        self.own_property_with_string_meter(id, name, |_| Ok(()))
+    }
+
+    pub(crate) fn own_property_with_string_meter<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        name: &[u16],
+        meter: impl FnOnce(usize) -> Result<(), E>,
+    ) -> Result<Option<OwnProperty>, E> {
         let object = self.object(id)?;
         if let super::Object::Array(length) = object {
             if is_length(name) {
@@ -573,10 +595,21 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         if let Object::String(length) = object {
             if let Some(property) = self.string_exotic_property(id, length, name)? {
+                if let OwnProperty::DataDescriptor {
+                    value: Value::String(units),
+                    ..
+                } = &property
+                {
+                    meter(units.len())?;
+                }
                 return Ok(Some(property));
             }
         }
-        self.checked_own_property(property_key(id, name))
+        let property = self.read_own_property_with_string_meter(property_key(id, name), meter)?;
+        if let Some(OwnProperty::Accessor { get, set, .. }) = &property {
+            self.check_accessors(get.iter().chain(set.iter()))?;
+        }
+        Ok(property)
     }
 
     // The class validator has already authenticated the constructor brand. Read

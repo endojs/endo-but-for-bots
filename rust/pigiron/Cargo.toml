@@ -31,6 +31,7 @@ pigiron-intrinsic-manifest-v12 = { path = "gen/intrinsic-manifest-v12" }
 pigiron-intrinsic-manifest-v13 = { path = "gen/intrinsic-manifest-v13" }
 pigiron-intrinsic-manifest-v14 = { path = "gen/intrinsic-manifest-v14" }
 pigiron-intrinsic-manifest-v15 = { path = "gen/intrinsic-manifest-v15" }
+pigiron-intrinsic-manifest-v16 = { path = "gen/intrinsic-manifest-v16" }
 pigiron-map-order-index = { path = "gen/map-order-index" }
 pigiron-number-power = { path = "gen/number-power" }
 pigiron-number-radix-text = { path = "gen/number-radix-text" }

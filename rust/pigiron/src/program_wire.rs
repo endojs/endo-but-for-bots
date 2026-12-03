@@ -139,8 +139,8 @@ use crate::store::{
     GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, MAP_ITERATION_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
-    SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_FORMAT,
-    UINT8ARRAY_ITERATION_FORMAT,
+    REFLECT_CALL_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
+    TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
 };
 use derived_arrows::verify_derived_arrows;
 use instructions::{collect_constants, decode_code, encode_code};
@@ -176,6 +176,7 @@ const TEMPLATE_LITERALS_HEADER: [u8; 12] = [1, 0, 30, 0, 1, 0, 0, 0, 255, 255, 2
 const UINT8ARRAY_ITERATION_HEADER: [u8; 12] = [1, 0, 31, 0, 1, 0, 0, 0, 255, 255, 255, 127];
 const NEW_TARGET_HEADER: [u8; 12] = [2, 0, 33, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const DERIVED_CLASSES_HEADER: [u8; 12] = [2, 0, 34, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const REFLECT_CALL_HEADER: [u8; 12] = [2, 0, 35, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
 const GUEST_SYMBOLS_HEADER: [u8; 12] = [1, 0, 19, 0, 1, 0, 0, 0, 255, 255, 7, 0];
 const ARRAY_METHODS_HEADER: [u8; 12] = [1, 0, 18, 0, 1, 0, 0, 0, 255, 255, 3, 0];
@@ -441,6 +442,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         BASE_CLASSES_FORMAT => ScriptProfile::BaseClasses,
         NEW_TARGET_FORMAT => ScriptProfile::NewTarget,
         DERIVED_CLASSES_FORMAT => ScriptProfile::DerivedClasses,
+        REFLECT_CALL_FORMAT => ScriptProfile::ReflectCall,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -470,6 +472,7 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::DerivedClasses) => {
             group.enable_derived_classes_format()
         }
+        (ScriptProfile::Core, ScriptProfile::ReflectCall) => group.enable_reflect_call_format(),
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -532,6 +535,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::BaseClasses => &BASE_CLASSES_HEADER,
         ScriptProfile::NewTarget => &NEW_TARGET_HEADER,
         ScriptProfile::DerivedClasses => &DERIVED_CLASSES_HEADER,
+        ScriptProfile::ReflectCall => &REFLECT_CALL_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

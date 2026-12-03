@@ -25,6 +25,7 @@ const profiles = {
   'consumer-invoke-base-classes': ['32', 'base-classes', 55],
   'consumer-invoke-new-target': ['33', 'new-target', 59],
   'consumer-invoke-derived-classes': ['34', 'derived-classes', 63],
+  'consumer-invoke-reflect-call': ['35', 'reflect-call', 67],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];

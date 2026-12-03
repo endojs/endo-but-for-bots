@@ -137,6 +137,7 @@ const expectedOutputs = {
   'base-classes': [[52], [8, 53], [54]],
   'new-target': [[56], [8, 57], [58]],
   'derived-classes': [[60], [8, 61], [62]],
+  'reflect-call': [[64], [8, 65], [66]],
   'guest-symbols': [[190], [8, 191, 194, 195, 192, 193, 199], [196]],
   exponentiation: [[230], [8, 231, 232, 233, 234], [235, 236]],
   bitwise: [
@@ -230,6 +231,7 @@ const profiles = [
   'base-classes',
   'new-target',
   'derived-classes',
+  'reflect-call',
 ];
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
@@ -246,6 +248,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-base-classes', 'base-classes'],
   ['consumer-invoke-new-target', 'new-target'],
   ['consumer-invoke-derived-classes', 'derived-classes'],
+  ['consumer-invoke-reflect-call', 'reflect-call'],
 ]);
 const sqliteScriptProfiles = new Set([
   'set-composition',
@@ -258,6 +261,7 @@ const sqliteScriptProfiles = new Set([
   'base-classes',
   'new-target',
   'derived-classes',
+  'reflect-call',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 if (
@@ -321,6 +325,7 @@ const fixtures = new Map(
         'base-classes',
         'new-target',
         'derived-classes',
+        'reflect-call',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -480,6 +485,7 @@ try {
             'base-classes',
             'new-target',
             'derived-classes',
+            'reflect-call',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify']) {

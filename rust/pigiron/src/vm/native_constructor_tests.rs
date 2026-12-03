@@ -119,6 +119,7 @@ fn qualification(store: &impl Store) {
         active_array_iterators: Vec::new(),
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
+        reflect_list: Default::default(),
         code_cache: Default::default(),
         meter_artifact_loads: false,
         fuel: fuel(BUDGET),

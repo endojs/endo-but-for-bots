@@ -70,6 +70,13 @@ const developmentShard = name => {
         'd0ab0560eee13403ea26ef8f4ec9ae59c82c8facfc12f8e36548dd137fb5ce30',
       ],
     ],
+    [
+      'reflect-call-development',
+      [
+        'reflect-call',
+        'cfb583c58ebfec79a3889fc1365e40dac9b56f80d740604545c17abfaf374e56',
+      ],
+    ],
   ]);
   const inventory = inventories.get(name);
   if (!inventory) return profile.shards[name];
@@ -78,13 +85,27 @@ const developmentShard = name => {
     `../spec/registries/${catalog}-test262-cases.tsv`,
     import.meta.url,
   );
-  const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+  const source = readFileSync(path, 'utf8');
+  const lines = source.trimEnd().split('\n');
   const ids = lines.slice(1).map(line => line.split('\t', 1)[0]);
   const digest = sha256()
     .update(`${ids.join('\n')}\n`)
     .digest('hex');
   if (digest !== expected) {
     throw Error(`${name} differs from its reviewed case inventory`);
+  }
+  // This inventory retains a runtime-compilation review row for audit.
+  if (catalog === 'reflect-call') {
+    const expectedTable =
+      '591053a4439cf07c59f6a2967569c96ae67ee95133967321f4a8f5b771e9b9a5';
+    if (sha256().update(source).digest('hex') !== expectedTable) {
+      throw Error(`${name} differs from its reviewed applicability decisions`);
+    }
+    return lines
+      .slice(1)
+      .map(line => line.split('\t'))
+      .filter(fields => fields[2] === 'unexecuted')
+      .map(fields => fields[0]);
   }
   return ids;
 };
@@ -585,6 +606,7 @@ const main = async () => {
     '32',
     '33',
     '34',
+    '35',
   ];
   const { values } = parseArgs({
     options: {

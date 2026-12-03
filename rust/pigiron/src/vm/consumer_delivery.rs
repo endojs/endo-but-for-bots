@@ -46,6 +46,8 @@ pub const NEW_TARGET_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::NEW_TARGET_CONSUMER_INVOKE_SCHEDULE;
 pub const DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE;
+pub const REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +128,7 @@ fn execute<G: StoreGroup>(
         active_array_iterators: Vec::new(),
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
+        reflect_list: Default::default(),
         code_cache: BTreeMap::new(),
         meter_artifact_loads: true,
         fuel: *fuel,

@@ -293,6 +293,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Object.getOwnPropertyNames" => self.reflect_own_keys(input, true),
             "Object.getOwnPropertySymbols" => self.reflect_own_keys(input, false),
             "Object.keys" => self.binding_keys(input, true),
+            "Reflect.apply" if self.profile.supports_reflect_call() => self.reflect_apply(args),
+            "Reflect.construct" if self.profile.supports_reflect_call() => {
+                self.reflect_construct(args)
+            }
             "Reflect.ownKeys" => self.binding_keys(input, false),
             "Object.getOwnPropertyDescriptor" => {
                 if matches!(input, Value::Null | Value::Undefined) {

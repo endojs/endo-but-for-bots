@@ -173,6 +173,8 @@ pub const BASE_CLASSES_FORMAT: &str = "32";
 pub const NEW_TARGET_FORMAT: &str = "33";
 /// Checkpoint format for public derived classes.
 pub const DERIVED_CLASSES_FORMAT: &str = "34";
+/// Checkpoint format for reflective calls and construction.
+pub const REFLECT_CALL_FORMAT: &str = "35";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -201,6 +203,8 @@ pub const BASE_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "32+consumer-inv
 pub const NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "33+consumer-invoke-1";
 /// public derived classes with retained consumer invocation.
 pub const DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "34+consumer-invoke-1";
+/// reflective calls and construction with retained consumer invocation.
+pub const REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "35+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -229,6 +233,8 @@ pub(crate) const NEW_TARGET_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-33+consumer-invoke-1";
 pub(crate) const DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-34+consumer-invoke-1";
+pub(crate) const REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE: &str =
+    "pigiron-script-work-35+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -308,6 +314,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: DERIVED_CLASSES_FORMAT,
             schedule: DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
         },
+        REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: REFLECT_CALL_FORMAT,
+            schedule: REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -357,6 +368,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(BASE_CLASSES_FORMAT) => BASE_CLASSES_FORMAT,
         Some(NEW_TARGET_FORMAT) => NEW_TARGET_FORMAT,
         Some(DERIVED_CLASSES_FORMAT) => DERIVED_CLASSES_FORMAT,
+        Some(REFLECT_CALL_FORMAT) => REFLECT_CALL_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -604,6 +616,10 @@ pub trait StoreGroup {
     fn enable_derived_classes_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    /// Select reflective calls and construction at a fresh administrative safe point.
+    fn enable_reflect_call_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -699,6 +715,10 @@ pub trait StoreGroup {
     fn enable_derived_classes_consumer_message_delivery_format(
         &mut self,
     ) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    /// Select reflective calls and construction and retained invocation on a fresh group.
+    fn enable_reflect_call_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

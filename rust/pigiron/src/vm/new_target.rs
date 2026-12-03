@@ -232,6 +232,7 @@ mod tests {
             active_array_iterators: Vec::new(),
             executing_generators: Vec::new(),
             aggregate_error_list: Default::default(),
+            reflect_list: Default::default(),
             code_cache: BTreeMap::new(),
             meter_artifact_loads: true,
             fuel: FuelAccounting {

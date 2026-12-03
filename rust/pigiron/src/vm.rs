@@ -26,8 +26,8 @@ pub use consumer_delivery::{
     DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
     GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
     NEW_TARGET_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
-    SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
-    UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
+    REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE, SET_COMPOSITION_CONSUMER_INVOKE_SCHEDULE,
+    TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE, UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
 #[cfg(feature = "browser-cli")]
 pub(crate) use consumer_pins::check_live_pin;
@@ -52,6 +52,7 @@ mod promise_methods;
 mod promises;
 mod protected;
 mod realm;
+mod reflect_call;
 #[cfg(feature = "conformance-cli")]
 pub use realm::native_errors::thrown_native_error_type;
 mod spread;
@@ -434,6 +435,14 @@ pub fn create_derived_classes_compartment(
         ScriptProfile::DerivedClasses,
     )
 }
+/// Provision a compartment with reflective calls and construction.
+pub fn create_reflect_call_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(group, compartment, endowments, ScriptProfile::ReflectCall)
+}
 
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
@@ -697,6 +706,7 @@ fn execute_granted_delivery(
         active_array_iterators: Vec::new(),
         executing_generators: Vec::new(),
         aggregate_error_list: Default::default(),
+        reflect_list: Default::default(),
         code_cache: BTreeMap::from([(identity, Rc::clone(&program))]),
         meter_artifact_loads: false,
         fuel: FuelAccounting {
@@ -886,6 +896,7 @@ struct Vm<'a, G: StoreGroup> {
     active_array_iterators: Vec<ObjectId>,
     executing_generators: Vec<ObjectId>,
     aggregate_error_list: realm::native_errors::ListUsage,
+    reflect_list: reflect_call::ListUsage,
     code_cache: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
     meter_artifact_loads: bool,
     fuel: FuelAccounting,

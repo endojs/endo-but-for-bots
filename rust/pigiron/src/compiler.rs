@@ -55,6 +55,7 @@ pub enum ScriptProfile {
     BaseClasses = 32,
     NewTarget = 33,
     DerivedClasses = 34,
+    ReflectCall = 35,
 }
 
 impl ScriptProfile {
@@ -94,6 +95,7 @@ impl ScriptProfile {
             32 => Self::BaseClasses,
             33 => Self::NewTarget,
             34 => Self::DerivedClasses,
+            35 => Self::ReflectCall,
             _ => return None,
         })
     }
@@ -229,9 +231,14 @@ impl ScriptProfile {
     pub const fn supports_derived_classes(self) -> bool {
         self.includes(Self::DerivedClasses)
     }
+    pub const fn supports_reflect_call(self) -> bool {
+        self.includes(Self::ReflectCall)
+    }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_uint8array_iteration() {
+        if self.supports_reflect_call() {
+            crate::realm_manifest::RealmManifest::V16
+        } else if self.supports_uint8array_iteration() {
             crate::realm_manifest::RealmManifest::V15
         } else if self.has_promise_combinators() {
             crate::realm_manifest::RealmManifest::V14
@@ -300,6 +307,7 @@ impl ScriptProfile {
             Self::BaseClasses => "pigiron-script-work-32",
             Self::NewTarget => "pigiron-script-work-33",
             Self::DerivedClasses => "pigiron-script-work-34",
+            Self::ReflectCall => "pigiron-script-work-35",
         }
     }
 }

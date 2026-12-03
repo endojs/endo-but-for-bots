@@ -22,6 +22,7 @@ fn with_transfer_vm<G: StoreGroup, T>(
         executing_generators: Vec::new(),
         active_array_iterators: Vec::new(),
         aggregate_error_list: Default::default(),
+        reflect_list: Default::default(),
         code_cache: std::mem::take(code_cache),
         meter_artifact_loads: false,
         fuel: FuelAccounting {

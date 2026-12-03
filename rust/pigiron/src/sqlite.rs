@@ -34,6 +34,7 @@ use crate::store::{
     OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
     PROMISE_FORMAT, PROMISE_METHODS_FORMAT, REFLECTION_KEYS_FORMAT,
+    REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
     STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -443,6 +444,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | BASE_CLASSES_FORMAT
         | NEW_TARGET_FORMAT
         | DERIVED_CLASSES_FORMAT
+        | REFLECT_CALL_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1392,6 +1394,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_reflect_call_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1435,6 +1444,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_derived_classes_format(&mut self) -> Result<(), StoreError> {
         self.select_format(DERIVED_CLASSES_FORMAT)
+    }
+    fn enable_reflect_call_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(REFLECT_CALL_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

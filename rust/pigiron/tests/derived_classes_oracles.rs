@@ -2,65 +2,25 @@
 
 #![cfg(feature = "conformance-cli")]
 
+#[path = "support/script_oracle.rs"]
+mod script_oracle;
+
 use pigiron::{
     compiler::CompileError,
-    heap::{Heap, ObjectKind, Value},
-    program_wire::{
-        compile_artifact_for_profile, install_for_profile, ProgramError, ScriptProfile,
-    },
+    heap::Value,
+    program_wire::{compile_artifact_for_profile, ProgramError, ScriptProfile},
     store::{MemoryStore, Store},
-    vm::{create_derived_classes_compartment, evaluate, DeliveryProgress, Evaluation, GuestError},
+    vm::{create_derived_classes_compartment, GuestError},
 };
+use script_oracle::Outcome;
 
 const PROFILE: ScriptProfile = ScriptProfile::DerivedClasses;
 
-enum Outcome<'a> {
-    Value(Value),
-    Array(&'a [Value]),
-    Abrupt(GuestError),
-}
-
 fn check(source: &str, expected: Outcome<'_>) {
-    let artifact = compile_artifact_for_profile(source, PROFILE)
-        .unwrap_or_else(|error| panic!("{error:?}: {source}"));
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
     create_derived_classes_compartment(&mut group, 1, &[]).unwrap();
-    install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
-    let (progress, observed) = evaluate(&mut group, 1, source, 1_000_000).unwrap();
-    assert!(
-        matches!(progress, DeliveryProgress::Quiescent { .. }),
-        "{progress:?}: {source}"
-    );
-    match (expected, observed) {
-        (Outcome::Abrupt(expected), Some(Evaluation::Abrupt(observed))) => {
-            assert_eq!(observed, expected, "{source}");
-        }
-        (Outcome::Value(expected), Some(Evaluation::Completed(observed))) => {
-            assert_eq!(observed, expected, "{source}");
-        }
-        (Outcome::Array(expected), Some(Evaluation::Completed(Value::Object(array)))) => {
-            let mut heap = Heap::new(&mut group);
-            let read = |heap: &mut Heap<'_, _>, key: &str| {
-                heap.get_property(array, &key.encode_utf16().collect::<Vec<_>>())
-                    .unwrap()
-            };
-            assert_eq!(heap.kind(array).unwrap(), ObjectKind::Array, "{source}");
-            assert_eq!(
-                read(&mut heap, "length"),
-                Value::Number(expected.len() as f64),
-                "{source}"
-            );
-            for (index, value) in expected.iter().enumerate() {
-                assert_eq!(
-                    &read(&mut heap, &index.to_string()),
-                    value,
-                    "index {index}: {source}"
-                );
-            }
-        }
-        (_, observed) => panic!("unexpected completion {observed:?}: {source}"),
-    }
+    script_oracle::check(&mut group, PROFILE, source, expected);
 }
 
 #[test]

@@ -883,11 +883,21 @@ impl<G: StoreGroup> Vm<'_, G> {
             {
                 return Err(Stop::TYPE_ERROR);
             }
-            if let Value::Native(native) = new_target {
-                if let Some(id) = native.intrinsic_identity() {
-                    let canonical = Value::Native(Native::from_manifest_id(id));
-                    return self.construct_with_checked_new_target(callee, &canonical, args);
-                }
+            return self.construct_with_canonical_new_target(callee, new_target, args);
+        }
+        self.construct_with_checked_new_target(callee, new_target, args)
+    }
+
+    pub(super) fn construct_with_canonical_new_target(
+        &mut self,
+        callee: &Value,
+        new_target: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        if let Value::Native(native) = new_target {
+            if let Some(id) = native.intrinsic_identity() {
+                let canonical = Value::Native(Native::from_manifest_id(id));
+                return self.construct_with_checked_new_target(callee, &canonical, args);
             }
         }
         self.construct_with_checked_new_target(callee, new_target, args)
