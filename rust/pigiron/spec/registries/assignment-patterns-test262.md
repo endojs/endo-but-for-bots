@@ -1,0 +1,108 @@
+---
+id: assignment-patterns-test262
+kind: registry
+target: rust
+depends: [assignment-patterns, test262, script-async-generators]
+affects: [ASNPAT-QUAL-1, ASNPAT-GRAMMAR-1, ASNPAT-COMPAT-1]
+---
+
+# Native qualification for assignment patterns
+
+The [frozen TSV](assignment-patterns-test262-cases.tsv) records 602 exact Test262
+strict IDs, expected phase, original-source SHA-256 and profile-41 official result.
+It includes both assignment-expression directories, the array/object
+assignment-head files under synchronous for-in/of destructuring directories,
+and the adjacent cover and invalid-pattern head controls.
+It leaves for-of const/let/var declaration test files to the inherited
+binding-pattern profile.
+The 543 unimplemented IDs comprise 453 positives and 90 parse negatives.
+There are also 57 passing parse cases and two harness errors.
+These are predecessors and qualification candidates.
+Some originals can still depend on other unsupported syntax or the inherited
+locked harness and realm policy.
+The native 41 report hashes to
+`9be581768f2b5b245fe70554d2cadf0e9925fdb0e67cb8ed22ac0a1926b73984`.
+The TSV hashes to
+`093853d9c0021751618d40938aa82b549b10f6e20612a958a22ff00d2572734c`.
+
+Using the pinned official corpus, build independent, immutable predecessor and
+candidate adapters and record source, toolchain, executable and runner digests.
+Retain official native results for both the exact candidate inventory and the
+full reports, plus profile-41 execution by the successor adapter.
+Compare original ID, terminal status and provenance.
+The full reports use the unmodified runner's native selection with no shard and no
+diagnostic option, on corpus revision `380d42b73e4b386bdd4364655ca130b03c3ba735`.
+The corpus tree digest is
+`2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0`
+and the release selector digest is
+`960842806b1d5a677cfbb0d261dda31b95eed9c9adec754d9436f2cee59263f8`.
+Derive the focused official report by joining each full report to the frozen TSV
+on exact `path#variant`, requiring one result per ID and checking the pinned original
+source digest. This permits the comparison without a new selector or a shard change.
+Run the predecessor under its own original adapter and the successor under both
+explicit Script profiles 41 and 42 with the same release selector.
+Require identical ID sets and complete outcome-and-reason equality for successor
+execution under 41, including harness errors and excluded cases.
+Existing passing results stay passing.
+Any changed official ID outside this TSV must receive a precise attribution
+or expose a regression. Review the full diff and add an exact attribution
+ledger for cross-context positives and parse changes.
+Keep the complete denominator, exclusions, raw and other variants unchanged.
+Credit parse-negative success only for a proved parse-phase SyntaxError
+before any harness evaluation.
+When a new positive gets through parsing but fails at an inherited harness
+operation, record that actual official outcome. Diagnostic twins can establish
+the assertion under the locked profile, with an explicit diff and prerequisite
+control for omitted harness work. Keep diagnostic results out of official totals.
+Preserve the 614 frozen strict unclassified IDs and their reasons exactly, including
+the foreign eval fixture and the mixed source-compilation case.
+Resolve unexpected execution failures or unattributed differences before selecting
+a default. The Wasm pass is supplementary after native gates.
+
+Independent guest tests cover strict order and result identity, rest descriptors
+and name inference, nested close with thrown-value precedence, for-in keys,
+suspension, strict early negatives and lockdown. Add syntax neighbors that
+distinguish assignment covers from declaration patterns and ordinary literals,
+including empty rest-free patterns, valid parens and trailing comma,
+parenthesized non-simple targets, optional chain targets, illegal rest
+initializers, strict reserved identifiers and unrelated invalid targets.
+Check missing and poisoned return, completed iterators, elision value suppression,
+outer label continue and break, complete-plus-early abrupt errors, default
+function and class naming, super/private targets, and unresolvable/global
+reference selection across callback reentry.
+Require assertions of identity and effect order rather than only scalar success.
+The synchronous for-in pattern directory currently supplies no selected strict
+positives, so the independent live for-in and labeled transfer vectors are
+required.
+Separate target-key expression evaluation from target-key coercion and mutate a
+retained receiver variable or method-home prototype during extraction.
+Check a previously unresolvable name that becomes a global property and a
+resolved configurable global property deleted by extraction.
+For retained Script lexical references, run suspend/resume under both the
+synchronous generator and ordinary async frame kinds.
+
+In native SQLite use persistent guest state reachable from an admitted compartment.
+Compile three parallel families of initial sources for synchronous generator,
+ordinary async function, and async generator contexts.
+Each uses the same side-effecting getter and selected member receiver, with a
+default that suspends on yield or a pending await.
+Put another destructuring pattern inside a for-of head to carry both pattern and
+loop ownership in at least one family.
+For each execute the identical admitted bytes uninterrupted and with separate
+process reopen immediately after suspension, then use the same resumed value.
+Check the durable log after completion for RHS/key/receiver/default entry and
+setter exactly once and in order, the exact assigned value, the completion and
+the final owner/cleanup state.
+Repeat with a thrown marker or rejected Promise, compare error identity and
+inner/outer close ordering, and retry from a separately reopened checkpoint
+after forcing a one-short budget on the settlement or publication turn.
+Prove every failed system turn leaves the earlier checkpoint and persistent guest
+log unchanged.
+For exact-byte tuple and verifier negatives use an independently built historical
+41 case and changed 42 header/profile/schedule/extension cases.
+A verifier negative mutates a retained selected reference or pattern operand
+into a valid but wrong role, or swaps two nested owners while leaving keys
+canonical. Verify rejection before dispatch and equality of the pre-attempt
+checkpoint and guest log. Exercise old-reader rejection, exact old replay,
+same-profile transfer, and rejection of mixed authority at import/wake.
+Record artifact headers, release tuple, exact observations and traces.
