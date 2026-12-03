@@ -17,8 +17,8 @@ use crate::{
     },
     heap::symbol::SYMBOL_META_BYTES,
     sqlite::{
-        Head, InventoryBudget, InventoryPointProgress, InventorySourceId, InventoryWork, PointKey,
-        SqliteStore,
+        inventory::CommittedRead, Head, InventoryBudget, InventoryPointProgress, InventorySourceId,
+        InventoryWork, PointKey, SqliteStore,
     },
     store::{problem, StoreError, StoreErrorKind},
 };
@@ -129,7 +129,7 @@ fn verify_pending(
     let Some(key) = workspace.pending_key(width)? else {
         return Ok(Deferred);
     };
-    let (fact, outcomes, coverage_gaps) = match verify(source, expected, &key, meter)? {
+    let (fact, outcomes, coverage_gaps) = match verify_legacy(source, expected, &key, meter)? {
         ProjectionVerificationProgress::Deferred => return Ok(Deferred),
         ProjectionVerificationProgress::Missing => {
             return Err(problem(StoreErrorKind::Corrupt, "missing staged source point").into());
@@ -155,9 +155,10 @@ fn verify_pending(
 
 /// Verify local obligations of one source point in an exact committed head.
 ///
-/// Each exact source or target lookup validates the expected head and layout. The
-/// embedding must keep the path bound to its original lineage and use distinct
-/// revisions for distinct heads. The source may advance after the final lookup.
+/// Current profiles check the expected head and native proofs once in the read
+/// transaction that supplies every point. Format 16 retains its historical
+/// per-lookup validation. The embedding must keep the path bound to its
+/// original lineage and use distinct revisions for distinct heads.
 ///
 /// The grant covers all probes and bytes examined. Deferral returns no partial
 /// evidence and can be retried at the same key. This operation is read-only.
@@ -167,36 +168,101 @@ pub fn verify_point(
     key: &PointKey,
     budget: InventoryBudget,
 ) -> ProjectionVerificationStep {
+    if projection_profile(&expected.format_version)
+        .is_ok_and(|profile| profile != ScriptProfile::ObjectMethods)
+    {
+        let (progress, work) = source.with_committed_read(expected, budget, |read| {
+            verify(read, &expected.format_version, key)
+        });
+        return ProjectionVerificationStep {
+            progress: progress
+                .map(|progress| progress.unwrap_or(ProjectionVerificationProgress::Deferred)),
+            work,
+        };
+    }
     let mut meter = Meter {
         budget,
         work: InventoryWork::default(),
     };
-    let progress = verify(source, expected, key, &mut meter);
+    let progress = verify_legacy(source, expected, key, &mut meter);
     ProjectionVerificationStep {
         progress,
         work: meter.work,
     }
 }
 
-fn verify(
+fn verify_legacy(
     source: &SqliteStore,
     expected: &Head,
     key: &PointKey,
     meter: &mut Meter,
 ) -> Result<ProjectionVerificationProgress, StoreError> {
+    let mut read = LegacyRead {
+        source,
+        expected,
+        meter,
+    };
+    verify(&mut read, &expected.format_version, key)
+}
+
+trait VerificationRead {
+    fn read_point(
+        &mut self,
+        key: &PointKey,
+        cap: Option<usize>,
+    ) -> Result<InventoryPointProgress, StoreError>;
+    fn reserve_decode(&mut self, width: usize) -> bool;
+}
+
+struct LegacyRead<'a> {
+    source: &'a SqliteStore,
+    expected: &'a Head,
+    meter: &'a mut Meter,
+}
+
+impl VerificationRead for LegacyRead<'_> {
+    fn read_point(
+        &mut self,
+        key: &PointKey,
+        cap: Option<usize>,
+    ) -> Result<InventoryPointProgress, StoreError> {
+        let step = self.source.inventory_read_point_bounded(
+            self.expected,
+            key,
+            self.meter.remaining(),
+            cap,
+        );
+        self.meter.observe_source(step.work);
+        step.progress
+    }
+
+    fn reserve_decode(&mut self, width: usize) -> bool {
+        self.meter.reserve(1, width)
+    }
+}
+
+impl VerificationRead for CommittedRead<'_> {
+    fn read_point(
+        &mut self,
+        key: &PointKey,
+        cap: Option<usize>,
+    ) -> Result<InventoryPointProgress, StoreError> {
+        CommittedRead::read_point(self, key, cap)
+    }
+
+    fn reserve_decode(&mut self, width: usize) -> bool {
+        self.reserve(1, width as u64)
+    }
+}
+
+fn verify(
+    read: &mut impl VerificationRead,
+    format: &str,
+    key: &PointKey,
+) -> Result<ProjectionVerificationProgress, StoreError> {
     use ProjectionVerificationProgress::{Deferred, Missing, Point};
 
-    let profile = projection_profile(&expected.format_version);
-    let current = profile
-        .as_ref()
-        .is_ok_and(|profile| *profile != ScriptProfile::ObjectMethods);
-    let step = if current {
-        source.read_committed_point(expected, key, meter.remaining())
-    } else {
-        source.inventory_read_point(expected, key, meter.remaining())
-    };
-    meter.observe_source(step.work);
-    let record = match step.progress? {
+    let record = match read.read_point(key, None)? {
         InventoryPointProgress::Deferred => return Ok(Deferred),
         InventoryPointProgress::Missing => return Ok(Missing),
         InventoryPointProgress::Point(record) => record,
@@ -210,14 +276,14 @@ fn verify(
                 "projection point exceeds address space",
             )
         })?;
-    if !meter.reserve(1, width) {
+    if !read.reserve_decode(width) {
         return Ok(Deferred);
     }
-    let fact = match classify_projection_point(&expected.format_version, key, &record, width)? {
+    let fact = match classify_projection_point(format, key, &record, width)? {
         ProjectionClassification::Insufficient { .. } => return Ok(Deferred),
         ProjectionClassification::Fact(fact) => fact,
     };
-    let profile = profile?;
+    let profile = projection_profile(format)?;
     let mut outcomes = Vec::new();
     for obligation in projection_obligations(&fact)? {
         let target = obligation
@@ -229,17 +295,11 @@ fn verify(
                     .map(|key| (key, SYMBOL_META_BYTES))
             });
         let target_record = if let Some((target, cap)) = target {
-            let step = if current {
-                source.read_committed_point_bounded(expected, &target, meter.remaining(), Some(cap))
-            } else {
-                source.inventory_read_point_bounded(expected, &target, meter.remaining(), Some(cap))
-            };
-            meter.observe_source(step.work);
-            match step.progress? {
+            match read.read_point(&target, Some(cap))? {
                 InventoryPointProgress::Deferred => return Ok(Deferred),
                 InventoryPointProgress::Missing => None,
                 InventoryPointProgress::Point(record) => {
-                    if !meter.reserve(1, 1 + target.key.len() + record.len()) {
+                    if !read.reserve_decode(1 + target.key.len() + record.len()) {
                         return Ok(Deferred);
                     }
                     Some(record)

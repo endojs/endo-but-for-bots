@@ -239,6 +239,77 @@ fn check_committed_point_proof(encoding: Option<&str>) {
 }
 
 #[test]
+fn committed_read_session_keeps_one_wal_snapshot_across_publication() {
+    let (fixture, id) = profile_fixture(0, ScriptProfile::StringFromCodePoint55);
+    let reader = SqliteStore::open(fixture.db()).unwrap();
+    let writer = SqliteStore::open(fixture.db()).unwrap();
+    let head = reader.snapshot().unwrap().unwrap();
+    let key = descriptor(id, 2, None);
+    let ample = InventoryBudget {
+        record_operations: 16,
+        logical_bytes: 65536,
+    };
+    let first = reader.read_committed_point(&head, &key, ample);
+    let old = first.progress.unwrap();
+    let InventoryPointProgress::Point(bytes) = &old else {
+        panic!("expected lastIndex descriptor");
+    };
+    let exact = InventoryBudget {
+        record_operations: first.work.record_operations + 1,
+        logical_bytes: first.work.logical_bytes + 9 + key.key.len() as u64 + bytes.len() as u64,
+    };
+    let (result, work) =
+        reader.with_committed_read::<()>(&head, InventoryBudget::default(), |_| {
+            panic!("zero allowance called the read closure")
+        });
+    assert_eq!(result, Ok(None));
+    assert_eq!(work, InventoryWork::default());
+
+    let (result, short_work) = reader.with_committed_read::<()>(
+        &head,
+        InventoryBudget {
+            record_operations: 7,
+            ..ample
+        },
+        |_| panic!("short proof allowance called the read closure"),
+    );
+    assert_eq!(result, Ok(None));
+    assert_eq!(short_work.record_operations, 6);
+
+    let (result, work) = reader.with_committed_read(&head, exact, |session| {
+        assert_eq!(session.read_point(&key, None)?, old);
+        let mut group = writer.begin(Some(&head.revision)).unwrap();
+        group.begin_delivery().unwrap();
+        Heap::new(&mut group)
+            .set_property(id, LAST_INDEX, &Value::Number(3.0))
+            .unwrap();
+        group.finish_delivery().unwrap();
+        assert!(matches!(commit(group, "new"), Publication::Committed(_)));
+        session.read_point(&key, None)
+    });
+
+    assert_eq!(result.unwrap().as_ref(), Some(&old));
+    assert_eq!(work.record_operations, exact.record_operations);
+    assert_eq!(work.logical_bytes, exact.logical_bytes);
+    assert_eq!(work.schema_fullscan_steps, first.work.schema_fullscan_steps);
+    assert_eq!(work.fullscan_steps, 0);
+
+    let (result, work) = reader.with_committed_read::<()>(&head, ample, |_| {
+        panic!("stale head called the read closure")
+    });
+    assert_eq!(result.unwrap_err().kind, StoreErrorKind::Stale);
+    assert_eq!(work.record_operations, 2);
+    let new = reader.snapshot().unwrap().unwrap();
+    assert_eq!(new.revision, "new");
+    let visible = reader
+        .read_committed_point(&new, &key, ample)
+        .progress
+        .unwrap();
+    assert!(matches!(visible, InventoryPointProgress::Point(_)));
+    assert_ne!(visible, old);
+}
+
+#[test]
 fn clean_open_and_last_index_publication_are_constant_with_unrelated_instances() {
     for profile in [
         ScriptProfile::RegExp43,

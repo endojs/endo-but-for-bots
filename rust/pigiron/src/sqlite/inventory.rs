@@ -345,6 +345,42 @@ pub(super) fn read_plain_point(
     })
 }
 
+/// A private view of an admitted checkpoint in a bounded read transaction.
+pub(super) struct CommittedRead<'a> {
+    connection: &'a Connection,
+    layout: Layout,
+    meter: &'a mut Meter,
+}
+
+impl CommittedRead<'_> {
+    pub(super) fn reserve(&mut self, operations: u64, bytes: u64) -> bool {
+        self.meter.reserve_probes(operations, bytes)
+    }
+
+    pub(super) fn read_point(
+        &mut self,
+        point: &PointKey,
+        format_cap: Option<usize>,
+    ) -> Result<InventoryPointProgress, StoreError> {
+        if matches!(self.layout, Layout::PackedSet) && super::mask_pack::is_packed_address(point) {
+            return super::mask_pack::read_committed_point(
+                self.connection,
+                point,
+                self.meter,
+                format_cap,
+            );
+        }
+        read_plain_point(
+            self.connection,
+            self.layout.table(point),
+            point,
+            self.meter,
+            format_cap,
+            None,
+        )
+    }
+}
+
 impl SqliteStore {
     /// Read the authoritative logical point under the full expected committed head.
     ///
@@ -367,45 +403,47 @@ impl SqliteStore {
         budget: InventoryBudget,
         format_cap: Option<usize>,
     ) -> InventoryPointStep {
+        let (progress, work) = self.with_committed_read(expected, budget, |session| {
+            session.read_point(point, format_cap)
+        });
+        InventoryPointStep {
+            progress: progress.map(|progress| progress.unwrap_or(InventoryPointProgress::Deferred)),
+            work,
+        }
+    }
+
+    /// Run a bounded operation in one validated snapshot. Admission defers
+    /// before calling `read` if the grant cannot cover the exact head and proof.
+    pub(super) fn with_committed_read<T>(
+        &self,
+        expected: &Head,
+        budget: InventoryBudget,
+        read: impl FnOnce(&mut CommittedRead<'_>) -> Result<T, StoreError>,
+    ) -> (Result<Option<T>, StoreError>, InventoryWork) {
         let mut meter = Meter {
             budget,
             work: InventoryWork::default(),
         };
         let progress = if !meter.reserve_probe(HEAD_LENGTH_BYTES) {
-            Ok(InventoryPointProgress::Deferred)
+            Ok(None)
         } else {
-            self.read_transaction(|transaction| {
-                let Some(observed) = self.exact_head(transaction, expected, None, &mut meter)?
+            self.read_transaction(|connection| {
+                let Some(observed) = self.exact_head(connection, expected, None, &mut meter)?
                 else {
-                    return Ok(InventoryPointProgress::Deferred);
+                    return Ok(None);
                 };
-                if !self.check_regexp_proof_bounded(transaction, &observed, &mut meter)? {
-                    return Ok(InventoryPointProgress::Deferred);
+                if !self.check_regexp_proof_bounded(connection, &observed, &mut meter)? {
+                    return Ok(None);
                 }
-                if matches!(self.layout, Layout::PackedSet)
-                    && super::mask_pack::is_packed_address(point)
-                {
-                    return super::mask_pack::read_committed_point(
-                        transaction,
-                        point,
-                        &mut meter,
-                        format_cap,
-                    );
-                }
-                read_plain_point(
-                    transaction,
-                    self.layout.table(point),
-                    point,
-                    &mut meter,
-                    format_cap,
-                    None,
-                )
+                read(&mut CommittedRead {
+                    connection,
+                    layout: self.layout,
+                    meter: &mut meter,
+                })
+                .map(Some)
             })
         };
-        InventoryPointStep {
-            progress,
-            work: meter.work,
-        }
+        (progress, meter.work)
     }
 
     /// Read one exact point in the expected committed snapshot under the same

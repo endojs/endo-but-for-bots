@@ -20,6 +20,8 @@ const OBJECTS: &str = r#"
     const getter = function () { return bytes; };
     const setter = function (value) { bytes[0] = value; };
     Object.defineProperty(obj, token, {get: getter, set: setter});
+    Object.defineProperty(obj, "distinct", {get: getter, set: setter});
+    Object.defineProperty(obj, "repeated", {get: getter, set: getter});
     obj[second] = true;
     bytes.holder = obj;
     globalThis.kept = obj;
@@ -151,6 +153,7 @@ fn current_guest_symbols_intrinsics_and_exotic_owners_verify_after_reopen() {
         check_intrinsic(&db, &head, obj, native);
         check_symbol(&db, &head, obj, token, true);
         check_symbol(&db, &head, obj, second, false);
+        check_shared_validation(&db, &head, obj);
 
         check_parked_symbol(&db, &head, &path, token);
         let mut resumed = foreground(&db, &head, enrolled);
@@ -158,6 +161,76 @@ fn current_guest_symbols_intrinsics_and_exotic_owners_verify_after_reopen() {
         assert_eq!(guest(&mut resumed, RECHECK), Value::Bool(true));
         resumed.discard().unwrap();
         assert_eq!(db.snapshot().unwrap().unwrap(), head);
+    }
+}
+
+fn check_shared_validation(db: &SqliteStore, head: &Head, owner: ObjectId) {
+    for (name, repeated) in [("distinct", false), ("repeated", true)] {
+        let key = string_key(owner, name);
+        let source = db.read_committed_point(head, &key, VERIFY_GRANT);
+        let InventoryPointProgress::Point(value) = source.progress.unwrap() else {
+            panic!("missing accessor {name}");
+        };
+        let step = verify_point(db, head, &key, VERIFY_GRANT);
+        let progress = step.progress.unwrap();
+        let ProjectionVerificationProgress::Point { outcomes, .. } = &progress else {
+            panic!("failed verification of {name}");
+        };
+        let [owner_check, (getter, get_status), (setter, set_status)] = outcomes.as_slice() else {
+            panic!("wrong role count for {name}");
+        };
+        assert_eq!(*owner_check, require(owner, Role::DescriptorOwner));
+        assert_eq!(
+            (getter.role, *get_status),
+            (Role::Getter, Status::HeaderPresent)
+        );
+        assert_eq!(
+            (setter.role, *set_status),
+            (Role::Setter, Status::HeaderPresent)
+        );
+        assert_eq!(getter.target == setter.target, repeated);
+
+        let mut bytes = source.work.logical_bytes + (1 + key.key.len() + value.len()) as u64;
+        for (obligation, _) in outcomes {
+            let target = obligation.header_key().unwrap();
+            let header = db.read(head, std::slice::from_ref(&target)).unwrap();
+            let width = header[0].as_ref().unwrap().len();
+            // An exact point probe and decode for each role, even for equal targets.
+            bytes += (9 + target.key.len() + width + 1 + target.key.len() + width) as u64;
+        }
+        let exact = InventoryBudget {
+            record_operations: source.work.record_operations + 1 + 2 * outcomes.len() as u64,
+            logical_bytes: bytes,
+        };
+        assert_eq!(step.work.record_operations, exact.record_operations);
+        assert_eq!(step.work.logical_bytes, exact.logical_bytes);
+        assert_eq!(
+            step.work.schema_fullscan_steps,
+            source.work.schema_fullscan_steps
+        );
+        assert_eq!(step.work.fullscan_steps, 0);
+        assert_eq!(
+            verify_point(db, head, &key, exact).progress.unwrap(),
+            progress
+        );
+        for short in [
+            InventoryBudget {
+                record_operations: exact.record_operations - 1,
+                ..exact
+            },
+            InventoryBudget {
+                logical_bytes: exact.logical_bytes - 1,
+                ..exact
+            },
+        ] {
+            let deferred = verify_point(db, head, &key, short);
+            assert_eq!(
+                deferred.progress.unwrap(),
+                ProjectionVerificationProgress::Deferred
+            );
+            assert!(deferred.work.record_operations <= short.record_operations);
+            assert!(deferred.work.logical_bytes <= short.logical_bytes);
+        }
     }
 }
 

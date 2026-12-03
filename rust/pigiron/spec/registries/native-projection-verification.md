@@ -12,18 +12,20 @@ The caller supplies an original typed key and an exact committed head.
 The entry point is `sqlite::projection::verify_point(source, expected, key, budget)`.
 The native verifier obtains the source bytes with an exact point read and derives a fresh
 local fact from those bytes.
-Plain format 16 uses the historical inventory point read.
-Format 55 and 55+consumer-invoke-1 use the native committed logical point reader, including
-native checkpoint proof checks.
-Every lookup validates the native layout and every field of the expected head.
+Plain format 16 uses the historical inventory point read, which validates the expected head
+and layout for each lookup.
+Format 55 and its consumer invocation tuple use a single native committed
+read transaction per attempt.
+The reader validates every field of the expected head and the native checkpoint proofs once
+before reading the source point and any targets in that snapshot.
 The caller keeps the database path bound to the same lineage throughout the attempt,
 and distinct committed heads in that lineage must have distinct revisions.
 
 A missing source point has an explicit outcome.
 For a classified point, the verifier checks the local role obligations in their
 derived order, using an exact object-header lookup for each obligation that needs one.
-Each lookup validates the same expected head and layout.
 Equal targets in two roles remain two obligations, and both lookups are metered.
+Current-format lookups share validation work and keep independent charges for each point access.
 A missing header or an incompatible target kind is reported in the result of the
 corresponding role.
 Malformed decoded records fail the attempt.
@@ -79,12 +81,21 @@ After reopening, a delivery settles the Promise and the guest confirms the saved
 operand still equals that Symbol.
 The same fixture verifies the identity of `String.fromCodePoint`, a RegExp header,
 and an ordinary property whose owner is a Uint8Array.
+It compares accessors with separate and repeated getter/setter identities to a single committed
+source read, accounting for each target probe and decode and just one set of native proof checks.
+It completes with the exact grant in both dimensions and defers with one operation or byte less.
 
 The [million-entry Map fixture](../../tests/vat_wake.rs) reads the expected numeric
 marker from the selected value and independently verifies its descriptor owner after
 the foreground lookup.
-At both 1,024 and 1,000,000 entries, the offline verification charged 20 operations
-and 51,790 logical bytes and used 630 SQLite VM steps.
+With separate validations per source and target in the previous revision, offline verification
+at both 1,024 and 1,000,000 entries charged 20 operations and 51,790 logical bytes and used 630
+SQLite VM steps.
 SQLite reported zero full-scan steps on point and journal queries, 52 catalog
 full-scan steps, zero sorts, and zero automatic-index inserts.
 These counters describe the offline check separately from the guest wake.
+Sharing the committed read transaction reduced both fixture sizes to 12 operations,
+25,945 logical bytes, 332 SQLite VM steps and 26 catalog full-scan steps.
+Point and journal full-scan steps, sorts and automatic-index inserts stayed at zero.
+The guest's cold bound Map lookup consumed 68 credits and read 7,143 logical bytes
+across 134 reads at each size.

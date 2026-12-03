@@ -149,6 +149,15 @@ The guarded probe rejects a missing or two-byte spill even when the spill body w
 the remaining budget.
 Verify these paths against foreground reads, including zero-width spills, a one-byte-short
 grant at each boundary, invalid framing, and unrelated large spill rows.
+Selected-point verification can use a private bounded read session.
+The session admits and compares one head and checks its proof once, then probes selected
+logical points under that read transaction and one aggregate work allowance.
+The same plain and packed probe charges apply to a standalone read and every session read.
+Classification within the session also charges the shared allowance before examining a point.
+A publisher may advance the committed head while the session is still reading its admitted
+WAL snapshot. A later session for the previous head reports stale.
+No session, SQL connection, or cursor escapes to the caller after the operation returns.
+
 The legacy inventory interfaces retain their format 16 and empty-pack restrictions.
 
 
