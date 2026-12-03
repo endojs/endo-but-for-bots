@@ -71,7 +71,7 @@ jobs:
           # and no longer reads the custom token from the `GITHUB_TOKEN` env var:
           # it must be passed via the `github-token` input, otherwise the action
           # pushes as the default `github.token` identity instead of RELEASE_TOKEN.
-          publish-script: yarn changeset tag
+          publish-script: yarn changeset git-tag
           create-github-releases: true
           github-token: ${{ secrets.RELEASE_TOKEN }}
           # v2's push default flipped from git-CLI to the GitHub API; keep the v1
