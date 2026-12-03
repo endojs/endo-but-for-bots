@@ -21,13 +21,15 @@ use pigiron::{
     },
     vm::{
         create_large_byte_views_compartment, create_named_async_functions_compartment,
-        create_typed_array_set_compartment, evaluate, DeliveryProgress, Evaluation,
+        create_regexp_properties_compartment, create_typed_array_set_compartment, evaluate,
+        DeliveryProgress, Evaluation,
     },
 };
 
 const PROFILE_50: ScriptProfile = ScriptProfile::LargeByteViews50;
 const PROFILE_51: ScriptProfile = ScriptProfile::TypedArraySet51;
 const PROFILE_52: ScriptProfile = ScriptProfile::NamedAsyncFunctions52;
+const PROFILE_54: ScriptProfile = ScriptProfile::RegExpProperties54;
 const ONE_MIB: u32 = 1 << 20;
 const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
@@ -323,6 +325,7 @@ fn seed(
         PROFILE_50 => create_large_byte_views_compartment(&mut group, 1, &[]),
         PROFILE_51 => create_typed_array_set_compartment(&mut group, 1, &[]),
         PROFILE_52 => create_named_async_functions_compartment(&mut group, 1, &[]),
+        PROFILE_54 => create_regexp_properties_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
@@ -451,7 +454,7 @@ fn reopen_uint8_harden_child() {
         other => panic!("unexpected sample {other:?}"),
     };
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
-    let profile = [PROFILE_50, PROFILE_51, PROFILE_52]
+    let profile = [PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54]
         .into_iter()
         .find(|profile| profile.schedule() == schedule)
         .unwrap();
@@ -520,6 +523,11 @@ fn native_uint8_harden_profile_51_workload() {
 #[test]
 fn native_uint8_harden_profile_52_workload() {
     run_workload(PROFILE_52);
+}
+
+#[test]
+fn native_uint8_harden_profile_54_workload() {
+    run_workload(PROFILE_54);
 }
 
 const BASELINE_WORK: Work = Work {
@@ -596,6 +604,12 @@ fn native_uint8_harden_profile_51_100_mib_dense() {
 #[ignore = "populates a 100 MiB native SQLite checkpoint"]
 fn native_uint8_harden_profile_52_100_mib_dense() {
     run_dense_workload(PROFILE_52);
+}
+
+#[test]
+#[ignore = "populates a 100 MiB native SQLite checkpoint"]
+fn native_uint8_harden_profile_54_100_mib_dense() {
+    run_dense_workload(PROFILE_54);
 }
 
 fn run_dense_workload(profile: ScriptProfile) {

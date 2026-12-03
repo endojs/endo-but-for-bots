@@ -120,6 +120,14 @@ The fresh-process measurement starts after SQLite opens and ends before commit.
 | 51 | 3 | 0.42 | 1.68 |
 | 51 | 25,600 | 0.60 | 2.04 |
 
+The native release profile 54 regression repeats this comparison with the same 1 MiB control.
+Across three runs, a full 100 MiB view used 22 credits and zero backing-page reads or
+writes, both warm and after reopening SQLite in a fresh process.
+The dense seed contained all 25,600 pages, totaling 104,857,600 bytes.
+Median hardening times in this run were 0.41 ms warm and 1.78 ms after reopen for a
+three-page sparse seed, and 0.66 ms warm and 2.15 ms after reopen for the dense seed.
+The subsequent alias check read four backing pages and wrote one in each case.
+
 Run the following three times to collect the same cases.
 Each parent workload launches the child fixture with its own database path and schedule.
 
