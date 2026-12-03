@@ -1,0 +1,135 @@
+[
+  {
+    "id": "JSONTEXT-input",
+    "file": "src/lib.rs",
+    "find": "pub const MAX_INPUT_UNITS: usize = 65_536;",
+    "replace": "pub const MAX_INPUT_UNITS: usize = 65_535;",
+    "note": "Reject an admitted maximum-width input."
+  },
+  {
+    "id": "JSONTEXT-fuel-decode",
+    "file": "src/lib.rs",
+    "find": "self.raw.len() as u64",
+    "replace": "self.decoded_len as u64",
+    "note": "Undercharge escape decoding by its output width."
+  },
+  {
+    "id": "JSONTEXT-borrow",
+    "file": "src/lib.rs",
+    "find": "return Ok(Cow::Borrowed(self.raw));",
+    "replace": "return Ok(Cow::Owned(self.raw.to_vec()));",
+    "note": "Copy an unescaped token."
+  },
+  {
+    "id": "JSONTEXT-upper-hex",
+    "file": "src/lib.rs",
+    "find": "unit - 0x41 + 10",
+    "replace": "unit - 0x41 + 9",
+    "note": "Misdecode uppercase hexadecimal digits."
+  },
+  {
+    "id": "JSONTEXT-escape-return",
+    "file": "src/lib.rs",
+    "find": "0x72 => Some(0x0d)",
+    "replace": "0x72 => Some(0x0a)",
+    "note": "Misdecode a carriage-return escape."
+  },
+  {
+    "id": "JSONTEXT-event-start",
+    "file": "src/lib.rs",
+    "find": "start: start as u32,",
+    "replace": "start: start.saturating_sub(1) as u32,",
+    "note": "Shift event spans after the first token."
+  },
+  {
+    "id": "JSONTEXT-duplicate-name",
+    "file": "src/lib.rs",
+    "find": "Kind::MemberName(token)",
+    "replace": "Kind::String(token)",
+    "note": "Lose member context in the stream."
+  },
+  {
+    "id": "JSONTEXT-number-span",
+    "file": "src/lib.rs",
+    "find": "Ok(&self.input[start..self.offset])",
+    "replace": "Ok(&self.input[start.saturating_add(1)..self.offset])",
+    "note": "Lose the first numeric code unit."
+  },
+  {
+    "id": "JSONTEXT-zero",
+    "file": "src/lib.rs",
+    "find": "if matches!(self.peek(remaining)?, Some(ZERO..=NINE))",
+    "replace": "if matches!(self.peek(remaining)?, Some(ONE..=NINE))",
+    "note": "Permit a leading zero followed by zero."
+  },
+  {
+    "id": "JSONTEXT-control",
+    "file": "src/lib.rs",
+    "find": "Some(0x20..) => self.consume(),",
+    "replace": "Some(0x1f..) => self.consume(),",
+    "note": "Accept a raw control character at the printable boundary."
+  },
+  {
+    "id": "JSONTEXT-unicode-width",
+    "file": "src/lib.rs",
+    "find": "for _ in 0..4 {\n                    if self.peek",
+    "replace": "for _ in 0..3 {\n                    if self.peek",
+    "note": "Validate only three hexadecimal digits before finishing a Unicode escape."
+  },
+  {
+    "id": "JSONTEXT-depth",
+    "file": "src/lib.rs",
+    "find": "if self.frames.len() == self.max_depth as usize",
+    "replace": "if self.frames.len() > self.max_depth as usize",
+    "note": "Admit one excess active frame."
+  },
+  {
+    "id": "JSONTEXT-terminal-error",
+    "file": "src/lib.rs",
+    "find": "Err(error) => Some(Err(error)),",
+    "replace": "Err(_) => None,",
+    "note": "Forget syntax or fuel termination on the next advance."
+  },
+  {
+    "id": "JSONTEXT-inspect",
+    "file": "src/lib.rs",
+    "find": "if !debit(remaining, 1)",
+    "replace": "if !debit(remaining, 2)",
+    "note": "Double-charge each first inspection."
+  },
+  {
+    "id": "JSONTEXT-validate-string",
+    "file": "src/lib.rs",
+    "find": "decoded_len += 1;",
+    "replace": "decoded_len += if escaped { 2 } else { 1 };",
+    "note": "Overstate the decoded UTF-16 width after an escape."
+  },
+  {
+    "id": "JSONTEXT-literal",
+    "file": "src/lib.rs",
+    "find": "self.literal(b\"false\", remaining)?;",
+    "replace": "self.literal(b\"False\", remaining)?;",
+    "note": "Change the lowercase false literal."
+  },
+  {
+    "id": "JSONTEXT-array-comma",
+    "file": "src/lib.rs",
+    "find": "Frame::ArrayFirst | Frame::ArrayAfterValue, Some(CLOSE_ARRAY)",
+    "replace": "Frame::ArrayFirst | Frame::ArrayAfterValue | Frame::ArrayValue, Some(CLOSE_ARRAY)",
+    "note": "Admit trailing commas in arrays."
+  },
+  {
+    "id": "JSONTEXT-object-comma",
+    "file": "src/lib.rs",
+    "find": "Frame::ObjectFirst | Frame::ObjectAfterValue, Some(CLOSE_OBJECT)",
+    "replace": "Frame::ObjectFirst | Frame::ObjectAfterValue | Frame::ObjectName, Some(CLOSE_OBJECT)",
+    "note": "Admit trailing commas in objects."
+  },
+  {
+    "id": "JSONTEXT-decoded-length-stall",
+    "file": "src/lib.rs",
+    "find": "decoded_len += 1;",
+    "replace": "decoded_len += 0;",
+    "note": "Leave the decoded width unchanged per unit, a non-panicking alternate to the mechanical decrement."
+  }
+]

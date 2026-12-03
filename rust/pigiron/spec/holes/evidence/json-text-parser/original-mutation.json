@@ -1,0 +1,297 @@
+{
+  "implHash": "3e2f21cbeaa0df7834fb81c6fb70723ce46799417e412ff26d06e0a384aabc5f",
+  "checkHash": "1d71aadc8df7897220792e9070a77e1e5f40f7f35cab264489dadde9e198968b",
+  "baselineMs": 945,
+  "operators": {
+    "comparison": 0,
+    "assignment": 1,
+    "boolean": 0
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "JSONTEXT-input",
+      "file": "src/lib.rs",
+      "line": 8,
+      "op": "extra",
+      "original": "pub const MAX_INPUT_UNITS: usize = 65_536;",
+      "replacement": "pub const MAX_INPUT_UNITS: usize = 65_535;",
+      "outcome": "killed",
+      "killedBy": [
+        "enforces_input_boundary_and_exact_completion_fuel",
+        "maximum_deep_document_has_the_expected_boundaries",
+        "preserves_number_lexemes_and_rejects_incomplete_extensions"
+      ],
+      "class": null,
+      "note": "Reject an admitted maximum-width input."
+    },
+    {
+      "id": "JSONTEXT-borrow",
+      "file": "src/lib.rs",
+      "line": 44,
+      "op": "extra",
+      "original": "return Ok(Cow::Borrowed(self.raw));",
+      "replacement": "return Ok(Cow::Owned(self.raw.to_vec()));",
+      "outcome": "killed",
+      "killedBy": [
+        "strings_preserve_units_and_validate_escapes"
+      ],
+      "class": null,
+      "note": "Copy an unescaped token."
+    },
+    {
+      "id": "JSONTEXT-fuel-decode",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "self.raw.len() as u64",
+      "replacement": "self.decoded_len as u64",
+      "outcome": "killed",
+      "killedBy": [
+        "escaped_decode_is_exact_owned_and_independently_precharged"
+      ],
+      "class": null,
+      "note": "Undercharge escape decoding by its output width."
+    },
+    {
+      "id": "JSONTEXT-upper-hex",
+      "file": "src/lib.rs",
+      "line": 150,
+      "op": "extra",
+      "original": "unit - 0x41 + 10",
+      "replacement": "unit - 0x41 + 9",
+      "outcome": "killed",
+      "killedBy": [
+        "escaped_decode_is_exact_owned_and_independently_precharged"
+      ],
+      "class": null,
+      "note": "Misdecode uppercase hexadecimal digits."
+    },
+    {
+      "id": "JSONTEXT-escape-return",
+      "file": "src/lib.rs",
+      "line": 162,
+      "op": "extra",
+      "original": "0x72 => Some(0x0d)",
+      "replacement": "0x72 => Some(0x0a)",
+      "outcome": "killed",
+      "killedBy": [
+        "escaped_decode_is_exact_owned_and_independently_precharged"
+      ],
+      "class": null,
+      "note": "Misdecode a carriage-return escape."
+    },
+    {
+      "id": "JSONTEXT-terminal-error",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "Err(error) => Some(Err(error)),",
+      "replacement": "Err(_) => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "depth_is_active_and_over_limit_openers_are_charged",
+        "number_lookahead_is_charged_once_and_refusal_is_terminal"
+      ],
+      "class": null,
+      "note": "Forget syntax or fuel termination on the next advance."
+    },
+    {
+      "id": "JSONTEXT-inspect",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "if !debit(remaining, 1)",
+      "replacement": "if !debit(remaining, 2)",
+      "outcome": "killed",
+      "killedBy": [
+        "enforces_input_boundary_and_exact_completion_fuel",
+        "depth_is_active_and_over_limit_openers_are_charged",
+        "maximum_deep_document_has_the_expected_boundaries",
+        "accepts_each_json_whitespace_and_rejects_other_grammar",
+        "duplicate_member_names_and_containers_have_exact_events"
+      ],
+      "class": null,
+      "note": "Double-charge each first inspection."
+    },
+    {
+      "id": "JSONTEXT-event-start",
+      "file": "src/lib.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "start: start as u32,",
+      "replacement": "start: start.saturating_sub(1) as u32,",
+      "outcome": "killed",
+      "killedBy": [
+        "enforces_input_boundary_and_exact_completion_fuel",
+        "maximum_deep_document_has_the_expected_boundaries",
+        "duplicate_member_names_and_containers_have_exact_events",
+        "prefix_events_do_not_certify_the_suffix",
+        "number_lookahead_is_charged_once_and_refusal_is_terminal"
+      ],
+      "class": null,
+      "note": "Shift event spans after the first token."
+    },
+    {
+      "id": "JSONTEXT-depth",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "if self.frames.len() == self.max_depth as usize",
+      "replacement": "if self.frames.len() > self.max_depth as usize",
+      "outcome": "killed",
+      "killedBy": [
+        "depth_is_active_and_over_limit_openers_are_charged",
+        "maximum_deep_document_has_the_expected_boundaries"
+      ],
+      "class": null,
+      "note": "Admit one excess active frame."
+    },
+    {
+      "id": "JSONTEXT-array-comma",
+      "file": "src/lib.rs",
+      "line": 277,
+      "op": "extra",
+      "original": "Frame::ArrayFirst | Frame::ArrayAfterValue, Some(CLOSE_ARRAY)",
+      "replacement": "Frame::ArrayFirst | Frame::ArrayAfterValue | Frame::ArrayValue, Some(CLOSE_ARRAY)",
+      "outcome": "killed",
+      "killedBy": [
+        "accepts_each_json_whitespace_and_rejects_other_grammar"
+      ],
+      "class": null,
+      "note": "Admit trailing commas in arrays."
+    },
+    {
+      "id": "JSONTEXT-object-comma",
+      "file": "src/lib.rs",
+      "line": 280,
+      "op": "extra",
+      "original": "Frame::ObjectFirst | Frame::ObjectAfterValue, Some(CLOSE_OBJECT)",
+      "replacement": "Frame::ObjectFirst | Frame::ObjectAfterValue | Frame::ObjectName, Some(CLOSE_OBJECT)",
+      "outcome": "killed",
+      "killedBy": [
+        "accepts_each_json_whitespace_and_rejects_other_grammar"
+      ],
+      "class": null,
+      "note": "Admit trailing commas in objects."
+    },
+    {
+      "id": "JSONTEXT-duplicate-name",
+      "file": "src/lib.rs",
+      "line": 299,
+      "op": "extra",
+      "original": "Kind::MemberName(token)",
+      "replacement": "Kind::String(token)",
+      "outcome": "killed",
+      "killedBy": [
+        "duplicate_member_names_and_containers_have_exact_events",
+        "prefix_events_do_not_certify_the_suffix"
+      ],
+      "class": null,
+      "note": "Lose member context in the stream."
+    },
+    {
+      "id": "JSONTEXT-literal",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "extra",
+      "original": "self.literal(b\"false\", remaining)?;",
+      "replacement": "self.literal(b\"False\", remaining)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "accepts_each_json_whitespace_and_rejects_other_grammar"
+      ],
+      "class": null,
+      "note": "Change the lowercase false literal."
+    },
+    {
+      "id": "JSONTEXT-zero",
+      "file": "src/lib.rs",
+      "line": 365,
+      "op": "extra",
+      "original": "if matches!(self.peek(remaining)?, Some(ZERO..=NINE))",
+      "replacement": "if matches!(self.peek(remaining)?, Some(ONE..=NINE))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Permit a leading zero followed by zero."
+    },
+    {
+      "id": "JSONTEXT-number-span",
+      "file": "src/lib.rs",
+      "line": 384,
+      "op": "extra",
+      "original": "Ok(&self.input[start..self.offset])",
+      "replacement": "Ok(&self.input[start.saturating_add(1)..self.offset])",
+      "outcome": "killed",
+      "killedBy": [
+        "enforces_input_boundary_and_exact_completion_fuel",
+        "duplicate_member_names_and_containers_have_exact_events",
+        "number_lookahead_is_charged_once_and_refusal_is_terminal",
+        "preserves_number_lexemes_and_rejects_incomplete_extensions"
+      ],
+      "class": null,
+      "note": "Lose the first numeric code unit."
+    },
+    {
+      "id": "JSONTEXT-control",
+      "file": "src/lib.rs",
+      "line": 423,
+      "op": "extra",
+      "original": "Some(0x20..) => self.consume(),",
+      "replacement": "Some(0x1f..) => self.consume(),",
+      "outcome": "killed",
+      "killedBy": [
+        "strings_preserve_units_and_validate_escapes"
+      ],
+      "class": null,
+      "note": "Accept a raw control character at the printable boundary."
+    },
+    {
+      "id": "144ac426de99edba",
+      "file": "src/lib.rs",
+      "line": 426,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "JSONTEXT-validate-string",
+      "file": "src/lib.rs",
+      "line": 426,
+      "op": "extra",
+      "original": "decoded_len += 1;",
+      "replacement": "decoded_len += if escaped { 2 } else { 1 };",
+      "outcome": "killed",
+      "killedBy": [
+        "duplicate_member_names_and_containers_have_exact_events",
+        "escaped_decode_is_exact_owned_and_independently_precharged"
+      ],
+      "class": null,
+      "note": "Overstate the decoded UTF-16 width after an escape."
+    },
+    {
+      "id": "JSONTEXT-unicode-width",
+      "file": "src/lib.rs",
+      "line": 435,
+      "op": "extra",
+      "original": "for _ in 0..4 {\n                    if self.peek",
+      "replacement": "for _ in 0..3 {\n                    if self.peek",
+      "outcome": "killed",
+      "killedBy": [
+        "duplicate_member_names_and_containers_have_exact_events",
+        "escaped_decode_is_exact_owned_and_independently_precharged"
+      ],
+      "class": null,
+      "note": "Validate only three hexadecimal digits before finishing a Unicode escape."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
