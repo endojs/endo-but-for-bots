@@ -23,8 +23,9 @@ The existing coercion order, resource outcome `view-bytes` and allocation charge
 one credit per started 64 bytes continue to apply. An alias view of a valid range
 retains its buffer identity. The backing-page size, syscall payload quota and other
 resource budgets are independent of the backing allocation limit.
-When an initializer must retain iterator values before conversion, it may retain up to
-1,048,576 guest values. The next value reaches the `initializer-values` resource boundary.
+An initializer that collects guest values before conversion may retain up to 1,048,576
+values. This includes iterator collection and the direct Array snapshot inherited from
+the predecessor. An excess value or a known oversized snapshot reaches `initializer-values`.
 Charge deterministic work for collection and preserve guest conversion order.
 The numeric-length, fixed-buffer alias and Uint8Array copy paths consume no such slots.
 Copy a Uint8Array in bounded page-sized pieces, including unaligned source views;
@@ -62,6 +63,13 @@ Both base and consumer checkpoints reopened in fresh processes after typed trans
 The sparse transfer fixture occupied 131,072 and 135,168 database bytes respectively.
 The [hardening observations](native-uint8array-hardening.md) separate populating
 100 MiB of store pages from hardening its ordinary descriptor graph.
+
+A release build for `wasm32-wasip1` also ran the
+[100 MiB sparse guest regression](../../tests/binary_views.rs) using
+MemoryStore under Node 22.23.4 WASI. Allocation, boundary and final-byte access,
+and alias checks consumed 1,638,555 credits. A second delivery confirmed hardening
+identity, nonextensibility, recursively frozen ordinary children and mutable aliased
+bytes in 178 credits including the verification. Both reached quiescence.
 
 The [15 focused strict Test262 cases](large-byte-views-test262.tsv) use revision
 `380d42b73e4b386bdd4364655ca130b03c3ba735`. Run individual originals using

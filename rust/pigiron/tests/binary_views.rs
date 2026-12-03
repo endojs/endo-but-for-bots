@@ -4,7 +4,10 @@ use pigiron::{
     heap::Value,
     program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
     store::{MemoryStore, Store, StoreGroup},
-    vm::{create_iterator_compartment, evaluate, DeliveryProgress, Evaluation, GuestError},
+    vm::{
+        create_iterator_compartment, create_large_byte_views_compartment, evaluate,
+        DeliveryProgress, Evaluation, GuestError,
+    },
 };
 
 const BUDGET: u64 = 10_000;
@@ -17,7 +20,16 @@ fn install(group: &mut impl StoreGroup, source: &str) {
 }
 
 fn completed(group: &mut impl StoreGroup, source: &str, expected: &Value) -> u64 {
-    let (progress, completion) = evaluate(group, 1, source, BUDGET).unwrap();
+    completed_with_budget(group, source, expected, BUDGET)
+}
+
+fn completed_with_budget(
+    group: &mut impl StoreGroup,
+    source: &str,
+    expected: &Value,
+    budget: u64,
+) -> u64 {
+    let (progress, completion) = evaluate(group, 1, source, budget).unwrap();
     let DeliveryProgress::Quiescent { fuel } = progress else {
         panic!("unexpected progress: {progress:?}");
     };
@@ -119,6 +131,49 @@ fn binary_allocation_caps_and_charges_bytes_while_aliases_do_constant_work() {
         evaluate(&mut group, 1, RESIZABLE, BUDGET).unwrap().1,
         Some(Evaluation::Abrupt(GuestError::Unsupported))
     ));
+}
+
+#[test]
+fn large_sparse_byte_view_aliases_stay_writable_after_harden() {
+    const SETUP: &str = r#"
+        const view = new Uint8Array(104857600);
+        const alias = new Uint8Array(view.buffer, 4095, 2);
+        const tail = new Uint8Array(view.buffer, 104857599);
+        if (view.length !== 104857600 || alias[0] !== 0 || alias[1] !== 0 ||
+            tail[0] !== 0 || view[65536] !== 0) throw 1;
+        alias[0] = 13;
+        view[4096] = 24;
+        tail[0] = 35;
+        view.child = { nested: {} };
+        view[4095] === 13 && alias[1] === 24 && view[104857599] === 35 &&
+            view[104857600] === undefined && alias.buffer === view.buffer;
+    "#;
+    const HARDEN: &str = r#"
+        if (harden(view) !== view || Object.isExtensible(view) ||
+            !Object.isFrozen(view.child) || !Object.isFrozen(view.child.nested)) throw 2;
+        const descriptor = Object.getOwnPropertyDescriptor(view, "child");
+        if (descriptor.writable || descriptor.configurable || descriptor.value !== view.child ||
+            Object.isFrozen(view)) throw 3;
+        view[104857599] = 46;
+        alias[1] = 57;
+        view[4095] === 13 && view[4096] === 57 && tail[0] === 46 && view[65536] === 0;
+    "#;
+    let profile = ScriptProfile::LargeByteViews50;
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    create_large_byte_views_compartment(&mut group, 1, &[]).unwrap();
+    for source in [SETUP, HARDEN] {
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut group, 1, &artifact, profile).unwrap();
+    }
+    assert_eq!(
+        completed_with_budget(&mut group, SETUP, &Value::Bool(true), 5_000_000),
+        1_638_555
+    );
+    assert_eq!(
+        completed_with_budget(&mut group, HARDEN, &Value::Bool(true), 2_000),
+        178
+    );
 }
 
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
