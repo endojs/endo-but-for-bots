@@ -125,6 +125,8 @@ export interface WorkloadWindow {
   Verify the original view identity and nonextensibility, frozen ordinary children,
   and a write observed through the overlapping view. Use the empty view as a separate
   semantic control. Follow the [realm hardening policy](realm.md) for integer indices.
+  The [native SQLite measurements](../registries/native-uint8array-hardening.md)
+  record the exercised sizes and the scope of the counters.
 - **PERF-HISTORY-1** — Build histories of equal length whose inputs allocate temporary
   objects, use computed property names and stage equal fixed-width byte syscalls.
   Keep the consumer retention policy fixed. Reuse a property name in one history and
