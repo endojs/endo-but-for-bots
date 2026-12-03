@@ -1,0 +1,614 @@
+{
+  "implHash": "086787a545243f8a782f5fb54e0265620bf0c9524eb4c9def377e9805d5b93cc",
+  "checkHash": "6538009a24acefe06e035f52a39dd8924c976b965b735e8dda1b1221ca0d674b",
+  "baselineMs": 18270,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "ARRSTR-projection-prior",
+      "file": "src/lib.rs",
+      "line": 45,
+      "op": "extra",
+      "original": "Identity::Prior(id) => Some(id),",
+      "replacement": "Identity::Prior(id) if id.name() == \"String.fromCodePoint\" => None,\n            Identity::Prior(id) => Some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts",
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose the newest inherited identity when projecting."
+    },
+    {
+      "id": "ARRSTR-projection-array",
+      "file": "src/lib.rs",
+      "line": 46,
+      "op": "extra",
+      "original": "Identity::ArrayToString | Identity::TypedArrayJoin => None,",
+      "replacement": "Identity::ArrayToString => v24::intrinsic(\"Array.prototype.join\"),\n            Identity::TypedArrayJoin => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Project the new Array callable to its existing join neighbor."
+    },
+    {
+      "id": "ARRSTR-projection-typed",
+      "file": "src/lib.rs",
+      "line": 46,
+      "op": "extra",
+      "original": "Identity::ArrayToString | Identity::TypedArrayJoin => None,",
+      "replacement": "Identity::TypedArrayJoin => v24::intrinsic(\"TypedArray.prototype.keys\"),\n            Identity::ArrayToString => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Project the TypedArray join to the previous keys identity."
+    },
+    {
+      "id": "ARRSTR-method-length-array",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "callable(function_prototype, \"toString\", 0)",
+      "replacement": "callable(function_prototype, \"toString\", 1.0f64.to_bits())",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Give the generic wrapper the length of join."
+    },
+    {
+      "id": "ARRSTR-method-name-array",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "callable(function_prototype, \"toString\", 0)",
+      "replacement": "callable(function_prototype, \"Array.prototype.toString\", 0)",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Expose a qualified name as callable metadata."
+    },
+    {
+      "id": "ARRSTR-method-length-typed",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "callable(function_prototype, \"join\", 1.0f64.to_bits())",
+      "replacement": "callable(function_prototype, \"join\", 0)",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Give TypedArray join the length of toString."
+    },
+    {
+      "id": "ARRSTR-method-name-typed",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "callable(function_prototype, \"join\", 1.0f64.to_bits())",
+      "replacement": "callable(function_prototype, \"toString\", 1.0f64.to_bits())",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Reuse the Array wrapper name for TypedArray join."
+    },
+    {
+      "id": "ARRSTR-globals-order",
+      "file": "src/lib.rs",
+      "line": 135,
+      "op": "extra",
+      "original": "globals: v24::initial_globals().iter().map(lift_global).collect(),",
+      "replacement": "globals: v24::initial_globals().iter().rev().map(lift_global).collect(),",
+      "outcome": "killed",
+      "killedBy": [
+        "all_global_recipes_and_symbol_identities_are_retained"
+      ],
+      "class": null,
+      "note": "Reverse inherited initialization recipes."
+    },
+    {
+      "id": "ARRSTR-lift-value-object",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "v24::Value::Object(id) => Value::Object(Id::from_v24(id)),",
+      "replacement": "v24::Value::Object(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "all_global_recipes_and_symbol_identities_are_retained"
+      ],
+      "class": null,
+      "note": "Discard inherited object identities in data slots."
+    },
+    {
+      "id": "ARRSTR-lift-getter",
+      "file": "src/lib.rs",
+      "line": 159,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v24),",
+      "replacement": "get: set.map(Id::from_v24),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lift setter into both accessor slots."
+    },
+    {
+      "id": "ARRSTR-lift-setter",
+      "file": "src/lib.rs",
+      "line": 160,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v24),",
+      "replacement": "set: get.map(Id::from_v24),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lift getter into both accessor slots."
+    },
+    {
+      "id": "ARRSTR-lift-descriptor-flags",
+      "file": "src/lib.rs",
+      "line": 166,
+      "op": "extra",
+      "original": "configurable: own.configurable,",
+      "replacement": "configurable: !own.configurable,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Invert configurability on preexisting own descriptors."
+    },
+    {
+      "id": "ARRSTR-owner-order",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "extra",
+      "original": "own.insert(index, property);",
+      "replacement": "own.insert(index + 1, property);",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Insert after each specified anchor."
+    },
+    {
+      "id": "ARRSTR-lift-owned-order",
+      "file": "src/lib.rs",
+      "line": 182,
+      "op": "extra",
+      "original": "let mut own: Vec<_> = object.own.iter().map(lift_property).collect();",
+      "replacement": "let mut own: Vec<_> = object.own.iter().rev().map(lift_property).collect();",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Reverse the inherited own descriptor sequence."
+    },
+    {
+      "id": "ARRSTR-owner-array",
+      "file": "src/lib.rs",
+      "line": 184,
+      "op": "extra",
+      "original": "        \"Array.prototype\" => {\n            insert_before(\n                &mut own,\n                \"values\",\n                locked_data(\"toString\", Value::Object(ARRAY_TO_STRING)),\n            );\n        }",
+      "replacement": "        \"Uint8Array.prototype\" => {\n            own.push(locked_data(\"toString\", Value::Object(ARRAY_TO_STRING)));\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Put the Array callable edge on an unintended owner."
+    },
+    {
+      "id": "ARRSTR-typed-alias-target",
+      "file": "src/lib.rs",
+      "line": 194,
+      "op": "extra",
+      "original": "\"keys\",\n                locked_data(\"join\", Value::Object(TYPED_ARRAY_JOIN)),\n            );\n            insert_before(\n                &mut own,\n                \"values\",\n                locked_data(\"toString\", Value::Object(ARRAY_TO_STRING)),",
+      "replacement": "\"keys\",\n                locked_data(\"join\", Value::Object(TYPED_ARRAY_JOIN)),\n            );\n            insert_before(\n                &mut own,\n                \"values\",\n                locked_data(\"toString\", Value::Object(TYPED_ARRAY_JOIN)),",
+      "outcome": "killed",
+      "killedBy": [
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Alias TypedArray toString to its own join instead of Array toString."
+    },
+    {
+      "id": "ARRSTR-typed-join-target",
+      "file": "src/lib.rs",
+      "line": 195,
+      "op": "extra",
+      "original": "locked_data(\"join\", Value::Object(TYPED_ARRAY_JOIN)),",
+      "replacement": "locked_data(\"join\", Value::Object(ARRAY_TO_STRING)),",
+      "outcome": "killed",
+      "killedBy": [
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Point the branded join edge at the generic Array wrapper."
+    },
+    {
+      "id": "ARRSTR-lift-prototype",
+      "file": "src/lib.rs",
+      "line": 206,
+      "op": "extra",
+      "original": "prototype: object.prototype.map(Id::from_v24),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Drop inherited prototype edges."
+    },
+    {
+      "id": "ARRSTR-lift-call",
+      "file": "src/lib.rs",
+      "line": 207,
+      "op": "extra",
+      "original": "call: object.call,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose inherited native call behavior."
+    },
+    {
+      "id": "ARRSTR-lift-construct",
+      "file": "src/lib.rs",
+      "line": 208,
+      "op": "extra",
+      "original": "construct: object.construct,",
+      "replacement": "construct: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose inherited construct behavior."
+    },
+    {
+      "id": "ARRSTR-lift-extensibility",
+      "file": "src/lib.rs",
+      "line": 209,
+      "op": "extra",
+      "original": "extensible: object.extensible,",
+      "replacement": "extensible: !object.extensible,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Invert the predecessor extensibility bit."
+    },
+    {
+      "id": "ARRSTR-owner-enumerability",
+      "file": "src/lib.rs",
+      "line": 218,
+      "op": "extra",
+      "original": "enumerable: false,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Make the new descriptors enumerable."
+    },
+    {
+      "id": "ARRSTR-owner-configurability",
+      "file": "src/lib.rs",
+      "line": 219,
+      "op": "extra",
+      "original": "configurable: false,",
+      "replacement": "configurable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Make the new descriptors configurable."
+    },
+    {
+      "id": "ARRSTR-owner-writability",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "            value,\n            writable: false,",
+      "replacement": "            value,\n            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Make the new descriptor values writable."
+    },
+    {
+      "id": "ARRSTR-method-prototype",
+      "file": "src/lib.rs",
+      "line": 234,
+      "op": "extra",
+      "original": "prototype: Some(function_prototype),",
+      "replacement": "prototype: Some(Id::from_v24(v24::intrinsic(\"Object.prototype\").unwrap())),",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Create new callables under Object.prototype."
+    },
+    {
+      "id": "ARRSTR-method-call",
+      "file": "src/lib.rs",
+      "line": 235,
+      "op": "extra",
+      "original": "call: Dispatch::Native,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Omit native call roles for the new registrations."
+    },
+    {
+      "id": "ARRSTR-method-construct",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Give the methods native construct roles."
+    },
+    {
+      "id": "ARRSTR-method-extensible",
+      "file": "src/lib.rs",
+      "line": 237,
+      "op": "extra",
+      "original": "extensible: false,",
+      "replacement": "extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Make the new methods extensible."
+    },
+    {
+      "id": "ARRSTR-globals-flags",
+      "file": "src/lib.rs",
+      "line": 251,
+      "op": "extra",
+      "original": "writable: global.writable,",
+      "replacement": "writable: !global.writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "all_global_recipes_and_symbol_identities_are_retained"
+      ],
+      "class": null,
+      "note": "Switch recipe writability while preserving other fields."
+    },
+    {
+      "id": "ARRSTR-index-drop-typed-join",
+      "file": "src/lib.rs",
+      "line": 259,
+      "op": "extra",
+      "original": "&manifest().ids",
+      "replacement": "&manifest().ids[..manifest().ids.iter().position(|id| *id == TYPED_ARRAY_JOIN).unwrap()]",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Omit the TypedArray callable and following registrations from enumeration."
+    },
+    {
+      "id": "ARRSTR-index-order",
+      "file": "src/lib.rs",
+      "line": 259,
+      "op": "extra",
+      "original": "&manifest().ids",
+      "replacement": "static REVERSED: OnceLock<Box<[Id]>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ids.iter().rev().copied().collect())",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Reverse canonical enumeration without changing name lookup."
+    },
+    {
+      "id": "ARRSTR-canonical-alias",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(if name == \"TypedArray.prototype.toString\" { \"Array.prototype.toString\" } else { name }).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts",
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Admit a canonical name for the alias."
+    },
+    {
+      "id": "ARRSTR-name-case",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.ids.iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Compare canonical names case-insensitively."
+    },
+    {
+      "id": "ARRSTR-name-nul",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(name.trim_end_matches('\\0')).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Normalize a trailing NUL in an intrinsic name."
+    },
+    {
+      "id": "ARRSTR-name-prefix",
+      "file": "src/lib.rs",
+      "line": 265,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.ids.iter().copied().find(|id| id.name().starts_with(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Accept incomplete canonical names."
+    },
+    {
+      "id": "ARRSTR-own-string-prototype",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| object(id).prototype.and_then(|parent| own_string(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "owners_have_exact_frozen_edges_and_alias_identity"
+      ],
+      "class": null,
+      "note": "Walk prototype links for own string queries."
+    },
+    {
+      "id": "ARRSTR-own-string-prefix",
+      "file": "src/lib.rs",
+      "line": 277,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Accept prefixes and suffixed matches in own UTF-16 queries."
+    },
+    {
+      "id": "ARRSTR-own-symbol-drop",
+      "file": "src/lib.rs",
+      "line": 286,
+      "op": "extra",
+      "original": ".find(|own| own.key == Key::Symbol(key))",
+      "replacement": ".find(|_| false)",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Hide all own symbol descriptors through queries."
+    },
+    {
+      "id": "ARRSTR-own-symbol-prototype",
+      "file": "src/lib.rs",
+      "line": 286,
+      "op": "extra",
+      "original": ".find(|own| own.key == Key::Symbol(key))",
+      "replacement": ".find(|own| own.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Supertypes answer own symbol queries when the receiver has no descriptor."
+    },
+    {
+      "id": "ARRSTR-lift-scalar",
+      "file": "src/lib.rs",
+      "line": 291,
+      "op": "extra",
+      "original": "id.as_v24().and_then(v24::scalar_slot)",
+      "replacement": "id.as_v24().filter(|id| id.name() != \"Boolean.prototype\").and_then(v24::scalar_slot)",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose Boolean.prototype scalar data when lifting."
+    },
+    {
+      "id": "ARRSTR-method-scalar",
+      "file": "src/lib.rs",
+      "line": 291,
+      "op": "extra",
+      "original": "id.as_v24().and_then(v24::scalar_slot)",
+      "replacement": "id.as_v24().map_or(Some(ScalarSlot::BooleanData(false)), v24::scalar_slot)",
+      "outcome": "killed",
+      "killedBy": [
+        "new_callables_have_complete_frozen_metadata"
+      ],
+      "class": null,
+      "note": "Install a scalar brand on each new callable."
+    },
+    {
+      "id": "ARRSTR-protected-name",
+      "file": "src/lib.rs",
+      "line": 301,
+      "op": "extra",
+      "original": "v24::is_protected(name)",
+      "replacement": "v24::is_protected(name) || \"toString\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_names_match_utf16_corpus"
+      ],
+      "class": null,
+      "note": "Treat the new method name as a protected global name."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

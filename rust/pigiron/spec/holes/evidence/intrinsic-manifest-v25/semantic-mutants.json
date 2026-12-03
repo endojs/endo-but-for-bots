@@ -1,0 +1,296 @@
+[
+  {
+    "id": "ARRSTR-index-order",
+    "file": "src/lib.rs",
+    "find": "&manifest().ids",
+    "replace": "static REVERSED: OnceLock<Box<[Id]>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ids.iter().rev().copied().collect())",
+    "note": "Reverse canonical enumeration without changing name lookup."
+  },
+  {
+    "id": "ARRSTR-index-drop-typed-join",
+    "file": "src/lib.rs",
+    "find": "&manifest().ids",
+    "replace": "&manifest().ids[..manifest().ids.iter().position(|id| *id == TYPED_ARRAY_JOIN).unwrap()]",
+    "note": "Omit the TypedArray callable and following registrations from enumeration."
+  },
+  {
+    "id": "ARRSTR-projection-array",
+    "file": "src/lib.rs",
+    "find": "Identity::ArrayToString | Identity::TypedArrayJoin => None,",
+    "replace": "Identity::ArrayToString => v24::intrinsic(\"Array.prototype.join\"),\n            Identity::TypedArrayJoin => None,",
+    "note": "Project the new Array callable to its existing join neighbor."
+  },
+  {
+    "id": "ARRSTR-projection-typed",
+    "file": "src/lib.rs",
+    "find": "Identity::ArrayToString | Identity::TypedArrayJoin => None,",
+    "replace": "Identity::TypedArrayJoin => v24::intrinsic(\"TypedArray.prototype.keys\"),\n            Identity::ArrayToString => None,",
+    "note": "Project the TypedArray join to the previous keys identity."
+  },
+  {
+    "id": "ARRSTR-projection-prior",
+    "file": "src/lib.rs",
+    "find": "Identity::Prior(id) => Some(id),",
+    "replace": "Identity::Prior(id) if id.name() == \"String.fromCodePoint\" => None,\n            Identity::Prior(id) => Some(id),",
+    "note": "Lose the newest inherited identity when projecting."
+  },
+  {
+    "id": "ARRSTR-canonical-alias",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(if name == \"TypedArray.prototype.toString\" { \"Array.prototype.toString\" } else { name }).map(|index| manifest.ids[index])",
+    "note": "Admit a canonical name for the alias."
+  },
+  {
+    "id": "ARRSTR-name-nul",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(name.trim_end_matches('\\0')).map(|index| manifest.ids[index])",
+    "note": "Normalize a trailing NUL in an intrinsic name."
+  },
+  {
+    "id": "ARRSTR-name-case",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.ids.iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+    "note": "Compare canonical names case-insensitively."
+  },
+  {
+    "id": "ARRSTR-name-prefix",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.ids.iter().copied().find(|id| id.name().starts_with(name))",
+    "note": "Accept incomplete canonical names."
+  },
+  {
+    "id": "ARRSTR-lift-prototype",
+    "file": "src/lib.rs",
+    "find": "prototype: object.prototype.map(Id::from_v24),",
+    "replace": "prototype: None,",
+    "note": "Drop inherited prototype edges."
+  },
+  {
+    "id": "ARRSTR-lift-getter",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v24),",
+    "replace": "get: set.map(Id::from_v24),",
+    "note": "Lift setter into both accessor slots."
+  },
+  {
+    "id": "ARRSTR-lift-setter",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v24),",
+    "replace": "set: get.map(Id::from_v24),",
+    "note": "Lift getter into both accessor slots."
+  },
+  {
+    "id": "ARRSTR-lift-extensibility",
+    "file": "src/lib.rs",
+    "find": "extensible: object.extensible,",
+    "replace": "extensible: !object.extensible,",
+    "note": "Invert the predecessor extensibility bit."
+  },
+  {
+    "id": "ARRSTR-lift-call",
+    "file": "src/lib.rs",
+    "find": "call: object.call,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "Lose inherited native call behavior."
+  },
+  {
+    "id": "ARRSTR-lift-construct",
+    "file": "src/lib.rs",
+    "find": "construct: object.construct,",
+    "replace": "construct: Dispatch::Absent,",
+    "note": "Lose inherited construct behavior."
+  },
+  {
+    "id": "ARRSTR-lift-scalar",
+    "file": "src/lib.rs",
+    "find": "id.as_v24().and_then(v24::scalar_slot)",
+    "replace": "id.as_v24().filter(|id| id.name() != \"Boolean.prototype\").and_then(v24::scalar_slot)",
+    "note": "Lose Boolean.prototype scalar data when lifting."
+  },
+  {
+    "id": "ARRSTR-lift-value-object",
+    "file": "src/lib.rs",
+    "find": "v24::Value::Object(id) => Value::Object(Id::from_v24(id)),",
+    "replace": "v24::Value::Object(_) => Value::Undefined,",
+    "note": "Discard inherited object identities in data slots."
+  },
+  {
+    "id": "ARRSTR-lift-owned-order",
+    "file": "src/lib.rs",
+    "find": "let mut own: Vec<_> = object.own.iter().map(lift_property).collect();",
+    "replace": "let mut own: Vec<_> = object.own.iter().rev().map(lift_property).collect();",
+    "note": "Reverse the inherited own descriptor sequence."
+  },
+  {
+    "id": "ARRSTR-lift-descriptor-flags",
+    "file": "src/lib.rs",
+    "find": "configurable: own.configurable,",
+    "replace": "configurable: !own.configurable,",
+    "note": "Invert configurability on preexisting own descriptors."
+  },
+  {
+    "id": "ARRSTR-owner-array",
+    "file": "src/lib.rs",
+    "find": "        \"Array.prototype\" => {\n            insert_before(\n                &mut own,\n                \"values\",\n                locked_data(\"toString\", Value::Object(ARRAY_TO_STRING)),\n            );\n        }",
+    "replace": "        \"Uint8Array.prototype\" => {\n            own.push(locked_data(\"toString\", Value::Object(ARRAY_TO_STRING)));\n        }",
+    "note": "Put the Array callable edge on an unintended owner."
+  },
+  {
+    "id": "ARRSTR-owner-order",
+    "file": "src/lib.rs",
+    "find": "own.insert(index, property);",
+    "replace": "own.insert(index + 1, property);",
+    "note": "Insert after each specified anchor."
+  },
+  {
+    "id": "ARRSTR-typed-alias-target",
+    "file": "src/lib.rs",
+    "find": "\"keys\",\n                locked_data(\"join\", Value::Object(TYPED_ARRAY_JOIN)),\n            );\n            insert_before(\n                &mut own,\n                \"values\",\n                locked_data(\"toString\", Value::Object(ARRAY_TO_STRING)),",
+    "replace": "\"keys\",\n                locked_data(\"join\", Value::Object(TYPED_ARRAY_JOIN)),\n            );\n            insert_before(\n                &mut own,\n                \"values\",\n                locked_data(\"toString\", Value::Object(TYPED_ARRAY_JOIN)),",
+    "note": "Alias TypedArray toString to its own join instead of Array toString."
+  },
+  {
+    "id": "ARRSTR-typed-join-target",
+    "file": "src/lib.rs",
+    "find": "locked_data(\"join\", Value::Object(TYPED_ARRAY_JOIN)),",
+    "replace": "locked_data(\"join\", Value::Object(ARRAY_TO_STRING)),",
+    "note": "Point the branded join edge at the generic Array wrapper."
+  },
+  {
+    "id": "ARRSTR-owner-writability",
+    "file": "src/lib.rs",
+    "find": "            value,\n            writable: false,",
+    "replace": "            value,\n            writable: true,",
+    "note": "Make the new descriptor values writable."
+  },
+  {
+    "id": "ARRSTR-owner-configurability",
+    "file": "src/lib.rs",
+    "find": "configurable: false,",
+    "replace": "configurable: true,",
+    "note": "Make the new descriptors configurable."
+  },
+  {
+    "id": "ARRSTR-owner-enumerability",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,",
+    "replace": "enumerable: true,",
+    "note": "Make the new descriptors enumerable."
+  },
+  {
+    "id": "ARRSTR-method-length-array",
+    "file": "src/lib.rs",
+    "find": "callable(function_prototype, \"toString\", 0)",
+    "replace": "callable(function_prototype, \"toString\", 1.0f64.to_bits())",
+    "note": "Give the generic wrapper the length of join."
+  },
+  {
+    "id": "ARRSTR-method-length-typed",
+    "file": "src/lib.rs",
+    "find": "callable(function_prototype, \"join\", 1.0f64.to_bits())",
+    "replace": "callable(function_prototype, \"join\", 0)",
+    "note": "Give TypedArray join the length of toString."
+  },
+  {
+    "id": "ARRSTR-method-name-array",
+    "file": "src/lib.rs",
+    "find": "callable(function_prototype, \"toString\", 0)",
+    "replace": "callable(function_prototype, \"Array.prototype.toString\", 0)",
+    "note": "Expose a qualified name as callable metadata."
+  },
+  {
+    "id": "ARRSTR-method-name-typed",
+    "file": "src/lib.rs",
+    "find": "callable(function_prototype, \"join\", 1.0f64.to_bits())",
+    "replace": "callable(function_prototype, \"toString\", 1.0f64.to_bits())",
+    "note": "Reuse the Array wrapper name for TypedArray join."
+  },
+  {
+    "id": "ARRSTR-method-prototype",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(function_prototype),",
+    "replace": "prototype: Some(Id::from_v24(v24::intrinsic(\"Object.prototype\").unwrap())),",
+    "note": "Create new callables under Object.prototype."
+  },
+  {
+    "id": "ARRSTR-method-call",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::Native,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "Omit native call roles for the new registrations."
+  },
+  {
+    "id": "ARRSTR-method-construct",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "Give the methods native construct roles."
+  },
+  {
+    "id": "ARRSTR-method-extensible",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "Make the new methods extensible."
+  },
+  {
+    "id": "ARRSTR-method-scalar",
+    "file": "src/lib.rs",
+    "find": "id.as_v24().and_then(v24::scalar_slot)",
+    "replace": "id.as_v24().map_or(Some(ScalarSlot::BooleanData(false)), v24::scalar_slot)",
+    "note": "Install a scalar brand on each new callable."
+  },
+  {
+    "id": "ARRSTR-own-string-prefix",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().zip(key.iter().copied()).all(|(left, right)| left == right)",
+    "note": "Accept prefixes and suffixed matches in own UTF-16 queries."
+  },
+  {
+    "id": "ARRSTR-own-string-prototype",
+    "file": "src/lib.rs",
+    "find": "object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "object(id).own.iter().find(\n        |own| matches!(own.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| object(id).prototype.and_then(|parent| own_string(parent, key)))",
+    "note": "Walk prototype links for own string queries."
+  },
+  {
+    "id": "ARRSTR-own-symbol-drop",
+    "file": "src/lib.rs",
+    "find": ".find(|own| own.key == Key::Symbol(key))",
+    "replace": ".find(|_| false)",
+    "note": "Hide all own symbol descriptors through queries."
+  },
+  {
+    "id": "ARRSTR-own-symbol-prototype",
+    "file": "src/lib.rs",
+    "find": ".find(|own| own.key == Key::Symbol(key))",
+    "replace": ".find(|own| own.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "Supertypes answer own symbol queries when the receiver has no descriptor."
+  },
+  {
+    "id": "ARRSTR-globals-order",
+    "file": "src/lib.rs",
+    "find": "globals: v24::initial_globals().iter().map(lift_global).collect(),",
+    "replace": "globals: v24::initial_globals().iter().rev().map(lift_global).collect(),",
+    "note": "Reverse inherited initialization recipes."
+  },
+  {
+    "id": "ARRSTR-globals-flags",
+    "file": "src/lib.rs",
+    "find": "writable: global.writable,",
+    "replace": "writable: !global.writable,",
+    "note": "Switch recipe writability while preserving other fields."
+  },
+  {
+    "id": "ARRSTR-protected-name",
+    "file": "src/lib.rs",
+    "find": "v24::is_protected(name)",
+    "replace": "v24::is_protected(name) || \"toString\".encode_utf16().eq(name.iter().copied())",
+    "note": "Treat the new method name as a protected global name."
+  }
+]

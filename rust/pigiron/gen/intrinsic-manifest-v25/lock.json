@@ -1,0 +1,41 @@
+{
+  "id": "intrinsic-manifest-v25",
+  "nodeHash": "eae632e099b5cb7ab39b7cf2505fc7180702624e2877a32f9be3400f6a512173",
+  "requirements": {
+    "INTRINSIC-ARRAY-STRING-ALIAS-1": "7c966f4d3156bd50b17e939ee96475175954f3031c0f82bddd96a39adee9b785",
+    "INTRINSIC-ARRAY-STRING-GLOBALS-1": "f4f1bc5efd793ad2068ad7567eece42e037e591a7d63c110beb1abf13971218f",
+    "INTRINSIC-ARRAY-STRING-ID-1": "8e73503672a884a02c350f3a1aa6d00e362ba7f25299834c031688aba01c7be5",
+    "INTRINSIC-ARRAY-STRING-LIFT-1": "cf764eff4c14d229c364daf748a96f50e843a240037e51f4cf6f1b4d09c0429c",
+    "INTRINSIC-ARRAY-STRING-QUERY-1": "243695d1b70443e4b12dbcd69226fad7c59fc46b2e96194b8f51efc209f75aff",
+    "INTRINSIC-ARRAY-STRING-SHAPE-1": "f820f11e03362bb8c6e1f4db671dc5d608a195e75fe76efef9ad94214dec668e"
+  },
+  "sections": {
+    "contract": "ad13321bd7e69aa7d19a7181863fcf027bd95ec10d50f64f97d199555a3bca5f",
+    "vectors": "d6351610df802e7b05db976a186ac99a6409289fc2272ba3d3313880af4afc32",
+    "other": "9eba7d5c2bce5def02f1729a59b5fe979018366f68bbe6951839ac617e570926"
+  },
+  "deps": {
+    "intrinsic-manifest-v24": {
+      "contract": "251778c3212514dcb024eeaf3c1452b5f7f0bc35e9dbc558fb12ab42bafe3956",
+      "node": "8b4c5735f30b73cd2ffbeccd390b269a19fc43f7000ab1c3a1227b71aa739e90"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "97c346fa21d13176a55c223db63407d76ac6146364d29f39d1e9737afa8aeb03",
+    "Cargo.toml": "338dd93378d42878394ee1c99c5c701930e8d6b869641075dcbf6cd708912d27",
+    "check/checks.rs": "9e7cae10f4cdc5f6d477c83e2edc4deb76adcee25bd6960ebc56bdae5dce9dfe",
+    "check/inputs.sha256": "5de3392c40a07c8e494370e57b63e21e806a0882e34b2ec84cc9429d739e3942",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "cc671439722110c9d05a0806a6b4c9c46327db36538e49f2ddc2de3aa91c3722"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}
