@@ -44,12 +44,13 @@
     "check/adv-frontend-check-audit.rs": "8f45f7ee92f72e00e5128d4af647794668cdd8c34f449e3056f0b4c00287daaa",
     "check/adv-provider.rs": "e821bb8f193677fcada9eed31ad9d00c780594924b2b97b35f83c9c409656f1a",
     "check/checks.rs": "c9d9b691f73247ff5025132c44b404a4dfd63cef32edfcb5fdef873c37a4fcfa",
-    "check/inputs.sha256": "589fb67629dc8d4c59e634b124657d9063173801fa9f3ae2c54589f2c49dbf61",
+    "check/inputs.sha256": "c5f4092d8dfec71ff765f76a9264d2408c1836de509ee3822abb0710878079d2",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "e899a7d5ec8b320926537370eb98c19c8b877c1202a8525405744757cbbd0023"
   },
   "generation": {
     "patches": 0,
     "changed": []
-  }
+  },
+  "regenerated": "Refresh scoped Rust evidence after recording completed roadmap qualification"
 }

@@ -59,8 +59,11 @@ typed tree boundary. Routing either successor leaf in isolation would leave
 the guest without evidence for the normalized representation and its
 corresponding fuel schedule.
 
-## Remaining specification work
+## Native qualification
 
-Qualify the frontend API, event prefixes and residual deferral ordering on native Rust.
-Choose the native qualification inventory and ingress rules in the
-integration specification.
+The [frontend qualification review](../holes/evidence/regexp-frontend-lookahead-v2/review.md)
+records 22 public Rust tests, five residual public mutation gaps and their auxiliary probes.
+The [native profile 44 integration](regexp-guest-lookahead-development.md)
+selects the frontend and matcher for guest admission and execution.
+The [qualification registry](../registries/regexp-test262-lookahead-v2.md)
+records the native conformance, restart and checkpoint results.

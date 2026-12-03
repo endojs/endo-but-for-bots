@@ -41,7 +41,7 @@ The auxiliary observations leave the public mutation score at 49/54.
 [allocation gaps](../../regexp-frontend-lookahead-allocation.md),
 [reproduced transcript](auxiliary/reproduced-results.txt)
 
-From the graph root, run
+From the graph root at commit `ba3be8565`, run
 `python3 spec/holes/evidence/regexp-frontend-lookahead-v2/auxiliary/run.py .`
 to reproduce the auxiliary evidence.
 The semantic edit list has the same bytes as the original native port's root-level
@@ -53,5 +53,10 @@ The graph recorded a full lock with the expected five public gap warnings.
 The reviewed contract is the native frontend leaf.
 The initial qualification covers scanner goals, admission, normalized terms and matcher-facing
 projection through the two pinned native interfaces.
-Guest ingress, profile selection, constructor integration and profile qualification are
-remaining integration work.
+The [profile 44 decision](../../../decisions/regexp-guest-lookahead-development.md) and
+[qualification registry](../../../registries/regexp-test262-lookahead-v2.md) record the
+guest integration.
+The roadmap update refreshed the scoped graph stamp and reran all 22 public checks and all 61
+mutation candidates.
+Every candidate reproduced its original verdict and killing checks.
+The five gap rulings and four equivalence rulings carry forward.
