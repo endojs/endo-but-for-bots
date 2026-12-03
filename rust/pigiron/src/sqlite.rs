@@ -22,6 +22,7 @@ use crate::store::{
     selected_format, validate_artifact_key, ConsumerEnrollment, Store, StoreGroup,
     AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
     ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
+    ARRAY_CALLBACK_METHODS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARRAY_CALLBACK_METHODS_FORMAT,
     ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -494,6 +495,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | BIGINT_PRIMITIVE_FORMAT
         | BIGINT_ARITHMETIC_FORMAT
         | STRING_CHAR_CODE_AT_FORMAT
+        | ARRAY_CALLBACK_METHODS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -631,7 +633,7 @@ impl SqliteStore {
             let head = store.read_head(transaction)?;
             if head
                 .as_ref()
-                .is_some_and(|head| consumer_format(&head.format_version).is_some())
+                .is_some_and(|head| transfer::supports_format(&head.format_version))
             {
                 transfer::check_history_schema(transaction)?;
             }
@@ -1245,7 +1247,7 @@ impl SqliteGroup<'_> {
             .as_ref()
             .map_or("0", |head| head.frontier.as_str());
         let frontier = add_frontier(initial, self.completed);
-        let transfer_enabled = consumer_format(&next.format_version).is_some();
+        let transfer_enabled = transfer::supports_format(&next.format_version);
         if transfer_enabled {
             if self.expected.is_none() {
                 transfer::create_history(connection)?;
@@ -1657,6 +1659,16 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(STRING_CHAR_CODE_AT_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_array_callback_methods_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(ARRAY_CALLBACK_METHODS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -1744,6 +1756,10 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_string_char_code_at_format(&mut self) -> Result<(), StoreError> {
         self.select_format(STRING_CHAR_CODE_AT_FORMAT)
+    }
+
+    fn enable_array_callback_methods_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(ARRAY_CALLBACK_METHODS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

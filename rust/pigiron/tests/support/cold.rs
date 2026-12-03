@@ -7,7 +7,7 @@ use std::{
 
 use pigiron::{
     heap::{encode_value, ObjectId, Value},
-    store::{Change, NextHead, Output, PointKey, Publication, StoreError, StoreGroup},
+    store::{Change, NextHead, Output, PointKey, PrecopyRead, Publication, StoreError, StoreGroup},
 };
 use rusqlite::{params, Connection};
 
@@ -108,6 +108,7 @@ pub(super) fn populate_graph(path: &Path, graph: ObjectId, count: u32) {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Trace {
     pub(super) reads: Vec<(PointKey, Option<usize>)>,
+    pub(super) artifact_lengths: Vec<(PointKey, Option<usize>)>,
     pub(super) writes: Vec<(PointKey, Option<usize>)>,
     pub(super) outputs: Vec<u8>,
 }
@@ -171,6 +172,29 @@ impl<G: StoreGroup> StoreGroup for Observed<G> {
             .reads
             .push((key.clone(), value.as_ref().map(Vec::len)));
         Ok(value)
+    }
+    fn read_bounded_with(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<PrecopyRead, StoreError> {
+        let value = self.inner.read_bounded_with(key, max_bytes, approve)?;
+        let bytes = match &value {
+            PrecopyRead::Missing | PrecopyRead::Refused => None,
+            PrecopyRead::Present(bytes) => Some(bytes.len()),
+        };
+        self.trace.reads.push((key.clone(), bytes));
+        Ok(value)
+    }
+    fn read_artifact_len(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+    ) -> Result<Option<usize>, StoreError> {
+        let len = self.inner.read_artifact_len(key, max_bytes)?;
+        self.trace.artifact_lengths.push((key.clone(), len));
+        Ok(len)
     }
     fn finish_delivery(&mut self) -> Result<(), StoreError> {
         self.inner.finish_delivery()

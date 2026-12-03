@@ -344,9 +344,12 @@ pub(crate) const BIGINT_TAG: u8 = 13;
 
 #[cfg(any(feature = "browser-cli", test))]
 pub(super) fn is_profiled_transfer_reference(record: &[u8], profile: ScriptProfile) -> bool {
-    // req: STRCCA-ABI-1
+    // req: STRCCA-ABI-1, INTRINSIC-ARRCB-ID-1
     // Validate the native tag even if a malformed selector no longer marks a named reference.
-    (profile == ScriptProfile::StringCharCodeAt48 && matches!(record, [7, ..]))
+    (matches!(
+        profile,
+        ScriptProfile::StringCharCodeAt48 | ScriptProfile::ArrayCallbackMethods49
+    ) && matches!(record, [7, ..]))
         || is_manifest_native_reference(record)
         || matches!(record.first(), Some(&DYNAMIC_SYMBOL_TAG | &BIGINT_TAG))
 }

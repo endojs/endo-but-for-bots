@@ -3,6 +3,7 @@
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
 use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
+use crate::vm::array_methods::ArrayCallbackMethod;
 use crate::vm::generators::GeneratorMethod;
 use crate::vm::native::argument;
 
@@ -32,7 +33,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let input = argument(args, 0);
         match id.name() {
             "RegExp" => self.construct_regexp(&manifest_object(id), None, args),
-            "RegExp.get [@@species]" => self.copy_library_value(receiver),
+            "RegExp.get [@@species]" | "Array.get [@@species]" => self.copy_library_value(receiver),
             "RegExp.prototype.exec" => self.regexp_exec(receiver, args),
             "RegExp.prototype.get dotAll" => self.regexp_flag(receiver, b's'),
             "RegExp.prototype.get flags" => self.regexp_flags(receiver),
@@ -180,7 +181,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Array.isArray" if self.profile.has_array_methods() => self.array_is_array(input),
             "Array.prototype.forEach" if self.profile.has_array_methods() => {
-                self.array_for_each(receiver, args)
+                self.array_callback_method(ArrayCallbackMethod::ForEach, receiver, args)
             }
             "Array.prototype.push" if self.profile.has_array_methods() => {
                 self.array_push(receiver, args)
@@ -423,7 +424,21 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let method = self.get_property(receiver, &key_units("toString"))?;
                 self.call(receiver, &method, &[])
             }
+            "Array.prototype.every" => {
+                self.array_callback_method(ArrayCallbackMethod::Every, receiver, args)
+            }
+            "Array.prototype.filter" => {
+                self.array_callback_method(ArrayCallbackMethod::Filter, receiver, args)
+            }
+            "Array.prototype.map"
+                if self.profile == crate::compiler::ScriptProfile::ArrayCallbackMethods49 =>
+            {
+                self.array_callback_method(ArrayCallbackMethod::Map, receiver, args)
+            }
             "Array.prototype.map" => self.array_map(receiver, args),
+            "Array.prototype.some" => {
+                self.array_callback_method(ArrayCallbackMethod::Some, receiver, args)
+            }
             "Array.prototype.join" => self.array_join(receiver, input),
             "Map.prototype.keys" => self.create_map_iterator(receiver, MapIterationKind::Key),
             "Map.prototype.values" => self.create_map_iterator(receiver, MapIterationKind::Value),

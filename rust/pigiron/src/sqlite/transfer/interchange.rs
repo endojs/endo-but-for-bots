@@ -2,14 +2,15 @@ use std::collections::BTreeMap;
 
 use rusqlite::{OpenFlags, TransactionBehavior};
 
-use super::{create_history, INSERT_HEAD};
+use super::{create_history, supports_format, INSERT_HEAD};
 use crate::sqlite::{
     configure_writer, connect, database_error, Connection, Head, Layout, OutboundRecord, PointKey,
     Space, SqliteStore, StoreError, StoreErrorKind,
 };
 use crate::store::{
-    consumer_format, problem,
+    problem,
     transfer::{HistoryEntry, LogicalCheckpoint},
+    ARRAY_CALLBACK_METHODS_FORMAT,
 };
 
 fn corrupt(detail: &str) -> StoreError {
@@ -128,10 +129,10 @@ fn read_batches(
 }
 
 fn require_format(head: &Head) -> Result<(), StoreError> {
-    if consumer_format(&head.format_version).is_none() {
+    if !supports_format(&head.format_version) {
         return Err(problem(
             StoreErrorKind::UnsupportedFormat,
-            "SQLite transfer requires the consumer message delivery format",
+            "SQLite transfer requires a consumer message delivery format or base profile 49",
         ));
     }
     Ok(())
@@ -174,7 +175,9 @@ impl SqliteStore {
         require_format(&checkpoint.head)?;
         checkpoint.validate_consumer_records(enrolled_lineage)?;
         let regexp_profile = crate::sqlite::regexp::profile(&checkpoint.head.format_version);
-        if let Some(profile) = regexp_profile {
+        if checkpoint.head.format_version == ARRAY_CALLBACK_METHODS_FORMAT {
+            checkpoint.validate_generator_export()?;
+        } else if let Some(profile) = regexp_profile {
             crate::heap::regexp::validate_points(&checkpoint.points, profile, |source, flags| {
                 crate::regexp::validate_stored_pattern(profile, source, flags)
             })?;

@@ -72,6 +72,7 @@ pub enum ScriptProfile {
     BigIntPrimitive46 = 46,
     BigIntArithmetic47 = 47,
     StringCharCodeAt48 = 48,
+    ArrayCallbackMethods49 = 49,
 }
 
 impl ScriptProfile {
@@ -125,6 +126,7 @@ impl ScriptProfile {
             46 => Self::BigIntPrimitive46,
             47 => Self::BigIntArithmetic47,
             48 => Self::StringCharCodeAt48,
+            49 => Self::ArrayCallbackMethods49,
             _ => return None,
         })
     }
@@ -303,7 +305,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.includes(Self::StringCharCodeAt48) {
+        if self.includes(Self::ArrayCallbackMethods49) {
+            crate::realm_manifest::RealmManifest::V21
+        } else if self.includes(Self::StringCharCodeAt48) {
             crate::realm_manifest::RealmManifest::V20
         } else if self.includes(Self::StringCodeUnits45) {
             crate::realm_manifest::RealmManifest::V19
@@ -396,6 +400,7 @@ impl ScriptProfile {
             Self::BigIntPrimitive46 => "pigiron-script-work-46",
             Self::BigIntArithmetic47 => "pigiron-script-work-47",
             Self::StringCharCodeAt48 => "pigiron-script-work-48",
+            Self::ArrayCallbackMethods49 => "pigiron-script-work-49",
         }
     }
 }

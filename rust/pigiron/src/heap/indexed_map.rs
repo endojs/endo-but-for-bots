@@ -639,7 +639,10 @@ pub(super) fn validate_profiled_map_transfer(
             _ => continue,
         };
         let profiled = |value: &[u8]| {
-            if profile == ScriptProfile::StringCharCodeAt48 {
+            if matches!(
+                profile,
+                ScriptProfile::StringCharCodeAt48 | ScriptProfile::ArrayCallbackMethods49
+            ) {
                 return super::value::is_profiled_transfer_reference(value, profile);
             }
             matches!(value.first(), Some(&DYNAMIC | &BIGINT_TAG))

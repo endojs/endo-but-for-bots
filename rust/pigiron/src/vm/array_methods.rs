@@ -1,18 +1,31 @@
-//! Live array-like visits and strict end mutations.
+//! Live array-like callback traversal and strict end mutations.
 
 use std::borrow::Cow;
 
 use super::{
-    key_units, native::argument, realm::PropertyKey, Native, ObjectKind, Stop, StoreGroup, Value,
-    Vm, VmResult,
+    key_units, native::argument, realm::PropertyKey, values::truthy, Native, ObjectKind, Stop,
+    StoreGroup, Value, Vm, VmResult,
 };
 
 const MAX_ARRAY_LIKE_LENGTH: u64 = (1 << 53) - 1;
 
+#[derive(Clone, Copy)]
+pub(super) enum ArrayCallbackMethod {
+    Every,
+    Filter,
+    ForEach,
+    Map,
+    Some,
+}
+
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn array_is_array(&mut self, input: &Value) -> VmResult<Value> {
+        Ok(Value::Bool(self.is_array(input)?))
+    }
+
+    fn is_array(&mut self, input: &Value) -> VmResult<bool> {
         self.charge(1)?;
-        let array = match input {
+        Ok(match input {
             Value::Object(id) => self.checked_kind(*id)? == ObjectKind::Array,
             Value::Native(native) => {
                 self.check_value_reference(input)?;
@@ -21,8 +34,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     .is_some_and(|id| id.name() == "Array.prototype")
             }
             _ => false,
-        };
-        Ok(Value::Bool(array))
+        })
     }
 
     fn array_method_receiver(&mut self, input: &Value) -> VmResult<(Value, u64)> {
@@ -68,7 +80,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    pub(super) fn array_for_each(&mut self, receiver: &Value, args: &[Value]) -> VmResult<Value> {
+    pub(super) fn array_callback_method(
+        &mut self,
+        method: ArrayCallbackMethod,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        use ArrayCallbackMethod as Method;
+
         let (object, length) = self.array_method_receiver(receiver)?;
         let callback = argument(args, 0);
         let this_arg = argument(args, 1);
@@ -76,19 +95,74 @@ impl<G: StoreGroup> Vm<'_, G> {
         if !self.is_callable(callback)? {
             return Err(Stop::TYPE_ERROR);
         }
+        let result = match method {
+            Method::Map => self.array_species_create(&object, length)?,
+            Method::Filter => self.array_species_create(&object, 0)?,
+            Method::Every | Method::ForEach | Method::Some => Value::Undefined,
+        };
+        let mut output_index = 0u64;
         for index in 0..length {
             self.charge(1)?;
-            let key = key_units(&index.to_string());
-            if self.has_array_method_index(&object, index, &key)? {
-                let value = self.iterator_get(&object, &PropertyKey::String(key))?;
-                self.call(
-                    this_arg,
-                    callback,
-                    &[value, Value::Number(index as f64), object.clone()],
-                )?;
+            let units = key_units(&index.to_string());
+            if !self.has_array_method_index(&object, index, &units)? {
+                continue;
+            }
+            let key = PropertyKey::String(units);
+            let value = self.iterator_get(&object, &key)?;
+            let callback_args = [value, Value::Number(index as f64), object.clone()];
+            let selected = self.call(this_arg, callback, &callback_args)?;
+            match method {
+                Method::ForEach => {}
+                Method::Map => {
+                    self.charge(1)?;
+                    self.define_own_data_property(&result, &key, &selected)?;
+                }
+                Method::Every | Method::Some | Method::Filter => {
+                    self.charge(1)?;
+                    match (method, truthy(&selected)) {
+                        (Method::Every, false) => return Ok(Value::Bool(false)),
+                        (Method::Some, true) => return Ok(Value::Bool(true)),
+                        (Method::Filter, true) => {
+                            self.charge(1)?;
+                            let key = PropertyKey::String(key_units(&output_index.to_string()));
+                            self.define_own_data_property(&result, &key, &callback_args[0])?;
+                            output_index += 1;
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
-        Ok(Value::Undefined)
+        Ok(match method {
+            Method::Every => Value::Bool(true),
+            Method::Some => Value::Bool(false),
+            Method::ForEach | Method::Map | Method::Filter => result,
+        })
+    }
+
+    fn array_species_create(&mut self, object: &Value, length: u64) -> VmResult<Value> {
+        if self.is_array(object)? {
+            let mut constructor = self.iterator_get(object, &PropertyKey::from("constructor"))?;
+            self.charge(1)?;
+            // The isolate shares one intrinsic Array across all compartments.
+            self.is_constructor(&constructor)?;
+            if matches!(constructor, Value::Object(_) | Value::Native(_)) {
+                constructor = self.iterator_get(&constructor, &self.well_known_key("species")?)?;
+                if constructor == Value::Null {
+                    constructor = Value::Undefined;
+                }
+            }
+            if constructor != Value::Undefined {
+                self.charge(1)?;
+                if !self.is_constructor(&constructor)? {
+                    return Err(Stop::TYPE_ERROR);
+                }
+                return self.construct(&constructor, &[Value::Number(length as f64)]);
+            }
+        }
+        self.charge(1)?;
+        let length = u32::try_from(length).map_err(|_| Stop::RANGE_ERROR)?;
+        Ok(Value::Object(self.heap.allocate_array(length)?))
     }
 
     fn set_array_method_property(

@@ -26,14 +26,14 @@ mod consumer_delivery;
 mod consumer_pins;
 pub use consumer_delivery::{
     run_resolver_delivery, Scalar, AGGREGATE_ERROR_CONSUMER_INVOKE_SCHEDULE,
-    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE,
-    ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE, ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE,
-    BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE, BIGINT_ARITHMETIC_CONSUMER_INVOKE_SCHEDULE,
-    BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE, BITWISE_CONSUMER_INVOKE_SCHEDULE,
-    BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE, CONSUMER_INVOKE_SCHEDULE,
-    DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE, DURABLE_SET_CONSUMER_INVOKE_SCHEDULE,
-    GENERATORS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    ARGUMENTS_OBJECT_CONSUMER_INVOKE_SCHEDULE, ARRAY_CALLBACK_METHODS_CONSUMER_INVOKE_SCHEDULE,
+    ASSIGNMENT_PATTERNS_CONSUMER_INVOKE_SCHEDULE, ASYNC_GENERATORS_CONSUMER_INVOKE_SCHEDULE,
+    ASYNC_ITERATION_CONSUMER_INVOKE_SCHEDULE, BASE_CLASSES_CONSUMER_INVOKE_SCHEDULE,
+    BIGINT_ARITHMETIC_CONSUMER_INVOKE_SCHEDULE, BIGINT_PRIMITIVE_CONSUMER_INVOKE_SCHEDULE,
+    BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
+    CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
+    DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -629,6 +629,20 @@ pub fn create_string_char_code_at_compartment(
         compartment,
         endowments,
         ScriptProfile::StringCharCodeAt48,
+    )
+}
+
+/// Provision a native compartment with the profile 49 Array callback methods.
+pub fn create_array_callback_methods_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::ArrayCallbackMethods49,
     )
 }
 
@@ -2327,9 +2341,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             Op::EndPhase(region) => Ok(Instruction::EndPhase(*region)),
             Op::Break(target) => Ok(Instruction::Transfer(PendingKind::Break(*target))),
             Op::Continue(target) => Ok(Instruction::Transfer(PendingKind::Continue(*target))),
-            Op::FinallyEntry(_) | Op::ReceiveTransfer(..) | Op::Nop => {
-                return Ok(Instruction::Next)
-            }
+            Op::FinallyEntry(_) | Op::ReceiveTransfer(..) | Op::Nop => Ok(Instruction::Next),
             _ => Err(invalid_code("instruction dispatched to wrong family")),
         }
     }

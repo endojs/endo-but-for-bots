@@ -732,6 +732,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         value: &Value,
     ) -> VmResult<()> {
         self.charge(1)?;
+        self.define_own_data_property(receiver, key, value)
+    }
+
+    // The caller has already paid the entry debit for this definition.
+    pub(super) fn define_own_data_property(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        value: &Value,
+    ) -> VmResult<()> {
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
         }

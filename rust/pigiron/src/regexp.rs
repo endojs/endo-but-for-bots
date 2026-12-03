@@ -46,7 +46,8 @@ impl FrontendMeter {
             | ScriptProfile::StringCodeUnits45
             | ScriptProfile::BigIntPrimitive46
             | ScriptProfile::BigIntArithmetic47
-            | ScriptProfile::StringCharCodeAt48 => {
+            | ScriptProfile::StringCharCodeAt48
+            | ScriptProfile::ArrayCallbackMethods49 => {
                 Self::Lookahead(lookahead_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),
