@@ -29,10 +29,11 @@ use pigiron::{
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
         PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        REFLECT_CALL_FORMAT, SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        SET_COMPOSITION_FORMAT, SPREAD_FORMAT, STRING_ITERATORS_FORMAT,
-        TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT, TEMPLATE_LITERALS_FORMAT,
-        UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT, UINT8ARRAY_ITERATION_FORMAT,
+        REFLECT_CALL_FORMAT, REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
+        STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        UINT8ARRAY_ITERATION_FORMAT,
     },
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
@@ -52,15 +53,18 @@ use pigiron::{
         create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
         create_promise_methods_compartment, create_public_class_elements_compartment,
-        create_reflect_call_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_iterator_compartment,
-        create_template_literals_compartment, create_uint8array_iteration_compartment,
-        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
-        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
-        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_reflect_call_compartment, create_regexp_compartment,
+        create_set_composition_compartment, create_spread_compartment,
+        create_string_iterator_compartment, create_template_literals_compartment,
+        create_uint8array_iteration_compartment, initialize_consumer_for_profile, open_consumer,
+        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
+        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
+
+#[path = "regexp-consumer-fixture.rs"]
+mod regexp_consumer;
 
 mod asynchronous {
     include!("async-fixture.rs");
@@ -1419,6 +1423,11 @@ const CONSUMER_CLEAR: &str = "reply = undefined;";
 
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
+        ScriptProfile::RegExp43 => (
+            regexp_consumer::SETUP,
+            REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_regexp_compartment,
+        ),
         ScriptProfile::SetComposition => (
             CONSUMER_SET_COMPOSITION_SETUP,
             SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1533,11 +1542,16 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     };
     let mut group = store.begin(None).unwrap();
     initialize_consumer_for_profile(&mut group, CONSUMER_LINEAGE, profile).unwrap();
+    let endowment = if profile == ScriptProfile::RegExp43 {
+        "out"
+    } else {
+        "emit"
+    };
     create(
         &mut group,
         COMPARTMENT,
         &[Endowment {
-            name: "emit".into(),
+            name: endowment.into(),
             tag: 35,
         }],
     )
@@ -1650,7 +1664,9 @@ fn main() {
     let command = read_frame().unwrap();
     let short_budget = command["shortBudget"].as_u64();
     let short_setup_budget = command["shortSetupBudget"].as_u64();
-    let fixture = match command["profile"].as_str() {
+    let operation = command["command"].as_str();
+    let profile = command["profile"].as_str();
+    let fixture = match profile {
         Some("protected") => &PROTECTED,
         Some("bindings") => &BINDINGS,
         Some("iterators") => &ITERATORS,
@@ -1690,34 +1706,46 @@ fn main() {
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
+        Some("regexp43")
+            if matches!(
+                operation,
+                Some("consumerSeed" | "consumerNativeExport" | "consumerNativeImport")
+            ) =>
+        {
+            &ASYNC
+        }
         Some("async") | None => &ASYNC,
         _ => panic!("unrecognized fixture profile"),
     };
-    let consumer_profile = match fixture.profile {
-        ScriptProfile::Bitwise
-        | ScriptProfile::BoxedScalars
-        | ScriptProfile::DurableSet
-        | ScriptProfile::SetComposition
-        | ScriptProfile::NativeErrors
-        | ScriptProfile::AggregateError
-        | ScriptProfile::Generators
-        | ScriptProfile::PromiseCombinators
-        | ScriptProfile::TemplateLiterals
-        | ScriptProfile::Uint8ArrayIteration
-        | ScriptProfile::BaseClasses
-        | ScriptProfile::NewTarget
-        | ScriptProfile::ReflectCall
-        | ScriptProfile::ArgumentsObject
-        | ScriptProfile::PublicClassElements
-        | ScriptProfile::PrivateClassElements
-        | ScriptProfile::OptionalChainsAndLogicalAssignment
-        | ScriptProfile::AsyncIteration
-        | ScriptProfile::AsyncGenerators
-        | ScriptProfile::AssignmentPatterns
-        | ScriptProfile::DerivedClasses => fixture.profile,
+    let consumer_profile = match (profile, fixture.profile) {
+        (Some("regexp43"), _) => ScriptProfile::RegExp43,
+        (
+            _,
+            profile @ (ScriptProfile::Bitwise
+            | ScriptProfile::BoxedScalars
+            | ScriptProfile::DurableSet
+            | ScriptProfile::SetComposition
+            | ScriptProfile::NativeErrors
+            | ScriptProfile::AggregateError
+            | ScriptProfile::Generators
+            | ScriptProfile::PromiseCombinators
+            | ScriptProfile::TemplateLiterals
+            | ScriptProfile::Uint8ArrayIteration
+            | ScriptProfile::BaseClasses
+            | ScriptProfile::NewTarget
+            | ScriptProfile::ReflectCall
+            | ScriptProfile::ArgumentsObject
+            | ScriptProfile::PublicClassElements
+            | ScriptProfile::PrivateClassElements
+            | ScriptProfile::OptionalChainsAndLogicalAssignment
+            | ScriptProfile::AsyncIteration
+            | ScriptProfile::AsyncGenerators
+            | ScriptProfile::AssignmentPatterns
+            | ScriptProfile::DerivedClasses),
+        ) => profile,
         _ => ScriptProfile::Exponentiation,
     };
-    let result = match command["command"].as_str() {
+    let result = match operation {
         Some("validateConsumerTransfer") => {
             let enrollment = command["enrollment"].as_str().unwrap_or("");
             let validation = LogicalCheckpoint::from_json(&command["transfer"], enrollment);

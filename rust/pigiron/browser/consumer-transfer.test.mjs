@@ -41,10 +41,16 @@ const profiles = {
   'consumer-invoke-async-iteration': ['40', 'async-iteration', 87],
   'consumer-invoke-async-generators': ['41', 'async-generators', 91],
   'consumer-invoke-assignment-patterns': ['42', 'assignment-patterns', 95],
+  'consumer-invoke-regexp43': ['43', 'regexp43', 42],
 };
 const [baseFormat, scriptProfile, replyByte] =
   profiles[fixtureName ?? 'consumer-invoke'];
 const format = `${baseFormat}+consumer-invoke-1`;
+/** @param {Uint8Array | number[] | undefined} bytes */
+const matchesReply = bytes =>
+  scriptProfile === 'regexp43'
+    ? bytes?.join(',') === '42,1,2,43'
+    : bytes?.[0] === replyByte;
 const module = await WebAssembly.compileStreaming(
   fetch('/pigiron-browser.wasm'),
 );
@@ -187,7 +193,7 @@ try {
       'IndexedDB reply fuel, output or frontier differs from SQLite',
     );
     assert(
-      reply.state.batches[0][0].payload[0] === replyByte,
+      matchesReply(reply.state.batches[0][0].payload),
       'typed retained reply did not reach the guest',
     );
     retired = await reopened.exportCheckpoint('retired');
@@ -219,7 +225,7 @@ try {
       batch.status === 'batch' &&
         batch.records[0]?.id[0] === 'retired' &&
         batch.records[0]?.id[1] === 0 &&
-        batch.records[0]?.payload[0] === replyByte,
+        matchesReply(batch.records[0]?.payload),
       'handoff changed retained output identity or payload',
     );
     const result = await runVm(module, handoff, { command: 'consumerReply' });

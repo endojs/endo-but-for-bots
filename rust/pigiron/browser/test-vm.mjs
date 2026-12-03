@@ -247,6 +247,7 @@ const profiles = [
   'async-generators',
   'assignment-patterns',
 ];
+const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
   ['consumer-invoke', 'exponentiation'],
   ['consumer-invoke-bitwise', 'bitwise'],
@@ -273,6 +274,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-async-iteration', 'async-iteration'],
   ['consumer-invoke-async-generators', 'async-generators'],
   ['consumer-invoke-assignment-patterns', 'assignment-patterns'],
+  [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
   'set-composition',
@@ -304,7 +306,12 @@ if (
 }
 const selectedProfiles =
   selection === undefined
-    ? [...profiles, ...consumerProfiles.keys()]
+    ? [
+        ...profiles,
+        ...[...consumerProfiles.keys()].filter(
+          profile => profile !== optionalConsumerProfile,
+        ),
+      ]
     : [selection];
 const fixtures = new Map(
   selectedProfiles.map(profile => {

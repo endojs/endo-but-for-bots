@@ -35,6 +35,7 @@ use super::{
     PROMISE_FORMAT, PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
     REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
+    REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_FORMAT,
     SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
     STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TEMPLATE_LITERALS_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -151,6 +152,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | ASYNC_ITERATION_FORMAT
             | ASYNC_GENERATORS_FORMAT
             | ASSIGNMENT_PATTERNS_FORMAT
+            | REGEXP_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -759,6 +761,17 @@ impl StoreGroup for BrowserGroup<'_> {
         self.select_format(ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_regexp_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -825,6 +838,10 @@ impl StoreGroup for BrowserGroup<'_> {
     }
     fn enable_assignment_patterns_format(&mut self) -> Result<(), StoreError> {
         self.select_format(ASSIGNMENT_PATTERNS_FORMAT)
+    }
+
+    fn enable_regexp_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(REGEXP_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

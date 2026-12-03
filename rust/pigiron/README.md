@@ -236,6 +236,14 @@ node rust/pigiron/browser/test-indexed-store.mjs
 node rust/pigiron/browser/test-vm.mjs
 ```
 
+The opt-in RegExp43 fixture uses the same guest as the native retained-resolver transfer test.
+It checks both transfer directions for format `43+consumer-invoke-1` and compares the
+guest's RegExp identity, `lastIndex` coercion and capture indices through the retained reply.
+
+```sh
+PIGIRON_VM_PROFILE=consumer-invoke-regexp43 node rust/pigiron/browser/test-vm.mjs
+```
+
 The browser tests use Chrome with JavaScript Promise Integration for WebAssembly.
 Set `PIGIRON_CHROME` to select the browser executable.
 The [protected execution tests](tests/protected_execution.rs) retain pending returns, throws,

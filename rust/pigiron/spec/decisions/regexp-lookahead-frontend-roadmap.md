@@ -2,7 +2,7 @@
 id: regexp-lookahead-frontend-roadmap
 kind: decision
 target: rust
-status: open
+status: convention
 affects: [REEXT-CONTROL-1]
 sources: [upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-literal-lex, upstream:ecma262-regexp-construction]
 ---
@@ -43,7 +43,7 @@ typed tree boundary. Routing either successor leaf in isolation would leave
 the guest without evidence for the normalized representation and its
 corresponding fuel schedule.
 
-## Open questions
+## Remaining specification work
 
 Freeze the frontend API, event prefixes and residual deferral ordering.
 Choose the native qualification inventory and ingress rules in the

@@ -1,9 +1,11 @@
 //! Point records for immutable RegExp source and flags.
 
+#[cfg(any(feature = "native-sqlite", test))]
+use super::property_index::first_property_index_keys;
 use super::{
     corrupt, object_change, object_key,
     property::{enumerable_key, prototype_override_change, push_own_property, OwnProperty},
-    property_index::{first_property_index_keys, initial_index, validate_first_property_index},
+    property_index::{initial_index, validate_first_property_index},
     property_key, Heap, Object, ObjectId, Value, MAX_STRING_UNITS, OBJECT_ALLOCATION_KEY,
 };
 use crate::{

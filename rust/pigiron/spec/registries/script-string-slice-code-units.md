@@ -8,11 +8,10 @@ affects: [STRCU-COMPAT-1, STRCU-FUEL-1, STRCU-QUAL-1, INTRINSIC-STRING-ID-1, INT
 
 # Candidate String method successor tuple
 
-The predecessor for qualification is the reviewed native strict Script RegExp tuple
-specified by [Script RegExp ABI](script-regexp.md), whose runtime is staged separately
-from the main repository. Apply the String successor on top of that reviewed native
-RegExp baseline after its own qualification. Main-branch registration and release
-selection are separate from this proposal.
+The native RegExp development profile is the current comparison baseline.
+Its [Script ABI](script-regexp.md) and [native qualification results](regexp-test262.md)
+identify the artifact, checkpoint, schedule and manifest.
+Choose the String successor's identifiers when its predecessor is frozen.
 
 | Field | Successor assignment |
 | --- | --- |

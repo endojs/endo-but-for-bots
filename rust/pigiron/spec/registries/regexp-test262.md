@@ -171,7 +171,8 @@ remains a release qualification condition.
 
 ## Native profile 43 development results
 
-The native AOT compiler and VM at `baca6b276` ran the pinned corpus in strict
+The native AOT compiler and VM at `739f0edf7` (tested worktree commit `baca6b276`)
+ran the pinned corpus in strict
 Script mode on arm64 macOS.
 The full run used the original harness and no shard.
 The same binary replayed profile 42 and reproduced all 103,719 predecessor records
@@ -231,6 +232,14 @@ Use `--report FILE` to retain each run.
 
 ## Native restart and rollback
 
+The final native Cargo run used
+`cargo test --locked --offline -p pigiron --all-features --no-fail-fast -- --test-threads 3 --show-output`.
+Across 150 Cargo harnesses, 1,080 tests passed, zero failed and 37 were ignored.
+The totals use the terminal result of each harness, counting subprocess fixtures
+only through their parent test.
+The complete native log has SHA-256
+`ad8e4898783f9882764cefc98ebae9e617b5dea75ef38a5a1d3031a8da5d33f6`.
+
 The [SQLite restart fixture](../../tests/regexp_checkpoint.rs) verifies a saved
 RegExp, its aliases, an object-valued lastIndex, dormant literal Code, descriptors
 and captures after closing the process. The warm and cold match paths both used
@@ -244,3 +253,8 @@ The [predecessor fixture](../../tests/regexp43_predecessor.rs) resumes a parked
 async generator in a database written by a genuine profile 42 process.
 The [SQLite measurements](../holes/regexp-cold-validation-scan.md) give the
 million-object Map results and the cost of validation on ordinary writes.
+
+After native qualification, the [browser transfer fixture](../../browser/consumer-transfer.test.mjs)
+also resumed that guest in both directions between native SQLite and Chrome 158 IndexedDB.
+Both directions spent 1,958 credits and published the same ordered syscall at ordinal zero,
+tag 35, with payload bytes `[42, 1, 2, 43]`.

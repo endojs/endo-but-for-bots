@@ -25,35 +25,15 @@ use pigiron::{
 #[path = "support/cold.rs"]
 mod cold;
 
+#[path = "../browser/regexp-consumer-fixture.rs"]
+mod regexp_consumer;
+
 const PROFILE: ScriptProfile = ScriptProfile::RegExp43;
 const LINEAGE: Lineage = Lineage::new([43; 32]);
 const LINEAGE_HEX: &str = "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b";
 const ORIGIN: Origin = Origin::new(LINEAGE, 1);
 const LIMIT: u64 = 1_000_000;
 const TAG: u32 = 43;
-const SEED: &str = r#"
-    var reply;
-    const gate = new Promise(resolve => { reply = resolve; });
-    const item = /(a)(z)?/dg;
-    const alias = item;
-    const savedExec = item.exec;
-    const history = [];
-    const start = { valueOf() { history.push(43); return 1; } };
-    item.lastIndex = start;
-    async function resume() {
-        const value = await gate;
-        if (item !== alias || item.lastIndex !== start) throw 1;
-        if (savedExec !== RegExp.prototype.exec ||
-            Object.getPrototypeOf(alias) !== RegExp.prototype) throw 2;
-        const found = savedExec.call(alias, "ba");
-        if (found[0] !== "a" || found[1] !== "a" || found[2] !== undefined ||
-            found.indices[1][0] !== 1 || found.indices[1][1] !== 2 ||
-            found.indices[2] !== undefined) throw 3;
-        if (alias.lastIndex !== 2 || history.length !== 1) throw 4;
-        out(new Uint8Array([value, found.index, item.lastIndex, history[0]]));
-    }
-    resume();
-"#;
 // The marker gives the parked revision a retained batch in both stores.
 const CLEAR_AND_MARK: &str = "reply = undefined; out(new Uint8Array([43]));";
 
@@ -85,7 +65,7 @@ fn seed(store: &SqliteStore) {
         }],
     )
     .unwrap();
-    for source in [SEED, CLEAR_AND_MARK] {
+    for source in [regexp_consumer::SETUP, CLEAR_AND_MARK] {
         let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
         install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
     }
@@ -96,7 +76,7 @@ fn seed(store: &SqliteStore) {
             "{progress:?}"
         );
     };
-    run(&mut group, SEED);
+    run(&mut group, regexp_consumer::SETUP);
     let receipt = retain_resolver(
         &mut group,
         ORIGIN,
