@@ -55,6 +55,16 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'regexp-unicode-properties-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          entry.features?.includes('regexp-unicode-property-escapes') &&
+          !entry.features.includes('regexp-v-flag'),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'typed-array-set-development') {
     const table = readFileSync(
       new URL(

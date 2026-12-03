@@ -18,6 +18,8 @@ increments. Use the primary ECMA-262 and Unicode 16.0 pins in the roadmap.
 The [native successor matcher](regexp-matcher-lookahead-v2.md) specifies positive and
 negative lookahead and numeric backreferences.
 Its integration retains the other control and Unicode requirements below.
+The [Unicode 16 code-point property registry](../registries/regexp-unicode-properties-16.md)
+pins the RegExp u-mode membership and alias inputs for REEXT-SOURCE-1.
 
 ## Requirements
 
@@ -41,5 +43,5 @@ Release these capabilities in independently checkable increments.
 
 ## Open questions
 
-Lock complete file lists and hashes before table generation. Track Annex B
-admission as a separate decision.
+Lock the remaining UnicodeSetsMode inputs before generating its tables.
+Track Annex B admission as a separate decision.

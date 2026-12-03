@@ -43,6 +43,10 @@ Use `--shard named-async-function-development --script-profile 52` to reproduce 
 [named async expression results](#named-async-function-expressions).
 Use `--shard array-reduction-development --script-profile 53` to reproduce the
 [514 original reduce and reduceRight cases](../spec/registries/array-reduction-test262.md).
+Use `--shard regexp-unicode-properties-development --script-profile 53` for the
+pinned cases tagged `regexp-unicode-property-escapes` without `regexp-v-flag`.
+Before property matching is admitted, the native adapter passes 12 parse negatives
+and reports 573 unimplemented variants across the 585 selected strict Scripts.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
