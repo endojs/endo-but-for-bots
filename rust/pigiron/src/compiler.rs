@@ -79,6 +79,7 @@ pub enum ScriptProfile {
     ArrayReduction53 = 53,
     RegExpProperties54 = 54,
     StringFromCodePoint55 = 55,
+    ArrayPrototypeToString56 = 56,
 }
 
 impl ScriptProfile {
@@ -139,6 +140,7 @@ impl ScriptProfile {
             53 => Self::ArrayReduction53,
             54 => Self::RegExpProperties54,
             55 => Self::StringFromCodePoint55,
+            56 => Self::ArrayPrototypeToString56,
             _ => return None,
         })
     }
@@ -320,6 +322,9 @@ impl ScriptProfile {
     pub const fn supports_string_from_code_point(self) -> bool {
         self.includes(Self::StringFromCodePoint55)
     }
+    pub const fn supports_array_prototype_to_string(self) -> bool {
+        self.includes(Self::ArrayPrototypeToString56)
+    }
 
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
@@ -330,7 +335,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.supports_string_from_code_point() {
+        if self.supports_array_prototype_to_string() {
+            crate::realm_manifest::RealmManifest::V25
+        } else if self.supports_string_from_code_point() {
             crate::realm_manifest::RealmManifest::V24
         } else if self.supports_array_reduction() {
             crate::realm_manifest::RealmManifest::V23
@@ -438,6 +445,7 @@ impl ScriptProfile {
             Self::ArrayReduction53 => "pigiron-script-work-53",
             Self::RegExpProperties54 => "pigiron-script-work-54",
             Self::StringFromCodePoint55 => "pigiron-script-work-55",
+            Self::ArrayPrototypeToString56 => "pigiron-script-work-56",
         }
     }
 }

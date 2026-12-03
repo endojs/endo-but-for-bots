@@ -298,6 +298,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::StringFromCodePoint55 => {
             group.enable_string_from_code_point_consumer_message_delivery_format()?
         }
+        ScriptProfile::ArrayPrototypeToString56 => {
+            group.enable_array_prototype_to_string_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

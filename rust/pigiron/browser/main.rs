@@ -8,7 +8,8 @@ use pigiron::{
         Change, MemoryStore, NextHead, PointKey, Publication, Space, Store, StoreErrorKind,
         StoreGroup, AGGREGATE_ERROR_CONSUMER_MESSAGE_DELIVERY_FORMAT, AGGREGATE_ERROR_FORMAT,
         ARGUMENTS_OBJECT_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARGUMENTS_OBJECT_FORMAT,
-        ARRAY_METHODS_FORMAT, ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_METHODS_FORMAT, ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT, ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         ARRAY_REDUCTION_FORMAT, ASSIGNMENT_PATTERNS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
         ASYNC_GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, ASYNC_GENERATORS_FORMAT,
@@ -44,15 +45,15 @@ use pigiron::{
     vm::{
         admit_guest_compartment, create_aggregate_error_compartment,
         create_arguments_object_compartment, create_array_methods_compartment,
-        create_array_reduction_compartment, create_assignment_patterns_compartment,
-        create_async_compartment, create_async_generators_compartment,
-        create_async_iteration_compartment, create_base_classes_compartment,
-        create_binding_pattern_compartment, create_bindings_compartment,
-        create_bitwise_compartment, create_bound_functions_compartment,
-        create_boxed_scalars_compartment, create_coalescing_compartment,
-        create_derived_classes_compartment, create_durable_set_compartment,
-        create_exact_math_compartment, create_exception_compartment,
-        create_exponentiation_compartment, create_for_in_compartment,
+        create_array_prototype_to_string_compartment, create_array_reduction_compartment,
+        create_assignment_patterns_compartment, create_async_compartment,
+        create_async_generators_compartment, create_async_iteration_compartment,
+        create_base_classes_compartment, create_binding_pattern_compartment,
+        create_bindings_compartment, create_bitwise_compartment,
+        create_bound_functions_compartment, create_boxed_scalars_compartment,
+        create_coalescing_compartment, create_derived_classes_compartment,
+        create_durable_set_compartment, create_exact_math_compartment,
+        create_exception_compartment, create_exponentiation_compartment, create_for_in_compartment,
         create_generators_compartment, create_guest_symbols_compartment,
         create_iterator_compartment, create_large_byte_views_compartment,
         create_map_iteration_compartment, create_named_async_functions_compartment,
@@ -81,6 +82,8 @@ mod large_byte_views;
 #[path = "regexp-consumer-fixture.rs"]
 mod regexp_consumer;
 
+#[path = "array-string-fixture.rs"]
+mod array_string;
 #[path = "regexp-properties-fixture.rs"]
 mod regexp_properties;
 #[path = "string-from-code-point-fixture.rs"]
@@ -511,6 +514,13 @@ const STRING_FROM_CODE_POINT: Fixture = Fixture {
     setup: string_from_code_point::SETUP,
     settle: string_from_code_point::SETTLE,
     verify: string_from_code_point::VERIFY,
+};
+const ARRAY_PROTOTYPE_TO_STRING: Fixture = Fixture {
+    profile: ScriptProfile::ArrayPrototypeToString56,
+    format: ARRAY_PROTOTYPE_TO_STRING_FORMAT,
+    setup: array_string::SETUP,
+    settle: array_string::SETTLE,
+    verify: array_string::VERIFY,
 };
 
 const ARRAY_REDUCTION: Fixture = Fixture {
@@ -948,6 +958,9 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
     match fixture.profile {
         ScriptProfile::StringFromCodePoint55 => {
             create_string_from_code_point_compartment(&mut group, COMPARTMENT, &endowments)
+        }
+        ScriptProfile::ArrayPrototypeToString56 => {
+            create_array_prototype_to_string_compartment(&mut group, COMPARTMENT, &endowments)
         }
         ScriptProfile::RegExpProperties54 => {
             create_regexp_properties_compartment(&mut group, COMPARTMENT, &endowments)
@@ -1535,6 +1548,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_string_from_code_point_compartment,
         ),
+        ScriptProfile::ArrayPrototypeToString56 => (
+            array_string::CONSUMER_SETUP,
+            ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_array_prototype_to_string_compartment,
+        ),
         ScriptProfile::RegExpProperties54 => (
             regexp_properties::CONSUMER_SETUP,
             REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -1771,7 +1789,9 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
     let mut export = json!({ "backend": "sqlite", "transfer": transfer, "reply": reply });
     if matches!(
         profile,
-        ScriptProfile::RegExpProperties54 | ScriptProfile::StringFromCodePoint55
+        ScriptProfile::RegExpProperties54
+            | ScriptProfile::StringFromCodePoint55
+            | ScriptProfile::ArrayPrototypeToString56
     ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
@@ -1890,6 +1910,7 @@ fn main() {
         Some("array-reduction") => &ARRAY_REDUCTION,
         Some("regexp-properties") => &REGEXP_PROPERTIES,
         Some("string-from-code-point") => &STRING_FROM_CODE_POINT,
+        Some("array-string") => &ARRAY_PROTOTYPE_TO_STRING,
         Some("async-generators") => &ASYNC_GENERATORS,
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
@@ -1909,7 +1930,8 @@ fn main() {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
         (
             _,
-            profile @ (ScriptProfile::StringFromCodePoint55
+            profile @ (ScriptProfile::ArrayPrototypeToString56
+            | ScriptProfile::StringFromCodePoint55
             | ScriptProfile::RegExpProperties54
             | ScriptProfile::ArrayReduction53
             | ScriptProfile::NamedAsyncFunctions52

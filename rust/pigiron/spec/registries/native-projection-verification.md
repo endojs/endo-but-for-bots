@@ -14,7 +14,7 @@ The native verifier obtains the source bytes with an exact point read and derive
 local fact from those bytes.
 Plain format 16 uses the historical inventory point read, which validates the expected head
 and layout for each lookup.
-Format 55 and its consumer invocation tuple use a single native committed
+Formats 55 and 56 and their consumer invocation tuples use a single native committed
 read transaction per attempt.
 The reader validates every field of the expected head and the native checkpoint proofs once
 before reading the source point and any targets in that snapshot.
@@ -56,7 +56,7 @@ A later attempt starts at the same explicit source key with a new grant.
 This single-key operation leaves both databases unchanged.
 The [resumable verification pass](native-inventory-projection.md) uses the plain format 16
 path to check each staged key and record the result in private scratch storage.
-The format 55 paths are single-source-point diagnostics.
+The format 55 and 56 paths are single-source-point diagnostics.
 
 The [native guest fixture](../../tests/projection_guest/header_checks.rs) verifies
 a descriptor with separate getter and setter identities.

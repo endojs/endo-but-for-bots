@@ -338,7 +338,12 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(result)
     }
 
-    fn read_page(&mut self, id: ObjectId, number: u32) -> Result<Option<Vec<u8>>, StoreError> {
+    /// Read one fixed-width buffer page. An absent page represents zero bytes.
+    pub(crate) fn read_page(
+        &mut self,
+        id: ObjectId,
+        number: u32,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
         let page = self
             .group
             .read_bounded(&page_key(id, number), PAGE_BYTES as usize)?;

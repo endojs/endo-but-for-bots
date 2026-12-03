@@ -1,0 +1,9 @@
+'use strict';
+const typed = Object.getPrototypeOf(Uint8Array.prototype);
+if (oldArrayString !== Object.prototype.toString ||
+    Object.getOwnPropertyDescriptor(Array.prototype, 'toString') !== undefined ||
+    Object.getOwnPropertyDescriptor(typed, 'toString') !== undefined ||
+    Object.getOwnPropertyDescriptor(typed, 'join') !== undefined ||
+    oldBytes.join !== undefined || String(oldArray) !== '[object Array]' ||
+    oldBytes.toString() !== '[object Uint8Array]') throw 55;
+out(oldBytes);

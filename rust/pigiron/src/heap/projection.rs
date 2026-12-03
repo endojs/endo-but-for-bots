@@ -1,4 +1,4 @@
-//! Bounded, adapter-independent projection facts for plain checkpoint formats 16 and 55.
+//! Bounded, adapter-independent projection facts for registered checkpoint formats.
 
 use pigiron_intrinsic_manifest::SymbolId;
 
@@ -6,7 +6,9 @@ use crate::{
     compiler::ScriptProfile,
     program_wire::profile_for_format,
     store::{
-        incompatible_format, PointKey, Space, StoreError, OBJECT_METHODS_FORMAT,
+        incompatible_format, PointKey, Space, StoreError,
+        ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT, OBJECT_METHODS_FORMAT,
         STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
     },
 };
@@ -132,7 +134,9 @@ pub(crate) fn projection_profile(format: &str) -> Result<ScriptProfile, StoreErr
     match format {
         OBJECT_METHODS_FORMAT
         | STRING_FROM_CODE_POINT_FORMAT
-        | STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+        | STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        | ARRAY_PROTOTYPE_TO_STRING_FORMAT
+        | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
             profile_for_format(format).ok_or_else(incompatible_format)
         }
         _ => Err(incompatible_format()),

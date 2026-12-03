@@ -71,6 +71,14 @@ The twelve bytes after the magic are `02 00 37 00 01 00 00 00 00 00 00 00`.
 The base checkpoint and schedule are `55` and `pigiron-script-work-55`.
 The consumer invocation tuple appends `+consumer-invoke-1` to each.
 
+The [Array string methods contract](../nodes/array-prototype-to-string.md) assigns
+Script profile 56 (`ArrayPrototypeToString56`) to wire 2 and manifest v25.
+The twelve bytes after the magic are `02 00 38 00 01 00 00 00 00 00 00 00`.
+The base checkpoint and schedule are `56` and `pigiron-script-work-56`.
+The consumer invocation tuple appends `+consumer-invoke-1` to each.
+Durable references to both callables use their canonical names, including the Array
+identity when the method was obtained through the typed-array alias.
+
 ## Canonical envelope and digests
 
 Wire 2 uses the existing 56-byte header and all multibyte fields remain little-endian.

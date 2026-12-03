@@ -1,0 +1,4 @@
+'use strict';
+globalThis.oldArrayString = Array.prototype.toString;
+globalThis.oldBytes = new Uint8Array([7, 8]);
+globalThis.oldArray = [1, 2];

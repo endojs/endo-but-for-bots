@@ -190,6 +190,7 @@ const expectedOutputs = {
   'array-reduction': [[104], [8, 103], [105]],
   'regexp-properties': [[107], [8, 108], [109]],
   'string-from-code-point': [[110], [8, 111], [112]],
+  'array-string': [[113], [8, 114], [115]],
   map: [[51], [8, 52, 53], [54]],
   'promise-methods': [
     [71, 71, 71, 71, 72, 73],
@@ -256,6 +257,7 @@ const profiles = [
   'array-reduction',
   'regexp-properties',
   'string-from-code-point',
+  'array-string',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
 const consumerProfiles = new Map([
@@ -289,6 +291,7 @@ const consumerProfiles = new Map([
   ['consumer-invoke-array-reduction', 'array-reduction'],
   ['consumer-invoke-regexp-properties', 'regexp-properties'],
   ['consumer-invoke-string-from-code-point', 'string-from-code-point'],
+  ['consumer-invoke-array-string', 'array-string'],
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
@@ -315,6 +318,7 @@ const sqliteScriptProfiles = new Set([
   'array-reduction',
   'regexp-properties',
   'string-from-code-point',
+  'array-string',
 ]);
 const selection = process.env.PIGIRON_VM_PROFILE;
 const denseProfile = 'dense-large-byte-views';
@@ -404,6 +408,7 @@ const fixtures = new Map(
         'array-reduction',
         'regexp-properties',
         'string-from-code-point',
+        'array-string',
       ].includes(profile)
         ? control.seed.setup.consumed - 1
         : undefined,
@@ -414,6 +419,7 @@ const fixtures = new Map(
       'array-reduction',
       'regexp-properties',
       'string-from-code-point',
+      'array-string',
     ].includes(profile)
       ? sqlite('scriptSqliteExport', profile)
       : native({ command: 'nativeExport', profile });
@@ -556,6 +562,7 @@ try {
           'consumer-invoke-array-reduction',
           'consumer-invoke-regexp-properties',
           'consumer-invoke-string-from-code-point',
+          'consumer-invoke-array-string',
         ].includes(executionProfile)
         ? ['consumer-seed', 'transfer']
         : ['transfer']
@@ -600,6 +607,7 @@ try {
             'array-reduction',
             'regexp-properties',
             'string-from-code-point',
+            'array-string',
           ].includes(executionProfile)
         ? ['seed', 'abort', 'resume', 'verify']
         : ['seed', 'resume', 'verify'];
@@ -701,6 +709,7 @@ try {
           'array-reduction',
           'regexp-properties',
           'string-from-code-point',
+          'array-string',
         ].includes(executionProfile);
         const result = importedIntoSqlite
           ? sqlite('scriptSqliteImport', executionProfile, options)

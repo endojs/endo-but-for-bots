@@ -25,9 +25,11 @@ Use the same continuation point and Value decoders as whole-inventory reachabili
 
 ## Interpretation
 
-For a sufficient budget, first require format 16, format 55, or 55+consumer-invoke-1.
+For a sufficient budget, first require format 16, 55 or 56, including the consumer invocation
+tuples for 55 and 56.
 Any other format yields `UnsupportedFormat`.
-Ordinary async frames use the same scope and optional-Value framing in all three tuples.
+Ordinary async frames use the same scope and optional-Value framing in these tuples.
+The selected profile governs native identity admission within each encoded Value.
 Generator frames have distinct addresses and remain outside this classifier.
 Only Execution namespace points bearing the exact `script-async-scope/` or
 `script-async-value/` prefix are candidates.

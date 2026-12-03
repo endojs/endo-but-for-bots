@@ -46,6 +46,11 @@ Profile 55 adds the [native String.fromCodePoint method](spec/nodes/string-from-
 Compile with `ScriptProfile::StringFromCodePoint55` and provision with
 `create_string_from_code_point_compartment`.
 In that profile, `/\p{Script=Deseret}/u.test(String.fromCodePoint(0x10400))` evaluates to true.
+Profile 56 adds [Array and Uint8Array string conversion](spec/nodes/array-prototype-to-string.md).
+Compile with `ScriptProfile::ArrayPrototypeToString56` and provision with
+`create_array_prototype_to_string_compartment`.
+For example, `String([1, 2])` yields `"1,2"`, as does calling the shared
+`toString` method on a Uint8Array containing those two bytes.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

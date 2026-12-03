@@ -8,6 +8,7 @@ use super::{
 };
 
 use crate::store::{
+    ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT, ARRAY_PROTOTYPE_TO_STRING_FORMAT,
     STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
 };
 
@@ -37,6 +38,10 @@ pub(crate) fn classify(
         OBJECT_METHODS_FORMAT => ScriptProfile::ObjectMethods,
         STRING_FROM_CODE_POINT_FORMAT | STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
             ScriptProfile::StringFromCodePoint55
+        }
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT
+        | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT => {
+            ScriptProfile::ArrayPrototypeToString56
         }
         _ => return Err(incompatible_format()),
     };

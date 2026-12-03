@@ -445,6 +445,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.array_callback_method(ArrayCallbackMethod::Some, receiver, args)
             }
             "Array.prototype.join" => self.array_join(receiver, input),
+            "Array.prototype.toString" => self.array_to_string(receiver),
             "Map.prototype.keys" => self.create_map_iterator(receiver, MapIterationKind::Key),
             "Map.prototype.values" => self.create_map_iterator(receiver, MapIterationKind::Value),
             "Map.prototype.entries" => self.create_map_iterator(receiver, MapIterationKind::Entry),
@@ -470,6 +471,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 Ok(Value::Number(f64::from(self.heap.buffer_length(*id)?)))
             }
             "TypedArray.prototype.set" => self.typed_array_set(receiver, args),
+            "TypedArray.prototype.join" => self.typed_array_join(receiver, input),
             "TypedArray.prototype.get length"
             | "TypedArray.prototype.get byteLength"
             | "TypedArray.prototype.get byteOffset"

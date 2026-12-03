@@ -55,6 +55,21 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'array-string-development') {
+    const prefixes = [
+      'test/built-ins/Array/prototype/toString/',
+      'test/built-ins/TypedArray/prototype/toString/',
+      'test/built-ins/TypedArray/prototype/join/',
+    ];
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          (entry.path === 'test/built-ins/TypedArray/prototype/toString.js' ||
+            prefixes.some(prefix => entry.path.startsWith(prefix))),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'string-from-code-point-development') {
     return cases
       .filter(
@@ -846,6 +861,7 @@ const main = async () => {
     '53',
     '54',
     '55',
+    '56',
   ];
   const { values } = parseArgs({
     options: {

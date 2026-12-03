@@ -603,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn format_aware_pure_checker_accepts_both_current_formats_only_for_guest_symbols() {
+    fn format_aware_pure_checker_admits_guest_symbols_in_registered_current_profiles() {
         use ProjectionObligationRole::RootValue;
         use ProjectionObligationStatus::GuestSymbolMetadataPresent;
 
@@ -612,7 +612,7 @@ mod tests {
             target: ProjectionEdge::DynamicSymbol(DynamicSymbolId::new(1).unwrap()),
         };
         let metadata = Some(&[0, 0, 0, 0, 0][..]);
-        for format in ["55", "55+consumer-invoke-1"] {
+        for format in ["55", "55+consumer-invoke-1", "56", "56+consumer-invoke-1"] {
             assert_eq!(
                 check_projection_obligation_for_format(format, &symbol, metadata).unwrap(),
                 GuestSymbolMetadataPresent,
@@ -621,7 +621,7 @@ mod tests {
         for (format, kind) in [
             ("16", StoreErrorKind::Corrupt),
             ("54", StoreErrorKind::UnsupportedFormat),
-            ("56", StoreErrorKind::UnsupportedFormat),
+            ("57", StoreErrorKind::UnsupportedFormat),
         ] {
             assert_eq!(
                 check_projection_obligation_for_format(format, &symbol, metadata)

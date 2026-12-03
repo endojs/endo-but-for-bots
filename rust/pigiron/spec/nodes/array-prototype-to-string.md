@@ -171,8 +171,16 @@ Retain the original test and record its actual outcome separately.
 
 [Opt-in native successor and inherited boundaries](../decisions/array-prototype-to-string-admission.md).
 
-## Open questions
+## Implementation evidence and remaining scope
 
-Native implementation and qualification are pending.
+The [native method tests](../../tests/array_prototype_to_string.rs) exercise generic and
+typed dispatch, output bounds, metering and rollback.
+The [native checkpoint tests](../../tests/array_string_checkpoint.rs) compare both tuples
+through uninterrupted execution, a fresh SQLite process and logical checkpoint transfer.
+The [predecessor fixture](../../tests/support/array-string55/README.md) replays profile 55
+with its original work charge and syscall batch.
+The [Test262 ledger](../registries/array-string-test262.md) records the pinned strict
+cases and the separate diagnostic.
+The browser fixtures `array-string` and `consumer-invoke-array-string` exercise
+SQLite and IndexedDB transfer in both directions with the same release Wasm build.
 Full ToObject coverage depends on the genuine BigInt wrapper and prototype.
-Browser qualification remains a separate release gate.

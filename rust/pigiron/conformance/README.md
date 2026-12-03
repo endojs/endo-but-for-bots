@@ -55,6 +55,9 @@ All 12 encounter the original lockdown harness error.
 The separate own-method diagnostic passes eight.
 The full native original-harness profile 55 run matches all 103,719 case records
 of the profile 54 run, including its 38,163 attempted variants.
+Use `--shard array-string-development --script-profile 56` for the
+[47 strict Array and TypedArray string method cases](../spec/registries/array-string-test262.md).
+All 47 stop in the original harness. Six pass the separate own-method diagnostic.
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.

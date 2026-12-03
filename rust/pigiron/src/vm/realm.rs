@@ -12,6 +12,7 @@ mod reflection_keys;
 mod scalar_objects;
 mod set_composition;
 mod set_objects;
+mod string_methods;
 mod string_objects;
 mod typed_array_set;
 

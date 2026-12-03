@@ -436,3 +436,35 @@ fn current_profiles_respect_the_heap_bounds_for_objects_and_wide_values() {
         }
     }
 }
+
+#[test]
+fn successor_projection_resolves_intrinsics_with_the_selected_manifest() {
+    for name in ["Array.prototype.toString", "TypedArray.prototype.join"] {
+        let record = [&[7, 17][..], name.as_bytes()].concat();
+        let key = root_key("method");
+        assert_eq!(
+            classify_projection_point(STRING_FROM_CODE_POINT_FORMAT, &key, &record, usize::MAX)
+                .unwrap_err()
+                .kind,
+            StoreErrorKind::Corrupt,
+        );
+        let native = Native::from_manifest_id(
+            ScriptProfile::ArrayPrototypeToString56
+                .manifest()
+                .intrinsic(name)
+                .unwrap(),
+        );
+        for format in [
+            ARRAY_PROTOTYPE_TO_STRING_FORMAT,
+            ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        ] {
+            assert_eq!(
+                classify_projection_point(format, &key, &record, usize::MAX).unwrap(),
+                ProjectionClassification::Fact(ProjectionFact::NamedRoot {
+                    name: "method".into(),
+                    edges: vec![ProjectionEdge::Intrinsic(native)],
+                }),
+            );
+        }
+    }
+}

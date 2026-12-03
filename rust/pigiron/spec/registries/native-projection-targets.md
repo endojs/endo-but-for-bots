@@ -23,8 +23,8 @@ An ordinary header and a coverage blocker contribute no obligations.
 | Async frame scope slot | Exists and has ordinary kind |
 | Async frame value slot | Exists |
 
-Ownership checks accept any valid object header for the selected format, either plain 16,
-55, or 55+consumer-invoke-1.
+Ownership checks accept any valid object header for the selected format: plain 16,
+55 or 56, including the consumer invocation tuples for 55 and 56.
 The inventory associates own descriptors and prototype companions with object identities across
 header kinds.
 A valid nonordinary header may discharge the header check while remaining a local coverage blocker.
@@ -52,7 +52,7 @@ manifest.
 The checker confirms membership and, for getter and setter roles, native callability.
 The checker rejects role and target combinations outside the codec.
 Owners and scope slots require heap identities.
-Symbol-key roles accept well-known symbols or, in format 55, dynamic symbols.
+Symbol-key roles accept well-known symbols and also accept dynamic symbols in formats 55 and 56.
 Prototype and accessor roles accept heap objects, intrinsics, or byte-out endowments.
 A noncallable intrinsic cannot be encoded as an accessor.
 The prototype decoder already verifies the required intrinsic reference encoding.
