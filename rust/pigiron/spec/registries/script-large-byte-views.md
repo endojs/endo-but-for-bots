@@ -133,3 +133,8 @@ Map entry, and the identity of a saved Array prototype method.
 Under the consumer tuple, both transfer directions produced the one-byte reply
 `[96]` at frontier 3 using 3,303 credits.
 Resumption and verification used previously compiled Code.
+
+The real Chrome and native release conformance adapters also ran the same upstream
+`test/built-ins/ArrayBuffer/zero-length.js#strict` at the Test262 revision above.
+Both reported a `TypeError` in the original `sta.js` harness before execution of
+the case body.
