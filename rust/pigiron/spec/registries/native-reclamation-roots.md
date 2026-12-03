@@ -71,9 +71,9 @@ pack and spill work under their respective accounting rules.
 An offline native source adapter may qualify the exact layout-3 tuples `57` and
 `57+consumer-invoke-1` separately, using each tuple's committed-head proof and the
 profile 57 manifest.
-The bounded logical inventory currently admits format 56 and its consumer tuple.
-An adapter for 57 must explicitly admit its tuples to that walk and hold one source lineage,
-path, layout and complete head across an unbroken walk and all selected validation probes.
+The [bounded logical inventory](native-logical-inventory.md) admits both 56 tuples and both
+57 tuples. Hold one source lineage, path, layout and complete head across an unbroken
+walk and all selected validation probes.
 Use the logical Set walk for both tuples and include the consumer's admitted authority roots
 for the consumer tuple.
 The format 16 projection workspace and compact receipts retain their existing wire contracts.

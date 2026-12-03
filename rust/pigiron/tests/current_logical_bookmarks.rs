@@ -17,8 +17,8 @@ use pigiron::{
     },
     store::{Change, Head, NextHead, PointKey, Publication, Space, StoreErrorKind, StoreGroup},
     vm::{
-        create_array_prototype_to_string_compartment, evaluate, initialize_consumer_for_profile,
-        DeliveryProgress, Evaluation, Lineage,
+        create_array_prototype_to_string_compartment, create_bigint_objects_compartment, evaluate,
+        initialize_consumer_for_profile, open_consumer, DeliveryProgress, Evaluation, Lineage,
     },
 };
 use serde_json::{json, Value as Json};
@@ -80,13 +80,24 @@ fn publish(store: &SqliteStore, group: impl StoreGroup, revision: &str) -> Head 
 }
 
 fn seed(store: &SqliteStore, enrolled: bool) -> Head {
+    seed_for_profile(store, enrolled, PROFILE)
+}
+
+fn seed_for_profile(store: &SqliteStore, enrolled: bool, profile: ScriptProfile) -> Head {
     let mut group = store.begin(None).unwrap();
     if enrolled {
-        initialize_consumer_for_profile(&mut group, LINEAGE, PROFILE).unwrap();
+        initialize_consumer_for_profile(&mut group, LINEAGE, profile).unwrap();
     }
-    create_array_prototype_to_string_compartment(&mut group, 1, &[]).unwrap();
-    let artifact = compile_artifact_for_profile(GUEST, PROFILE).unwrap();
-    install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
+    match profile {
+        ScriptProfile::ArrayPrototypeToString56 => {
+            create_array_prototype_to_string_compartment(&mut group, 1, &[])
+        }
+        ScriptProfile::BigIntObjects57 => create_bigint_objects_compartment(&mut group, 1, &[]),
+        _ => panic!("unexpected bookmark fixture profile {profile:?}"),
+    }
+    .unwrap();
+    let artifact = compile_artifact_for_profile(GUEST, profile).unwrap();
+    install_for_profile(&mut group, 1, &artifact, profile).unwrap();
     assert!(matches!(
         evaluate(&mut group, 1, GUEST, 100_000).unwrap(),
         (
@@ -108,10 +119,12 @@ fn seed(store: &SqliteStore, enrolled: bool) -> Head {
     let head = publish(store, group, "start");
     assert_eq!(
         head.format_version,
-        if enrolled {
-            "56+consumer-invoke-1"
-        } else {
-            "56"
+        match (profile, enrolled) {
+            (ScriptProfile::ArrayPrototypeToString56, false) => "56",
+            (ScriptProfile::ArrayPrototypeToString56, true) => "56+consumer-invoke-1",
+            (ScriptProfile::BigIntObjects57, false) => "57",
+            (ScriptProfile::BigIntObjects57, true) => "57+consumer-invoke-1",
+            _ => unreachable!(),
         }
     );
     head
@@ -172,11 +185,13 @@ fn walk(
 ) -> Vec<Json> {
     let mut seen = Vec::new();
     for _ in 0..1_000 {
-        let (entry, next) = match store
-            .logical_inventory_next(head, SOURCE, cursor.as_ref(), FULL)
-            .progress
-            .unwrap()
-        {
+        let step = store.logical_inventory_next(head, SOURCE, cursor.as_ref(), FULL);
+        assert!(step.work.record_operations <= FULL.record_operations);
+        assert!(step.work.logical_bytes <= FULL.logical_bytes);
+        assert_eq!(step.work.fullscan_steps, 0);
+        assert_eq!(step.work.sorts, 0);
+        assert_eq!(step.work.autoindex_rows, 0);
+        let (entry, next) = match step.progress.unwrap() {
             LogicalInventoryProgress::Point { cursor, key, value } => {
                 (Seen::Point(key, value), cursor)
             }
@@ -203,6 +218,17 @@ fn logical_bookmark_child() {
     let directory = Path::new(&directory);
     let store = SqliteStore::open(database).unwrap();
     let head = store.snapshot().unwrap().unwrap();
+    if std::env::var_os("PIGIRON_LOGICAL_BOOKMARK_STALE").is_some() {
+        assert_eq!(head.revision, "later");
+        let bytes = fs::read(directory.join("0")).unwrap();
+        rejected(
+            store.restore_logical_inventory_bookmark(&head, SOURCE, &bytes, FULL),
+            StoreErrorKind::Stale,
+        );
+        assert_eq!(store.snapshot().unwrap(), Some(head));
+        assert_eq!(store.work().written_records, 0);
+        return;
+    }
     let live = walk(&store, &head, None, |_, _, _| {});
     let expected: Vec<Json> =
         serde_json::from_slice(&fs::read(directory.join("full.json")).unwrap()).unwrap();
@@ -217,6 +243,10 @@ fn logical_bookmark_child() {
             continue;
         };
         let bytes = fs::read(entry.path()).unwrap();
+        rejected(
+            store.restore_logical_inventory_bookmark(&head, REPLACEMENT, &bytes, FULL),
+            StoreErrorKind::Stale,
+        );
         // Reuse the same bookmark to prove that it has no hidden progress or open handle.
         for _ in 0..2 {
             let cursor =
@@ -231,17 +261,27 @@ fn logical_bookmark_child() {
     }
     assert_eq!(resumed, 7);
     assert_eq!(store.snapshot().unwrap(), Some(head));
+    assert_eq!(store.work().written_records, 0);
 }
 
 #[test]
 fn fresh_process_resumes_ranges_and_pack_slots_for_both_tuples() {
+    fresh_process_resumes_ranges_and_pack_slots(PROFILE);
+}
+
+#[test]
+fn profile_57_fresh_process_resumes_ranges_and_escaped_pack_slots_for_both_tuples() {
+    fresh_process_resumes_ranges_and_pack_slots(ScriptProfile::BigIntObjects57);
+}
+
+fn fresh_process_resumes_ranges_and_pack_slots(profile: ScriptProfile) {
     for enrolled in [false, true] {
         let fixture = cold::Fixture::new();
         let path = fixture.path();
         let directory = path.with_file_name("bookmarks");
         fs::create_dir(&directory).unwrap();
         let store = SqliteStore::open(&path).unwrap();
-        let head = seed(&store, enrolled);
+        let head = seed_for_profile(&store, enrolled, profile);
         let positions = [root(), mask(0, 0), mask(2, 0), mask(2, 17)];
         let mut captures = 0;
         let live = walk(&store, &head, None, |index, entry, cursor| {
@@ -276,26 +316,65 @@ fn fresh_process_resumes_ranges_and_pack_slots_for_both_tuples() {
             }
         });
         assert_eq!(captures, 7);
+        let escape = live
+            .iter()
+            .position(|entry| *entry == Seen::Point(mask(2, 0), vec![]).to_json())
+            .unwrap();
+        assert_eq!(
+            live[escape - 1],
+            Seen::Point(mask(0, 0), vec![0, 0]).to_json()
+        );
+        assert_eq!(
+            live[escape + 1],
+            Seen::Point(mask(2, 17), vec![4, 5]).to_json()
+        );
+        assert!(directory.join((escape - 1).to_string()).is_file());
+        assert!(directory.join(escape.to_string()).is_file());
         fs::write(
             directory.join("full.json"),
             serde_json::to_vec(&live).unwrap(),
         )
         .unwrap();
         drop(store);
-        let child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "logical_bookmark_child", "--ignored"])
-            .env("PIGIRON_LOGICAL_BOOKMARK_DB", path)
-            .env("PIGIRON_LOGICAL_BOOKMARKS", directory)
-            .output()
-            .unwrap();
-        assert!(
-            child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
-            "{}
-{}",
-            String::from_utf8_lossy(&child.stdout),
-            String::from_utf8_lossy(&child.stderr),
-        );
+        run_child(&path, &directory, false);
+        let store = SqliteStore::open(&path).unwrap();
+        assert_eq!(store.snapshot().unwrap(), Some(head.clone()));
+        if profile == ScriptProfile::BigIntObjects57 {
+            let group = if enrolled {
+                open_consumer(&store, &head, LINEAGE).unwrap()
+            } else {
+                store.begin(Some(&head.revision)).unwrap()
+            };
+            let later = publish(&store, group, "later");
+            assert_eq!(later.format_version, head.format_version);
+            let bytes = fs::read(directory.join("0")).unwrap();
+            rejected(
+                store.restore_logical_inventory_bookmark(&head, SOURCE, &bytes, FULL),
+                StoreErrorKind::Stale,
+            );
+            drop(store);
+            run_child(&path, &directory, true);
+        }
     }
+}
+
+fn run_child(path: &Path, directory: &Path, stale: bool) {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", "logical_bookmark_child", "--ignored"])
+        .env("PIGIRON_LOGICAL_BOOKMARK_DB", path)
+        .env("PIGIRON_LOGICAL_BOOKMARKS", directory);
+    if stale {
+        command.env("PIGIRON_LOGICAL_BOOKMARK_STALE", "1");
+    }
+    let child = command.output().unwrap();
+    assert!(
+        child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+        "{}
+{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr),
+    );
 }
 
 fn first_cursor(store: &SqliteStore, head: &Head) -> LogicalInventoryCursor {

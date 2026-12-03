@@ -62,7 +62,8 @@ path spelling stored at open.
 A correctly framed relative-looking path that differs from the stored path is stale.
 The decoder never converts supplied path bytes to a filesystem path.
 Path portability requires compatible platform and Rust OS string encoding.
-Both current tuples are valid format fields.
+The four admitted layout-3 tuples are valid format fields:
+`56`, `56+consumer-invoke-1`, `57`, and `57+consumer-invoke-1`.
 Any nonempty UTF-8 revision is valid, including Unicode, whitespace and embedded NUL.
 Frontier uses the existing canonical unsigned decimal framing without a numeric cap.
 The consumer field can be empty.
@@ -119,9 +120,14 @@ twice the encoded width. No key, path or consumer bytes are copied before the wi
 
 | Native fixture or wire fault | Expected observation |
 | --- | --- |
-| Capture in ordinary, collection, and pack phases, including an empty ordinary key, a routed spill advance, within a representative, after its last occupied slot, and at a range start | Format contains exact phase and exclusive position. A fresh process restores the same suffix under either current tuple. |
+| Capture in ordinary, collection, and pack phases, including an empty ordinary key, a routed spill advance, before and after an escaped slot, and at a range start | Format contains exact phase and exclusive position. A fresh process restores the same suffix for each admitted tuple. |
 | Zero grant or one fewer charged operation or byte than capture or restore | Deferred with no bookmark/cursor, and all issued work remains within the allowance. A malformed blob with an insufficient encoding grant also defers. |
 | Unknown version, old version, truncation, trailing byte, impossible width, noncanonical namespace, invalid key route, invalid representative or reserved slot | Corrupt after charged admission and input width. The legacy codec refuses version 2. |
 | Valid position with changed token, path, layout, revision, frontier, consumer bytes or other valid current format | Stale. Exercise cross-process path spelling and replacement under a new assigned source identifier. |
 | A well-framed within-pack hint with a nonexistent occupied slot | Restore makes no membership claim. Its next live probe reports corruption before issuing a logical point. |
 | Replay a valid bookmark twice or supply a well-framed position after unvisited rows | The same suffix repeats, with no certificate about skipped records or reclamation eligibility. |
+
+The [native restart fixture](../../tests/current_logical_bookmarks.rs) restores the same
+stored bookmarks twice in an independent process under each base and consumer tuple.
+For profile 57, a separate process opens the successor head and rejects a bookmark saved
+before publication.

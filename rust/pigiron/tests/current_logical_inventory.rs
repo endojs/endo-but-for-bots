@@ -18,8 +18,8 @@ use pigiron::{
     },
     store::{Change, Head, NextHead, PointKey, Publication, Space, StoreErrorKind, StoreGroup},
     vm::{
-        create_array_prototype_to_string_compartment, evaluate, initialize_consumer_for_profile,
-        open_consumer, DeliveryProgress, Evaluation, Lineage,
+        create_array_prototype_to_string_compartment, create_bigint_objects_compartment, evaluate,
+        initialize_consumer_for_profile, open_consumer, DeliveryProgress, Evaluation, Lineage,
     },
 };
 use rusqlite::{params, Connection};
@@ -102,16 +102,28 @@ fn synthetic_points() -> Vec<(PointKey, Vec<u8>)> {
     ]
 }
 
-fn seed(store: &SqliteStore, enrolled: bool) -> (Head, Points) {
+fn seed(store: &SqliteStore, enrolled: bool, profile: ScriptProfile) -> (Head, Points) {
     let mut group = store.begin(None).unwrap();
     if enrolled {
-        initialize_consumer_for_profile(&mut group, ENROLLMENT, PROFILE).unwrap();
+        initialize_consumer_for_profile(&mut group, ENROLLMENT, profile).unwrap();
     }
-    create_array_prototype_to_string_compartment(&mut group, 1, &[]).unwrap();
-    let code = compile_artifact_for_profile(GUEST, PROFILE).unwrap();
-    install_for_profile(&mut group, 1, &code, PROFILE).unwrap();
+    let guest;
+    let source = match profile {
+        ScriptProfile::ArrayPrototypeToString56 => {
+            create_array_prototype_to_string_compartment(&mut group, 1, &[]).unwrap();
+            GUEST
+        }
+        ScriptProfile::BigIntObjects57 => {
+            create_bigint_objects_compartment(&mut group, 1, &[]).unwrap();
+            guest = format!("'use strict'; globalThis.boxed = Object(0n);{GUEST}");
+            &guest
+        }
+        _ => panic!("unexpected inventory fixture profile {profile:?}"),
+    };
+    let code = compile_artifact_for_profile(source, profile).unwrap();
+    install_for_profile(&mut group, 1, &code, profile).unwrap();
     assert!(matches!(
-        evaluate(&mut group, 1, GUEST, 1_000_000).unwrap(),
+        evaluate(&mut group, 1, source, 1_000_000).unwrap(),
         (
             DeliveryProgress::Quiescent { .. },
             Some(Evaluation::Completed(Value::Bool(true)))
@@ -120,10 +132,12 @@ fn seed(store: &SqliteStore, enrolled: bool) -> (Head, Points) {
     let head = publish(store, group, "guest");
     assert_eq!(
         head.format_version,
-        if enrolled {
-            "56+consumer-invoke-1"
-        } else {
-            "56"
+        match (profile, enrolled) {
+            (ScriptProfile::ArrayPrototypeToString56, false) => "56",
+            (ScriptProfile::ArrayPrototypeToString56, true) => "56+consumer-invoke-1",
+            (ScriptProfile::BigIntObjects57, false) => "57",
+            (ScriptProfile::BigIntObjects57, true) => "57+consumer-invoke-1",
+            _ => unreachable!(),
         }
     );
 
@@ -176,13 +190,22 @@ fn check_bounds(step: &LogicalInventoryStep, budget: InventoryBudget) {
 
 #[test]
 fn guest_base_and_consumer_reopen_enumerates_every_logical_record_once() {
+    guest_base_and_consumer_reopen(PROFILE);
+}
+
+#[test]
+fn profile_57_guest_base_and_consumer_reopen_enumerates_every_logical_record_once() {
+    guest_base_and_consumer_reopen(ScriptProfile::BigIntObjects57);
+}
+
+fn guest_base_and_consumer_reopen(profile: ScriptProfile) {
     use LogicalInventoryProgress::{Advanced, Deferred, Exhausted, Point};
 
     for enrolled in [false, true] {
         let fixture = cold::Fixture::new();
         let path = fixture.path();
         let store = SqliteStore::open(&path).unwrap();
-        let (head, expected) = seed(&store, enrolled);
+        let (head, expected) = seed(&store, enrolled, profile);
         drop(store);
         let actual_layout: u32 = Connection::open(&path)
             .unwrap()
@@ -282,6 +305,7 @@ fn guest_base_and_consumer_reopen_enumerates_every_logical_record_once() {
             ],
         );
         assert_eq!(store.snapshot().unwrap(), Some(head));
+        assert_eq!(store.work().written_records, 0);
     }
 }
 

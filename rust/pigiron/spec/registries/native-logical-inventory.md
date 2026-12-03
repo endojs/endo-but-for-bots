@@ -2,14 +2,14 @@
 id: native-logical-inventory
 kind: registry
 target: rust
-depends: [sqlite, native-inventory-bookmarks, native-reclamation-checks, array-prototype-to-string]
+depends: [sqlite, native-inventory-bookmarks, native-reclamation-checks, array-prototype-to-string, bigint-guest-objects]
 affects: [RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-COMPAT-1]
 ---
 
 # Bounded logical inventory of current native checkpoints
 
-This opt-in read-only inventory admits native SQLite physical layout 3, checkpoint format
-`56` and `56+consumer-invoke-1`.
+This opt-in read-only inventory admits native SQLite physical layout 3 with checkpoint formats
+`56`, `56+consumer-invoke-1`, `57`, and `57+consumer-invoke-1`.
 It exposes authoritative logical point keys and opaque values, including Set mask slots.
 The existing format 16 inventory, bookmark and projection workspace retain their contracts.
 Ordinary opening, delivery, exact reads, transfer and publication need no enumeration or scan state.
@@ -184,7 +184,7 @@ no proof of prior coverage.
 
 | Native fixture or fault | Expected observation |
 | --- | --- |
-| Reopen genuine layout-3 `56` and `56+consumer-invoke-1` with physical records, collection keys, inline zero bytes, special zero-prefix slots at several depths, sibling representatives, zero-width and non-two-byte escapes | Compare the complete keyed output to native logical transfer export or an independent logical snapshot. Every key appears once, no physical representative leaks, and exact reads return the same bytes for selected emitted points. |
+| Reopen each admitted layout-3 tuple with physical records, collection keys, inline zero bytes, special zero-prefix slots at several depths, sibling representatives, zero-width and non-two-byte escapes | Compare the complete keyed output to native logical transfer export or an independent logical snapshot. Every key appears once, no physical representative leaks, and exact reads return the same bytes for selected emitted points. |
 | Empty user ranges, single item, empty key and coupled table/range transitions | Each advance changes position, stops at a finite exhaustion and preserves the distinct empty key. |
 | Fixed working grant, growth in untouched Set/Map/heap points and unrelated oversized spill body | Each sufficient selected step has bounded seek, decode, memory and counter deltas. An unselected sibling body is never materialized. |
 | Zero and one-short operation or byte grants at head, bind, successor, pack width, spill check and return | Respect both allowances, expose no partial point or consumed position on deferral, and resume from the same input. |
@@ -196,7 +196,7 @@ no proof of prior coverage.
 
 1. Introduce current-only admission, opaque progress, physical key-only successors and plain
    bounded materialization. Exercise one head/proof check per step and prove index plans.
-   Enable the API for the supported tuple only with both physical pack routes implemented.
+   Each supported tuple uses both physical pack routes.
 2. Reuse the packing address/inverse and framing helpers for the collection spill audit and
    occupied-slot walk. Verify independent full transfer parity and localized corruption cases.
 3. Add the versioned bookmark codec and restart/fault tests after the live cursor is usable.
@@ -208,7 +208,9 @@ Durable continuations preserve the same ordering and corruption rules across reo
 ### Native evidence for live enumeration
 
 The [native inventory fixture](../../tests/current_logical_inventory.rs) compares the full
-base and consumer walks with logical transfer exports and independently supplied point values.
+base and consumer walks for profiles 56 and 57 with logical transfer exports and
+independently supplied point values.
+The profile 57 fixtures include a guest-created BigInt wrapper.
 It exercises empty keys and values, budget boundaries, changes to the head and source,
 and malformed packed records and spills.
 The [growth fixture](../../tests/logical_inventory_growth.rs) adds 4,096 unrelated small
