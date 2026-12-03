@@ -1,0 +1,352 @@
+[
+  {
+    "id": "BIGOBJ-canon-order",
+    "file": "src/lib.rs",
+    "find": "&manifest().ids",
+    "replace": "static REVERSED: OnceLock<Box<[Id]>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ids.iter().rev().copied().collect())",
+    "note": "Reverse enumeration without changing the exact name index."
+  },
+  {
+    "id": "BIGOBJ-canon-omit",
+    "file": "src/lib.rs",
+    "find": "&manifest().ids",
+    "replace": "let ids = &manifest().ids;\n    &ids[..ids.len() - 1]",
+    "note": "Omit a registered predecessor from enumeration."
+  },
+  {
+    "id": "BIGOBJ-canon-width-name-case",
+    "file": "src/lib.rs",
+    "find": "AsUintN => \"BigInt.asUintN\",",
+    "replace": "AsUintN => \"BigInt.asUIntN\",",
+    "note": "Use a plausible but noncanonical static method spelling."
+  },
+  {
+    "id": "BIGOBJ-canon-alias-locale",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(if name == \"BigInt.prototype.toLocaleString\" { \"BigInt.prototype.toString\" } else { name }).map(|index| manifest.ids[index])",
+    "note": "Alias localized rendering and ordinary toString at name lookup."
+  },
+  {
+    "id": "BIGOBJ-canon-proposal",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(if name == \"BigInt.parseInt\" { \"BigInt\" } else { name }).map(|index| manifest.ids[index])",
+    "note": "Register a proposed static method as a canonical alias."
+  },
+  {
+    "id": "BIGOBJ-canon-symbol-name",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(if name == \"BigInt.prototype[Symbol.toStringTag]\" { \"BigInt.prototype\" } else { name }).map(|index| manifest.ids[index])",
+    "note": "Assign a canonical name to the tag descriptor itself."
+  },
+  {
+    "id": "BIGOBJ-name-nul",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.index(name.trim_end_matches('\\0')).map(|index| manifest.ids[index])",
+    "note": "Accept a NUL-suffixed canonical identity."
+  },
+  {
+    "id": "BIGOBJ-name-fold",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.ids.iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+    "note": "Make canonical intrinsic lookup case insensitive."
+  },
+  {
+    "id": "BIGOBJ-name-prefix",
+    "file": "src/lib.rs",
+    "find": "manifest.index(name).map(|index| manifest.ids[index])",
+    "replace": "manifest.ids.iter().copied().find(|id| id.name().starts_with(name))",
+    "note": "Accept an incomplete canonical identity."
+  },
+  {
+    "id": "BIGOBJ-lift-new-projection",
+    "file": "src/lib.rs",
+    "find": "Prior(id) => Some(id),\n            _ => None,",
+    "replace": "Prior(id) => Some(id),\n            BigInt => v25::intrinsic(\"Number\"),\n            _ => None,",
+    "note": "Project BigInt onto the predecessor Number constructor identity."
+  },
+  {
+    "id": "BIGOBJ-lift-missing-projection",
+    "file": "src/lib.rs",
+    "find": "Prior(id) => Some(id),\n            _ => None,",
+    "replace": "Prior(id) if id.name() != \"Array.prototype.toString\" => Some(id),\n            _ => None,",
+    "note": "Drop predecessor projection of the earlier shared Array callable."
+  },
+  {
+    "id": "BIGOBJ-lift-data",
+    "file": "src/lib.rs",
+    "find": "v25::Value::Object(id) => Value::Object(Id::from_v25(id)),",
+    "replace": "v25::Value::Object(_) => Value::Undefined,",
+    "note": "Hide inherited object references in lifted values."
+  },
+  {
+    "id": "BIGOBJ-lift-getter",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v25),",
+    "replace": "get: set.map(Id::from_v25),",
+    "note": "Use the inherited setter for the getter edge."
+  },
+  {
+    "id": "BIGOBJ-lift-setter",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v25),",
+    "replace": "set: get.map(Id::from_v25),",
+    "note": "Replace the inherited setter with the getter edge."
+  },
+  {
+    "id": "BIGOBJ-lift-prototype",
+    "file": "src/lib.rs",
+    "find": "prototype: object.prototype.map(Id::from_v25),",
+    "replace": "prototype: None,",
+    "note": "Remove every inherited prototype link."
+  },
+  {
+    "id": "BIGOBJ-lift-own-order",
+    "file": "src/lib.rs",
+    "find": ".map(|entry| OwnProperty {",
+    "replace": ".rev().map(|entry| OwnProperty {",
+    "note": "Reverse inherited own-key order."
+  },
+  {
+    "id": "BIGOBJ-lift-call",
+    "file": "src/lib.rs",
+    "find": "call: object.call,",
+    "replace": "call: Dispatch::Absent,",
+    "note": "Lose the call dispatch regime of inherited functions."
+  },
+  {
+    "id": "BIGOBJ-lift-construct",
+    "file": "src/lib.rs",
+    "find": "construct: object.construct,",
+    "replace": "construct: Dispatch::Absent,",
+    "note": "Lose construct dispatch on all inherited objects."
+  },
+  {
+    "id": "BIGOBJ-lift-extensibility",
+    "file": "src/lib.rs",
+    "find": "extensible: object.extensible,",
+    "replace": "extensible: !object.extensible,",
+    "note": "Flip predecessor extensibility while preserving other properties."
+  },
+  {
+    "id": "BIGOBJ-lift-flag",
+    "file": "src/lib.rs",
+    "find": "configurable: entry.configurable,",
+    "replace": "configurable: !entry.configurable,",
+    "note": "Flip configurability on inherited own descriptors."
+  },
+  {
+    "id": "BIGOBJ-lift-scalar",
+    "file": "src/lib.rs",
+    "find": "id.as_v25().and_then(v25::scalar_slot)",
+    "replace": "id.as_v25().filter(|id| id.name() != \"Number.prototype\").and_then(v25::scalar_slot)",
+    "note": "Lose the inherited Number.prototype scalar slot."
+  },
+  {
+    "id": "BIGOBJ-constructor-no-construct",
+    "file": "src/lib.rs",
+    "find": "Dispatch::ThrowTypeError,",
+    "replace": "Dispatch::Absent,",
+    "note": "Represent rejecting construction as lack of a construct entry."
+  },
+  {
+    "id": "BIGOBJ-constructor-native-construct",
+    "file": "src/lib.rs",
+    "find": "Dispatch::ThrowTypeError,",
+    "replace": "Dispatch::Native,",
+    "note": "Allow the BigInt construct entry to dispatch to ordinary native construction."
+  },
+  {
+    "id": "BIGOBJ-constructor-no-call",
+    "file": "src/lib.rs",
+    "find": "\"Function.prototype\",\n            Dispatch::Native,\n            Dispatch::ThrowTypeError,",
+    "replace": "\"Function.prototype\",\n            Dispatch::Absent,\n            Dispatch::ThrowTypeError,",
+    "note": "Remove the BigInt callable role while retaining its construct role."
+  },
+  {
+    "id": "BIGOBJ-constructor-prototype",
+    "file": "src/lib.rs",
+    "find": "\"Function.prototype\",\n            Dispatch::Native,\n            Dispatch::ThrowTypeError,",
+    "replace": "\"Object.prototype\",\n            Dispatch::Native,\n            Dispatch::ThrowTypeError,",
+    "note": "Attach the constructor to Object.prototype."
+  },
+  {
+    "id": "BIGOBJ-constructor-order",
+    "file": "src/lib.rs",
+    "find": "edge(\"asUintN\", AsUintN),\n                    edge(\"asIntN\", AsIntN),",
+    "replace": "edge(\"asIntN\", AsIntN),\n                    edge(\"asUintN\", AsUintN),",
+    "note": "Use canonical name order instead of inherited own-key order for the static methods."
+  },
+  {
+    "id": "BIGOBJ-constructor-length",
+    "file": "src/lib.rs",
+    "find": "field(\"length\", Value::NumberBits(ONE)),",
+    "replace": "field(\"length\", Value::NumberBits(TWO)),",
+    "note": "Use both static functions\u2019 arity for the BigInt constructor."
+  },
+  {
+    "id": "BIGOBJ-constructor-method-edge",
+    "file": "src/lib.rs",
+    "find": "edge(\"asUintN\", AsUintN),",
+    "replace": "edge(\"asUintN\", AsIntN),",
+    "note": "Point asUintN to the signed width operation."
+  },
+  {
+    "id": "BIGOBJ-prototype-call",
+    "file": "src/lib.rs",
+    "find": "\"Object.prototype\",\n            Dispatch::Absent,\n            Dispatch::Absent,",
+    "replace": "\"Object.prototype\",\n            Dispatch::Native,\n            Dispatch::Absent,",
+    "note": "Make the ordinary prototype callable."
+  },
+  {
+    "id": "BIGOBJ-prototype-parent",
+    "file": "src/lib.rs",
+    "find": "\"Object.prototype\",\n            Dispatch::Absent,\n            Dispatch::Absent,",
+    "replace": "\"Function.prototype\",\n            Dispatch::Absent,\n            Dispatch::Absent,",
+    "note": "Attach the ordinary prototype to Function.prototype."
+  },
+  {
+    "id": "BIGOBJ-prototype-scalar",
+    "file": "src/lib.rs",
+    "find": "id.as_v25().and_then(v25::scalar_slot)",
+    "replace": "if id == Id(Prototype) { Some(ScalarSlot::NumberData(0)) } else { id.as_v25().and_then(v25::scalar_slot) }",
+    "note": "Brand the canonical ordinary prototype with an unrelated zero scalar slot."
+  },
+  {
+    "id": "BIGOBJ-prototype-tag-key",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")),",
+    "replace": "Key::String(\"toStringTag\"),",
+    "note": "Use a string property where the existing well-known symbol is required."
+  },
+  {
+    "id": "BIGOBJ-prototype-tag-wrong-symbol",
+    "file": "src/lib.rs",
+    "find": "symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")",
+    "replace": "symbol(\"iterator\").expect(\"inherited iterator symbol\")",
+    "note": "Use the wrong predecessor symbol identity for the tag."
+  },
+  {
+    "id": "BIGOBJ-prototype-tag-value",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")),\n                    Value::String(\"BigInt\"),",
+    "replace": "Key::Symbol(symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")),\n                    Value::String(\"Object\"),",
+    "note": "Expose the fallback Object tag in the own BigInt tag property."
+  },
+  {
+    "id": "BIGOBJ-prototype-locale-edge",
+    "file": "src/lib.rs",
+    "find": "edge(\"toLocaleString\", ToLocaleString),",
+    "replace": "edge(\"toLocaleString\", ToString),",
+    "note": "Point the locale name at the ordinary toString callable."
+  },
+  {
+    "id": "BIGOBJ-new-extensible",
+    "file": "src/lib.rs",
+    "find": "extensible: false,",
+    "replace": "extensible: true,",
+    "note": "Make the newly admitted intrinsics extensible."
+  },
+  {
+    "id": "BIGOBJ-frozen-enumerable",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,\n        configurable: false,\n        property:",
+    "replace": "enumerable: true,\n        configurable: false,\n        property:",
+    "note": "Make the new own descriptors enumerable."
+  },
+  {
+    "id": "BIGOBJ-frozen-configurable",
+    "file": "src/lib.rs",
+    "find": "configurable: false,\n        property:",
+    "replace": "configurable: true,\n        property:",
+    "note": "Restore ordinary builtin configurability on frozen own descriptors."
+  },
+  {
+    "id": "BIGOBJ-frozen-writable",
+    "file": "src/lib.rs",
+    "find": "writable: false,\n        },\n    }\n}",
+    "replace": "writable: true,\n        },\n    }\n}",
+    "note": "Make frozen own data properties writable."
+  },
+  {
+    "id": "BIGOBJ-method-optional-radix",
+    "file": "src/lib.rs",
+    "find": "metadata(\"toString\", 0)",
+    "replace": "metadata(\"toString\", ONE)",
+    "note": "Count the optional radix argument toward toString.length."
+  },
+  {
+    "id": "BIGOBJ-method-width-arity",
+    "file": "src/lib.rs",
+    "find": "metadata(\"asIntN\", TWO)",
+    "replace": "metadata(\"asIntN\", ONE)",
+    "note": "Drop the operand from asIntN.length."
+  },
+  {
+    "id": "BIGOBJ-method-name",
+    "file": "src/lib.rs",
+    "find": "metadata(\"toLocaleString\", 0)",
+    "replace": "metadata(\"toString\", 0)",
+    "note": "Reuse the ordinary renderer name on the separate locale method."
+  },
+  {
+    "id": "BIGOBJ-method-construct",
+    "file": "src/lib.rs",
+    "find": "\"Function.prototype\",\n                Dispatch::Native,\n                Dispatch::Absent,\n                own,",
+    "replace": "\"Function.prototype\",\n                Dispatch::Native,\n                Dispatch::ThrowTypeError,\n                own,",
+    "note": "Make the five nonconstructible functions count as constructors."
+  },
+  {
+    "id": "BIGOBJ-own-prefix",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().zip(key.iter().copied()).all(|(left,right)| left == right)",
+    "note": "Accept prefixes or suffixes in own string queries."
+  },
+  {
+    "id": "BIGOBJ-own-symbol-parent",
+    "file": "src/lib.rs",
+    "find": ".find(|entry| entry.key == Key::Symbol(key))",
+    "replace": ".find(|entry| entry.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "Walk prototype edges while looking up own symbol descriptors."
+  },
+  {
+    "id": "BIGOBJ-globals-insertion",
+    "file": "src/lib.rs",
+    "find": "if entry.name == \"Boolean\" {",
+    "replace": "if entry.name == \"Compartment\" {",
+    "note": "Place BigInt after Boolean rather than immediately before it."
+  },
+  {
+    "id": "BIGOBJ-globals-value",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(Id(BigInt))),",
+    "replace": "value: GlobalValue::Static(Value::Object(Id(Prototype))),",
+    "note": "Install BigInt.prototype as the protected global."
+  },
+  {
+    "id": "BIGOBJ-globals-flags",
+    "file": "src/lib.rs",
+    "find": "writable: false,\n                    enumerable: false,\n                    configurable: false,",
+    "replace": "writable: true,\n                    enumerable: false,\n                    configurable: false,",
+    "note": "Expose a writable BigInt global."
+  },
+  {
+    "id": "BIGOBJ-globals-protected-missing",
+    "file": "src/lib.rs",
+    "find": "\"BigInt\".encode_utf16().eq(name.iter().copied()) || v25::is_protected(name)",
+    "replace": "v25::is_protected(name)",
+    "note": "Forget to protect BigInt at script binding/runtime global boundaries."
+  },
+  {
+    "id": "BIGOBJ-globals-protected-wide",
+    "file": "src/lib.rs",
+    "find": "\"BigInt\".encode_utf16().eq(name.iter().copied()) || v25::is_protected(name)",
+    "replace": "\"BigInt\".encode_utf16().zip(name.iter().copied()).all(|(left, right)| left == right) || v25::is_protected(name)",
+    "note": "Protect names that are merely BigInt prefixes or suffix variants."
+  }
+]

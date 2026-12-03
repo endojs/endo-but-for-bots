@@ -1,0 +1,728 @@
+{
+  "implHash": "3e587ec4053f54881a8c471e477d564861501099901e6bd882d476b361bdf09c",
+  "checkHash": "eb34d33fa3ac9a2b6faa436b4712c4bb5748237b88b222436e64495cbdf21b8c",
+  "baselineMs": 21525,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "BIGOBJ-canon-width-name-case",
+      "file": "src/lib.rs",
+      "line": 38,
+      "op": "extra",
+      "original": "AsUintN => \"BigInt.asUintN\",",
+      "replacement": "AsUintN => \"BigInt.asUIntN\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts",
+        "bigint_owners_have_the_complete_ordered_frozen_rows",
+        "each_bigint_method_has_exact_length_and_name",
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots",
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Use a plausible but noncanonical static method spelling."
+    },
+    {
+      "id": "BIGOBJ-lift-missing-projection",
+      "file": "src/lib.rs",
+      "line": 54,
+      "op": "extra",
+      "original": "Prior(id) => Some(id),\n            _ => None,",
+      "replacement": "Prior(id) if id.name() != \"Array.prototype.toString\" => Some(id),\n            _ => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts",
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Drop predecessor projection of the earlier shared Array callable."
+    },
+    {
+      "id": "BIGOBJ-lift-new-projection",
+      "file": "src/lib.rs",
+      "line": 54,
+      "op": "extra",
+      "original": "Prior(id) => Some(id),\n            _ => None,",
+      "replacement": "Prior(id) => Some(id),\n            BigInt => v25::intrinsic(\"Number\"),\n            _ => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Project BigInt onto the predecessor Number constructor identity."
+    },
+    {
+      "id": "BIGOBJ-globals-insertion",
+      "file": "src/lib.rs",
+      "line": 144,
+      "op": "extra",
+      "original": "if entry.name == \"Boolean\" {",
+      "replacement": "if entry.name == \"Compartment\" {",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_recipe_is_frozen_and_preserves_every_predecessor_recipe"
+      ],
+      "class": null,
+      "note": "Place BigInt after Boolean rather than immediately before it."
+    },
+    {
+      "id": "BIGOBJ-globals-value",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(Id(BigInt))),",
+      "replacement": "value: GlobalValue::Static(Value::Object(Id(Prototype))),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_recipe_is_frozen_and_preserves_every_predecessor_recipe"
+      ],
+      "class": null,
+      "note": "Install BigInt.prototype as the protected global."
+    },
+    {
+      "id": "BIGOBJ-globals-flags",
+      "file": "src/lib.rs",
+      "line": 148,
+      "op": "extra",
+      "original": "writable: false,\n                    enumerable: false,\n                    configurable: false,",
+      "replacement": "writable: true,\n                    enumerable: false,\n                    configurable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_recipe_is_frozen_and_preserves_every_predecessor_recipe"
+      ],
+      "class": null,
+      "note": "Expose a writable BigInt global."
+    },
+    {
+      "id": "BIGOBJ-lift-data",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "v25::Value::Object(id) => Value::Object(Id::from_v25(id)),",
+      "replacement": "v25::Value::Object(_) => Value::Undefined,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "bigint_recipe_is_frozen_and_preserves_every_predecessor_recipe"
+      ],
+      "class": null,
+      "note": "Hide inherited object references in lifted values."
+    },
+    {
+      "id": "BIGOBJ-lift-own-order",
+      "file": "src/lib.rs",
+      "line": 179,
+      "op": "extra",
+      "original": ".map(|entry| OwnProperty {",
+      "replacement": ".rev().map(|entry| OwnProperty {",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Reverse inherited own-key order."
+    },
+    {
+      "id": "BIGOBJ-lift-flag",
+      "file": "src/lib.rs",
+      "line": 182,
+      "op": "extra",
+      "original": "configurable: entry.configurable,",
+      "replacement": "configurable: !entry.configurable,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Flip configurability on inherited own descriptors."
+    },
+    {
+      "id": "BIGOBJ-lift-getter",
+      "file": "src/lib.rs",
+      "line": 189,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v25),",
+      "replacement": "get: set.map(Id::from_v25),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Use the inherited setter for the getter edge."
+    },
+    {
+      "id": "BIGOBJ-lift-setter",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v25),",
+      "replacement": "set: get.map(Id::from_v25),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Replace the inherited setter with the getter edge."
+    },
+    {
+      "id": "BIGOBJ-lift-prototype",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "prototype: object.prototype.map(Id::from_v25),",
+      "replacement": "prototype: None,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Remove every inherited prototype link."
+    },
+    {
+      "id": "BIGOBJ-lift-call",
+      "file": "src/lib.rs",
+      "line": 197,
+      "op": "extra",
+      "original": "call: object.call,",
+      "replacement": "call: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose the call dispatch regime of inherited functions."
+    },
+    {
+      "id": "BIGOBJ-lift-construct",
+      "file": "src/lib.rs",
+      "line": 198,
+      "op": "extra",
+      "original": "construct: object.construct,",
+      "replacement": "construct: Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose construct dispatch on all inherited objects."
+    },
+    {
+      "id": "BIGOBJ-lift-extensibility",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "extensible: object.extensible,",
+      "replacement": "extensible: !object.extensible,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Flip predecessor extensibility while preserving other properties."
+    },
+    {
+      "id": "BIGOBJ-frozen-enumerable",
+      "file": "src/lib.rs",
+      "line": 223,
+      "op": "extra",
+      "original": "enumerable: false,\n        configurable: false,\n        property:",
+      "replacement": "enumerable: true,\n        configurable: false,\n        property:",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows",
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Make the new own descriptors enumerable."
+    },
+    {
+      "id": "BIGOBJ-frozen-configurable",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "configurable: false,\n        property:",
+      "replacement": "configurable: true,\n        property:",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows",
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Restore ordinary builtin configurability on frozen own descriptors."
+    },
+    {
+      "id": "BIGOBJ-frozen-writable",
+      "file": "src/lib.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "writable: false,\n        },\n    }\n}",
+      "replacement": "writable: true,\n        },\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows",
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Make frozen own data properties writable."
+    },
+    {
+      "id": "BIGOBJ-constructor-no-call",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "\"Function.prototype\",\n            Dispatch::Native,\n            Dispatch::ThrowTypeError,",
+      "replacement": "\"Function.prototype\",\n            Dispatch::Absent,\n            Dispatch::ThrowTypeError,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Remove the BigInt callable role while retaining its construct role."
+    },
+    {
+      "id": "BIGOBJ-constructor-prototype",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "\"Function.prototype\",\n            Dispatch::Native,\n            Dispatch::ThrowTypeError,",
+      "replacement": "\"Object.prototype\",\n            Dispatch::Native,\n            Dispatch::ThrowTypeError,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Attach the constructor to Object.prototype."
+    },
+    {
+      "id": "BIGOBJ-constructor-native-construct",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "Dispatch::ThrowTypeError,",
+      "replacement": "Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Allow the BigInt construct entry to dispatch to ordinary native construction."
+    },
+    {
+      "id": "BIGOBJ-constructor-no-construct",
+      "file": "src/lib.rs",
+      "line": 257,
+      "op": "extra",
+      "original": "Dispatch::ThrowTypeError,",
+      "replacement": "Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Represent rejecting construction as lack of a construct entry."
+    },
+    {
+      "id": "BIGOBJ-constructor-length",
+      "file": "src/lib.rs",
+      "line": 260,
+      "op": "extra",
+      "original": "field(\"length\", Value::NumberBits(ONE)),",
+      "replacement": "field(\"length\", Value::NumberBits(TWO)),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows"
+      ],
+      "class": null,
+      "note": "Use both static functions’ arity for the BigInt constructor."
+    },
+    {
+      "id": "BIGOBJ-constructor-method-edge",
+      "file": "src/lib.rs",
+      "line": 263,
+      "op": "extra",
+      "original": "edge(\"asUintN\", AsUintN),",
+      "replacement": "edge(\"asUintN\", AsIntN),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows"
+      ],
+      "class": null,
+      "note": "Point asUintN to the signed width operation."
+    },
+    {
+      "id": "BIGOBJ-constructor-order",
+      "file": "src/lib.rs",
+      "line": 263,
+      "op": "extra",
+      "original": "edge(\"asUintN\", AsUintN),\n                    edge(\"asIntN\", AsIntN),",
+      "replacement": "edge(\"asIntN\", AsIntN),\n                    edge(\"asUintN\", AsUintN),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows"
+      ],
+      "class": null,
+      "note": "Use canonical name order instead of inherited own-key order for the static methods."
+    },
+    {
+      "id": "BIGOBJ-prototype-call",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "\"Object.prototype\",\n            Dispatch::Absent,\n            Dispatch::Absent,",
+      "replacement": "\"Object.prototype\",\n            Dispatch::Native,\n            Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Make the ordinary prototype callable."
+    },
+    {
+      "id": "BIGOBJ-prototype-parent",
+      "file": "src/lib.rs",
+      "line": 269,
+      "op": "extra",
+      "original": "\"Object.prototype\",\n            Dispatch::Absent,\n            Dispatch::Absent,",
+      "replacement": "\"Function.prototype\",\n            Dispatch::Absent,\n            Dispatch::Absent,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Attach the ordinary prototype to Function.prototype."
+    },
+    {
+      "id": "BIGOBJ-prototype-locale-edge",
+      "file": "src/lib.rs",
+      "line": 274,
+      "op": "extra",
+      "original": "edge(\"toLocaleString\", ToLocaleString),",
+      "replacement": "edge(\"toLocaleString\", ToString),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows"
+      ],
+      "class": null,
+      "note": "Point the locale name at the ordinary toString callable."
+    },
+    {
+      "id": "BIGOBJ-prototype-tag-key",
+      "file": "src/lib.rs",
+      "line": 278,
+      "op": "extra",
+      "original": "Key::Symbol(symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")),",
+      "replacement": "Key::String(\"toStringTag\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows",
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Use a string property where the existing well-known symbol is required."
+    },
+    {
+      "id": "BIGOBJ-prototype-tag-value",
+      "file": "src/lib.rs",
+      "line": 278,
+      "op": "extra",
+      "original": "Key::Symbol(symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")),\n                    Value::String(\"BigInt\"),",
+      "replacement": "Key::Symbol(symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")),\n                    Value::String(\"Object\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows"
+      ],
+      "class": null,
+      "note": "Expose the fallback Object tag in the own BigInt tag property."
+    },
+    {
+      "id": "BIGOBJ-prototype-tag-wrong-symbol",
+      "file": "src/lib.rs",
+      "line": 278,
+      "op": "extra",
+      "original": "symbol(\"toStringTag\").expect(\"inherited toStringTag symbol\")",
+      "replacement": "symbol(\"iterator\").expect(\"inherited iterator symbol\")",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_owners_have_the_complete_ordered_frozen_rows"
+      ],
+      "class": null,
+      "note": "Use the wrong predecessor symbol identity for the tag."
+    },
+    {
+      "id": "BIGOBJ-method-width-arity",
+      "file": "src/lib.rs",
+      "line": 285,
+      "op": "extra",
+      "original": "metadata(\"asIntN\", TWO)",
+      "replacement": "metadata(\"asIntN\", ONE)",
+      "outcome": "killed",
+      "killedBy": [
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Drop the operand from asIntN.length."
+    },
+    {
+      "id": "BIGOBJ-method-name",
+      "file": "src/lib.rs",
+      "line": 287,
+      "op": "extra",
+      "original": "metadata(\"toLocaleString\", 0)",
+      "replacement": "metadata(\"toString\", 0)",
+      "outcome": "killed",
+      "killedBy": [
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Reuse the ordinary renderer name on the separate locale method."
+    },
+    {
+      "id": "BIGOBJ-method-optional-radix",
+      "file": "src/lib.rs",
+      "line": 288,
+      "op": "extra",
+      "original": "metadata(\"toString\", 0)",
+      "replacement": "metadata(\"toString\", ONE)",
+      "outcome": "killed",
+      "killedBy": [
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Count the optional radix argument toward toString.length."
+    },
+    {
+      "id": "BIGOBJ-method-construct",
+      "file": "src/lib.rs",
+      "line": 293,
+      "op": "extra",
+      "original": "\"Function.prototype\",\n                Dispatch::Native,\n                Dispatch::Absent,\n                own,",
+      "replacement": "\"Function.prototype\",\n                Dispatch::Native,\n                Dispatch::ThrowTypeError,\n                own,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Make the five nonconstructible functions count as constructors."
+    },
+    {
+      "id": "BIGOBJ-new-extensible",
+      "file": "src/lib.rs",
+      "line": 306,
+      "op": "extra",
+      "original": "extensible: false,",
+      "replacement": "extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Make the newly admitted intrinsics extensible."
+    },
+    {
+      "id": "BIGOBJ-canon-omit",
+      "file": "src/lib.rs",
+      "line": 313,
+      "op": "extra",
+      "original": "&manifest().ids",
+      "replacement": "let ids = &manifest().ids;\n    &ids[..ids.len() - 1]",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Omit a registered predecessor from enumeration."
+    },
+    {
+      "id": "BIGOBJ-canon-order",
+      "file": "src/lib.rs",
+      "line": 313,
+      "op": "extra",
+      "original": "&manifest().ids",
+      "replacement": "static REVERSED: OnceLock<Box<[Id]>> = OnceLock::new();\n    REVERSED.get_or_init(|| manifest().ids.iter().rev().copied().collect())",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts"
+      ],
+      "class": null,
+      "note": "Reverse enumeration without changing the exact name index."
+    },
+    {
+      "id": "BIGOBJ-canon-alias-locale",
+      "file": "src/lib.rs",
+      "line": 319,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(if name == \"BigInt.prototype.toLocaleString\" { \"BigInt.prototype.toString\" } else { name }).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_canonical_universe_and_inverse_lifts",
+        "bigint_owners_have_the_complete_ordered_frozen_rows",
+        "each_bigint_method_has_exact_length_and_name"
+      ],
+      "class": null,
+      "note": "Alias localized rendering and ordinary toString at name lookup."
+    },
+    {
+      "id": "BIGOBJ-canon-proposal",
+      "file": "src/lib.rs",
+      "line": 319,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(if name == \"BigInt.parseInt\" { \"BigInt\" } else { name }).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Register a proposed static method as a canonical alias."
+    },
+    {
+      "id": "BIGOBJ-canon-symbol-name",
+      "file": "src/lib.rs",
+      "line": 319,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(if name == \"BigInt.prototype[Symbol.toStringTag]\" { \"BigInt.prototype\" } else { name }).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Assign a canonical name to the tag descriptor itself."
+    },
+    {
+      "id": "BIGOBJ-name-fold",
+      "file": "src/lib.rs",
+      "line": 319,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.ids.iter().copied().find(|id| id.name().eq_ignore_ascii_case(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Make canonical intrinsic lookup case insensitive."
+    },
+    {
+      "id": "BIGOBJ-name-nul",
+      "file": "src/lib.rs",
+      "line": 319,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.index(name.trim_end_matches('\\0')).map(|index| manifest.ids[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Accept a NUL-suffixed canonical identity."
+    },
+    {
+      "id": "BIGOBJ-name-prefix",
+      "file": "src/lib.rs",
+      "line": 319,
+      "op": "extra",
+      "original": "manifest.index(name).map(|index| manifest.ids[index])",
+      "replacement": "manifest.ids.iter().copied().find(|id| id.name().starts_with(name))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Accept an incomplete canonical identity."
+    },
+    {
+      "id": "BIGOBJ-own-prefix",
+      "file": "src/lib.rs",
+      "line": 331,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().zip(key.iter().copied()).all(|(left,right)| left == right)",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor",
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Accept prefixes or suffixes in own string queries."
+    },
+    {
+      "id": "BIGOBJ-own-symbol-parent",
+      "file": "src/lib.rs",
+      "line": 340,
+      "op": "extra",
+      "original": ".find(|entry| entry.key == Key::Symbol(key))",
+      "replacement": ".find(|entry| entry.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "lookups_match_only_exact_names_and_own_key_units"
+      ],
+      "class": null,
+      "note": "Walk prototype edges while looking up own symbol descriptors."
+    },
+    {
+      "id": "BIGOBJ-lift-scalar",
+      "file": "src/lib.rs",
+      "line": 345,
+      "op": "extra",
+      "original": "id.as_v25().and_then(v25::scalar_slot)",
+      "replacement": "id.as_v25().filter(|id| id.name() != \"Number.prototype\").and_then(v25::scalar_slot)",
+      "outcome": "killed",
+      "killedBy": [
+        "every_lifted_object_and_edge_matches_its_predecessor"
+      ],
+      "class": null,
+      "note": "Lose the inherited Number.prototype scalar slot."
+    },
+    {
+      "id": "BIGOBJ-prototype-scalar",
+      "file": "src/lib.rs",
+      "line": 345,
+      "op": "extra",
+      "original": "id.as_v25().and_then(v25::scalar_slot)",
+      "replacement": "if id == Id(Prototype) { Some(ScalarSlot::NumberData(0)) } else { id.as_v25().and_then(v25::scalar_slot) }",
+      "outcome": "killed",
+      "killedBy": [
+        "bigint_objects_have_exact_prototypes_dispatch_and_slots"
+      ],
+      "class": null,
+      "note": "Brand the canonical ordinary prototype with an unrelated zero scalar slot."
+    },
+    {
+      "id": "BIGOBJ-globals-protected-missing",
+      "file": "src/lib.rs",
+      "line": 355,
+      "op": "extra",
+      "original": "\"BigInt\".encode_utf16().eq(name.iter().copied()) || v25::is_protected(name)",
+      "replacement": "v25::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "protection_only_adds_the_exact_bigint_code_units"
+      ],
+      "class": null,
+      "note": "Forget to protect BigInt at script binding/runtime global boundaries."
+    },
+    {
+      "id": "BIGOBJ-globals-protected-wide",
+      "file": "src/lib.rs",
+      "line": 355,
+      "op": "extra",
+      "original": "\"BigInt\".encode_utf16().eq(name.iter().copied()) || v25::is_protected(name)",
+      "replacement": "\"BigInt\".encode_utf16().zip(name.iter().copied()).all(|(left, right)| left == right) || v25::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "protection_only_adds_the_exact_bigint_code_units"
+      ],
+      "class": null,
+      "note": "Protect names that are merely BigInt prefixes or suffix variants."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
