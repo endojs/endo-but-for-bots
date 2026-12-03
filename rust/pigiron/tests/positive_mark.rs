@@ -588,7 +588,6 @@ fn frozen_mark_restarts_and_preserves_the_live_consumer_checkpoint() {
             .unwrap(),
         Witness::Witnessed
     );
-    drop(graph);
     let mut scratch = scratch;
     assert!(matches!(
         scratch.step(&store, &binding, &mut meter()),
