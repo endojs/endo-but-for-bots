@@ -157,3 +157,18 @@ were 118 and 102 for a synchronous generator, 197 and 152 for an async function,
 and 298 and 201 for an async generator.
 The frozen profile 41 generator checkpoint reopened without readmission and retained
 its exact 247-credit settlement and both ordered output records.
+
+## Complete native Rust qualification
+
+The frozen all-features suite at `4f9dbd1dc7e5da70c1f6f2687e640fa9517cb1a7`
+passed 1,028 tests, with zero failures and 33 ignored entries.
+The native test log has SHA-256
+`453370b935a2da178e5e33985a5ad1e8ec1c541bfedfefe5a5bbce1f6f4a8b99`.
+The cold indexed lookup used 68 guest credits, 134 logical reads (7,143 bytes) and
+116 SQLite records (7,356 bytes) at both 1,024 and 1,000,000 distinct object keys.
+The focused SQLite trace recorded 3,838 VM steps and zero full-scan steps.
+
+The native checkpoint host used 154 credits for setup, 97 for settlement and 51 for
+verification. Its retained consumer emitted byte 95 after 224 credits.
+After the complete native suite passed, Chrome 158 reproduced the native results in both
+directions of ordinary and retained-consumer checkpoint transfer.
