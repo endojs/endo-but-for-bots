@@ -189,6 +189,11 @@ integers. A site offset is relative to the owning function's first instruction.
 | `script-class-element-arrow/` | arrow closure ObjectId | Owning constructor ObjectId, exactly 8 bytes. |
 
 ObjectIds are nonzero and subject to inherited allocation frontier checks.
+At selected construction with a nonempty instance plan, check the constructor against
+the allocation frontier once before entering its plan.
+On restoring a builder whose verified plan has computed fields, perform that proof
+once before validating its computed prefix, including when this prefix is empty.
+Each proof costs one credit before the bounded frontier lookup, including a cache hit.
 An offset has meaning only under the constructor's authenticated enclosing function,
 opener, Code and grant.
 A field-key point has a 131,073-byte maximum from the existing 65,536-unit String

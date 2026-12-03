@@ -8,6 +8,23 @@ affects: [DERIVEDCLASS-QUAL-1, DERIVEDCLASS-NATIVE-1, DERIVEDCLASS-VERIFY-1, DER
 
 # Native qualification for public derived classes
 
+## Native acceptance and supplementary transfer
+
+All 775 native Rust tests passed at `fbe317ef4aa532550e7874d062f6e22bcfbf5d1e`,
+with 20 ignored. The suite ran serially against a fresh archive of that commit.
+
+After native acceptance Chrome and the native host transferred the derived-class fixture
+in both directions. The ordinary transfer matched the native SQLite retry, exhausting
+372 credits and settling with 373. Verification matched the uninterrupted native result
+at 185 credits. The retained consumer reply reproduced its native state and output,
+publishing byte 63 for 959 credits.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native checkpoint host | `98b2146dd2ad738c59056f654b5956f24f14b8f8016f27a2e824958a1c96767f` |
+| Wasm checkpoint host | `c19a4b22c0de0b1abc2e02a01f13112a24350b8b8f661eb1697a0db15054c35b` |
+| Native controls | `7a406d9f286813bb77771fb77fb4b23cebb74ef8a206aafa4d5b513a191a77fa` |
+
 ## Pinned inventory
 
 Use Test262 revision `380d42b73e4b386bdd4364655ca130b03c3ba735` and corpus tree
