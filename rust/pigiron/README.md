@@ -122,6 +122,19 @@ The [guest execution tests](tests/script_execution.rs) exercise persistent globa
 closure calls after reopening, compartment-specific source grants and fuel rollback.
 The literal artifact has separate exact and one-credit-short fuel vectors.
 
+Native profiles 46 and 47 add persistent BigInt primitives and metered arithmetic.
+Their qualification records distinguish the official Test262 outcomes from
+diagnostic runs that reach bodies blocked by the original harness.
+See the [primitive results](spec/registries/bigint-primitive-test262.md)
+and [arithmetic and restart results](spec/registries/bigint-arithmetic-test262.md).
+
+On profile 47, a bound `Map.get` read one entry and one value body after a fresh SQLite
+restart at both 1,024 and 1,000,000 object keys.
+Each lookup used 134 logical reads and 68 fuel units, with 36 and 41 scoped SQLite
+page acquisitions respectively.
+The [fixture measurements](tests/support/README.md#cold-bound-map-lookup-in-native-profile-47)
+cover publication and last close.
+
 The [store interface](src/store.rs) has in-memory and native SQLite adapters.
 The SQLite checks reopen a database after process loss immediately before and after
 publication.
