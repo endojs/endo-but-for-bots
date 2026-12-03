@@ -3,7 +3,7 @@
 #[cfg(feature = "browser-cli")]
 pub mod browser;
 pub mod memory;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub mod transfer;
 pub use memory::MemoryStore;
 
@@ -572,6 +572,11 @@ pub(crate) fn problem(kind: StoreErrorKind, message: impl Into<String>) -> Store
         kind,
         diagnostic: message.into(),
     }
+}
+
+#[cfg(feature = "checkpoint-transfer")]
+pub(crate) fn corrupt(message: impl Into<String>) -> StoreError {
+    problem(StoreErrorKind::Corrupt, message)
 }
 
 #[cfg(any(

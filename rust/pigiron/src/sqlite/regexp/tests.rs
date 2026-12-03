@@ -435,7 +435,7 @@ fn assert_corrupt_open(fixture: &Fixture) {
     assert_eq!(error.kind, StoreErrorKind::Corrupt);
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 #[test]
 fn native_typed_import_requires_full_validation_before_sealing_the_proof() {
     use crate::vm::{initialize_consumer_for_profile, Lineage};
@@ -468,10 +468,7 @@ fn native_typed_import_requires_full_validation_before_sealing_the_proof() {
     destination_store.import_transfer(&image, &lineage).unwrap();
     let reopened = SqliteStore::open(destination.db()).unwrap();
     assert_eq!(reopened.snapshot().unwrap().unwrap().revision, "image");
-    assert_eq!(
-        reopened.export_transfer(&lineage).unwrap().to_json(),
-        image.to_json()
-    );
+    assert_eq!(reopened.export_transfer(&lineage).unwrap(), image);
 }
 
 #[test]

@@ -40,7 +40,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,

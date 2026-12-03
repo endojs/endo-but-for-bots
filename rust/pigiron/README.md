@@ -15,6 +15,11 @@ Native Script profile 50 supports fixed ArrayBuffer and Uint8Array allocations t
 [SQLite hardening workload](spec/registries/native-uint8array-hardening.md) covers
 sparse 100 MiB views and views with all 25,600 backing pages present, including a
 fresh-process restart.
+For a native Rust handoff, enable `native-sqlite` and `checkpoint-transfer`.
+Pass the image from `SqliteStore::export_transfer` directly to
+`SqliteStore::import_transfer` on a fresh destination.
+The [native qualification](spec/registries/script-large-byte-views.md) verifies the
+contents of every backing page after import under both profile 50 tuples.
 The [browser checkpoint fixture](spec/registries/script-large-byte-views.md)
 also resumes a sparse 100 MiB view in Chrome and transfers it both ways between
 IndexedDB and native SQLite.

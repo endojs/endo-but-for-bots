@@ -683,7 +683,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 }
 
 /// Validate private enumeration links and all their points only on explicit logical import.
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -946,7 +946,7 @@ pub(crate) fn validate_transfer(
     expressions.finish()
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(super) fn validate_transfer_object(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     object: &Value,
@@ -982,7 +982,7 @@ pub(super) fn validate_transfer_object(
     Ok(())
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 fn validate_transfer_names(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     cursor: &ForInCursor,

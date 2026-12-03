@@ -67,7 +67,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_transfer_point(
     key: &crate::store::PointKey,
     record: &[u8],
@@ -229,7 +229,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "browser-cli")]
+    #[cfg(feature = "checkpoint-transfer")]
     #[test]
     fn transfer_validates_only_scalar_metadata_points() {
         let object = ObjectId::from_bytes(1u64.to_be_bytes());

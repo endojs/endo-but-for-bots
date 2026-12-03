@@ -1,11 +1,11 @@
 //! Native qualification for the fixed byte view limits and checkpoint tuple.
 #![cfg(all(
-    feature = "conformance-cli",
-    feature = "browser-cli",
+    feature = "checkpoint-transfer",
     feature = "native-sqlite",
     not(target_arch = "wasm32")
 ))]
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 use std::{env, fs, num::NonZeroU128, path::Path, process::Command};
 
 use pigiron::{
@@ -14,16 +14,22 @@ use pigiron::{
         compile_artifact_for_profile, install_for_profile, CompiledArtifact, ScriptProfile,
     },
     sqlite::SqliteStore,
-    store::{
-        transfer::LogicalCheckpoint, MemoryStore, NextHead, PointKey, Publication, Space, Store,
-        StoreGroup,
-    },
+    store::{NextHead, PointKey, Publication, Space, StoreGroup},
     vm::{
-        create_array_callback_methods_compartment, create_large_byte_views_compartment, evaluate,
-        initialize_consumer_for_profile, open_consumer, recover_resolver, retain_resolver,
-        run_resolver_delivery, DeliveryProgress, Endowment, Evaluation, Lineage, Origin,
-        PinEntropy, Scalar,
+        compartment_global, create_large_byte_views_compartment, initialize_consumer_for_profile,
+        open_consumer, run_delivery, DeliveryProgress, Endowment, Lineage,
     },
+};
+
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
+use pigiron::{
+    store::transfer::LogicalCheckpoint,
+    vm::{recover_resolver, retain_resolver, run_resolver_delivery, Origin, PinEntropy, Scalar},
+};
+#[cfg(feature = "conformance-cli")]
+use pigiron::{
+    store::{MemoryStore, Store},
+    vm::{create_array_callback_methods_compartment, evaluate, Evaluation},
 };
 
 #[allow(dead_code)]
@@ -31,11 +37,13 @@ use pigiron::{
 mod cold;
 
 const PROFILE: ScriptProfile = ScriptProfile::LargeByteViews50;
+#[cfg(feature = "conformance-cli")]
 const PREDECESSOR: ScriptProfile = ScriptProfile::ArrayCallbackMethods49;
 const BUDGET: u64 = 5_000_000;
 const MAX_BYTES: u32 = 100 * 1024 * 1024;
 const TAG: u32 = 50;
 const LINEAGE: Lineage = Lineage::new([50; 32]);
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 const ORIGIN: Origin = Origin::new(LINEAGE, 1);
 const LINEAGE_HEX: &str = "3232323232323232323232323232323232323232323232323232323232323232";
 
@@ -45,6 +53,7 @@ fn install(group: &mut impl StoreGroup, profile: ScriptProfile, source: &str) ->
     artifact
 }
 
+#[cfg(feature = "conformance-cli")]
 fn completed(
     group: &mut impl StoreGroup,
     profile: ScriptProfile,
@@ -60,6 +69,7 @@ fn completed(
     fuel.consumed
 }
 
+#[cfg(feature = "conformance-cli")]
 fn exhausted(
     group: &mut impl StoreGroup,
     profile: ScriptProfile,
@@ -74,6 +84,7 @@ fn exhausted(
     assert_eq!(fuel.schedule, profile.schedule());
 }
 
+#[cfg(feature = "conformance-cli")]
 #[test]
 fn own_key_snapshots_charge_virtual_indices_before_enforcing_the_limit() {
     let store = MemoryStore::new();
@@ -105,6 +116,7 @@ fn own_key_snapshots_charge_virtual_indices_before_enforcing_the_limit() {
     assert_eq!(fuel.consumed - short_fuel.consumed, 65_537);
 }
 
+#[cfg(feature = "conformance-cli")]
 #[test]
 fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
     assert_eq!(PROFILE.schedule(), "pigiron-script-work-50");
@@ -198,6 +210,7 @@ fn publish(group: impl StoreGroup, format: &str, revision: &str) {
     assert!(matches!(result, Publication::Committed(_)), "{result:?}");
 }
 
+#[cfg(feature = "conformance-cli")]
 #[test]
 fn byte_and_output_limits_rollback_writes_and_queued_syscalls() {
     let store = MemoryStore::new();
@@ -248,6 +261,7 @@ fn byte_and_output_limits_rollback_writes_and_queued_syscalls() {
     assert_eq!(batch[0].payload, [7, 11, 9, 19]);
 }
 
+#[cfg(feature = "conformance-cli")]
 #[test]
 fn full_sparse_copy_preserves_contents_and_writes_only_populated_pages() {
     let store = MemoryStore::new();
@@ -307,6 +321,7 @@ fn full_sparse_copy_preserves_contents_and_writes_only_populated_pages() {
     completed(&mut group, PROFILE, verify, Value::Bool(true));
 }
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 const SEED: &str = r#"
     const largeBuffer = new ArrayBuffer(104857600);
     const large = new Uint8Array(largeBuffer);
@@ -343,6 +358,7 @@ const SEED: &str = r#"
         copy[4096] === 31 && copy[1048575] === 61;
 "#;
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 const RESUME: &str = r#"
     if (large.buffer !== largeBuffer || largeTail.buffer !== largeBuffer ||
         large.byteLength !== 104857600 || largeTail.byteOffset !== 104853503 ||
@@ -372,6 +388,7 @@ const RESUME: &str = r#"
     left[1] === 81 && whole[4097] === 71 && copy[4097] === 0;
 "#;
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 const PARK_RESOLVER: &str = r#"
     var resolveBytes;
     const gate = new Promise(resolve => { resolveBytes = resolve; });
@@ -381,6 +398,7 @@ const PARK_RESOLVER: &str = r#"
     void 0;
 "#;
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 #[test]
 #[ignore = "fresh subprocess entry for byte view transfer"]
 fn large_byte_views_child() {
@@ -436,6 +454,7 @@ fn large_byte_views_child() {
     }
 }
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 fn child(database: &Path, image: &Path) {
     let result = Command::new(env::current_exe().unwrap())
         .args(["--exact", "large_byte_views_child", "--ignored"])
@@ -451,6 +470,7 @@ fn child(database: &Path, image: &Path) {
     );
 }
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 fn transferred_views(consumer: bool) {
     let source = cold::Fixture::new();
     let path = source.path();
@@ -525,11 +545,13 @@ fn transferred_views(consumer: bool) {
     }
 }
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 #[test]
 fn base_checkpoint_restores_large_views_and_backing_identity() {
     transferred_views(false);
 }
 
+#[cfg(all(feature = "browser-cli", feature = "conformance-cli"))]
 #[test]
 fn consumer_checkpoint_restores_large_views_and_backing_identity() {
     transferred_views(true);
@@ -546,8 +568,16 @@ const NATIVE_TRANSFER_RESUME: &str = r#"
         tail[1] !== (dense ? (25599 % 251) + 1 : 3)) throw 1;
     tail[4096] = 201;
     out(new Uint8Array([full[0], tail[1], full[104857599]]));
-    full[104857599] === 201;
 "#;
+
+fn run_native_delivery(group: &mut impl StoreGroup, source: &str) -> u64 {
+    let progress = run_delivery(group, 1, source, BUDGET).unwrap();
+    let DeliveryProgress::Quiescent { fuel } = progress else {
+        panic!("{source}: {progress:?}");
+    };
+    assert_eq!(fuel.schedule, PROFILE.schedule());
+    fuel.consumed
+}
 
 fn native_transfer(consumer: bool, dense: bool) {
     let source_fixture = cold::Fixture::new();
@@ -576,18 +606,17 @@ fn native_transfer(consumer: bool, dense: bool) {
     let seed = format!(
         "const dense = {dense};
          const backing = new ArrayBuffer({MAX_BYTES});
-         const full = new Uint8Array(backing);
+         const full = globalThis.checkpointFull = new Uint8Array(backing);
          const tail = new Uint8Array(backing, {}, {});
          {populate}
-         out(new Uint8Array([7]));
-         true;",
+         out(new Uint8Array([7]));",
         MAX_BYTES - PAGE_BYTES - 1,
         PAGE_BYTES + 1,
     );
-    for script in [&seed, "full;", NATIVE_TRANSFER_RESUME] {
+    for script in [&seed, NATIVE_TRANSFER_RESUME] {
         install(&mut group, PROFILE, script);
     }
-    let setup_fuel = completed(&mut group, PROFILE, &seed, Value::Bool(true));
+    let setup_fuel = run_native_delivery(&mut group, &seed);
     publish(group, format, "seed");
     let head = source.snapshot().unwrap().unwrap();
     let retained = source.batch(&head, "seed").unwrap().unwrap();
@@ -610,13 +639,13 @@ fn native_transfer(consumer: bool, dense: bool) {
     } else {
         store.begin(Some(&head.revision)).unwrap()
     };
-    let observation = evaluate(&mut group, 1, "full;", BUDGET).unwrap();
-    let (DeliveryProgress::Quiescent { .. }, Some(Evaluation::Completed(Value::Object(view)))) =
-        observation
-    else {
-        panic!("restored view: {observation:?}");
+    let global = compartment_global(&mut group, 1).unwrap().unwrap();
+    let mut heap = Heap::new(&mut group);
+    let name: Vec<_> = "checkpointFull".encode_utf16().collect();
+    let Value::Object(view) = heap.get_property(global, &name).unwrap() else {
+        panic!("restored guest global is missing its full view");
     };
-    let view = Heap::new(&mut group).uint8_view(view).unwrap();
+    let view = heap.uint8_view(view).unwrap();
     assert_eq!((view.offset, view.length), (0, MAX_BYTES));
 
     let mut pages_present = 0;
@@ -656,12 +685,7 @@ fn native_transfer(consumer: bool, dense: bool) {
         }
     }
 
-    let resume_fuel = completed(
-        &mut group,
-        PROFILE,
-        NATIVE_TRANSFER_RESUME,
-        Value::Bool(true),
-    );
+    let resume_fuel = run_native_delivery(&mut group, NATIVE_TRANSFER_RESUME);
     publish(group, format, "resumed");
     let resumed = store.snapshot().unwrap().unwrap();
     let batch = store.batch(&resumed, "resumed").unwrap().unwrap();
@@ -680,11 +704,16 @@ fn native_transfer(consumer: bool, dense: bool) {
 }
 
 #[test]
-#[ignore = "populates and transfers a 100 MiB SQLite checkpoint under both profile 50 tuples"]
-fn native_sqlite_typed_transfer_preserves_dense_and_sparse_large_views() {
+fn native_sqlite_typed_transfer_preserves_sparse_large_views() {
     for consumer in [false, true] {
-        for dense in [false, true] {
-            native_transfer(consumer, dense);
-        }
+        native_transfer(consumer, false);
+    }
+}
+
+#[test]
+#[ignore = "populates and transfers a 100 MiB SQLite checkpoint under both profile 50 tuples"]
+fn native_sqlite_typed_transfer_preserves_dense_large_views() {
+    for consumer in [false, true] {
+        native_transfer(consumer, true);
     }
 }

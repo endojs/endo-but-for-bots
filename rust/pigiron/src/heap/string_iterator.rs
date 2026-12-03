@@ -167,7 +167,7 @@ fn is_trailing(unit: u16) -> bool {
     (0xdc00..=0xdfff).contains(&unit)
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_transfer_point(
     key: &PointKey,
     record: &[u8],

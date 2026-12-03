@@ -548,9 +548,9 @@ fn mask_key(id: ObjectId, first: u64, node: Node) -> PointKey {
     point
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 mod transfer;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use transfer::validate_transfer;
 
 #[cfg(test)]

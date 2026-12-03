@@ -65,7 +65,7 @@ fn capture_id(id: ObjectId) -> Result<NonZeroU64, StoreError> {
 
 pub(crate) const CLOSURE_PREFIX: &[u8] = b"script-closure/";
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn transfer_closure_entry(record: &[u8]) -> Result<([u8; 32], u32, u64), StoreError> {
     let closure = Closure::decode(record)?;
     Ok((closure.code, closure.function, closure.compartment))

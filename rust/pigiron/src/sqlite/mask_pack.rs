@@ -1,7 +1,7 @@
 //! Reversible SQLite-only packing of Set-mask point keys.
 
 use std::collections::BTreeMap;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 use std::collections::BTreeSet;
 
 use super::{database_error, params, Change, Connection, PointKey, PointTable, Space, SqliteStore};
@@ -58,12 +58,12 @@ fn address(point: &PointKey) -> Option<(Key, usize)> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(super) fn is_packable(point: &PointKey) -> bool {
     address(point).is_some()
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 fn logical_key(mut key: Key, slot: usize) -> PointKey {
     if key[17] == 0 {
         key[17] = slot as u8;
@@ -297,7 +297,7 @@ impl Cache {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(super) fn expand(
     connection: &Connection,
     points: &mut BTreeMap<PointKey, Vec<u8>>,

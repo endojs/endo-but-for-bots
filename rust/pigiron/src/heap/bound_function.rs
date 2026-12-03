@@ -245,7 +245,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: crate::compiler::ScriptProfile,
@@ -413,7 +413,7 @@ mod tests {
 
         assert_eq!(group.writes.len(), 1);
         assert_eq!(group.writes[0].len(), 17);
-        #[cfg(feature = "browser-cli")]
+        #[cfg(feature = "checkpoint-transfer")]
         {
             use crate::compiler::ScriptProfile;
             let mut points: std::collections::BTreeMap<_, _> = group.writes[0]

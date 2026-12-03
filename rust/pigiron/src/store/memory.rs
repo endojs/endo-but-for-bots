@@ -74,7 +74,7 @@ struct Image {
     records: BTreeMap<PointKey, Vec<u8>>,
     batches: BTreeMap<String, Vec<OutboundRecord>>,
     revisions: BTreeSet<String>,
-    #[cfg(feature = "browser-cli")]
+    #[cfg(feature = "checkpoint-transfer")]
     history: BTreeMap<String, super::transfer::HistoryEntry>,
     writer: bool,
     fault: Option<MemoryFault>,
@@ -190,7 +190,7 @@ impl Image {
             self.batches.insert(head.revision.clone(), records);
         }
         self.revisions.insert(head.revision.clone());
-        #[cfg(feature = "browser-cli")]
+        #[cfg(feature = "checkpoint-transfer")]
         self.history.insert(
             head.revision.clone(),
             super::transfer::HistoryEntry {
@@ -1114,7 +1114,7 @@ impl StoreGroup for MemoryGroup<'_> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 impl MemoryStore {
     /// Export from an isolated fixture after stopping execution and dispatch.
     pub fn export_checkpoint(

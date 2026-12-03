@@ -4,19 +4,19 @@ mod array_methods;
 mod async_from_sync;
 mod async_functions;
 mod async_generators;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use async_generators::validate_async_generator_frame;
 mod bindings;
 mod bound_functions;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod class_transfer;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use class_transfer::validate_new_target_transfer;
 mod classes;
 pub(crate) mod closures;
 mod derived;
 mod private_classes;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use closures::{closure_key, transfer_closure_entry, CLOSURE_PREFIX};
 mod compartment;
 pub(crate) use closures::{arrow_this_key, MAX_CLOSURE_BYTES};
@@ -43,7 +43,7 @@ pub use consumer_delivery::{
     STRING_CODE_UNITS_CONSUMER_INVOKE_SCHEDULE, TEMPLATE_LITERALS_CONSUMER_INVOKE_SCHEDULE,
     UINT8ARRAY_ITERATION_CONSUMER_INVOKE_SCHEDULE,
 };
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use consumer_pins::check_live_pin;
 pub use consumer_pins::{
     initialize_consumer, initialize_consumer_for_profile, open_consumer, recover_resolver,
@@ -53,7 +53,7 @@ mod for_await;
 mod for_in;
 mod for_of;
 mod generators;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use generators::validate_generator_frame;
 mod iterators;
 mod math;

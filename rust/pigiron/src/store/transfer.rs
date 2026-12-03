@@ -1,4 +1,4 @@
-//! Logical interchange for the trusted async browser fixture.
+//! Logical checkpoint interchange for trusted consumers.
 //! The consumer enrolls inputs and grants execution and dispatch authority.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -6,11 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use pigiron_consumer_pin_codec::{
     decode_issued, decode_lineage, decode_pin, decode_pin_key, ISSUED_KEY, LINEAGE_KEY,
 };
+#[cfg(feature = "browser-cli")]
 use serde_json::{json, Value};
 
-use super::browser::{bytes, corrupt, key, parse_head, string};
+#[cfg(feature = "browser-cli")]
+use super::browser::{bytes, key, parse_head, string};
 use super::{
-    problem, Change, Head, NextHead, OutboundRecord, Output, PointKey, Publication, Space,
+    corrupt, problem, Change, Head, NextHead, OutboundRecord, Output, PointKey, Publication, Space,
     StoreError, StoreErrorKind, StoreGroup,
 };
 use crate::{
@@ -20,6 +22,7 @@ use crate::{
 };
 
 #[derive(Clone)]
+#[cfg_attr(test, derive(Debug, Eq, PartialEq))]
 pub(crate) struct HistoryEntry {
     pub(crate) head: Head,
     pub(crate) parent: Option<String>,
@@ -27,6 +30,7 @@ pub(crate) struct HistoryEntry {
 
 /// Validated interchange image. The explicit consumer operation may enumerate
 /// records. The ordinary store interface never obtains one of these.
+#[cfg_attr(test, derive(Debug, Eq, PartialEq))]
 pub struct LogicalCheckpoint {
     pub(crate) lineage: String,
     pub(crate) head: Head,
@@ -35,6 +39,7 @@ pub struct LogicalCheckpoint {
     pub(crate) batches: BTreeMap<String, Vec<OutboundRecord>>,
 }
 
+#[cfg(feature = "browser-cli")]
 fn head_json(head: &Head) -> Value {
     json!({
         "revision": head.revision,
@@ -44,6 +49,7 @@ fn head_json(head: &Head) -> Value {
     })
 }
 
+#[cfg(feature = "browser-cli")]
 fn list(value: &Value) -> Result<&[Value], StoreError> {
     value
         .as_array()
@@ -51,6 +57,7 @@ fn list(value: &Value) -> Result<&[Value], StoreError> {
         .ok_or_else(|| corrupt("expected transfer array"))
 }
 
+#[cfg(feature = "browser-cli")]
 fn tuple(value: &Value) -> Result<(&Value, &Value), StoreError> {
     let [left, right] = list(value)? else {
         return Err(corrupt("expected transfer pair"));
@@ -58,6 +65,10 @@ fn tuple(value: &Value) -> Result<(&Value, &Value), StoreError> {
     Ok((left, right))
 }
 
+#[cfg(any(
+    feature = "browser-cli",
+    all(feature = "native-sqlite", not(target_arch = "wasm32"))
+))]
 fn transfer_profile(format: &str) -> Result<ScriptProfile, StoreError> {
     profile_for_format(format)
         .filter(|profile| !matches!(profile, ScriptProfile::Core | ScriptProfile::Promise))
@@ -69,6 +80,10 @@ fn transfer_profile(format: &str) -> Result<ScriptProfile, StoreError> {
         })
 }
 
+#[cfg(any(
+    feature = "browser-cli",
+    all(feature = "native-sqlite", not(target_arch = "wasm32"))
+))]
 fn check_batch_revision(
     history: &BTreeMap<String, HistoryEntry>,
     revision: &str,
@@ -483,6 +498,7 @@ impl LogicalCheckpoint {
     }
 
     /// Parse complete lineage and verify compatible canonical artifact bytes.
+    #[cfg(feature = "browser-cli")]
     pub fn from_json(image: &Value, enrolled_lineage: &str) -> Result<Self, StoreError> {
         let lineage = string(&image["lineage"])?;
         if lineage != enrolled_lineage {
@@ -574,6 +590,7 @@ impl LogicalCheckpoint {
         Ok(checkpoint)
     }
 
+    #[cfg(feature = "browser-cli")]
     pub fn to_json(&self) -> Value {
         let history: Vec<_> = self
             .history
@@ -603,7 +620,7 @@ impl LogicalCheckpoint {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "browser-cli"))]
 mod tests {
     use super::*;
     use crate::store::{

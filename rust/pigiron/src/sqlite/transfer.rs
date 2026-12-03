@@ -89,5 +89,5 @@ pub(super) fn remember_batch(
     Ok(())
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 mod interchange;

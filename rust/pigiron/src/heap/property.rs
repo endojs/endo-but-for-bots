@@ -61,7 +61,7 @@ pub(super) const SYMBOL_PREFIX: u8 = 8;
 pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 pub(super) const ARRAY_LENGTH_PREFIX: u8 = 13;
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(super) fn validate_descriptor_references(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -1170,7 +1170,7 @@ pub(super) fn enumerable_key(mut key: PointKey) -> PointKey {
     key
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(super) fn validate_enumerable_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -1278,7 +1278,7 @@ mod tests {
         store::{MemoryStore, Store},
     };
 
-    #[cfg(feature = "browser-cli")]
+    #[cfg(feature = "checkpoint-transfer")]
     #[test]
     fn logical_image_requires_exact_enumerable_projections() {
         use std::collections::BTreeMap;

@@ -1,10 +1,10 @@
 //! Exact-key records for async generator activations and requests.
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 mod drain_transfer;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 mod transfer;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use transfer::validate_transfer;
 
 use pigiron_promise_jobs::{CallableId, CapabilityId, CompartmentId, ContinuationId, PromiseId};

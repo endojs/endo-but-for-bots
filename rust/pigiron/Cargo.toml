@@ -11,7 +11,8 @@ crate-type = ["rlib", "cdylib"]
 default = []
 native-sqlite = ["dep:rusqlite"]
 conformance-cli = ["dep:serde_json"]
-browser-cli = ["dep:serde_json"]
+checkpoint-transfer = []
+browser-cli = ["checkpoint-transfer", "dep:serde_json"]
 
 [dependencies]
 pigiron-bigint-arithmetic = { path = "gen/bigint-arithmetic" }

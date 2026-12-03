@@ -628,7 +628,7 @@ mod tests;
 
 /// Profiled Map keys are projected in both the entry and ordinal order record.
 /// Include retired generations retained by Map.clear in explicit image checks.
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(super) fn validate_profiled_map_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,

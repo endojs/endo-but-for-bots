@@ -8,16 +8,16 @@ pub(crate) mod async_generators;
 pub(crate) mod bound_function;
 mod boxed_scalar;
 mod bytes;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod class_transfer;
 pub(crate) mod classes;
 mod compartment;
 pub(crate) mod continuation;
 pub(crate) mod derived;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 mod expression_transfer;
 pub(crate) mod for_in;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod generator_transfer;
 mod indexed_map;
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
@@ -25,7 +25,7 @@ pub(crate) mod inventory;
 mod map;
 mod map_iterator;
 pub(crate) mod method_home;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod method_transfer;
 pub(crate) mod private_classes;
 pub(crate) mod promise;
@@ -46,7 +46,7 @@ mod test_trace;
 mod value;
 
 pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use boxed_scalar::validate_transfer_point as validate_boxed_scalar_transfer_point;
 pub(crate) use boxed_scalar::BoxedScalarData;
 pub use bytes::Uint8View;
@@ -55,13 +55,13 @@ pub(crate) use indexed_map::{MapOp, MapWorkError};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::{OwnProperty, PropertyReadWork, SymbolKey};
 pub(crate) use property_index::OwnKey;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use set::validate_transfer as validate_set_transfer;
 pub(crate) use set::{
     SetBuilder, SetCapture, SetData, SetHeapError, SetIterationKind, SetIteratorCursor, SetScratch,
     SetValueKey,
 };
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use string_iterator::validate_transfer_point as validate_string_iterator_transfer_point;
 pub(crate) use string_object::{
     string_index, string_index_descriptor, string_length_descriptor, MAX_STRING_UNITS,
@@ -303,7 +303,7 @@ impl Object {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_native_error_transfer_point(
     key: &PointKey,
     record: &[u8],
@@ -319,7 +319,7 @@ pub(crate) fn validate_native_error_transfer_point(
     Ok(())
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 fn transfer_object(
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
@@ -343,7 +343,7 @@ fn transfer_object(
     Ok(object)
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 fn transfer_is_callable(
     value: &Value,
     object: Option<Object>,
@@ -356,7 +356,7 @@ fn transfer_is_callable(
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 fn transfer_is_constructor(
     value: &Value,
     object: Option<Object>,

@@ -342,7 +342,7 @@ const SYMBOL_TAG: u8 = 11;
 pub(super) const DYNAMIC_SYMBOL_TAG: u8 = 12;
 pub(crate) const BIGINT_TAG: u8 = 13;
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(super) fn is_profiled_transfer_reference(record: &[u8], profile: ScriptProfile) -> bool {
     // req: STRCCA-ABI-1, INTRINSIC-ARRCB-ID-1
     // Validate the native tag even if a malformed selector no longer marks a named reference.

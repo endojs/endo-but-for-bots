@@ -210,11 +210,11 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 mod transfer;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(super) use transfer::check_guest_alias;
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) use transfer::validate_transfer;
 
 #[cfg(test)]

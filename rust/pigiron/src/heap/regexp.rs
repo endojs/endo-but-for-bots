@@ -303,7 +303,7 @@ pub(crate) fn validate_removed_instance(
 
 /// Validate the RegExp subset of one transfer image. The trusted verifier
 /// independently meters admit, term projection and compile for each pair.
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(crate) fn validate_points(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,

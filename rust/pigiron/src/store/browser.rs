@@ -8,7 +8,7 @@ use std::io::{self, BufRead, Read, Write};
 use serde_json::{json, Value};
 
 use super::{
-    add_frontier, bounded_artifact_len, consumer_format, incompatible_format,
+    add_frontier, bounded_artifact_len, consumer_format, corrupt, incompatible_format,
     is_canonical_frontier, problem, selected_format, validate_artifact_key, Change, Checkpoint,
     ConsumerEnrollment, Head, NextHead, OutboundRecord, Output, PointKey, PrecopyPoint,
     PrecopyRead, Publication, Reconciliation, Store, StoreError, StoreErrorKind, StoreGroup,
@@ -65,10 +65,6 @@ pub fn write_frame(value: &Value) -> Result<(), StoreError> {
         .write_all(b"\n")
         .and_then(|()| stdout.flush())
         .map_err(|error| transport(error.to_string()))
-}
-
-pub(super) fn corrupt(message: impl Into<String>) -> StoreError {
-    problem(StoreErrorKind::Corrupt, message)
 }
 
 fn transport(message: impl Into<String>) -> StoreError {

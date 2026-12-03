@@ -470,7 +470,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_generator_frame<G: StoreGroup>(
     group: &mut G,
     profile: crate::compiler::ScriptProfile,

@@ -68,24 +68,28 @@ The sparse transfer fixture occupied 131,072 and 135,168 database bytes respecti
 The [hardening observations](native-uint8array-hardening.md) separate populating
 100 MiB of store pages from hardening its ordinary descriptor graph.
 
-The [native typed handoff test](../../tests/large_byte_views.rs) passed under
-`50` and `50+consumer-invoke-1` on Darwin arm64 with Rust 1.91.1.
+The [native typed handoff tests](../../tests/large_byte_views.rs) passed under
+`50` and `50+consumer-invoke-1` on Darwin arm64 with Rust 1.91.1, using only the
+`native-sqlite` and `checkpoint-transfer` features.
 The reopened destination held all 25,600 dense backing pages (104,857,600 bytes)
 and exactly three sparse backing pages (12,288 bytes) in each tuple.
 Each populated page held a marker byte followed by zero-filled bytes.
 The test checked every payload byte and confirmed the one-byte retained output
 and original head survived adoption. Guest execution confirmed the full range
 and wrote the last byte through the overlapping alias, reporting the change in
-a three-byte reply. The resume consumed 135 dense and 130 sparse credits in
+a three-byte reply. The resume consumed 129 dense and 124 sparse credits in
 both tuples.
-One unoptimized, standalone invocation of the four cases completed in 15.33 s
-and peaked at 138,231,808 resident bytes, as reported by Darwin `wait4`.
+One unoptimized, standalone invocation of the two dense cases completed in
+16.09 s and peaked at 136,642,560 resident bytes, as reported by Darwin `wait4`.
 That process measurement includes guest setup, database publication, export,
 import, reopen and verification.
 
 ```sh
-cargo test --locked -p pigiron --features native-sqlite,conformance-cli,browser-cli \
-  --test large_byte_views native_sqlite_typed_transfer_preserves_dense_and_sparse_large_views \
+cargo test --locked -p pigiron --no-default-features --features native-sqlite,checkpoint-transfer \
+  --test large_byte_views native_sqlite_typed_transfer_preserves_sparse_large_views \
+  -- --exact --nocapture
+cargo test --locked -p pigiron --no-default-features --features native-sqlite,checkpoint-transfer \
+  --test large_byte_views native_sqlite_typed_transfer_preserves_dense_large_views \
   -- --exact --ignored --nocapture
 ```
 

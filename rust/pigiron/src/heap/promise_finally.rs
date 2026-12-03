@@ -143,7 +143,7 @@ pub(super) fn finally_key(id: ObjectId) -> PointKey {
     }
 }
 
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: crate::compiler::ScriptProfile,
@@ -335,7 +335,7 @@ mod tests {
             } else {
                 assert_eq!(loaded.unwrap_err().kind, StoreErrorKind::Corrupt);
             }
-            #[cfg(feature = "browser-cli")]
+            #[cfg(feature = "checkpoint-transfer")]
             assert_eq!(
                 validate_transfer(&records, crate::compiler::ScriptProfile::PromiseMethods).is_ok(),
                 valid
@@ -458,7 +458,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "browser-cli")]
+    #[cfg(feature = "checkpoint-transfer")]
     #[test]
     fn transfer_validates_owner_home_and_capture_roles() {
         use crate::compiler::ScriptProfile;

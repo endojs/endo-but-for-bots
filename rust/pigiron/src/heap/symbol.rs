@@ -1,9 +1,9 @@
 //! Durable, independently addressable Symbol records for profile 19.
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 use std::collections::BTreeMap;
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 use super::object_key;
 
 use super::{
@@ -257,7 +257,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(crate) fn validate_value_reference(
     points: &BTreeMap<PointKey, Vec<u8>>,
     value: &Value,
@@ -270,7 +270,7 @@ pub(crate) fn validate_value_reference(
     Ok(())
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 fn validate_encoded_reference(
     points: &BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -282,7 +282,7 @@ fn validate_encoded_reference(
     Ok(())
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 fn validate_passive_value(
     points: &BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -383,7 +383,7 @@ fn validate_passive_value(
     Ok(())
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 fn validate_iterator_references(
     points: &BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -400,7 +400,7 @@ fn validate_iterator_references(
     Ok(())
 }
 
-#[cfg(any(feature = "browser-cli", test))]
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(crate) fn validate_transfer(
     points: &BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
@@ -500,7 +500,7 @@ pub(crate) fn validate_transfer(
             validate_value_reference(points, &wrapper_slot(data, profile)?)?;
         }
     }
-    #[cfg(feature = "browser-cli")]
+    #[cfg(feature = "checkpoint-transfer")]
     {
         super::property_index::validate_dynamic_property_transfer(points, profile)?;
         super::indexed_map::validate_profiled_map_transfer(points, profile)?;

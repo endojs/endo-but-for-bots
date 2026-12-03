@@ -398,7 +398,7 @@ pub(super) fn decode_key(suffix: &[u8], profile: ScriptProfile) -> Result<OwnKey
 }
 
 /// Verify descriptors, reverse positions and dense slots in both directions.
-#[cfg(feature = "browser-cli")]
+#[cfg(feature = "checkpoint-transfer")]
 pub(super) fn validate_dynamic_property_transfer(
     points: &std::collections::BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
