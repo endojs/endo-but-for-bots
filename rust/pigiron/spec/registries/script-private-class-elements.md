@@ -59,7 +59,8 @@ Reference formation itself has no receiver or brand check.
 For plain assignment, evaluate the right side before PutValue.
 For compound assignment and update, perform the read before evaluating the right
 side or applying numeric coercion, then perform the write as prescribed.
-Preserve short-circuit and result conventions of admitted logical assignments.
+Profile 38 inherits the identifier-only logical assignment gate. A logical assignment
+to a public or private member remains valid syntax awaiting implementation.
 For calls and tags, get the member before arguments or substitutions and use the
 original base as this for the selected guest call.
 For `#name in rhs`, evaluate the right side and GetValue once, require an Object

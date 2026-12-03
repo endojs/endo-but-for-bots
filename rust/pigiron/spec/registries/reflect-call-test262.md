@@ -288,3 +288,16 @@ The SHA-256 of its output is
 A cold SQLite lookup at 1,024 and 1,000,000 object keys used 134 logical point reads
 covering 7,143 bytes, 116 SQLite records covering 7,356 bytes, and 68 guest credits.
 Each result had the expected object identity and marker, with zero full-scan steps.
+
+After the full native run, headless Chrome 158 restored the native checkpoint.
+The native host also restored the browser checkpoint.
+Both directions matched the native SQLite controls through rollback, retry, settlement
+and verification. Settlement consumed 145 credits and verification consumed 57.
+The retained call consumed 832 credits and published byte 67 in both directions.
+
+| Supplementary artifact | SHA-256 |
+| --- | --- |
+| Native transfer host | `f5b95fdab3bec3fbdb5a927e42884c86165a9dfafc7210bac1f50353c9931c49` |
+| Wasm transfer host | `f43faff09c432808150923d98d41b5f3c54c6c24c57cf5f88bffef849fdaa1c2` |
+| Ordinary Chrome transfer log | `f11a93404b68571b7eca336d1f325e4c0d58189dfbda979435ebcf3b849bb4e0` |
+| Retained Chrome transfer log | `a9ba42df3456d07c67d592fae9b22958f45ad7c91da02ab4913a3f59c3e4c312` |
