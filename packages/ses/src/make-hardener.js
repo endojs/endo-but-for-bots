@@ -118,7 +118,8 @@ const freezeTypedArray = array => {
     assert(desc);
     // TypedArrays are integer-indexed exotic objects, which define special
     // treatment for property names in canonical numeric form:
-    // integers in range are permanently writable and non-configurable.
+    // integers in range are permanently writable and, in current editions
+    // of ECMA-262, configurable, so harden cannot make them read-only.
     // https://tc39.es/ecma262/#sec-integer-indexed-exotic-objects
     //
     // This is analogous to the data of a hardened Map or Set,
