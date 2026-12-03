@@ -19,6 +19,8 @@ use std::{
 };
 
 use pigiron_consumer_pin_codec::{encode_issued, encode_pin};
+use pigiron_promise_codec::{decode_reaction, encode_reaction};
+use pigiron_promise_jobs::{CompartmentId, ContinuationId, ReactionAction};
 
 struct Fixture(PathBuf);
 
@@ -60,7 +62,15 @@ const FULL: InventoryBudget = InventoryBudget {
     logical_bytes: 64 * 1024,
 };
 const OPEN: &str = "var reply; new Promise(resolve => { reply = resolve; });";
-const REACTION: &str = "var reply; new Promise(resolve => { reply = resolve; }).then(x => x);";
+const REACTION: &str =
+    "var reply; new Promise(resolve => { reply = resolve; }).then(x => x, x => x);";
+const AWAIT: &str = r#"
+    var reply;
+    let awaited = new Promise(resolve => { reply = resolve; });
+    async function parked() { await awaited; }
+    parked();
+    awaited = undefined;
+"#;
 
 fn publish(group: impl StoreGroup, revision: &str) {
     assert!(matches!(
@@ -125,12 +135,216 @@ fn support(store: &SqliteStore, head: &Head, serial: NonZeroU128) -> PinSupport 
     support
 }
 
-fn assert_kind(outcome: StepResult<PinOutcome>, expected: StoreErrorKind) {
+fn assert_kind<T: std::fmt::Debug>(outcome: StepResult<T>, expected: StoreErrorKind) {
     let Err(StepError::Store(error)) = outcome else {
         panic!("{outcome:?}")
     };
     assert_eq!(error.kind, expected, "{error:?}");
     assert!(!error.diagnostic.contains("5b5b5b"));
+}
+
+fn inspect(
+    store: &SqliteStore,
+    head: &Head,
+    serial: NonZeroU128,
+) -> StepResult<PendingResumeInspection> {
+    store.inspect_pinned_pending_resume(head, ENROLLED, serial, &mut Meter::new(FULL))
+}
+
+#[test]
+fn pinned_pending_resume_inspection_is_local_redacted_and_exactly_funded() {
+    let (_fixture, store, head, serial) = fixture(AWAIT);
+    assert_eq!(
+        outcome(&store, &head, serial),
+        Ok(PinOutcome::Blocker(PinCoverageGap::PendingReactions)),
+    );
+    let mut meter = Meter::new(FULL);
+    let selected = store
+        .inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut meter)
+        .unwrap();
+    let PendingResumeInspection::Selected {
+        promise,
+        continuation,
+        home,
+    } = selected
+    else {
+        panic!("{selected:?}");
+    };
+    assert_eq!(home, CompartmentId(1));
+    let (reaction, _) = store.with_committed_read(&head, FULL, |read| {
+        read.read_point(&point(Space::Execution, reaction_key(promise, 0)), Some(52))
+    });
+    let Some(InventoryPointProgress::Point(reaction)) = reaction.unwrap() else {
+        panic!("expected the committed Resume reaction");
+    };
+    let reaction = decode_reaction(&reaction).unwrap();
+    assert_eq!(reaction.on_fulfilled, reaction.on_rejected);
+    assert_eq!(
+        reaction.on_fulfilled.action,
+        ReactionAction::Resume(continuation)
+    );
+    let work = meter.work();
+    eprintln!("pending Resume inspection: {work:?}");
+    assert_eq!(
+        (work.fullscan_steps, work.sorts, work.autoindex_rows),
+        (0, 0, 0)
+    );
+    let exact = InventoryBudget {
+        record_operations: work.record_operations,
+        logical_bytes: work.logical_bytes,
+    };
+    assert_eq!(exact.record_operations, 53);
+    assert_eq!(exact.logical_bytes, 27_533);
+    assert_eq!(
+        store.inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut Meter::new(exact)),
+        Ok(selected),
+    );
+    for short in [
+        InventoryBudget {
+            logical_bytes: exact.logical_bytes - 1,
+            ..exact
+        },
+        InventoryBudget {
+            record_operations: exact.record_operations - 1,
+            ..exact
+        },
+    ] {
+        assert_eq!(
+            store.inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut Meter::new(short)),
+            Err(StepError::Deferred),
+        );
+    }
+    for zero in [
+        InventoryBudget {
+            logical_bytes: 0,
+            ..exact
+        },
+        InventoryBudget {
+            record_operations: 0,
+            ..exact
+        },
+    ] {
+        let mut meter = Meter::new(zero);
+        assert_eq!(
+            store.inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut meter),
+            Err(StepError::Deferred),
+        );
+        assert_eq!(meter.work(), Default::default());
+    }
+    assert_kind(
+        store.inspect_pinned_pending_resume(&head, [0x59; 32], serial, &mut Meter::new(FULL)),
+        StoreErrorKind::Conflict,
+    );
+
+    let token = recover_resolver(&store, &head, ORIGIN, serial)
+        .unwrap()
+        .unwrap();
+    let mut group = open_consumer(&store, &head, LINEAGE).unwrap();
+    assert!(release_resolver(&mut group, ORIGIN, &token).unwrap());
+    publish(group, "retired");
+    assert_kind(inspect(&store, &head, serial), StoreErrorKind::Stale);
+    let retired = store.snapshot().unwrap().unwrap();
+    assert_eq!(
+        inspect(&store, &retired, serial),
+        Ok(PendingResumeInspection::MissingPin)
+    );
+}
+
+#[test]
+fn unsupported_then_and_used_gate_remain_outside_pending_resume_selection() {
+    let (_fixture, store, head, serial) = fixture(REACTION);
+    let mut meter = Meter::new(FULL);
+    assert_eq!(
+        store.inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut meter),
+        Ok(PendingResumeInspection::Unsupported)
+    );
+    assert_eq!(meter.work().record_operations, 53);
+    assert_eq!(meter.work().logical_bytes, 27_569);
+
+    let (fixture, store, head, serial) = fixture(AWAIT);
+    let db = Connection::open(fixture.path()).unwrap();
+    let gate = with_pin_read(
+        &store,
+        &head,
+        ENROLLED,
+        &mut Meter::new(FULL),
+        |read, issued| Ok(read_pin_state(read, serial, issued)?.unwrap().support.gate),
+    )
+    .unwrap();
+    replace(&db, &point(Space::Execution, resolver_gate_key(gate)), &[1]);
+    assert_eq!(
+        inspect(&store, &head, serial),
+        Ok(PendingResumeInspection::Unsupported)
+    );
+}
+
+#[test]
+fn pending_resume_rejects_malformed_members_on_both_sides_of_slot_zero() {
+    let (fixture, store, head, serial) = fixture(AWAIT);
+    let PendingResumeInspection::Selected { promise, .. } = inspect(&store, &head, serial).unwrap()
+    else {
+        panic!("expected genuine Resume reaction");
+    };
+    let db = Connection::open(fixture.path()).unwrap();
+    let canonical = reaction_key(promise, 0);
+    let mut long_key = canonical.to_vec();
+    long_key.resize(16_384, 0);
+    for malformed_key in [
+        canonical[..17].to_vec(),
+        canonical[..24].to_vec(),
+        reaction_key(promise, 1).to_vec(),
+        long_key,
+    ] {
+        db.execute(
+            "INSERT INTO pigiron_record VALUES (?1, ?2, zeroblob(1048576))",
+            params![Space::Execution as u8, malformed_key],
+        )
+        .unwrap();
+        let mut meter = Meter::new(FULL);
+        assert_kind(
+            store.inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut meter),
+            StoreErrorKind::Corrupt,
+        );
+        assert_eq!(meter.work().fullscan_steps, 0);
+        assert!(meter.work().logical_bytes < 40 * 1024);
+        db.execute(
+            "DELETE FROM pigiron_record WHERE space = ?1 AND key = ?2",
+            params![Space::Execution as u8, malformed_key],
+        )
+        .unwrap();
+    }
+    let key = point(Space::Execution, canonical);
+    let original = replace(&db, &key, &vec![0; 1024 * 1024]);
+    let mut meter = Meter::new(FULL);
+    assert_kind(
+        store.inspect_pinned_pending_resume(&head, ENROLLED, serial, &mut meter),
+        StoreErrorKind::Corrupt,
+    );
+    assert!(meter.work().logical_bytes < 40 * 1024);
+    let reaction = decode_reaction(&original).unwrap();
+    let mut malformed = reaction;
+    malformed.on_rejected.compartment = CompartmentId(2);
+    let mut zero = reaction;
+    zero.on_fulfilled.action = ReactionAction::Resume(ContinuationId(0));
+    zero.on_rejected.action = ReactionAction::Resume(ContinuationId(0));
+    let mut unissued = zero;
+    unissued.on_fulfilled.action = ReactionAction::Resume(ContinuationId(u64::MAX));
+    unissued.on_rejected.action = ReactionAction::Resume(ContinuationId(u64::MAX));
+    for body in [
+        vec![],
+        encode_reaction(malformed).as_slice().to_vec(),
+        encode_reaction(zero).as_slice().to_vec(),
+        encode_reaction(unissued).as_slice().to_vec(),
+    ] {
+        replace(&db, &key, &body);
+        assert_kind(inspect(&store, &head, serial), StoreErrorKind::Corrupt);
+    }
+    db.execute(
+        "DELETE FROM pigiron_record WHERE space = ?1 AND key = ?2",
+        params![key.space as u8, key.key],
+    )
+    .unwrap();
+    assert_kind(inspect(&store, &head, serial), StoreErrorKind::Corrupt);
 }
 
 #[test]

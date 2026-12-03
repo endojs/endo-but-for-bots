@@ -1,6 +1,6 @@
 //! Read-only proof of a selected, independently enrolled consumer pin.
 //!
-//! Beyond committed-head admission, the widest bundle needs at most 42
+//! Beyond committed-head admission, the zero-reaction verifier needs at most 42
 //! operations and 2,142 logical bytes. There are 16 typed point reads and
 //! decodes (keys at most 38 bytes and 165 total body bytes), eight exact
 //! absence probes, one reaction range seek and the eight-byte layout check.
@@ -40,6 +40,9 @@ use crate::{
 };
 
 use super::{Meter, StepError, StepResult};
+
+mod pending;
+pub use pending::PendingResumeInspection;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PinSupport {
@@ -147,8 +150,42 @@ fn verify_in_snapshot(
     serial: NonZeroU128,
     issued: u128,
 ) -> StepResult<PinOutcome> {
-    let Some(record) = read_point(read, &point(Space::Root, pin_key(serial)), 42)? else {
+    let Some(pin) = read_pin_state(read, serial, issued)? else {
         return Ok(PinOutcome::Missing);
+    };
+    match pin.state {
+        PromiseState::Pending { count: 0 } => {
+            if reaction_exists(read, pin.support.promise)? {
+                return Err(corrupt("reaction exists for zero-count consumer Promise").into());
+            }
+        }
+        PromiseState::Pending { .. } => {
+            return Ok(PinOutcome::Blocker(PinCoverageGap::PendingReactions));
+        }
+        PromiseState::Settled(_) => {
+            return Ok(PinOutcome::Blocker(PinCoverageGap::SettledPromise));
+        }
+    }
+    if pin.gate != ResolverGate::Open {
+        return Ok(PinOutcome::Blocker(PinCoverageGap::UsedGate));
+    }
+    Ok(PinOutcome::Verified(pin.support))
+}
+
+struct PinState {
+    support: PinSupport,
+    state: PromiseState,
+    gate: ResolverGate,
+    scheduler_floor: u64,
+}
+
+fn read_pin_state(
+    read: &mut CommittedRead<'_>,
+    serial: NonZeroU128,
+    issued: u128,
+) -> StepResult<Option<PinState>> {
+    let Some(record) = read_point(read, &point(Space::Root, pin_key(serial)), 42)? else {
+        return Ok(None);
     };
     // Keep only public proof fields from the pin codec.
     let PinRecord {
@@ -214,34 +251,29 @@ fn verify_in_snapshot(
     }
 
     match state {
-        PromiseState::Pending { count: 0 } => {
-            if reaction_exists(read, slots.promise)? {
-                return Err(corrupt("reaction exists for zero-count consumer Promise").into());
-            }
-        }
         PromiseState::Pending { count } => {
             if count > MAX_PROMISE_REACTIONS {
                 return Err(corrupt("invalid selected Promise reaction count").into());
             }
-            return Ok(PinOutcome::Blocker(PinCoverageGap::PendingReactions));
         }
         PromiseState::Settled(Completion::Fulfill(value) | Completion::Reject(value)) => {
             if value.0 == 0 || value.0 > scheduler_floor {
                 return Err(corrupt("settled Promise value exceeds scheduler frontier").into());
             }
-            return Ok(PinOutcome::Blocker(PinCoverageGap::SettledPromise));
         }
     }
-    if gate != ResolverGate::Open {
-        return Ok(PinOutcome::Blocker(PinCoverageGap::UsedGate));
-    }
-    Ok(PinOutcome::Verified(PinSupport {
-        serial,
-        resolver,
-        promise: slots.promise,
-        gate: slots.gate,
-        origin,
-        home,
+    Ok(Some(PinState {
+        support: PinSupport {
+            serial,
+            resolver,
+            promise: slots.promise,
+            gate: slots.gate,
+            origin,
+            home,
+        },
+        state,
+        gate,
+        scheduler_floor,
     }))
 }
 
@@ -317,26 +349,45 @@ fn record_exists(read: &mut CommittedRead<'_>, key: &PointKey) -> StepResult<boo
 
 fn reaction_exists(read: &mut CommittedRead<'_>, promise: PromiseId) -> StepResult<bool> {
     let key = reaction_key(promise, 0);
-    let prefix = &key[..17];
-    let mut upper: [u8; 17] = prefix.try_into().expect("fixed Promise reaction prefix");
-    let last = upper
-        .iter()
-        .rposition(|&byte| byte < 255)
-        .expect("ASCII reaction prefix");
-    upper[last] += 1;
-    let upper = &upper[..=last];
+    let prefix = reaction_prefix(&key);
+    let (upper, len) = reaction_prefix_upper(prefix);
+    reaction_range_exists(read, prefix, &upper[..len], true)
+}
 
-    reserve_probe(read, 10 + (prefix.len() + upper.len()) as u64)?;
+fn reaction_range_exists(
+    read: &mut CommittedRead<'_>,
+    lower: &[u8],
+    upper: &[u8],
+    include_lower: bool,
+) -> StepResult<bool> {
+    const INCLUSIVE: &str = "SELECT EXISTS(SELECT 1 FROM pigiron_record
+        WHERE space = ?1 AND key >= ?2 AND key < ?3 LIMIT 1)";
+    const EXCLUSIVE: &str = "SELECT EXISTS(SELECT 1 FROM pigiron_record
+        WHERE space = ?1 AND key > ?2 AND key < ?3 LIMIT 1)";
+    reserve_probe(read, 10 + (lower.len() + upper.len()) as u64)?;
     Ok(read.meter.query(
         read.connection,
-        "SELECT EXISTS(SELECT 1 FROM pigiron_record
-            WHERE space = ?1 AND key >= ?2 AND key < ?3 LIMIT 1)",
+        if include_lower { INCLUSIVE } else { EXCLUSIVE },
         |statement| {
-            statement.query_row(params![Space::Execution as u8, prefix, upper], |row| {
+            statement.query_row(params![Space::Execution as u8, lower, upper], |row| {
                 row.get(0)
             })
         },
     )?)
+}
+
+fn reaction_prefix(key: &[u8; 25]) -> &[u8; 17] {
+    key[..17].try_into().expect("fixed Promise reaction prefix")
+}
+
+fn reaction_prefix_upper(prefix: &[u8; 17]) -> ([u8; 17], usize) {
+    let mut upper = *prefix;
+    let last = prefix
+        .iter()
+        .rposition(|&byte| byte < 255)
+        .expect("ASCII reaction prefix");
+    upper[last] += 1;
+    (upper, last + 1)
 }
 
 #[cfg(test)]

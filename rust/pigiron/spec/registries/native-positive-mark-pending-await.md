@@ -202,3 +202,32 @@ An old frozen witness can describe its historical head and carries no current au
   retirement in a later generation.
   Verify unchanged source image, outbox and resumed guest execution against an untouched
   control.
+
+## Qualified native reaction inspection
+
+`SqliteStore::inspect_pinned_pending_resume` is a standalone read-only diagnostic.
+It uses the expected committed head, external enrollment and canonical pin serial in one
+native source transaction.
+Its selected outcome returns the Promise, continuation and home from a matching pair of
+Resume branches after checking issuance.
+A missing pin and an unsupported state or reaction have distinct outcomes from a stale
+head, conflicting enrollment and malformed evidence.
+This API supplies only the first selected relation. It does not read the continuation,
+verify Code, open a scratch generation, add a root or edge, or substitute for the graph's
+promotion boundary.
+
+Beyond committed-head admission and its native proof, the full diagnostic needs at most
+45 operations and 2,366 logical bytes.
+This replaces the prior verifier's empty-range check of one operation and at most 44 bytes
+with the four-operation, 268-byte selected reaction bound.
+The existing zero-reaction positive policy continues to use its original check and tariff.
+The native cross-compartment fixture with an actual parked async function used exactly
+53 operations and 27,533 logical bytes including admission.
+At that grant the diagnostic selects the reaction, and either dimension one short defers.
+The selected source reads used 779 SQLite VM steps, with zero source data full-scan steps,
+sorts or automatic indexes.
+The valid maximum-width pair of Then branches uses 53 operations and 27,569 logical bytes
+and reports unsupported.
+Malformed range members and over-width reaction bodies fail before any unbounded copy.
+The fixture also checks reinspection against the retired head and rejection of the stale
+pre-retirement head.

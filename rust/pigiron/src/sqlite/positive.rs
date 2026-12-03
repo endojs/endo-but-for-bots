@@ -32,6 +32,7 @@ mod mark;
 mod pins;
 mod store;
 pub use mark::{Frozen, PositiveMark, PositiveMarkStep, Witness};
+pub use pins::PendingResumeInspection;
 pub use store::{Binding, Phase, PinBinding, PinWitness, Position};
 use store::{Classification, Disposition, Scratch, PIN_CANDIDATE};
 
