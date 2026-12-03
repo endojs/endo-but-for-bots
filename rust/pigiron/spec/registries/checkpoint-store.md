@@ -156,3 +156,14 @@ The bound is inclusive, including zero for a point that may hold an empty value.
 Read from the current private overlay, or from the group's expected revision on a miss,
 so the length and returned bytes always refer to the same value.
 The VM uses this operation when restoring captured code, Promise records and suspended frames.
+
+## Native logical handoff
+
+A Rust embedding can opt into typed logical checkpoint transfer with
+`checkpoint-transfer` and select SQLite with `native-sqlite`.
+With this pair the library exposes its SQLite export and import methods directly.
+The embedding can pass the exported image to a fresh destination without linking
+the browser or conformance CLI and without serializing it as JSON.
+The [logical transfer contract](browser-checkpoint.md) governs validation,
+publication order and the consumer's authority over handoff.
+The JSON interface remains available to existing browser CLI callers.
