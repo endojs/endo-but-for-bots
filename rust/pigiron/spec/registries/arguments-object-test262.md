@@ -139,6 +139,10 @@ Also run the following independent controls.
   each arguments object across resume. Check identity, immutable cell flags and the
   absence of another creation debit. Mutate only the parked cell’s mutability and
   require rejection under the exact profile, alongside the frozen v35 controls.
+  Replace the saved arguments reference with an ordinary object, delete its permanent
+  callee descriptor, and substitute another callable for the getter or setter in separate
+  copies. Check selected resume and whole-image validation at their specified boundaries.
+  Deleting the configurable length and iterator properties remains valid.
 - Distinguish a throwing default at generator invocation from a rejected Promise
   at async invocation. Verify the callee creates its implicit object before the
   default and compare delivery work with a body that never reads `arguments`.

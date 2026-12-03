@@ -103,6 +103,15 @@ reopen when the record is reached and in logical checkpoint import under the dec
 tuple, including on records outside the new delivery's paths. Apply inherited reference,
 descriptor, privacy and access checks. A record-set traversal during import must not become
 a scan to read a property or determine the tag in ordinary execution.
+A published arguments object always owns its nonconfigurable, nonenumerable callee
+accessor with the canonical thrower as both getter and setter. Explicit logical import
+and export validate that invariant against the descriptor point of every arguments
+metadata record, including unreachable records. Length, index and iterator descriptors
+remain mutable and may have been deleted.
+On restore of a selected non-arrow activation’s implicit cell, require its immutable,
+initialized value to reference a branded arguments object with that callee descriptor.
+Debit one credit before this proof, in addition to the inherited binding and reference
+checks. The proof needs only the selected object metadata and callee descriptor.
 A reference to the canonical thrower or iterator uses the registered manifest native
 reference encoding and requires no per-instance intrinsic records. Escaped closure scopes,
 Promise captures and ordinary references to the arguments object use their existing
