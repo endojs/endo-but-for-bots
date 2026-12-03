@@ -235,3 +235,7 @@ for one object-key Map hit at both 1,024 and 1,000,000 entries.
 With one or 1,024 unrelated properties, an optional read took 24 credits, 53 logical
 reads and 1,573 SQLite VM steps. A logical write took 25 credits, 64 logical reads
 and 1,881 SQLite VM steps at both scales. Neither operation scanned the table.
+
+After the native suite passed, the Chrome 158 roundtrip matched the native SQLite
+oracle in both transfer directions. The retained consumer emitted byte
+83 at 868 credits.

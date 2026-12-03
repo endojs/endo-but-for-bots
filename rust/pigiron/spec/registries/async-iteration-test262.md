@@ -215,3 +215,16 @@ Resuming the selected loop with one and 256 unrelated parked loops took the same
 SQLite executed 8,370 VM steps with zero full-scan steps before publication.
 Publishing the two outbound records added one scan step on the pending-output table.
 The fixture also restores a pending iterator close after a fresh process opens the store.
+
+## Complete native qualification
+
+The all-features native Rust suite at `2acb0db5c7bbe927f9aac75ea4098f0cd34f1fa7`
+passed 986 tests with 30 ignored entries.
+The native log SHA-256 is `20cfe9511fd0a5ae3a2d59cec7ffca5b4ffe595c2aa57a59854206f9dd17caf4`.
+A fresh SQLite process used exactly 134 logical reads, 116 returned records,
+3,838 SQLite VM steps and 68 credits for the selected Map lookup at both
+1,024 and one million distinct object keys. Both reported zero full-scan steps.
+
+After the native suite passed, the Chrome 158 roundtrip matched the native SQLite
+oracle in both transfer directions. The retained consumer emitted byte
+87 at 798 credits.
