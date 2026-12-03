@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use pigiron_promise_jobs::CompartmentId;
 
 use super::{
-    classify_point_impl, corrupt, AsyncSlotEncoding, FrameRecord, ObjectId, ObjectKind, PointEdge,
-    PointKey, PointOwner, PointRole, StoreError,
+    bytes::PAGE_BYTES, classify_point_impl, corrupt, AsyncSlotEncoding, FrameRecord, ObjectId,
+    ObjectKind, PointDetails, PointEdge, PointKey, PointOwner, PointRole, StoreError,
 };
 use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 
@@ -15,8 +15,9 @@ use crate::store::{incompatible_format, OBJECT_METHODS_FORMAT};
 #[derive(Debug, Eq, PartialEq)]
 pub struct Reachability<'a> {
     pub reached: Vec<&'a PointKey>,
-    /// Unknown roles, unfinished execution diagnostics, and reached records
-    /// with an unresolved outgoing reference. This list may overlap reached.
+    /// Unknown roles, unfinished execution diagnostics, invalid binary backing
+    /// relations, and reached records with an unresolved outgoing reference.
+    /// This list may overlap reached.
     pub unresolved: Vec<&'a PointKey>,
 }
 
@@ -43,14 +44,15 @@ pub fn classify_reachability<'a>(
     let mut brands = HashMap::new();
     let mut frame_headers = HashMap::new();
     let mut frame_slots = HashMap::<u64, Vec<usize>>::new();
+    let mut buffers = HashMap::new();
     let mut roles = Vec::new();
     let mut roots = Vec::new();
     for (key, bytes) in points {
         if !keys.insert(address(key)) {
             return Err(corrupt("duplicate inventory point"));
         }
-        let mut frame_record = None;
-        let role = classify_point_impl(format, key, bytes, Some(&mut frame_record))?;
+        let mut details = PointDetails::default();
+        let role = classify_point_impl(format, key, bytes, Some(&mut details))?;
         let index = roles.len();
         let owner = match &role {
             PointRole::NamedRoot(_)
@@ -88,6 +90,9 @@ pub fn classify_reachability<'a>(
             }
             PointRole::ObjectHeader { owner, kind, .. } => {
                 graph.objects.insert(*owner, *kind);
+                if let Some(length) = details.buffer_length {
+                    buffers.insert(*owner, length);
+                }
                 Some(PointOwner::Object(*owner))
             }
             PointRole::StringProperty { owner, .. }
@@ -120,9 +125,11 @@ pub fn classify_reachability<'a>(
                 graph.artifacts.insert(*identity, index);
                 None
             }
-            PointRole::AsyncFrameHeader(_) | PointRole::Unclassified => None,
+            PointRole::AsyncFrameHeader(_)
+            | PointRole::BinaryPage { .. }
+            | PointRole::Unclassified => None,
         };
-        match &frame_record {
+        match &details.frame {
             Some(FrameRecord::Header { frame, .. }) => {
                 graph.frames.insert(address(key), index);
                 frame_headers.insert(frame.0, index);
@@ -135,7 +142,7 @@ pub fn classify_reachability<'a>(
         if let Some(owner) = owner {
             graph.owned.entry(owner).or_default().push(index);
         }
-        roles.push((key, role, frame_record));
+        roles.push((key, role, details));
     }
     graph.compartments = globals
         .iter()
@@ -156,8 +163,8 @@ pub fn classify_reachability<'a>(
             })
             .copied()
     };
-    for (index, (_, role, frame_record)) in roles.iter().enumerate() {
-        unresolved[index] = match frame_record {
+    for (index, (_, role, details)) in roles.iter().enumerate() {
+        unresolved[index] = match &details.frame {
             Some(FrameRecord::Slot {
                 frame,
                 index,
@@ -165,18 +172,41 @@ pub fn classify_reachability<'a>(
                 ..
             }) => !frame_headers
                 .get(&frame.0)
-                .is_some_and(|&header| slot_fits_header(*index, *encoding, &roles[header].2)),
-            _ => matches!(
-                role,
-                PointRole::Unclassified | PointRole::AsyncFrameHeader(_)
-            ),
+                .is_some_and(|&header| slot_fits_header(*index, *encoding, &roles[header].2.frame)),
+            _ => match role {
+                PointRole::BinaryPage { owner, number } => {
+                    // Check every present page after collecting the buffer headers,
+                    // including pages whose owner will never be reached.
+                    let start = u64::from(*number) * u64::from(PAGE_BYTES);
+                    if buffers
+                        .get(owner)
+                        .is_some_and(|&length| start < u64::from(length))
+                    {
+                        graph
+                            .owned
+                            .entry(PointOwner::Object(*owner))
+                            .or_default()
+                            .push(index);
+                        false
+                    } else {
+                        true
+                    }
+                }
+                PointRole::Unclassified | PointRole::AsyncFrameHeader(_) => true,
+                _ => details.view.is_some_and(|view| {
+                    !buffers
+                        .get(&view.buffer)
+                        .is_some_and(|&length| view.fits_buffer(length))
+                }),
+            },
         };
     }
     while let Some(index) = roots.pop() {
         if core::mem::replace(&mut seen[index], true) {
             continue;
         }
-        let (_, role, frame_record) = &roles[index];
+        let (_, role, details) = &roles[index];
+        let frame_record = &details.frame;
         if let Some(FrameRecord::Slot { encoding, edge, .. }) = frame_record {
             if let Some(edge) = edge {
                 let invalid_scope = *encoding == AsyncSlotEncoding::Scope
@@ -191,6 +221,12 @@ pub fn classify_reachability<'a>(
                 roots.extend(slots.into_iter().filter(|&slot| !unresolved[slot]));
             }
         }
+        if let Some(view) = details.view {
+            if !unresolved[index] {
+                unresolved[index] = !graph.follow(&PointEdge::Object(view.buffer), &mut roots);
+            }
+            continue;
+        }
         let mut follow = |graph: &mut Graph<'_>, edge: &PointEdge| {
             if !graph.follow(edge, &mut roots) {
                 unresolved[index] = true;
@@ -204,20 +240,6 @@ pub fn classify_reachability<'a>(
             | PointRole::OwnedBinding { edges, .. } => {
                 for edge in edges {
                     follow(&mut graph, edge);
-                }
-            }
-            PointRole::ObjectHeader {
-                kind: ObjectKind::Uint8Array,
-                edges,
-                ..
-            } => {
-                let [PointEdge::Object(buffer)] = edges.as_slice() else {
-                    unreachable!("byte view headers have exactly one backing buffer");
-                };
-                if graph.objects.get(buffer) == Some(&ObjectKind::ArrayBuffer) {
-                    follow(&mut graph, &edges[0]);
-                } else {
-                    unresolved[index] = true;
                 }
             }
             PointRole::ActiveAsyncRoot(edge) => follow(&mut graph, edge),

@@ -2,7 +2,8 @@ use crate::store::{problem, Change, PointKey, StoreError, StoreErrorKind, StoreG
 
 use super::{corrupt, object_key, Heap, Object, ObjectId};
 
-const PAGE_BYTES: u32 = 4096;
+pub(super) const PAGE_BYTES: u32 = 4096;
+pub(super) const PAGE_TAG: u8 = 5;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Uint8View {
@@ -13,6 +14,10 @@ pub struct Uint8View {
 
 impl Uint8View {
     pub(crate) const PAGE_BYTES: usize = PAGE_BYTES as usize;
+
+    pub(super) fn fits_buffer(self, length: u32) -> bool {
+        self.offset <= length && self.length <= length - self.offset
+    }
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
@@ -152,7 +157,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     pub(super) fn validate_uint8_view(&mut self, view: Uint8View) -> Result<(), StoreError> {
         let buffer_length = self.buffer_length(view.buffer)?;
-        if view.offset > buffer_length || view.length > buffer_length - view.offset {
+        if !view.fits_buffer(buffer_length) {
             return Err(corrupt("byte view extends beyond its buffer"));
         }
         Ok(())
@@ -337,18 +342,22 @@ impl<G: StoreGroup> Heap<'_, G> {
         let page = self
             .group
             .read_bounded(&page_key(id, number), PAGE_BYTES as usize)?;
-        if page
-            .as_ref()
-            .is_some_and(|page| page.len() != PAGE_BYTES as usize)
-        {
-            return Err(corrupt("invalid buffer page length"));
+        if let Some(bytes) = &page {
+            check_page_length(bytes)?;
         }
         Ok(page)
     }
 }
 
 fn page_key(id: ObjectId, number: u32) -> PointKey {
-    let mut point = object_key(id, 5);
+    let mut point = object_key(id, PAGE_TAG);
     point.key.extend(number.to_be_bytes());
     point
+}
+
+pub(super) fn check_page_length(page: &[u8]) -> Result<(), StoreError> {
+    if page.len() != PAGE_BYTES as usize {
+        return Err(corrupt("invalid buffer page length"));
+    }
+    Ok(())
 }

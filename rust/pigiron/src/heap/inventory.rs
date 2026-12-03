@@ -17,12 +17,12 @@ use pigiron_intrinsic_manifest::SymbolId;
 use pigiron_promise_jobs::{CapabilityId, CompartmentId, ContinuationId, PromiseId};
 
 use super::{
-    bound_function, compartment,
+    bound_function, bytes, compartment,
     continuation::{self, AsyncSlotEncoding},
     corrupt, decode_value_for_profile, method_home,
     promise::MAX_VALUE_BYTES,
     property::{self, OwnProperty, STRING_PROPERTY_PREFIX},
-    property_index, u32_record, u64_record, Native, Object, ObjectId, ObjectKind, Value,
+    property_index, u32_record, u64_record, Native, Object, ObjectId, ObjectKind, Uint8View, Value,
     NAMED_ROOT_PREFIX, OBJECT_ALLOCATION_KEY,
 };
 
@@ -71,6 +71,11 @@ pub enum PointRole {
         owner: ObjectId,
         kind: ObjectKind,
         edges: Vec<PointEdge>,
+    },
+    /// One stored page owned by an ArrayBuffer. The payload carries no references.
+    BinaryPage {
+        owner: ObjectId,
+        number: u32,
     },
     ObjectCompanion {
         owner: ObjectId,
@@ -122,7 +127,14 @@ pub enum PointRole {
     Unclassified,
 }
 
-// Frame-only details used by the reachability diagnostic.
+// Locally decoded metadata used for cross-point checks in reachability.
+#[derive(Default)]
+struct PointDetails {
+    frame: Option<FrameRecord>,
+    buffer_length: Option<u32>,
+    view: Option<Uint8View>,
+}
+
 enum FrameRecord {
     Header {
         frame: ContinuationId,
@@ -154,7 +166,7 @@ fn classify_point_impl(
     format: &str,
     key: &PointKey,
     record: &[u8],
-    frame_record: Option<&mut Option<FrameRecord>>,
+    details: Option<&mut PointDetails>,
 ) -> Result<PointRole, StoreError> {
     if format != OBJECT_METHODS_FORMAT {
         return Err(incompatible_format());
@@ -200,7 +212,7 @@ fn classify_point_impl(
                 record,
             )?));
         }
-        Space::Heap => return heap_role(&key.key, record, profile),
+        Space::Heap => return heap_role(&key.key, record, profile, details),
         Space::Code => {
             let identity = digest(&key.key)?;
             let program = load_for_profile(record, profile)
@@ -223,8 +235,8 @@ fn classify_point_impl(
                 let continuation::ResumeOwner::PendingReaction(index) = header.owner else {
                     return Err(corrupt("committed async frame has a runnable owner"));
                 };
-                if let Some(frame_record) = frame_record {
-                    *frame_record = Some(FrameRecord::Header {
+                if let Some(details) = details {
+                    details.frame = Some(FrameRecord::Header {
                         frame,
                         scope_count: header.scope_count,
                         operand_count: header.operand_count,
@@ -244,9 +256,9 @@ fn classify_point_impl(
                     },
                 ]));
             }
-            if let Some(frame_record) = frame_record {
+            if let Some(details) = details {
                 if let Some(slot) = continuation::inventory_basic_slot(&key.key, record, profile)? {
-                    *frame_record = Some(FrameRecord::Slot {
+                    details.frame = Some(FrameRecord::Slot {
                         frame: slot.frame,
                         index: slot.index,
                         encoding: slot.encoding,
@@ -320,7 +332,12 @@ fn value_edges(record: &[u8], profile: ScriptProfile) -> Result<Vec<PointEdge>, 
         .collect())
 }
 
-fn heap_role(key: &[u8], record: &[u8], profile: ScriptProfile) -> Result<PointRole, StoreError> {
+fn heap_role(
+    key: &[u8],
+    record: &[u8],
+    profile: ScriptProfile,
+    details: Option<&mut PointDetails>,
+) -> Result<PointRole, StoreError> {
     use property::{
         ARRAY_LENGTH_PREFIX, ENUMERABLE_PREFIX, EXTENSIBILITY_PREFIX, PROTOTYPE_PREFIX,
         SYMBOL_PREFIX,
@@ -330,7 +347,8 @@ fn heap_role(key: &[u8], record: &[u8], profile: ScriptProfile) -> Result<PointR
     };
     if !matches!(
         prefix,
-        1 | STRING_PROPERTY_PREFIX
+        1 | bytes::PAGE_TAG
+            | STRING_PROPERTY_PREFIX
             | 6
             | PROTOTYPE_PREFIX
             | SYMBOL_PREFIX
@@ -355,13 +373,23 @@ fn heap_role(key: &[u8], record: &[u8], profile: ScriptProfile) -> Result<PointR
             let edges = match object {
                 Object::Ordinary => return Ok(PointRole::OrdinaryObject(owner)),
                 Object::Function => return Ok(PointRole::PlainFunction(owner)),
-                Object::Uint8Array(view) => vec![PointEdge::Object(view.buffer)],
+                Object::Uint8Array(view) => {
+                    if let Some(details) = details {
+                        details.view = Some(view);
+                    }
+                    vec![PointEdge::Object(view.buffer)]
+                }
+                Object::ArrayBuffer(length) => {
+                    if let Some(details) = details {
+                        details.buffer_length = Some(length);
+                    }
+                    vec![]
+                }
                 Object::IndexedMap(_)
                 | Object::Array(_)
                 | Object::ConstructibleClosure
                 | Object::MethodFunction
                 | Object::BoundFunction { .. }
-                | Object::ArrayBuffer(_)
                 | Object::Promise
                 | Object::PromiseFinallyFunction
                 | Object::Error(_)
@@ -376,6 +404,11 @@ fn heap_role(key: &[u8], record: &[u8], profile: ScriptProfile) -> Result<PointR
                 kind: object.kind(),
                 edges,
             })
+        }
+        (bytes::PAGE_TAG, number) => {
+            let number = u32_record(number)?;
+            bytes::check_page_length(record)?;
+            Ok(PointRole::BinaryPage { owner, number })
         }
         (STRING_PROPERTY_PREFIX, name) if name.len().is_multiple_of(2) => {
             Ok(PointRole::StringProperty {
@@ -596,6 +629,36 @@ mod tests {
     };
 
     #[test]
+    fn unrooted_view_reports_invalid_bounds_without_reaching_its_buffer() {
+        let buffer = ObjectId::from_bytes(1_u64.to_be_bytes());
+        let buffer_key = object_key(buffer, 1);
+        let buffer_record = Object::ArrayBuffer(4).encode();
+        let valid_key = object_key(ObjectId::from_bytes(2_u64.to_be_bytes()), 1);
+        let invalid_key = object_key(ObjectId::from_bytes(3_u64.to_be_bytes()), 1);
+        let view_record = |length| {
+            Object::Uint8Array(Uint8View {
+                buffer,
+                offset: 4,
+                length,
+            })
+            .encode()
+        };
+        let valid_record = view_record(0);
+        let invalid_record = view_record(1);
+        let result = classify_reachability(
+            OBJECT_METHODS_FORMAT,
+            [
+                (&valid_key, valid_record.as_slice()),
+                (&invalid_key, invalid_record.as_slice()),
+                (&buffer_key, buffer_record.as_slice()),
+            ],
+        )
+        .unwrap();
+        assert!(result.reached.is_empty());
+        assert_eq!(result.unresolved, vec![&invalid_key]);
+    }
+
+    #[test]
     fn local_roles_keep_typed_references_and_owned_points_distinct() {
         let id = ObjectId::from_bytes(2_u64.to_be_bytes());
         let home = ObjectId::from_bytes(1_u64.to_be_bytes());
@@ -680,9 +743,14 @@ mod tests {
                 PointRole::Unclassified
             );
             assert_eq!(
-                classify_point_impl(OBJECT_METHODS_FORMAT, &key, &data, Some(&mut None))
-                    .unwrap_err()
-                    .kind,
+                classify_point_impl(
+                    OBJECT_METHODS_FORMAT,
+                    &key,
+                    &data,
+                    Some(&mut PointDetails::default()),
+                )
+                .unwrap_err()
+                .kind,
                 StoreErrorKind::Corrupt
             );
         }
