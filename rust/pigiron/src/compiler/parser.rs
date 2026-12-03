@@ -2289,7 +2289,14 @@ impl<'a> Parser<'a> {
     }
 
     fn function_flavor(&mut self, is_async: bool) -> Parsed<FunctionFlavor> {
-        if self.eat("*") {
+        let is_generator = self.eat("*");
+        // The optional BindingIdentifier follows `function` and its optional `*`.
+        // Check its decoded name even when this profile cannot lower the function.
+        if matches!(self.token(), Token::Name(name, _) if matches!(name.as_str(), "eval" | "arguments"))
+        {
+            return Err(BindingSyntax);
+        }
+        if is_generator {
             if is_async && self.profile.supports_async_generators() {
                 return Ok(FunctionFlavor::AsyncGenerator);
             }

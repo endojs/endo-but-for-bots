@@ -446,6 +446,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn strict_function_binding_names_are_parse_errors_before_the_harness() {
+        let parse = |source| {
+            run(&json!({
+                "scriptProfile": 16,
+                "source": source,
+                "negativePhase": "parse",
+                "harness": ["throw 42;"],
+            }))
+        };
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        let unsupported = json!({"status":"unimplemented"});
+        let normal = json!({"status":"normal","phase":"parse","harnessEvaluated":0});
+        for source in [
+            "\"use strict\"; $DONOTEVALUATE(); (async function eval () {})",
+            "$DONOTEVALUATE(); async function arguments () {}",
+            "(async function* eval() {});",
+            "async /* trivia */ function * arguments() {}",
+            "(function arguments() { 'use strict'; });",
+            r"function ev\u0061l() {}",
+            r"function * arg\u{75}ments() {}",
+            "function outer() { (async function eval() {}); }",
+        ] {
+            assert_eq!(parse(source), Err(syntax.clone()), "{source}");
+        }
+        for source in [
+            "$DONOTEVALUATE(); (async function ordinary () {})",
+            "(async function evalLater() {});",
+            "(async function* ordinary() {});",
+        ] {
+            let result = parse(source);
+            assert!(
+                result == Ok(normal.clone()) || result == Err(unsupported.clone()),
+                "{source}: {result:?}"
+            );
+        }
+        assert_eq!(parse("function ordinary() { debugger; }"), Err(unsupported));
+        for source in [
+            "'function eval() {}'; /* function arguments() {} */",
+            "({eval() {}, arguments() {}});",
+            "(function () { return arguments; });",
+        ] {
+            assert_eq!(parse(source), Ok(normal.clone()), "{source}");
+        }
+    }
+
+    #[test]
     fn numeric_literal_errors_retain_parse_phase_in_profile_46() {
         let syntax =
             json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
