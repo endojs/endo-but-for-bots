@@ -28,6 +28,8 @@ pub(crate) mod method_home;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod method_transfer;
 pub(crate) mod private_classes;
+#[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub mod projection;
 pub(crate) mod promise;
 pub(crate) mod promise_aggregate;
 pub(crate) mod promise_combinators;
