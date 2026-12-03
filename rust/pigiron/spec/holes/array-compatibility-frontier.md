@@ -1,17 +1,19 @@
 ---
 id: array-compatibility-frontier
 kind: hole
-about: [INTRINSIC-LIBRARY-1, TEST262-SELECT-1, ARRCB-SPECIES-1, ARRCB-VISIT-1]
+about: [INTRINSIC-LIBRARY-1, TEST262-SELECT-1, ARRCB-SPECIES-1, ARRCB-VISIT-1, ARRRED-ENTRY-1, ARRRED-VISIT-1]
 found-by: spec-author
 class: clarification
 status: open
 blocks: false
 ---
 
-# Array compatibility after the callback slice
+# Array compatibility after the callback and reduction slices
 
 The native profile 49 candidate covers the methods in the
 [Array callback contract](../nodes/array-callback-methods.md).
+The native profile 53 candidate adds [reduce and reduceRight](../registries/script-array-reduction.md)
+for the admitted Array-like receivers, including implicit seed search in both directions.
 The release inventory retains these independently observable prerequisites.
 
 - Implement BigInt boxing and the canonical BigInt.prototype graph. The
@@ -33,9 +35,7 @@ The release inventory retains these independently observable prerequisites.
   index shifting, flattening and limits, plus the join and string-conversion
   obligations. The TypedArray library has its own validation, species,
   detachment, resize, and result semantics.
-- reduce/reduceRight require the initial accumulator search and exact
-  callback arity, and can reuse live presence probes. find, findIndex,
-  findLast and findLastIndex must Get through holes and use the corresponding
+- find, findIndex, findLast and findLastIndex must Get through holes and use the corresponding
   direction. includes and indexOf/lastIndexOf use different equality and
   hole handling. Every remaining static method, mutator, copying method,
   iterator alias and unscopables entry is tracked by the
