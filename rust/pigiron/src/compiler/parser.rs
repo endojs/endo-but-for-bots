@@ -13,10 +13,11 @@ use super::{
     lexer::{DirectiveToken, Lexeme, Lexer, TemplateToken, Token},
     Binary, Binding, BindingMode, ClassName, ClassRole,
     CompileError::{
-        self, ArrowSyntax, AssignmentTargetSyntax, AsyncIterationSyntax, BindingSyntax,
-        BitwiseSyntax, ClassSyntax, CoalescingSyntax, ExponentiationSyntax, GeneratorSyntax,
-        ImportMetaSyntax, LogicalAssignmentSyntax, NewTargetSyntax, ObjectMethodSyntax,
-        OptionalChainSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax, Unsupported,
+        self, ArrowSyntax, AssignmentTargetSyntax, AsyncIterationSyntax, AwaitSyntax,
+        BindingSyntax, BitwiseSyntax, ClassSyntax, CoalescingSyntax, ExponentiationSyntax,
+        GeneratorSyntax, ImportMetaSyntax, LogicalAssignmentSyntax, NewTargetSyntax,
+        ObjectMethodSyntax, OptionalChainSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax,
+        Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
@@ -1199,6 +1200,9 @@ impl<'a> Parser<'a> {
             }
             if self.in_async_generator() && name == "await" {
                 return Err(GeneratorSyntax);
+            }
+            if self.reserved_await_identifier(&name) {
+                return Err(AwaitSyntax);
             }
             if !strict_reference_name(&name, self.await_allowed)
                 || self
@@ -2900,6 +2904,10 @@ impl<'a> Parser<'a> {
         name == "yield" && self.profile.supports_generators()
     }
 
+    fn reserved_await_identifier(&self, name: &str) -> bool {
+        self.profile.supports_named_async_functions() && self.await_allowed && name == "await"
+    }
+
     fn binding_name(&mut self) -> Parsed<String> {
         match self.next() {
             Token::Name(name, _)
@@ -2908,6 +2916,7 @@ impl<'a> Parser<'a> {
             {
                 Err(GeneratorSyntax)
             }
+            Token::Name(name, _) if self.reserved_await_identifier(&name) => Err(BindingSyntax),
             Token::Name(name, _) if strict_binding_name(&name, self.await_allowed) => Ok(name),
             Token::Punct("{" | "[" | "...") => Err(Unsupported),
             _ => Err(Syntax),
@@ -3653,6 +3662,14 @@ impl<'a> Parser<'a> {
                                 return Err(GeneratorSyntax);
                             }
                             Some(name)
+                        } else if self.profile.supports_named_async_functions() {
+                            let Token::Name(name, _) = self.next() else {
+                                return Err(BindingSyntax);
+                            };
+                            if !strict_binding_name(&name, true) {
+                                return Err(BindingSyntax);
+                            }
+                            Some(name)
                         } else {
                             return Err(Unsupported);
                         };
@@ -3672,6 +3689,17 @@ impl<'a> Parser<'a> {
                     {
                         return Err(GeneratorSyntax);
                     }
+                    "async"
+                        if self.profile.supports_named_async_functions()
+                            && !self.tokens[self.offset].line_break
+                            && matches!(
+                                self.token(),
+                                Token::Name(name, function_escaped)
+                                    if name == "function" && (escaped || *function_escaped)
+                            ) =>
+                    {
+                        return Err(BindingSyntax);
+                    }
                     // Let isolated cover probes parse the AwaitExpression
                     // to find the arrow. Only the real formals parse reports
                     // that await was forbidden in the selected production.
@@ -3682,9 +3710,20 @@ impl<'a> Parser<'a> {
                         if escaped {
                             return Err(if self.in_async_generator() {
                                 GeneratorSyntax
+                            } else if self.reserved_await_identifier(&name) {
+                                AwaitSyntax
                             } else {
                                 Syntax
                             });
+                        }
+                        if !self.in_async_generator()
+                            && self.reserved_await_identifier(&name)
+                            && matches!(
+                                self.token(),
+                                Token::End | Token::Punct(";" | ")" | "]" | "}" | "," | ":")
+                            )
+                        {
+                            return Err(AwaitSyntax);
                         }
                         let operand = self.unary_operand().map_err(|error| match error {
                             Syntax if self.in_async_generator() => GeneratorSyntax,
@@ -4997,6 +5036,82 @@ fn reserved(name: &str) -> bool {
             | "with"
             | "yield"
     )
+}
+
+#[cfg(test)]
+mod named_async_syntax_tests {
+    use super::super::compile_script_for_profile;
+    use super::{AwaitSyntax, BindingSyntax, ScriptProfile};
+
+    #[test]
+    fn async_function_keywords_cannot_contain_escapes() {
+        let profile = ScriptProfile::NamedAsyncFunctions52;
+        for source in [
+            r"void \u0061sync function named() {}",
+            r"void \u0061sync function() {}",
+            r"void async \u0066unction named() {}",
+            r"async \u0066unction named() {}",
+        ] {
+            assert_eq!(
+                compile_script_for_profile(source, profile).unwrap_err(),
+                BindingSyntax,
+                "{source}",
+            );
+        }
+        for source in [
+            "let async = 1; \\u0061sync /*\u{2028}*/ function ordinary() {}",
+            r"let object = { async \u0066unction() {} }; object.\u0066unction();",
+            r"let \u0061sync = async function named() {}; \u0061sync();",
+        ] {
+            compile_script_for_profile(source, profile).unwrap_or_else(|error| {
+                panic!("{source}: {error:?}");
+            });
+        }
+    }
+
+    #[test]
+    fn async_body_reserves_await_and_requires_its_operand() {
+        let profile = ScriptProfile::NamedAsyncFunctions52;
+        for (body, expected) in [
+            ("var await;", BindingSyntax),
+            (r"let {\u0061wait} = {};", BindingSyntax),
+            ("void await;", AwaitSyntax),
+            (r"void \u0061wait;", AwaitSyntax),
+            ("await: ;", AwaitSyntax),
+            (r"\u0061wait: ;", AwaitSyntax),
+        ] {
+            let source = format!("(async function named() {{ return; {body} }});");
+            assert_eq!(
+                compile_script_for_profile(&source, profile).unwrap_err(),
+                expected,
+                "{body}",
+            );
+        }
+    }
+
+    #[test]
+    fn async_formals_preserve_context_and_validate_rest_and_duplicates() {
+        let profile = ScriptProfile::NamedAsyncFunctions52;
+        for formals in ["x = 0, x", "...x = []", "...x,"] {
+            let source = format!("(async function named({formals}) {{}});");
+            assert_eq!(
+                compile_script_for_profile(&source, profile).unwrap_err(),
+                BindingSyntax,
+                "{formals}",
+            );
+        }
+
+        let source = r"
+            let \u0061wait = 1;
+            await: { void await; }
+            (async function named(x = { await: 2 }, ...rest) {
+                function ordinary(await) { return await; }
+                let arrow = () => { let await = 3; return await; };
+                return await ordinary(x.await) + arrow() + rest.length;
+            });
+        ";
+        compile_script_for_profile(source, profile).unwrap();
+    }
 }
 
 #[cfg(test)]

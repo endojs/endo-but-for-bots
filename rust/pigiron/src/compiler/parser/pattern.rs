@@ -414,6 +414,7 @@ impl Parser<'_> {
                 {
                     GeneratorSyntax
                 }
+                BindingOrigin::Ordinary if self.reserved_await_identifier(&name) => BindingSyntax,
                 BindingOrigin::Ordinary => Syntax,
                 BindingOrigin::Arrow => ArrowSyntax,
                 BindingOrigin::Method => ObjectMethodSyntax,
@@ -553,8 +554,16 @@ impl Parser<'_> {
                 }
                 if self.eat("...") {
                     rest = Some(self.binding_pattern_with_origin(origin)?);
-                    if self.formal_yield_forbidden && (self.is(",") || self.is("=")) {
-                        return Err(GeneratorSyntax);
+                    if matches!(self.token(), Token::Punct("," | "=")) {
+                        if self.formal_yield_forbidden {
+                            return Err(GeneratorSyntax);
+                        }
+                        if self.profile.supports_named_async_functions()
+                            && self.formal_await_forbidden
+                            && matches!(origin, BindingOrigin::Ordinary)
+                        {
+                            return Err(BindingSyntax);
+                        }
                     }
                     self.expect(")")?;
                     break;
@@ -627,6 +636,8 @@ impl Parser<'_> {
                 ObjectMethodSyntax
             } else if flavor.is_generator() {
                 GeneratorSyntax
+            } else if flavor.is_async() && self.profile.supports_named_async_functions() {
+                BindingSyntax
             } else {
                 Syntax
             });

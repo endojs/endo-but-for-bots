@@ -286,6 +286,9 @@ pub fn initialize_consumer_for_profile(
         ScriptProfile::TypedArraySet51 => {
             group.enable_typed_array_set_consumer_message_delivery_format()?
         }
+        ScriptProfile::NamedAsyncFunctions52 => {
+            group.enable_named_async_functions_consumer_message_delivery_format()?
+        }
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

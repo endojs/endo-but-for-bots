@@ -25,6 +25,10 @@ also resumes a sparse 100 MiB view in Chrome and transfers it both ways between
 IndexedDB and native SQLite.
 Native profile 51 adds [`Uint8Array#set`](spec/registries/script-typed-array-set.md),
 including full-span copies, overlapping views and array-like sources with live getters.
+Profile 52 adds [named async function expressions](spec/registries/script-async.md).
+Compile with `ScriptProfile::NamedAsyncFunctions52` and provision with
+`create_named_async_functions_compartment` to use a function's private name for recursion
+before or after an `await`, including across a checkpoint restart.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

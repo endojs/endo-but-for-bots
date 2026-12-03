@@ -771,6 +771,45 @@ fn generator_pending_return_survives_native_restart_inside_finally() {
     cold_profile_reply(ScriptProfile::Generators, "generator", SETUP, 44);
 }
 
+#[cfg(feature = "checkpoint-transfer")]
+#[test]
+fn transferred_consumer_reply_resumes_named_async_recursion() {
+    let source_dir = Fixture::new();
+    let target_dir = Fixture::new();
+    let source = SqliteStore::open(source_dir.path()).unwrap();
+    let format = provision_profile_reply(
+        &source,
+        ScriptProfile::NamedAsyncFunctions52,
+        "
+        const gate = new Promise(resolve => { globalThis.reply = resolve; });
+        const task = async function recurse(depth) {
+            if (depth === 0) return recurse === task ? 1 : 99;
+            const received = await gate;
+            return received + await recurse(0);
+        };
+        task(1).then(value => out(new Uint8Array([value])));
+        ",
+    );
+    assert_eq!(
+        format,
+        pigiron::store::NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+    );
+    let enrollment = "19".repeat(32);
+    let handoff = source.export_transfer(&enrollment).unwrap();
+    let target = SqliteStore::open(target_dir.path()).unwrap();
+    target.import_transfer(&handoff, &enrollment).unwrap();
+    drop(target);
+    let target = SqliteStore::open(target_dir.path()).unwrap();
+    assert_eq!(
+        publish_profile_reply(&source, "named-async"),
+        publish_profile_reply(&target, "named-async")
+    );
+    for store in [&source, &target] {
+        let head = store.snapshot().unwrap().unwrap();
+        assert_batch(store, &head, "resumed", &[43]);
+    }
+}
+
 fn cold_profile_reply(profile: ScriptProfile, mode: &str, setup: &str, expected: u8) {
     let warm_fixture = Fixture::new();
     let warm = SqliteStore::open(warm_fixture.path()).unwrap();
@@ -889,6 +928,13 @@ fn provision_profile_reply(
                 "pigiron-script-work-28",
             )
         }
+        ScriptProfile::NamedAsyncFunctions52 => {
+            pigiron::vm::create_named_async_functions_compartment(&mut group, 1, &globals).unwrap();
+            (
+                pigiron::store::NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                profile.schedule(),
+            )
+        }
         _ => panic!("unexpected fixture profile"),
     };
 
@@ -953,6 +999,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
         "errors" => "pigiron-script-work-26+consumer-invoke-1",
         "aggregate" => "pigiron-script-work-27+consumer-invoke-1",
         "generator" => "pigiron-script-work-28+consumer-invoke-1",
+        "named-async" => pigiron::vm::NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE,
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);

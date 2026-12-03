@@ -75,6 +75,7 @@ pub enum ScriptProfile {
     ArrayCallbackMethods49 = 49,
     LargeByteViews50 = 50,
     TypedArraySet51 = 51,
+    NamedAsyncFunctions52 = 52,
 }
 
 impl ScriptProfile {
@@ -131,6 +132,7 @@ impl ScriptProfile {
             49 => Self::ArrayCallbackMethods49,
             50 => Self::LargeByteViews50,
             51 => Self::TypedArraySet51,
+            52 => Self::NamedAsyncFunctions52,
             _ => return None,
         })
     }
@@ -300,6 +302,10 @@ impl ScriptProfile {
         self.includes(Self::AsyncGenerators)
     }
 
+    pub const fn supports_named_async_functions(self) -> bool {
+        self.includes(Self::NamedAsyncFunctions52)
+    }
+
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
     }
@@ -409,6 +415,7 @@ impl ScriptProfile {
             Self::ArrayCallbackMethods49 => "pigiron-script-work-49",
             Self::LargeByteViews50 => "pigiron-script-work-50",
             Self::TypedArraySet51 => "pigiron-script-work-51",
+            Self::NamedAsyncFunctions52 => "pigiron-script-work-52",
         }
     }
 }
@@ -452,6 +459,8 @@ pub enum CompileError {
     },
     /// A strict early error proved in a recognized for-await-of head.
     AsyncIterationSyntax,
+    /// A syntax error proved in the AwaitExpression or await identifier grammar.
+    AwaitSyntax,
     /// The second ProtoSetter key in a recognized object initializer.
     DuplicateProtoSetter {
         start: usize,

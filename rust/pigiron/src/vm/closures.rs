@@ -968,14 +968,24 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .scopes
                 .last()
                 .ok_or_else(|| invalid_code("missing self scope"))?;
-            let name = String::from_utf16(&function.name)
-                .map_err(|_| invalid_code("invalid self binding name"))?;
-            let cell = self
-                .read_cell(scoped_key(*scope, &name))?
-                .ok_or_else(|| invalid_code("missing self cell"))?;
-            if cell.mutable || cell.value != Some(Value::Object(id)) {
-                return Err(invalid_code("invalid closure self cell"));
-            }
+            self.validate_closure_self_cell(id, *scope, &function.name)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_closure_self_cell(
+        &mut self,
+        id: ObjectId,
+        scope: ObjectId,
+        name: &[u16],
+    ) -> VmResult<()> {
+        let name =
+            String::from_utf16(name).map_err(|_| invalid_code("invalid self binding name"))?;
+        let cell = self
+            .read_cell(scoped_key(scope, &name))?
+            .ok_or_else(|| invalid_code("missing self cell"))?;
+        if cell.mutable || cell.value != Some(Value::Object(id)) {
+            return Err(invalid_code("invalid closure self cell"));
         }
         Ok(())
     }

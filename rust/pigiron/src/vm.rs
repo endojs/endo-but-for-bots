@@ -36,8 +36,8 @@ pub use consumer_delivery::{
     BITWISE_CONSUMER_INVOKE_SCHEDULE, BOXED_SCALARS_CONSUMER_INVOKE_SCHEDULE,
     CONSUMER_INVOKE_SCHEDULE, DERIVED_CLASSES_CONSUMER_INVOKE_SCHEDULE,
     DURABLE_SET_CONSUMER_INVOKE_SCHEDULE, GENERATORS_CONSUMER_INVOKE_SCHEDULE,
-    LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE, NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE,
-    NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
+    LARGE_BYTE_VIEWS_CONSUMER_INVOKE_SCHEDULE, NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE,
+    NATIVE_ERRORS_CONSUMER_INVOKE_SCHEDULE, NEW_TARGET_CONSUMER_INVOKE_SCHEDULE,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_INVOKE_SCHEDULE,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, PROMISE_COMBINATORS_CONSUMER_INVOKE_SCHEDULE,
     PUBLIC_CLASS_ELEMENTS_CONSUMER_INVOKE_SCHEDULE, REFLECT_CALL_CONSUMER_INVOKE_SCHEDULE,
@@ -675,6 +675,20 @@ pub fn create_typed_array_set_compartment(
         compartment,
         endowments,
         ScriptProfile::TypedArraySet51,
+    )
+}
+
+/// Provision a compartment with profile 52 named async function expressions.
+pub fn create_named_async_functions_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::NamedAsyncFunctions52,
     )
 }
 

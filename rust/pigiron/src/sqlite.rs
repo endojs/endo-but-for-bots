@@ -37,9 +37,10 @@ use crate::store::{
     EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
     GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
     ITERATORS_FORMAT, LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
-    MAP_ITERATION_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NATIVE_ERRORS_FORMAT,
-    NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT,
-    OBJECT_REST_SPREAD_FORMAT,
+    MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    NAMED_ASYNC_FUNCTIONS_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+    NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
+    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
@@ -520,6 +521,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | ARRAY_CALLBACK_METHODS_FORMAT
         | LARGE_BYTE_VIEWS_FORMAT
         | TYPED_ARRAY_SET_FORMAT
+        | NAMED_ASYNC_FUNCTIONS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1739,6 +1741,16 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(TYPED_ARRAY_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_named_async_functions_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -1838,6 +1850,10 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_typed_array_set_format(&mut self) -> Result<(), StoreError> {
         self.select_format(TYPED_ARRAY_SET_FORMAT)
+    }
+
+    fn enable_named_async_functions_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(NAMED_ASYNC_FUNCTIONS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

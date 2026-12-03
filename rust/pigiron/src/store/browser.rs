@@ -158,6 +158,7 @@ pub(super) fn checkpoint(value: &Value) -> Result<Checkpoint, StoreError> {
             | super::ARRAY_CALLBACK_METHODS_FORMAT
             | LARGE_BYTE_VIEWS_FORMAT
             | super::TYPED_ARRAY_SET_FORMAT
+            | super::NAMED_ASYNC_FUNCTIONS_FORMAT
             | GUEST_SYMBOLS_FORMAT
             | REFLECTION_KEYS_FORMAT
             | FOR_IN_FORMAT
@@ -874,6 +875,19 @@ impl StoreGroup for BrowserGroup<'_> {
         self.select_format(LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
 
+    fn enable_named_async_functions_consumer_message_delivery_format(
+        &mut self,
+    ) -> Result<(), StoreError> {
+        if self.delivery.is_some()
+            || self.expected.is_some()
+            || !self.sealed.is_empty()
+            || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(super::NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
+
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
     }
@@ -948,6 +962,10 @@ impl StoreGroup for BrowserGroup<'_> {
 
     fn enable_large_byte_views_format(&mut self) -> Result<(), StoreError> {
         self.select_format(LARGE_BYTE_VIEWS_FORMAT)
+    }
+
+    fn enable_named_async_functions_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::NAMED_ASYNC_FUNCTIONS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

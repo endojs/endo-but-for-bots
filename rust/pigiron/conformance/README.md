@@ -39,6 +39,8 @@ Use `--shard strict-function-name-development --script-profile 16` to reproduce 
 [strict function binding-name parse negatives](../spec/registries/strict-parse-slice.md#strict-function-binding-names).
 Use `--shard strict-assignment-target-development --script-profile 51` to reproduce the
 [strict assignment-target parse negatives](#strict-assignment-target-early-errors).
+Use `--shard named-async-function-development --script-profile 52` to reproduce the
+[named async expression results](#named-async-function-expressions).
 Use `--shard map-development` to attempt the selected upstream Map and Map iterator cases.
 Use `--shard binding-pattern-development` for declarations, synchronous for-of heads, catch
 bindings, and formal parameters.
@@ -624,6 +626,21 @@ computed and named properties on ordinary members and call results.
 Each official run stopped at the existing `TypeError` in upstream `sta.js`.
 All five unchanged test bodies completed normally in separate runs with
 `--diagnose-own-method` and the corresponding `--case`.
+
+### Named async function expressions
+
+The named async expression shard attempts 33 strict Script variants from
+`test/language/expressions/async-function/` in the pinned corpus.
+Profile 51 passed two and reported 31 unimplemented.
+Profile 52 passed all 14 parse negatives with zero harness scripts evaluated.
+The other 19 stopped in the original `sta.js` when it assigned an inherited frozen method.
+The separate `--diagnose-own-method` run passed 32 of 33.
+The remaining `name.js` case encountered a `ReferenceError` in `propertyHelper.js`.
+
+The [native guest fixtures](../tests/named_async_functions52.rs) check the explicit
+name descriptor and private self binding directly.
+They also compare the effects and fuel of recursion after a pending `await` across
+uninterrupted execution, SQLite reopen and typed transfer.
 
 ### Strict switch early errors
 

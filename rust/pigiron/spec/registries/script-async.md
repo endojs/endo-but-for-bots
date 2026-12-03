@@ -117,8 +117,9 @@ exact callee.
 Check it against verified Code and require the saved frame scope prefix to match the
 closure, including the self scope.
 Typed handoff must enforce the same proof before accepting a pending frame.
-Use the existing capture bounds and charges and account for the self-cell proof before
-using it on resume.
+Use the existing capture bounds and charges.
+On resume, debit one additional work credit after checking the saved scope prefix and
+before reading the self cell, whether the store is warm or cold.
 
 Qualify the explicit name and descriptor, private recursive identity, parameter shadowing,
 and strict self assignment rejecting the result Promise.

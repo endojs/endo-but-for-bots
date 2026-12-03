@@ -979,6 +979,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         if generator {
             self.validate_closure_scopes(header.callee, &closure, function)?;
         }
+        let self_scope = if !generator && function.has_self_binding {
+            Some(
+                *closure
+                    .scopes
+                    .last()
+                    .ok_or_else(|| invalid_code("missing self scope"))?,
+            )
+        } else {
+            None
+        };
         let parameter_index = closure.scopes.len();
         let scope_prefix = parameter_index + 1;
         let pending_count = site
@@ -1139,6 +1149,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
             }
             scopes.push(scope);
+        }
+        if let Some(scope) = self_scope {
+            self.charge(1)?;
+            self.validate_closure_self_cell(header.callee, scope, &function.name)?;
         }
         let receiver = match receiver {
             Some(receiver) => receiver,
