@@ -19,10 +19,14 @@ use pigiron::{
     store::{
         Change, NextHead, Output, PointKey, PrecopyRead, Publication, Space, StoreError, StoreGroup,
     },
-    vm::{create_large_byte_views_compartment, evaluate, DeliveryProgress, Evaluation},
+    vm::{
+        create_large_byte_views_compartment, create_typed_array_set_compartment, evaluate,
+        DeliveryProgress, Evaluation,
+    },
 };
 
-const PROFILE: ScriptProfile = ScriptProfile::LargeByteViews50;
+const PROFILE_50: ScriptProfile = ScriptProfile::LargeByteViews50;
+const PROFILE_51: ScriptProfile = ScriptProfile::TypedArraySet51;
 const ONE_MIB: u32 = 1 << 20;
 const LARGE_BYTES: u32 = 100 * ONE_MIB;
 const PAGE_BYTES: u32 = 4096;
@@ -52,10 +56,11 @@ const VERIFY: &str = r#"
 struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new(name: &str, cold: bool) -> Self {
+    fn new(profile: ScriptProfile, name: &str, cold: bool) -> Self {
         let path = std::env::temp_dir().join(format!(
-            "pigiron-uint8-harden-{}-{name}-{cold}",
-            std::process::id()
+            "pigiron-uint8-harden-{}-{name}-{cold}-{}",
+            std::process::id(),
+            profile.schedule()
         ));
         fs::create_dir(&path).unwrap();
         Self(path)
@@ -215,11 +220,16 @@ impl StoreGroup for MeasuredGroup<'_> {
     }
 }
 
-fn run(group: &mut impl StoreGroup, source: &str, budget: u64) -> (u64, Value) {
+fn run(
+    group: &mut impl StoreGroup,
+    profile: ScriptProfile,
+    source: &str,
+    budget: u64,
+) -> (u64, Value) {
     let observed = evaluate(group, 1, source, budget).unwrap();
     match observed {
         (DeliveryProgress::Quiescent { fuel }, Some(Evaluation::Completed(value))) => {
-            assert_eq!(fuel.schedule, PROFILE.schedule());
+            assert_eq!(fuel.schedule, profile.schedule());
             (fuel.consumed, value)
         }
         other => panic!("expected a successful delivery, got {other:?}"),
@@ -247,7 +257,7 @@ struct Variant {
     sparse: bool,
 }
 
-fn seed(store: &SqliteStore, variant: &Variant) {
+fn seed(store: &SqliteStore, profile: ScriptProfile, variant: &Variant) {
     let &Variant {
         view,
         backing,
@@ -290,14 +300,19 @@ fn seed(store: &SqliteStore, variant: &Variant) {
         },
     );
     let mut group = store.begin(None).unwrap();
-    create_large_byte_views_compartment(&mut group, 1, &[]).unwrap();
+    match profile {
+        PROFILE_50 => create_large_byte_views_compartment(&mut group, 1, &[]),
+        PROFILE_51 => create_typed_array_set_compartment(&mut group, 1, &[]),
+        _ => panic!("unexpected harden profile {profile:?}"),
+    }
+    .unwrap();
     let verify_small = small_verification();
     for source in [&setup, HARDEN, VERIFY, HARDEN_SMALL, &verify_small] {
-        let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
-        install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        install_for_profile(&mut group, 1, &artifact, profile).unwrap();
     }
     let mut group = MeasuredGroup::new(group, store);
-    let (fuel, result) = run(&mut group, &setup, SETUP_BUDGET);
+    let (fuel, result) = run(&mut group, profile, &setup, SETUP_BUDGET);
     assert_eq!(result, Value::Bool(true));
     assert_eq!(group.payload.writes, u64::from(populated_pages));
     assert_eq!(
@@ -340,7 +355,7 @@ fn small_verification() -> String {
         .replace("original", "originalTiny")
 }
 
-fn measure(store: &SqliteStore, sample: Sample) -> Work {
+fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work {
     let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), store);
     let (harden, verify) = if matches!(sample, Sample::RetainSmall) {
         (HARDEN_SMALL, small_verification())
@@ -348,7 +363,7 @@ fn measure(store: &SqliteStore, sample: Sample) -> Work {
         (HARDEN, VERIFY.to_owned())
     };
     // The delivery starts after artifact admission and ends before store finalization.
-    let (fuel, hardened) = run(&mut group, harden, HARDEN_BUDGET);
+    let (fuel, hardened) = run(&mut group, profile, harden, HARDEN_BUDGET);
     assert!(matches!(hardened, Value::Object(_)));
     let (elapsed, before, after) = group.measured.unwrap();
     assert_eq!(group.payload, Payload::default());
@@ -371,7 +386,7 @@ fn measure(store: &SqliteStore, sample: Sample) -> Work {
         // Keep the original committed seed for a matched fresh-process replay.
         MeasuredGroup::new(group.group, store)
     };
-    let (_, original) = run(&mut group, &verify, SETUP_BUDGET);
+    let (_, original) = run(&mut group, profile, &verify, SETUP_BUDGET);
     assert_eq!(hardened, original);
     if matches!(sample, Sample::Empty) {
         assert_eq!(group.payload, Payload::default());
@@ -405,10 +420,15 @@ fn reopen_uint8_harden_child() {
         "retain-small" => Sample::RetainSmall,
         other => panic!("unexpected sample {other:?}"),
     };
-    measure(&SqliteStore::open(path).unwrap(), sample);
+    let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
+    let profile = [PROFILE_50, PROFILE_51]
+        .into_iter()
+        .find(|profile| profile.schedule() == schedule)
+        .unwrap();
+    measure(&SqliteStore::open(path).unwrap(), profile, sample);
 }
 
-fn cold_run(path: &Path, sample: Sample) -> Work {
+fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -418,6 +438,7 @@ fn cold_run(path: &Path, sample: Sample) -> Work {
             "--nocapture",
         ])
         .env("PIGIRON_UINT8_HARDEN_DB", path)
+        .env("PIGIRON_UINT8_HARDEN_SCHEDULE", profile.schedule())
         .env(
             "PIGIRON_UINT8_HARDEN_SAMPLE",
             match sample {
@@ -453,6 +474,23 @@ fn cold_run(path: &Path, sample: Sample) -> Work {
 
 #[test]
 fn native_uint8_harden_workload() {
+    run_workload(PROFILE_50);
+}
+
+#[test]
+fn native_uint8_harden_profile_51_workload() {
+    run_workload(PROFILE_51);
+}
+
+const BASELINE_WORK: Work = Work {
+    fuel: 22,
+    read_records: 59,
+    read_bytes: 1332,
+    written_records: 9,
+    written_bytes: 180,
+};
+
+fn run_workload(profile: ScriptProfile) {
     let variants = [
         ("small", 8, 65_536, false, false),
         ("previous_limit", 65_536, 65_536, false, false),
@@ -474,11 +512,11 @@ fn native_uint8_harden_workload() {
                 more_descriptors,
                 sparse,
             };
-            let scratch = Scratch::new(name, cold);
+            let scratch = Scratch::new(profile, name, cold);
             let path = scratch.db();
             let store = SqliteStore::open(&path).unwrap();
-            seed(&store, &variant);
-            println!("CASE {name} cold={cold}");
+            seed(&store, profile, &variant);
+            println!("CASE {name} cold={cold} schedule={}", profile.schedule());
             let sample = if view == 0 {
                 Sample::Empty
             } else {
@@ -486,12 +524,13 @@ fn native_uint8_harden_workload() {
             };
             let work = if cold {
                 drop(store);
-                cold_run(&path, sample)
+                cold_run(&path, profile, sample)
             } else {
-                measure(&store, sample)
+                measure(&store, profile, sample)
             };
             results.push(work);
         }
+        assert_eq!(results[0], BASELINE_WORK);
         for result in &results[1..6] {
             assert_eq!(&results[0], result);
         }
@@ -504,6 +543,16 @@ fn native_uint8_harden_workload() {
 #[test]
 #[ignore = "populates a 100 MiB native SQLite checkpoint"]
 fn native_uint8_harden_100_mib_dense() {
+    run_dense_workload(PROFILE_50);
+}
+
+#[test]
+#[ignore = "populates a 100 MiB native SQLite checkpoint"]
+fn native_uint8_harden_profile_51_100_mib_dense() {
+    run_dense_workload(PROFILE_51);
+}
+
+fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
         view: LARGE_BYTES,
@@ -511,10 +560,11 @@ fn native_uint8_harden_100_mib_dense() {
         more_descriptors: false,
         sparse: false,
     };
-    let scratch = Scratch::new(variant.name, false);
+    println!("DENSE schedule={}", profile.schedule());
+    let scratch = Scratch::new(profile, variant.name, false);
     let path = scratch.db();
     let store = SqliteStore::open(&path).unwrap();
-    seed(&store, &variant);
+    seed(&store, profile, &variant);
     for entry in fs::read_dir(&scratch.0).unwrap() {
         let entry = entry.unwrap();
         println!(
@@ -524,13 +574,14 @@ fn native_uint8_harden_100_mib_dense() {
         );
     }
     println!("CASE small_on_100_mib_dense cold=false");
-    let small = measure(&store, Sample::RetainSmall);
+    let small = measure(&store, profile, Sample::RetainSmall);
     println!("CASE {} cold=false", variant.name);
-    let warm = measure(&store, Sample::RetainFull);
+    let warm = measure(&store, profile, Sample::RetainFull);
+    assert_eq!(small, BASELINE_WORK);
     assert_eq!(small, warm);
     drop(store);
     println!("CASE small_on_100_mib_dense cold=true");
-    assert_eq!(cold_run(&path, Sample::RetainSmall), small);
+    assert_eq!(cold_run(&path, profile, Sample::RetainSmall), small);
     println!("CASE {} cold=true", variant.name);
-    assert_eq!(cold_run(&path, Sample::Full), warm);
+    assert_eq!(cold_run(&path, profile, Sample::Full), warm);
 }

@@ -100,7 +100,34 @@ Keep focused Uint8Array witnesses separate from the standard run and report thei
 status independently.
 Tests that require other typed element kinds, resizing, detachment or shared memory
 need separate applicability records.
-No case in the inventory has yet been qualified against profile 51.
+The native `typed-array-set-development` shard ran all 36 strict originals on
+profiles 50 and 51. Their complete case records matched.
+All stopped in the original `sta.js` with a TypeError before the case body.
+The separate profile 51 own-method diagnostic reached a ReferenceError in
+`testTypedArray.js` for 33 cases and in `propertyHelper.js` for three.
+
+## Native observations
+
+The [guest checks](../../tests/typed_array_set.rs) use ordinary calls from
+authenticated Scripts on MemoryStore and SQLite.
+They cover live getter and conversion ordering, partial writes, reentrant
+writes to the same page, and unaligned overlapping copies in both directions.
+A separate array-like input traversed 1,048,577 indices, including the final byte,
+in 5,259,366 credits.
+The [native checkpoint checks](../../tests/typed_array_set_checkpoint.rs) compare
+replay, stored aliases and saved callable identity after fresh-process reopen
+and typed SQLite transfer under both checkpoint tuples.
+
+The full-span SQLite `set` copied 104,857,600 bytes for 1,638,413 credits with
+both sparse and fully populated source pages, including 13 credits of Script overhead.
+Each run performed 51,200 backing-page point probes.
+The sparse destination required two page writes and one deletion.
+The dense destination required 25,600 page writes, one per changed page.
+The unoptimized native copy took 0.73 s sparse and 1.33 s dense on Darwin arm64
+in single observations, excluding setup and verification.
+
+Run the original corpus shard with the native `pigiron-test262` binary and
+`--script-profile 51 --shard typed-array-set-development`.
 
 ## Browser qualification
 

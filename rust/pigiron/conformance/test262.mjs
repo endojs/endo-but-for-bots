@@ -55,6 +55,29 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'typed-array-set-development') {
+    const table = readFileSync(
+      new URL(
+        '../spec/registries/typed-array-set-test262.tsv',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    if (
+      sha256().update(table).digest('hex') !==
+      '673206ebd950181eb6f25e09d25d4d00a1504c1bc7cb9725198f533afb5ee38c'
+    ) {
+      throw Error(`${name} differs from its reviewed case inventory`);
+    }
+    return table
+      .trimEnd()
+      .split('\n')
+      .slice(1)
+      .map(line => {
+        const [path, variant] = line.split('\t', 2);
+        return `${path}#${variant}`;
+      });
+  }
   if (name === 'array-callback-methods-development') {
     const prefixes = [
       'test/built-ins/Array/Symbol.species/',
@@ -793,6 +816,7 @@ const main = async () => {
     '48',
     '49',
     '50',
+    '51',
   ];
   const { values } = parseArgs({
     options: {
@@ -828,7 +852,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49'].includes(scriptProfile ?? '') &&
+    ['44', '45', '46', '47', '48', '49', '51'].includes(scriptProfile ?? '') &&
     values.target !== 'native'
   )
     throw Error(

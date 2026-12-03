@@ -132,4 +132,5 @@ existing versioning and qualification rules to the new native identity.
 
 ## Open questions
 
-None for the native candidate. Implementation and independent qualification are pending.
+None for the native candidate.
+The native tuple registry records qualification results and browser admission criteria.

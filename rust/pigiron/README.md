@@ -23,6 +23,8 @@ contents of every backing page after import under both profile 50 tuples.
 The [browser checkpoint fixture](spec/registries/script-large-byte-views.md)
 also resumes a sparse 100 MiB view in Chrome and transfers it both ways between
 IndexedDB and native SQLite.
+Native profile 51 adds [`Uint8Array#set`](spec/registries/script-typed-array-set.md),
+including full-span copies, overlapping views and array-like sources with live getters.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

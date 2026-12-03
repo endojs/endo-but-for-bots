@@ -19,7 +19,7 @@ Object identity, ordinary child descriptors and alias writes are checked separat
 cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
   --test workload_uint8_harden -- --nocapture
 cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
-  --test workload_uint8_harden native_uint8_harden_100_mib_dense -- --ignored --nocapture
+  --test workload_uint8_harden 100_mib_dense -- --ignored --nocapture --test-threads=1
 ```
 
 These observations use the native debug build on Darwin arm64 and Rust 1.91.1,
@@ -58,3 +58,20 @@ Filtering those records takes work proportional to stored keys and is outside th
 
 The same workload on Script profile 6 at revision `1f8335a84` consumed 22 and 25
 fuel for the baseline and extra descriptors, with zero backing-page I/O in both.
+
+## Native profile 51
+
+The shared workload also exercises Script profile 51 with its own authenticated Code
+and `pigiron-script-work-51` schedule.
+Both full-length views used 22 fuel, read 59 logical records (1,332 bytes) and
+staged nine (180 bytes), with zero backing-page reads or writes.
+Under both profiles the view became nonextensible, its ordinary child and grandchild
+were frozen, and a write to an indexed byte remained visible through the overlapping alias.
+
+| View | Populated 4 KiB pages | Warm ms | Fresh-process reopen ms |
+| ---: | ---: | ---: | ---: |
+| 100 MiB | 3 | 1.17 | 5.59 |
+| 100 MiB | 25,600 | 1.39 | 5.84 |
+
+These are single native debug observations on Darwin arm64 with Rust 1.91.1.
+The fully populated fixture staged 104,857,600 payload bytes during setup.
