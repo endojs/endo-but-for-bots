@@ -126,7 +126,13 @@ synchronous GeneratorHeader, including its final class count. The offset is
 always the unflagged origin; 0e selects Close. Use verifier-derived operand
 and saved-completion counts. Indexed tables follow predecessor generator suffix,
 payload, order and bounds with prefix `script-async-generator-` and activation
-ID in place of the synchronous generator ID. The optional `delegate/` point
+ID in place of the synchronous generator ID.
+A binding-reference slot may use base tag 03, with no further payload, to
+select a Script lexical cell in the activation's home compartment.
+The stored resolved operation must be assignment and the verified name must
+select an existing Script lexical cell after checking the captured scopes.
+Earlier frame kinds retain their original binding-reference variants.
+The optional `delegate/` point
 contains the profile-40 for-of payload with the delegate opcode offset as
 the acquire offset and 0 genuine / 1 adapted. The optional `close/` point
 has the profile-40 close payload. Both are keyed by activation ID.
@@ -180,7 +186,8 @@ Never scan unrelated objects or the whole queue on an ordinary head/tail operati
 
 Ordinary body Await uses inherited Resume branches, with both branches binding
 the same generator frame and head. AwaitReturn uses the inherited Then action
-with absent result capability, profile 40's private-handler selector, and a distinct
+with a zero result-capability word encoding absence, profile 40's private-handler selector,
+and a distinct
 new handler object tag (hex `20`). Ordinary callback Value IDs and the
 adaptor's tag `1e` retain their existing interpretation. Use a private capture
 point keyed by callback object ID, containing fulfillment/rejection role,
