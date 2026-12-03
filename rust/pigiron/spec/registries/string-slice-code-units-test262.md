@@ -2,7 +2,7 @@
 id: string-slice-code-units-test262
 kind: registry
 target: rust
-depends: [string-slice-code-units, script-string-slice-code-units, regexp-test262, test262]
+depends: [string-slice-code-units, script-string-slice-code-units, regexp-test262, regexp-test262-lookahead-v2, test262]
 affects: [STRCU-QUAL-1]
 ---
 
@@ -20,9 +20,18 @@ The table SHA-256 is
 `13642149ea6ed1daa9cf3ce59a7fe15116c0bdcd9a3b736ab7491b9b0559eebb`.
 The whole-release denominator remains 103,719 and predecessor selectors retain
 their inherited applicability and classifications.
+The profile 43 table remains the frozen reference for those 110 IDs.
+Qualify profile 45 against its immediate predecessor 44 as well, using the
+[lookahead and numeric backreference registry](regexp-test262-lookahead-v2.md).
+Retain the native 44 witness outcomes, including the distinction between
+parse negatives, harness gates and independent native guest execution.
 
 Before selecting the candidate tuple, run the official native runner with original files and
 their prescribed harness, comparing the exact IDs and original source hashes.
+Compare the complete profile 45 report with the complete profile 44 report.
+Account for each changed result by stage and cause, including originals outside
+the direct String directories, and reproduce retained reports through their
+original selectors.
 Add a new shard only if it preserves the whole denominator, original flags and
 all exclusion and unclassified accounting.
 Prioritize these original strict body witnesses when they are executable:

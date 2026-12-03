@@ -2,34 +2,49 @@
 id: script-string-slice-code-units
 kind: registry
 target: rust
-depends: [string-slice-code-units, intrinsic-manifest-string-slice-code-units, script-regexp, script-spread, script-reflect-call, script-wire-evolution, fuel]
+depends: [string-slice-code-units, intrinsic-manifest-v19, regexp-guest-lookahead-v2, script-regexp, script-spread, script-reflect-call, script-wire-evolution, fuel]
 affects: [STRCU-COMPAT-1, STRCU-FUEL-1, STRCU-QUAL-1, INTRINSIC-STRING-ID-1, INTRINSIC-STRING-SHAPE-1]
 ---
 
-# Candidate String method successor tuple
+# Native Script String methods development ABI
 
-The native RegExp development profile is the current comparison baseline.
-Its [Script ABI](script-regexp.md) and [native qualification results](regexp-test262.md)
-identify the artifact, checkpoint, schedule and manifest.
-Choose the String successor's identifiers when its predecessor is frozen.
+Reserve the following opt-in native development tuple for the two String methods.
+Its immediate predecessor is the [native RegExp-only development profile 44](../nodes/regexp-guest-lookahead-v2.md).
+Profiles 43 and 44 both select the complete v18 locked manifest.
+Profile 45 carries profile 44's RegExp admission, matching, projection and
+persistence rules, and adds the String methods under the
+[v19 manifest](../nodes/intrinsic-manifest-v19.md).
+This assignment records a development contract for explicit native selection.
+Preserve the inherited default and browser selectors.
+Release selection requires independent review and qualification.
 
-| Field | Successor assignment |
+| Field | Value |
 | --- | --- |
-| Script profile | Assign at release integration after reconciling parallel profile work. |
-| Header | Wire 2, assigned Script profile, Script goal 1 and reserved zero. |
-| Checkpoint and work | Assign unique matching checkpoint and Script work identifiers for the chosen profile. |
-| Manifest | Assign an unused revision to the corresponding locked manifest; apply only the delta specified by the manifest node. |
-| Consumer invocation extension | Derive the extended checkpoint and work qualifiers from the assigned base tuple using the inherited consumer-invoke-1 suffix and routing. |
+| Script profile | 45 (StringCodeUnits45) |
+| Header after `PIGIRON\0` | `02 00 2d 00 01 00 00 00 00 00 00 00` |
+| Wire and goal | Wire 2, Script 1, reserved zero |
+| Checkpoint | `45` |
+| Script work schedule | `pigiron-script-work-45` |
+| Manifest | `locked-realm-bootstrap-v19` |
+| Consumer invocation extension checkpoint | `45+consumer-invoke-1` |
+| Consumer invocation extension work schedule | `pigiron-script-work-45+consumer-invoke-1` |
 
-Inherit the verified Script and consumer extension routing from the selected successor predecessor, with
-each corresponding successor qualifier checked before using the successor
-manifest or tariff. Earlier histories use their authenticated tuples.
-Native qualification covers the safe Rust VM, checkpoint transfer, SQLite reopen
-and the original Test262 release inventory. RegExp and runtime compilation
-retain their separately specified scope and gates.
+Inherit Script wire and consumer extension routing from profile 44.
+Authenticate the corresponding base or extended tuple before using its
+manifest or tariff, including for reference validation, SQLite reopen and
+typed checkpoint transfer. Use the base schedule for Script work and the
+extended schedule for invocation work in the extension. Select the exact
+enrolled tuple and keep earlier artifacts, histories, admission and schedules
+on their original tuples. Reuse inherited Value, instruction and metadata
+framing. This delta allocates no new opcode, Value tag, resume phase or flag.
 
-At release integration, preserve the complete selected predecessor shape. If
-additional String keys were admitted since profile 43, record the exact resulting
-key order and check it before qualification. Profile 43 is the current baseline
-for the relative insertion points and official report. No profile ID, manifest
-revision, checkpoint value or work ID is allocated by this proposal.
+Use the [String algorithm and metering contract](../nodes/string-slice-code-units.md)
+and the [String Test262 qualification registry](string-slice-code-units-test262.md).
+A working VM still needs native Cargo and independent metadata evidence,
+native guest conformance, exhaustion and coherence evidence, cross-profile
+and cross-compartment controls, SQLite reopen, typed checkpoint transfer,
+deterministic replay, and the exact Test262 inventory.
+Retain the [profile 44 native qualification gates](regexp-test262-lookahead-v2.md).
+Keep development results and release approval distinct.
+RegExp protocol work, any pending Unicode result-projection decision, and
+general runtime source evaluation are governed by their own scope and gates.

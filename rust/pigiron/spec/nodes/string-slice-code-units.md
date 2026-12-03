@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: closed
 prefix: STRCU
-depends: [reflect-call, object-descriptors, intrinsic-manifest-string-slice-code-units, regexp-profile, fuel-balance]
+depends: [reflect-call, object-descriptors, intrinsic-manifest-v19, regexp-profile, fuel-balance]
 sources:
   - upstream:ecma262-string-slice
   - upstream:ecma262-string-from-char-code
@@ -178,4 +178,4 @@ numeric conversion work. Qualify exact balances on both sides of each debit.
 
 ## Open questions
 
-Native implementation, independent execution evidence and tuple selection are pending.
+Native implementation, independent execution evidence and release selection are pending.

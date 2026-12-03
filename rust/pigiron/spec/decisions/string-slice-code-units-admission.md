@@ -12,8 +12,12 @@ sources: [upstream:ecma262-integrity, upstream:hardenedjs, upstream:ecma262-stri
 ## Decision
 
 Follow the existing native successor convention for the two methods.
-Give the added identities and locked descriptors a separate manifest revision
-and use a successor tuple for authentication and metered replay.
+Put the added identities and locked descriptors in the
+[v19 manifest](../nodes/intrinsic-manifest-v19.md).
+Use the [native profile 45 development tuple](../registries/script-string-slice-code-units.md)
+for authentication and metered replay. Profile 44 provides the immediate native
+predecessor and uses the same v18 manifest as profile 43.
+Release selection requires separate qualification and review.
 Apply the same frozen intrinsic policy and resource limits already used by this VM.
 Reuse the native entry and metered coercion debits and charge counted String
 copies before materialization. Each fromCharCode argument's debit covers its
