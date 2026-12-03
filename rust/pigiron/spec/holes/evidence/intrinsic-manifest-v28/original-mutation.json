@@ -1,0 +1,437 @@
+{
+  "implHash": "774371824f28f938d8d3694a1dd16d62f87554d8d4119464ca0fa85a088fff44",
+  "checkHash": "09990f5fccd5faaffb8a67e9b3289e2d7db23b8d4fe657fb9ceebf702142b9a1",
+  "baselineMs": 22868,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "INTRINSIC-JSON-profile",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "pub const PROFILE: &str = \"locked-realm-bootstrap-v28\";",
+      "replacement": "pub const PROFILE: &str = \"locked-realm-bootstrap-v27\";",
+      "outcome": "killed",
+      "killedBy": [
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Report the predecessor profile string."
+    },
+    {
+      "id": "INTRINSIC-JSON-canonical-name",
+      "file": "src/lib.rs",
+      "line": 35,
+      "op": "extra",
+      "original": "Identity::Parse => \"JSON.parse\",",
+      "replacement": "Identity::Parse => \"JSON.Parse\",",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_the_exact_sorted_successor_inventory",
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "each_method_has_its_own_frozen_arity_and_name",
+        "lookup_is_exact_and_own_only",
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Rename parse using the wrong case."
+    },
+    {
+      "id": "INTRINSIC-JSON-inherited-projection",
+      "file": "src/lib.rs",
+      "line": 48,
+      "op": "extra",
+      "original": "Identity::Inherited(id) => Some(id),",
+      "replacement": "Identity::Inherited(id) if id.name() == \"Map\" => v27::intrinsic(\"Object\"),\n            Identity::Inherited(id) => Some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_inherited_identity_and_ordered_edge_round_trips",
+        "globals_insert_one_static_recipe_at_the_required_position"
+      ],
+      "class": null,
+      "note": "Project the inherited Map ID to Object."
+    },
+    {
+      "id": "INTRINSIC-JSON-projection",
+      "file": "src/lib.rs",
+      "line": 49,
+      "op": "extra",
+      "original": "Identity::Json | Identity::Parse | Identity::Stringify => None,",
+      "replacement": "Identity::Json => v27::intrinsic(\"Object.prototype\"),\n            Identity::Parse | Identity::Stringify => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_the_exact_sorted_successor_inventory",
+        "every_inherited_identity_and_ordered_edge_round_trips"
+      ],
+      "class": null,
+      "note": "Give the new namespace a predecessor antecedent."
+    },
+    {
+      "id": "INTRINSIC-JSON-inventory",
+      "file": "src/lib.rs",
+      "line": 108,
+      "op": "extra",
+      "original": "ids.extend([JSON, PARSE, STRINGIFY]);",
+      "replacement": "ids.extend([JSON, PARSE, PARSE]);",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_the_exact_sorted_successor_inventory",
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "each_method_has_its_own_frozen_arity_and_name",
+        "lookup_is_exact_and_own_only",
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Enumerate parse twice and omit stringify."
+    },
+    {
+      "id": "INTRINSIC-JSON-order",
+      "file": "src/lib.rs",
+      "line": 109,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| core::cmp::Reverse(id.name()));",
+      "outcome": "killed",
+      "killedBy": [
+        "canonical_names_are_the_exact_sorted_successor_inventory",
+        "every_inherited_identity_and_ordered_edge_round_trips",
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "each_method_has_its_own_frozen_arity_and_name",
+        "globals_insert_one_static_recipe_at_the_required_position"
+      ],
+      "class": null,
+      "note": "Reverse the canonical byte ordering."
+    },
+    {
+      "id": "INTRINSIC-JSON-property-data",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "v27::Value::Object(id) => Value::Object(Id::from_v27(id)),",
+      "replacement": "v27::Value::Object(id) => Value::String(id.name()),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_inherited_identity_and_ordered_edge_round_trips",
+        "globals_insert_one_static_recipe_at_the_required_position"
+      ],
+      "class": null,
+      "note": "Turn inherited reference values into Strings."
+    },
+    {
+      "id": "INTRINSIC-JSON-accessor",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v27),\n                set: set.map(Id::from_v27),",
+      "replacement": "get: set.map(Id::from_v27),\n                set: get.map(Id::from_v27),",
+      "outcome": "killed",
+      "killedBy": [
+        "every_inherited_identity_and_ordered_edge_round_trips"
+      ],
+      "class": null,
+      "note": "Swap inherited accessor roles."
+    },
+    {
+      "id": "INTRINSIC-JSON-flags",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "property: Property::Data {\n            value,\n            writable: false,",
+      "replacement": "property: Property::Data {\n            value,\n            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "each_method_has_its_own_frozen_arity_and_name"
+      ],
+      "class": null,
+      "note": "Allow overwrite of frozen data properties."
+    },
+    {
+      "id": "INTRINSIC-JSON-tag-symbol",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "let tag = symbol(\"toStringTag\")",
+      "replacement": "let tag = symbol(\"iterator\")",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag"
+      ],
+      "class": null,
+      "note": "Use the incorrect well-known Symbol identity."
+    },
+    {
+      "id": "INTRINSIC-JSON-method-alias",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "frozen_data(Key::String(\"parse\"), Value::Object(PARSE)),",
+      "replacement": "frozen_data(Key::String(\"parse\"), Value::Object(STRINGIFY)),",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Make parse an alias of stringify."
+    },
+    {
+      "id": "INTRINSIC-JSON-method-order",
+      "file": "src/lib.rs",
+      "line": 171,
+      "op": "extra",
+      "original": "frozen_data(Key::String(\"parse\"), Value::Object(PARSE)),\n            frozen_data(Key::String(\"stringify\"), Value::Object(STRINGIFY)),",
+      "replacement": "frozen_data(Key::String(\"stringify\"), Value::Object(STRINGIFY)),\n            frozen_data(Key::String(\"parse\"), Value::Object(PARSE)),",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag"
+      ],
+      "class": null,
+      "note": "Reverse the namespace method order."
+    },
+    {
+      "id": "INTRINSIC-JSON-tag-kind",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "frozen_data(Key::Symbol(tag), Value::String(\"JSON\")),",
+      "replacement": "frozen_data(Key::String(tag.name()), Value::String(\"JSON\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "lookup_is_exact_and_own_only"
+      ],
+      "class": null,
+      "note": "Use a String key for the tag."
+    },
+    {
+      "id": "INTRINSIC-JSON-tag-value",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "frozen_data(Key::Symbol(tag), Value::String(\"JSON\")),",
+      "replacement": "frozen_data(Key::Symbol(tag), Value::String(\"Object\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag"
+      ],
+      "class": null,
+      "note": "Replace the tag value."
+    },
+    {
+      "id": "INTRINSIC-JSON-method-name",
+      "file": "src/lib.rs",
+      "line": 184,
+      "op": "extra",
+      "original": "frozen_data(Key::String(\"name\"), Value::String(\"parse\")),",
+      "replacement": "frozen_data(Key::String(\"name\"), Value::String(\"JSON.parse\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "each_method_has_its_own_frozen_arity_and_name"
+      ],
+      "class": null,
+      "note": "Expose the canonical dispatch name as the function name."
+    },
+    {
+      "id": "INTRINSIC-JSON-arity",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "Value::NumberBits(0x4008_0000_0000_0000),",
+      "replacement": "Value::NumberBits(0x4000_0000_0000_0000),",
+      "outcome": "killed",
+      "killedBy": [
+        "each_method_has_its_own_frozen_arity_and_name"
+      ],
+      "class": null,
+      "note": "Give stringify the arity of parse."
+    },
+    {
+      "id": "INTRINSIC-JSON-call",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "Identity::Json => (\"Object.prototype\", Dispatch::Absent, namespace_rows()),",
+      "replacement": "Identity::Json => (\"Object.prototype\", Dispatch::Native, namespace_rows()),",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Make the namespace callable."
+    },
+    {
+      "id": "INTRINSIC-JSON-prototype",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "Identity::Json => (\"Object.prototype\", Dispatch::Absent, namespace_rows()),",
+      "replacement": "Identity::Json => (\"Function.prototype\", Dispatch::Absent, namespace_rows()),",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag"
+      ],
+      "class": null,
+      "note": "Route the ordinary namespace prototype through Function."
+    },
+    {
+      "id": "INTRINSIC-JSON-construct",
+      "file": "src/lib.rs",
+      "line": 217,
+      "op": "extra",
+      "original": "construct: Dispatch::Absent,\n        extensible: false,",
+      "replacement": "construct: Dispatch::Native,\n        extensible: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "namespace_has_only_its_frozen_ordered_methods_and_symbol_tag",
+        "each_method_has_its_own_frozen_arity_and_name",
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Give the new objects construct dispatch."
+    },
+    {
+      "id": "INTRINSIC-JSON-inherited-rows",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "v27::object(id).own.iter().map(lift_row).collect()",
+      "replacement": "v27::object(id).own.iter().rev().map(lift_row).collect()",
+      "outcome": "killed",
+      "killedBy": [
+        "every_inherited_identity_and_ordered_edge_round_trips"
+      ],
+      "class": null,
+      "note": "Reverse inherited own rows."
+    },
+    {
+      "id": "INTRINSIC-JSON-inherited-extensibility",
+      "file": "src/lib.rs",
+      "line": 243,
+      "op": "extra",
+      "original": "extensible: inherited.extensible,",
+      "replacement": "extensible: !inherited.extensible,",
+      "outcome": "killed",
+      "killedBy": [
+        "every_inherited_identity_and_ordered_edge_round_trips"
+      ],
+      "class": null,
+      "note": "Invert inherited extensibility."
+    },
+    {
+      "id": "INTRINSIC-JSON-inherited-string-query",
+      "file": "src/lib.rs",
+      "line": 270,
+      "op": "extra",
+      "original": "|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),",
+      "replacement": "|row| !matches!(id.0, Identity::Inherited(_)) && matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Lose own String query results on inherited objects."
+    },
+    {
+      "id": "INTRINSIC-JSON-own-prefix",
+      "file": "src/lib.rs",
+      "line": 270,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "key.starts_with(&name.encode_utf16().collect::<Vec<_>>())",
+      "outcome": "killed",
+      "killedBy": [
+        "lookup_is_exact_and_own_only"
+      ],
+      "class": null,
+      "note": "Allow suffixes on own String queries."
+    },
+    {
+      "id": "INTRINSIC-JSON-inherited-symbol-query",
+      "file": "src/lib.rs",
+      "line": 279,
+      "op": "extra",
+      "original": ".find(|row| row.key == Key::Symbol(key))",
+      "replacement": ".find(|row| !matches!(id.0, Identity::Inherited(_)) && row.key == Key::Symbol(key))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Lose own Symbol query results on inherited objects."
+    },
+    {
+      "id": "INTRINSIC-JSON-global-order",
+      "file": "src/lib.rs",
+      "line": 309,
+      "op": "extra",
+      "original": "if global.name == \"Iterator\" {",
+      "replacement": "if global.name == \"Map\" {",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_insert_one_static_recipe_at_the_required_position"
+      ],
+      "class": null,
+      "note": "Insert JSON after Map."
+    },
+    {
+      "id": "INTRINSIC-JSON-global-flags",
+      "file": "src/lib.rs",
+      "line": 312,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(JSON)),\n                    writable: false,",
+      "replacement": "value: GlobalValue::Static(Value::Object(JSON)),\n                    writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_insert_one_static_recipe_at_the_required_position"
+      ],
+      "class": null,
+      "note": "Make the JSON global writable."
+    },
+    {
+      "id": "INTRINSIC-JSON-global-route",
+      "file": "src/lib.rs",
+      "line": 312,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(JSON)),",
+      "replacement": "value: GlobalValue::Static(Value::Object(PARSE)),",
+      "outcome": "killed",
+      "killedBy": [
+        "globals_insert_one_static_recipe_at_the_required_position",
+        "bootstrap_routes_match_canonical_lookup"
+      ],
+      "class": null,
+      "note": "Bind the global to the parse callable."
+    },
+    {
+      "id": "INTRINSIC-JSON-protected-extension",
+      "file": "src/lib.rs",
+      "line": 325,
+      "op": "extra",
+      "original": "JSON.name().encode_utf16().eq(name.iter().copied()) || v27::is_protected(name)",
+      "replacement": "JSON.name().encode_utf16().eq(name.iter().copied()) || name == [0x41] || v27::is_protected(name)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Protect an extra single-code-unit name."
+    },
+    {
+      "id": "INTRINSIC-JSON-protected-inherit",
+      "file": "src/lib.rs",
+      "line": 325,
+      "op": "extra",
+      "original": "JSON.name().encode_utf16().eq(name.iter().copied()) || v27::is_protected(name)",
+      "replacement": "JSON.name().encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "symbols_and_protection_preserve_exact_spellings"
+      ],
+      "class": null,
+      "note": "Drop the inherited protected names."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

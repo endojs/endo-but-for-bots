@@ -1,0 +1,205 @@
+[
+  {
+    "id": "INTRINSIC-JSON-inventory",
+    "file": "src/lib.rs",
+    "find": "ids.extend([JSON, PARSE, STRINGIFY]);",
+    "replace": "ids.extend([JSON, PARSE, PARSE]);",
+    "note": "Enumerate parse twice and omit stringify."
+  },
+  {
+    "id": "INTRINSIC-JSON-order",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "ids.sort_unstable_by_key(|id| core::cmp::Reverse(id.name()));",
+    "note": "Reverse the canonical byte ordering."
+  },
+  {
+    "id": "INTRINSIC-JSON-canonical-name",
+    "file": "src/lib.rs",
+    "find": "Identity::Parse => \"JSON.parse\",",
+    "replace": "Identity::Parse => \"JSON.Parse\",",
+    "note": "Rename parse using the wrong case."
+  },
+  {
+    "id": "INTRINSIC-JSON-projection",
+    "file": "src/lib.rs",
+    "find": "Identity::Json | Identity::Parse | Identity::Stringify => None,",
+    "replace": "Identity::Json => v27::intrinsic(\"Object.prototype\"),\n            Identity::Parse | Identity::Stringify => None,",
+    "note": "Give the new namespace a predecessor antecedent."
+  },
+  {
+    "id": "INTRINSIC-JSON-inherited-projection",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => Some(id),",
+    "replace": "Identity::Inherited(id) if id.name() == \"Map\" => v27::intrinsic(\"Object\"),\n            Identity::Inherited(id) => Some(id),",
+    "note": "Project the inherited Map ID to Object."
+  },
+  {
+    "id": "INTRINSIC-JSON-property-data",
+    "file": "src/lib.rs",
+    "find": "v27::Value::Object(id) => Value::Object(Id::from_v27(id)),",
+    "replace": "v27::Value::Object(id) => Value::String(id.name()),",
+    "note": "Turn inherited reference values into Strings."
+  },
+  {
+    "id": "INTRINSIC-JSON-accessor",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v27),\n                set: set.map(Id::from_v27),",
+    "replace": "get: set.map(Id::from_v27),\n                set: get.map(Id::from_v27),",
+    "note": "Swap inherited accessor roles."
+  },
+  {
+    "id": "INTRINSIC-JSON-inherited-extensibility",
+    "file": "src/lib.rs",
+    "find": "extensible: inherited.extensible,",
+    "replace": "extensible: !inherited.extensible,",
+    "note": "Invert inherited extensibility."
+  },
+  {
+    "id": "INTRINSIC-JSON-inherited-rows",
+    "file": "src/lib.rs",
+    "find": "v27::object(id).own.iter().map(lift_row).collect()",
+    "replace": "v27::object(id).own.iter().rev().map(lift_row).collect()",
+    "note": "Reverse inherited own rows."
+  },
+  {
+    "id": "INTRINSIC-JSON-method-order",
+    "file": "src/lib.rs",
+    "find": "frozen_data(Key::String(\"parse\"), Value::Object(PARSE)),\n            frozen_data(Key::String(\"stringify\"), Value::Object(STRINGIFY)),",
+    "replace": "frozen_data(Key::String(\"stringify\"), Value::Object(STRINGIFY)),\n            frozen_data(Key::String(\"parse\"), Value::Object(PARSE)),",
+    "note": "Reverse the namespace method order."
+  },
+  {
+    "id": "INTRINSIC-JSON-method-alias",
+    "file": "src/lib.rs",
+    "find": "frozen_data(Key::String(\"parse\"), Value::Object(PARSE)),",
+    "replace": "frozen_data(Key::String(\"parse\"), Value::Object(STRINGIFY)),",
+    "note": "Make parse an alias of stringify."
+  },
+  {
+    "id": "INTRINSIC-JSON-tag-kind",
+    "file": "src/lib.rs",
+    "find": "frozen_data(Key::Symbol(tag), Value::String(\"JSON\")),",
+    "replace": "frozen_data(Key::String(tag.name()), Value::String(\"JSON\")),",
+    "note": "Use a String key for the tag."
+  },
+  {
+    "id": "INTRINSIC-JSON-tag-symbol",
+    "file": "src/lib.rs",
+    "find": "let tag = symbol(\"toStringTag\")",
+    "replace": "let tag = symbol(\"iterator\")",
+    "note": "Use the incorrect well-known Symbol identity."
+  },
+  {
+    "id": "INTRINSIC-JSON-tag-value",
+    "file": "src/lib.rs",
+    "find": "frozen_data(Key::Symbol(tag), Value::String(\"JSON\")),",
+    "replace": "frozen_data(Key::Symbol(tag), Value::String(\"Object\")),",
+    "note": "Replace the tag value."
+  },
+  {
+    "id": "INTRINSIC-JSON-flags",
+    "file": "src/lib.rs",
+    "find": "property: Property::Data {\n            value,\n            writable: false,",
+    "replace": "property: Property::Data {\n            value,\n            writable: true,",
+    "note": "Allow overwrite of frozen data properties."
+  },
+  {
+    "id": "INTRINSIC-JSON-arity",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(0x4008_0000_0000_0000),",
+    "replace": "Value::NumberBits(0x4000_0000_0000_0000),",
+    "note": "Give stringify the arity of parse."
+  },
+  {
+    "id": "INTRINSIC-JSON-method-name",
+    "file": "src/lib.rs",
+    "find": "frozen_data(Key::String(\"name\"), Value::String(\"parse\")),",
+    "replace": "frozen_data(Key::String(\"name\"), Value::String(\"JSON.parse\")),",
+    "note": "Expose the canonical dispatch name as the function name."
+  },
+  {
+    "id": "INTRINSIC-JSON-prototype",
+    "file": "src/lib.rs",
+    "find": "Identity::Json => (\"Object.prototype\", Dispatch::Absent, namespace_rows()),",
+    "replace": "Identity::Json => (\"Function.prototype\", Dispatch::Absent, namespace_rows()),",
+    "note": "Route the ordinary namespace prototype through Function."
+  },
+  {
+    "id": "INTRINSIC-JSON-call",
+    "file": "src/lib.rs",
+    "find": "Identity::Json => (\"Object.prototype\", Dispatch::Absent, namespace_rows()),",
+    "replace": "Identity::Json => (\"Object.prototype\", Dispatch::Native, namespace_rows()),",
+    "note": "Make the namespace callable."
+  },
+  {
+    "id": "INTRINSIC-JSON-construct",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,\n        extensible: false,",
+    "replace": "construct: Dispatch::Native,\n        extensible: false,",
+    "note": "Give the new objects construct dispatch."
+  },
+  {
+    "id": "INTRINSIC-JSON-own-prefix",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "key.starts_with(&name.encode_utf16().collect::<Vec<_>>())",
+    "note": "Allow suffixes on own String queries."
+  },
+  {
+    "id": "INTRINSIC-JSON-inherited-symbol-query",
+    "file": "src/lib.rs",
+    "find": ".find(|row| row.key == Key::Symbol(key))",
+    "replace": ".find(|row| !matches!(id.0, Identity::Inherited(_)) && row.key == Key::Symbol(key))",
+    "note": "Lose own Symbol query results on inherited objects."
+  },
+  {
+    "id": "INTRINSIC-JSON-inherited-string-query",
+    "file": "src/lib.rs",
+    "find": "|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),",
+    "replace": "|row| !matches!(id.0, Identity::Inherited(_)) && matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),",
+    "note": "Lose own String query results on inherited objects."
+  },
+  {
+    "id": "INTRINSIC-JSON-global-order",
+    "file": "src/lib.rs",
+    "find": "if global.name == \"Iterator\" {",
+    "replace": "if global.name == \"Map\" {",
+    "note": "Insert JSON after Map."
+  },
+  {
+    "id": "INTRINSIC-JSON-global-route",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(JSON)),",
+    "replace": "value: GlobalValue::Static(Value::Object(PARSE)),",
+    "note": "Bind the global to the parse callable."
+  },
+  {
+    "id": "INTRINSIC-JSON-global-flags",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(JSON)),\n                    writable: false,",
+    "replace": "value: GlobalValue::Static(Value::Object(JSON)),\n                    writable: true,",
+    "note": "Make the JSON global writable."
+  },
+  {
+    "id": "INTRINSIC-JSON-protected-extension",
+    "file": "src/lib.rs",
+    "find": "JSON.name().encode_utf16().eq(name.iter().copied()) || v27::is_protected(name)",
+    "replace": "JSON.name().encode_utf16().eq(name.iter().copied()) || name == [0x41] || v27::is_protected(name)",
+    "note": "Protect an extra single-code-unit name."
+  },
+  {
+    "id": "INTRINSIC-JSON-protected-inherit",
+    "file": "src/lib.rs",
+    "find": "JSON.name().encode_utf16().eq(name.iter().copied()) || v27::is_protected(name)",
+    "replace": "JSON.name().encode_utf16().eq(name.iter().copied())",
+    "note": "Drop the inherited protected names."
+  },
+  {
+    "id": "INTRINSIC-JSON-profile",
+    "file": "src/lib.rs",
+    "find": "pub const PROFILE: &str = \"locked-realm-bootstrap-v28\";",
+    "replace": "pub const PROFILE: &str = \"locked-realm-bootstrap-v27\";",
+    "note": "Report the predecessor profile string."
+  }
+]
