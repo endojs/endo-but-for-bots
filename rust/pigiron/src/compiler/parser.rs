@@ -3608,7 +3608,12 @@ impl<'a> Parser<'a> {
                     {
                         return Err(GeneratorSyntax);
                     }
-                    "await" if self.formal_await_forbidden => return Err(ArrowSyntax),
+                    // Let isolated cover probes parse the AwaitExpression
+                    // to find the arrow. Only the real formals parse reports
+                    // that await was forbidden in the selected production.
+                    "await" if self.formal_await_forbidden && !self.probing => {
+                        return Err(ArrowSyntax);
+                    }
                     "await" if self.await_allowed => {
                         if escaped {
                             return Err(if self.in_async_generator() {

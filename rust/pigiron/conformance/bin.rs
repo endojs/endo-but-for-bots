@@ -409,6 +409,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cover_grammar_keeps_await_early_errors_and_deferred_class_keys_distinct() {
+        let early =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        let deferred = json!({"status":"unimplemented"});
+        for (source, expected) in [
+            ("async() => { (a = await/r/g) => {} };", &early),
+            ("async()=>{({x:[a=await /[)]/]},b=/[}]/)=>{}};", &early),
+            ("class D{static #k; static #k; 128n=0;}", &early),
+            ("class D{static prototype=0; 128n=0;}", &early),
+            ("class D{128n=class{};}", &deferred),
+        ] {
+            let request = json!({
+                "scriptProfile":43,"source":source,"phase":"parse",
+                "harness":["throw 43;"],"includes":[],
+            });
+            assert_eq!(
+                run(&request).unwrap_or_else(|reply| reply),
+                *expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
     fn regexp_parse_errors_are_certified_before_harness_execution() {
         for (source, result) in [
             (

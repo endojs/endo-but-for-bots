@@ -163,6 +163,11 @@ impl Parser<'_> {
             let (method, flavor, async_generator) = self.class_method_prefix();
             let key = self.class_name()?;
             if !self.eat("(") {
+                // Lazy lexical errors at the class element boundary retain
+                // their classification, including unsupported source syntax.
+                if let Token::LexicalError(error) = self.token() {
+                    return Err(error.clone());
+                }
                 if !async_generator
                     && method == MethodKind::Ordinary
                     && flavor == FunctionFlavor::Ordinary
@@ -478,6 +483,7 @@ impl Parser<'_> {
     fn class_name(&mut self) -> Parsed<ClassKey> {
         Ok(ClassKey::Public(match self.next() {
             Token::PrivateName(name) => return Ok(ClassKey::Private(name)),
+            Token::LexicalError(error) => return Err(error),
             Token::Name(name, _) => LiteralName::Static(name.encode_utf16().collect()),
             Token::String(name) => LiteralName::Static(name),
             Token::Number(number) => LiteralName::Static(
