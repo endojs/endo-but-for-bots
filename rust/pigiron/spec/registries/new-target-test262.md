@@ -36,6 +36,22 @@ totalling 7,143 bytes.
 Opening SQLite through releasing the committed output returned 116 records totalling
 7,356 bytes, with 3,838 SQLite VM steps and zero full-scan steps.
 
+## Checkpoint portability
+
+After native acceptance, Chrome 158.0.8127.37 and the native host exchanged the saved
+profile 33 state in both directions.
+Settlement exhausted 133 credits and succeeded with 134.
+Both transfers matched the native SQLite retry and its ordered output.
+Verification used 122 credits and matched the native uninterrupted control.
+The retained-consumer reply used 736 credits and published byte 59.
+Both directions matched the native retained-consumer state and fuel record exactly.
+
+| Checkpoint fixture artifact | SHA-256 |
+| --- | --- |
+| Native host | `a811431d38ab76310ab46d1631ea697d6108e10512ad8583d6726a9ffa73b9fc` |
+| Wasm host | `469073180cdc373c8e3bb4632d0992f8330d5c54c05d116975bbca57f67fd446` |
+| Native control report | `3f3c344b1b38f137e6a632004a1fea571dbbac169879699e5520ab1c87de4e9b` |
+
 ## Official native results
 
 | Scope | Profile | Attempted | Passed | Harness error | Unimplemented | Failed | Timed out |
