@@ -81,6 +81,8 @@ pub const TYPED_ARRAY_SET_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::TYPED_ARRAY_SET_CONSUMER_INVOKE_SCHEDULE;
 pub const NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE;
+pub const ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE: &str =
+    crate::store::ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

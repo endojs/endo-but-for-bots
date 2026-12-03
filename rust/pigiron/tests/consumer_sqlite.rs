@@ -774,12 +774,11 @@ fn generator_pending_return_survives_native_restart_inside_finally() {
 #[cfg(feature = "checkpoint-transfer")]
 #[test]
 fn transferred_consumer_reply_resumes_named_async_recursion() {
-    let source_dir = Fixture::new();
-    let target_dir = Fixture::new();
-    let source = SqliteStore::open(source_dir.path()).unwrap();
-    let format = provision_profile_reply(
-        &source,
+    check_transferred_consumer_reply(
         ScriptProfile::NamedAsyncFunctions52,
+        "named-async",
+        pigiron::store::NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        43,
         "
         const gate = new Promise(resolve => { globalThis.reply = resolve; });
         const task = async function recurse(depth) {
@@ -790,9 +789,43 @@ fn transferred_consumer_reply_resumes_named_async_recursion() {
         task(1).then(value => out(new Uint8Array([value])));
         ",
     );
+}
+
+#[cfg(feature = "checkpoint-transfer")]
+// check: ARRRED-REPLAY-1
+#[test]
+fn transferred_consumer_reply_recovers_the_two_original_reducers() {
+    check_transferred_consumer_reply(
+        ScriptProfile::ArrayReduction53,
+        "array-reduction",
+        pigiron::store::ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        10,
+        "
+        const left = Array.prototype.reduce, right = Array.prototype.reduceRight;
+        const a = [1, 2];
+        new Promise(resolve => { globalThis.reply = resolve; }).then(n => {
+            function digits(previous, next) { return previous * 10 + next; }
+            const ok = left === a.reduce && right === a.reduceRight && left !== right;
+            out(new Uint8Array([ok ? n - left.call(a, digits) - right.call(a, digits) + 1 : 0]));
+        });
+        ",
+    );
+}
+
+#[cfg(feature = "checkpoint-transfer")]
+fn check_transferred_consumer_reply(
+    profile: ScriptProfile,
+    mode: &str,
+    expected_format: &str,
+    expected: u8,
+    setup: &str,
+) {
+    let source_dir = Fixture::new();
+    let target_dir = Fixture::new();
+    let source = SqliteStore::open(source_dir.path()).unwrap();
     assert_eq!(
-        format,
-        pigiron::store::NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        provision_profile_reply(&source, profile, setup),
+        expected_format
     );
     let enrollment = "19".repeat(32);
     let handoff = source.export_transfer(&enrollment).unwrap();
@@ -801,12 +834,12 @@ fn transferred_consumer_reply_resumes_named_async_recursion() {
     drop(target);
     let target = SqliteStore::open(target_dir.path()).unwrap();
     assert_eq!(
-        publish_profile_reply(&source, "named-async"),
-        publish_profile_reply(&target, "named-async")
+        publish_profile_reply(&source, mode),
+        publish_profile_reply(&target, mode)
     );
     for store in [&source, &target] {
         let head = store.snapshot().unwrap().unwrap();
-        assert_batch(store, &head, "resumed", &[43]);
+        assert_batch(store, &head, "resumed", &[expected]);
     }
 }
 
@@ -935,6 +968,13 @@ fn provision_profile_reply(
                 profile.schedule(),
             )
         }
+        ScriptProfile::ArrayReduction53 => {
+            pigiron::vm::create_array_reduction_compartment(&mut group, 1, &globals).unwrap();
+            (
+                pigiron::store::ARRAY_REDUCTION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+                profile.schedule(),
+            )
+        }
         _ => panic!("unexpected fixture profile"),
     };
 
@@ -1000,6 +1040,7 @@ fn publish_profile_reply(store: &SqliteStore, mode: &str) -> u64 {
         "aggregate" => "pigiron-script-work-27+consumer-invoke-1",
         "generator" => "pigiron-script-work-28+consumer-invoke-1",
         "named-async" => pigiron::vm::NAMED_ASYNC_FUNCTIONS_CONSUMER_INVOKE_SCHEDULE,
+        "array-reduction" => pigiron::vm::ARRAY_REDUCTION_CONSUMER_INVOKE_SCHEDULE,
         _ => panic!("unexpected fixture mode"),
     };
     assert_eq!(fuel.schedule, schedule);

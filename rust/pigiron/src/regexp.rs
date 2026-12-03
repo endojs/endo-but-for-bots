@@ -50,7 +50,8 @@ impl FrontendMeter {
             | ScriptProfile::ArrayCallbackMethods49
             | ScriptProfile::LargeByteViews50
             | ScriptProfile::TypedArraySet51
-            | ScriptProfile::NamedAsyncFunctions52 => {
+            | ScriptProfile::NamedAsyncFunctions52
+            | ScriptProfile::ArrayReduction53 => {
                 Self::Lookahead(lookahead_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),

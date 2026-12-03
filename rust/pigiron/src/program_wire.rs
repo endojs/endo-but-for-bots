@@ -148,14 +148,14 @@ use crate::compiler::{
 use crate::store::{
     incompatible_format, problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup,
     AGGREGATE_ERROR_FORMAT, ARGUMENTS_OBJECT_FORMAT, ARRAY_CALLBACK_METHODS_FORMAT,
-    ARRAY_METHODS_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT, ASYNC_GENERATORS_FORMAT,
-    ASYNC_ITERATION_FORMAT, BASE_CLASSES_FORMAT, BIGINT_ARITHMETIC_FORMAT, BIGINT_PRIMITIVE_FORMAT,
-    BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT, BOUND_FUNCTIONS_FORMAT,
-    BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT, DURABLE_SET_FORMAT,
-    EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
-    GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
-    MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT, NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    ARRAY_METHODS_FORMAT, ARRAY_REDUCTION_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_FORMAT,
+    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BASE_CLASSES_FORMAT, BIGINT_ARITHMETIC_FORMAT,
+    BIGINT_PRIMITIVE_FORMAT, BINDINGS_FORMAT, BINDING_PATTERNS_FORMAT, BITWISE_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, BOXED_SCALARS_FORMAT, COALESCING_FORMAT, DERIVED_CLASSES_FORMAT,
+    DURABLE_SET_FORMAT, EXACT_MATH_FORMAT, EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT,
+    FOR_IN_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT, ITERATORS_FORMAT,
+    LARGE_BYTE_VIEWS_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
+    NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
@@ -218,6 +218,7 @@ const ARRAY_CALLBACK_METHODS_HEADER: [u8; 12] = [2, 0, 49, 0, 1, 0, 0, 0, 0, 0, 
 const LARGE_BYTE_VIEWS_HEADER: [u8; 12] = [2, 0, 50, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const TYPED_ARRAY_SET_HEADER: [u8; 12] = [2, 0, 51, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const NAMED_ASYNC_FUNCTIONS_HEADER: [u8; 12] = [2, 0, 52, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const ARRAY_REDUCTION_HEADER: [u8; 12] = [2, 0, 53, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -538,6 +539,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         LARGE_BYTE_VIEWS_FORMAT => ScriptProfile::LargeByteViews50,
         TYPED_ARRAY_SET_FORMAT => ScriptProfile::TypedArraySet51,
         NAMED_ASYNC_FUNCTIONS_FORMAT => ScriptProfile::NamedAsyncFunctions52,
+        ARRAY_REDUCTION_FORMAT => ScriptProfile::ArrayReduction53,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -616,6 +618,9 @@ pub(crate) fn initialize_profile(
         }
         (ScriptProfile::Core, ScriptProfile::NamedAsyncFunctions52) => {
             group.enable_named_async_functions_format()
+        }
+        (ScriptProfile::Core, ScriptProfile::ArrayReduction53) => {
+            group.enable_array_reduction_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -699,6 +704,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::LargeByteViews50 => &LARGE_BYTE_VIEWS_HEADER,
         ScriptProfile::TypedArraySet51 => &TYPED_ARRAY_SET_HEADER,
         ScriptProfile::NamedAsyncFunctions52 => &NAMED_ASYNC_FUNCTIONS_HEADER,
+        ScriptProfile::ArrayReduction53 => &ARRAY_REDUCTION_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

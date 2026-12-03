@@ -10,7 +10,7 @@ use crate::vm::native::argument;
 const MAX_ARRAY_WORK: u32 = 65_536;
 
 impl<G: StoreGroup> Vm<'_, G> {
-    pub(super) fn copy_library_value(&mut self, value: &Value) -> VmResult<Value> {
+    pub(in crate::vm) fn copy_library_value(&mut self, value: &Value) -> VmResult<Value> {
         self.meter_retained_value(value)?;
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
@@ -438,6 +438,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.array_callback_method(ArrayCallbackMethod::Map, receiver, args)
             }
             "Array.prototype.map" => self.array_map(receiver, args),
+            "Array.prototype.reduce" => self.array_reduce(receiver, args, false),
+            "Array.prototype.reduceRight" => self.array_reduce(receiver, args, true),
             "Array.prototype.some" => {
                 self.array_callback_method(ArrayCallbackMethod::Some, receiver, args)
             }

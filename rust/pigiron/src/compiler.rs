@@ -76,6 +76,7 @@ pub enum ScriptProfile {
     LargeByteViews50 = 50,
     TypedArraySet51 = 51,
     NamedAsyncFunctions52 = 52,
+    ArrayReduction53 = 53,
 }
 
 impl ScriptProfile {
@@ -133,6 +134,7 @@ impl ScriptProfile {
             50 => Self::LargeByteViews50,
             51 => Self::TypedArraySet51,
             52 => Self::NamedAsyncFunctions52,
+            53 => Self::ArrayReduction53,
             _ => return None,
         })
     }
@@ -305,6 +307,9 @@ impl ScriptProfile {
     pub const fn supports_named_async_functions(self) -> bool {
         self.includes(Self::NamedAsyncFunctions52)
     }
+    pub const fn supports_array_reduction(self) -> bool {
+        self.includes(Self::ArrayReduction53)
+    }
 
     pub const fn supports_assignment_patterns(self) -> bool {
         self.includes(Self::AssignmentPatterns)
@@ -315,7 +320,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.includes(Self::TypedArraySet51) {
+        if self.supports_array_reduction() {
+            crate::realm_manifest::RealmManifest::V23
+        } else if self.includes(Self::TypedArraySet51) {
             crate::realm_manifest::RealmManifest::V22
         } else if self.includes(Self::ArrayCallbackMethods49) {
             crate::realm_manifest::RealmManifest::V21
@@ -416,6 +423,7 @@ impl ScriptProfile {
             Self::LargeByteViews50 => "pigiron-script-work-50",
             Self::TypedArraySet51 => "pigiron-script-work-51",
             Self::NamedAsyncFunctions52 => "pigiron-script-work-52",
+            Self::ArrayReduction53 => "pigiron-script-work-53",
         }
     }
 }

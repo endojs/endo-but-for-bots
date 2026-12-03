@@ -140,6 +140,47 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
+    // req: ARRRED-ENTRY-1, ARRRED-VISIT-1, ARRRED-ACCUMULATE-1, ARRRED-WORK-1, ARRRED-REPLAY-1
+    pub(super) fn array_reduce(
+        &mut self,
+        receiver: &Value,
+        args: &[Value],
+        from_right: bool,
+    ) -> VmResult<Value> {
+        let (object, length) = self.array_method_receiver(receiver)?;
+        let callback = argument(args, 0);
+        self.charge(1)?;
+        if !self.is_callable(callback)? {
+            return Err(Stop::TYPE_ERROR);
+        }
+        let mut accumulator = args
+            .get(1)
+            .map(|seed| self.copy_library_value(seed))
+            .transpose()?;
+        for offset in 0..length {
+            let index = if from_right {
+                length - 1 - offset
+            } else {
+                offset
+            };
+            self.charge(1)?;
+            let units = key_units(&index.to_string());
+            if !self.has_array_method_index(&object, index, &units)? {
+                continue;
+            }
+            let value = self.iterator_get(&object, &PropertyKey::String(units))?;
+            accumulator = Some(match accumulator {
+                Some(previous) => self.call(
+                    &Value::Undefined,
+                    callback,
+                    &[previous, value, Value::Number(index as f64), object.clone()],
+                )?,
+                None => value,
+            });
+        }
+        accumulator.ok_or(Stop::TYPE_ERROR)
+    }
+
     fn array_species_create(&mut self, object: &Value, length: u64) -> VmResult<Value> {
         if self.is_array(object)? {
             let mut constructor = self.iterator_get(object, &PropertyKey::from("constructor"))?;

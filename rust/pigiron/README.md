@@ -32,6 +32,11 @@ Profile 52 adds [named async function expressions](spec/registries/script-async.
 Compile with `ScriptProfile::NamedAsyncFunctions52` and provision with
 `create_named_async_functions_compartment` to use a function's private name for recursion
 before or after an `await`, including across a checkpoint restart.
+Profile 53 adds [`Array.prototype.reduce` and `reduceRight`](spec/registries/script-array-reduction.md).
+Compile with `ScriptProfile::ArrayReduction53` and provision with
+`create_array_reduction_compartment`.
+Each method checks for the next property as it runs, so callbacks observe changes to
+later entries and inherited properties in the specified direction.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
