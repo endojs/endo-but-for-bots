@@ -183,6 +183,15 @@ authority points. A saved-owner lookup authenticates that slot without loading
 its unrelated operand or builder payloads.
 Avoid recursive scope or owner proof when validating an already selected owner
 or its captures.
+A saved owner authenticates the suspended callee's allocation frontier, Closure and
+its exact plain or method function object kind selected by the verified entry.
+Check for conflicting Compartment-constructor, resolver and Promise callback brands
+with bounded absence reads.
+A non-arrow callee must also lack an arrow receiver point.
+Charge before each point read, including a missing or malformed point.
+Selected owner authentication uses neither the callee's mutable public prototype
+nor the receiver Value of an async arrow.
+Actual callee dispatch and activation restore apply the inherited execution checks.
 
 The receiver encoding is the canonical Heap Value encoding of an Object or
 Native Object. Use the nine-byte Object Value for an allocated receiver.
