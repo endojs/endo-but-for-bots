@@ -75,3 +75,27 @@ were frozen, and a write to an indexed byte remained visible through the overlap
 
 These are single native debug observations on Darwin arm64 with Rust 1.91.1.
 The fully populated fixture staged 104,857,600 payload bytes during setup.
+
+## Native release build
+
+At revision `98d717562`, the optimized Rust binary hardened an existing 100 MiB view
+with the same 22 fuel and zero backing-page reads or writes in every run.
+The table gives the median delivery time from three runs per cell on Darwin arm64
+with Rust 1.91.1 and SQLite.
+The fresh-process measurement starts after SQLite opens and ends before commit.
+
+| Script profile | Populated 4 KiB pages | Warm ms | Fresh-process ms |
+| ---: | ---: | ---: | ---: |
+| 50 | 3 | 0.41 | 1.61 |
+| 50 | 25,600 | 0.61 | 1.95 |
+| 51 | 3 | 0.42 | 1.68 |
+| 51 | 25,600 | 0.60 | 2.04 |
+
+Run the following three times to collect the same cases.
+Each parent workload launches the child fixture with its own database path and schedule.
+
+```sh
+cargo test --release --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test workload_uint8_harden -- --include-ignored --skip reopen_uint8_harden_child \
+  --test-threads=1 --nocapture
+```
