@@ -12,7 +12,7 @@ use super::{
     SqliteStore, StoreError, StoreErrorKind, OBJECT_METHODS_FORMAT,
 };
 
-mod bookmark;
+pub(super) mod bookmark;
 pub use bookmark::{InventoryBookmarkProgress, InventoryBookmarkStep, InventorySourceId};
 
 #[cfg(feature = "conformance-cli")]

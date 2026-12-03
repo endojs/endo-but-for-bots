@@ -17,6 +17,7 @@ use super::{
     PACKED_SET_LAYOUT,
 };
 
+mod bookmark;
 mod pack;
 
 /// An exclusive live position bound to one committed source and its complete head.
@@ -47,6 +48,14 @@ struct Binding {
     source: InventorySourceId,
     path: PathBuf,
     head: Head,
+}
+
+impl Binding {
+    fn matches(&self, source: InventorySourceId, path: &Path, head: &Head) -> bool {
+        self.source == source
+            && self.path.as_os_str().as_encoded_bytes() == path.as_os_str().as_encoded_bytes()
+            && self.head == *head
+    }
 }
 
 enum Position {
@@ -102,29 +111,8 @@ impl SqliteStore {
         budget: InventoryBudget,
     ) -> LogicalInventoryStep {
         let (progress, work) = self.with_committed_read(expected, budget, |read| {
-            if !matches!(self.layout, Layout::PackedSet)
-                || !matches!(
-                    expected.format_version.as_str(),
-                    ARRAY_PROTOTYPE_TO_STRING_FORMAT
-                        | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT
-                )
-            {
-                return Err(if cursor.is_some() {
-                    stale()
-                } else {
-                    incompatible_format()
-                });
-            }
-            if !read.reserve(1, 8) {
+            if !self.check_logical_inventory_layout(expected, cursor.is_some(), read)? {
                 return Ok(LogicalInventoryProgress::Deferred);
-            }
-            let physical: i64 =
-                read.meter
-                    .query(read.connection, "PRAGMA user_version", |statement| {
-                        statement.query_row([], |row| row.get(0))
-                    })?;
-            if physical != PACKED_SET_LAYOUT {
-                return Err(stale());
             }
             let position = cursor.map_or(&Position::Record(None), |cursor| &cursor.position);
             let width = binding_width(&self.path, expected, position)?;
@@ -132,12 +120,7 @@ impl SqliteStore {
                 return Ok(LogicalInventoryProgress::Deferred);
             }
             if let Some(cursor) = cursor {
-                let binding = &cursor.binding;
-                if binding.source != source
-                    || binding.path.as_os_str().as_encoded_bytes()
-                        != self.path.as_os_str().as_encoded_bytes()
-                    || binding.head != *expected
-                {
+                if !cursor.binding.matches(source, &self.path, expected) {
                     return Err(stale());
                 }
             }
@@ -198,6 +181,54 @@ impl SqliteStore {
             work,
         }
     }
+
+    fn check_logical_inventory_layout(
+        &self,
+        expected: &Head,
+        resumed: bool,
+        read: &mut CommittedRead<'_>,
+    ) -> Result<bool, StoreError> {
+        if !matches!(self.layout, Layout::PackedSet)
+            || !matches_current_format(&expected.format_version)
+        {
+            return Err(if resumed {
+                stale()
+            } else {
+                incompatible_format()
+            });
+        }
+        if !read.reserve(1, 8) {
+            return Ok(false);
+        }
+        let physical: i64 =
+            read.meter
+                .query(read.connection, "PRAGMA user_version", |statement| {
+                    statement.query_row([], |row| row.get(0))
+                })?;
+        if physical != PACKED_SET_LAYOUT {
+            return Err(stale());
+        }
+        Ok(true)
+    }
+}
+
+fn matches_current_format(format: &str) -> bool {
+    matches!(
+        format,
+        ARRAY_PROTOTYPE_TO_STRING_FORMAT
+            | ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT
+    )
+}
+
+fn decode_space(space: i64) -> Option<Space> {
+    Some(match space {
+        0 => Space::Root,
+        1 => Space::Heap,
+        2 => Space::Code,
+        3 => Space::Execution,
+        4 => Space::Allocation,
+        _ => return None,
+    })
 }
 
 fn check_path(path: &Path) -> Result<(), StoreError> {
@@ -288,14 +319,8 @@ fn plain_next(
     // SQL guards the returned key against the remaining grant. Count it even
     // when the selected row has an invalid namespace.
     read.meter.work.logical_bytes += key.as_ref().map_or(0, |key| key.len() as u64);
-    let space = match space {
-        0 => Space::Root,
-        1 => Space::Heap,
-        2 => Space::Code,
-        3 => Space::Execution,
-        4 => Space::Allocation,
-        _ => return Err(corrupt("invalid logical inventory namespace")),
-    };
+    let space =
+        decode_space(space).ok_or_else(|| corrupt("invalid logical inventory namespace"))?;
     let Some(key) = key else {
         return Ok(Progress::Deferred);
     };

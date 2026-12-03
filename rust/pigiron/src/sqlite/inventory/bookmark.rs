@@ -249,7 +249,7 @@ fn decode(
     layout: BookmarkLayout,
     source: InventorySourceId,
 ) -> Result<Position<'_>, StoreError> {
-    let (header, mut body) = bytes.split_at_checked(40).ok_or_else(invalid_bookmark)?;
+    let (header, body) = bytes.split_at_checked(40).ok_or_else(invalid_bookmark)?;
     if header[..4] != MAGIC || header[4] > BookmarkLayout::PackedSet as u8 {
         return Err(invalid_bookmark());
     }
@@ -266,21 +266,13 @@ fn decode(
         4 => Space::Allocation,
         _ => return Err(invalid_bookmark()),
     };
-    let mut fields: [&[u8]; FIELD_COUNT] = [&[]; FIELD_COUNT];
-    for field in &mut fields {
-        let (width, rest) = body.split_at_checked(8).ok_or_else(invalid_bookmark)?;
-        let width = u64::from_be_bytes(width.try_into().map_err(|_| invalid_bookmark())?);
-        let width = usize::try_from(width).map_err(|_| invalid_bookmark())?;
-        (*field, body) = rest.split_at_checked(width).ok_or_else(invalid_bookmark)?;
-    }
+    let fields: [&[u8]; FIELD_COUNT] = decode_fields(body).ok_or_else(invalid_bookmark)?;
     let key = match header[7] {
         0 if fields[4].is_empty() && space != Space::Root => None,
         1 => Some(fields[4]),
         _ => return Err(invalid_bookmark()),
     };
-    if !body.is_empty()
-        || matches!(table, PointTable::Collection) && (space != Space::Heap || header[4] == 0)
-    {
+    if matches!(table, PointTable::Collection) && (space != Space::Heap || header[4] == 0) {
         return Err(invalid_bookmark());
     }
     if header[4] != layout as u8 || header[8..] != source.0 {
@@ -292,6 +284,16 @@ fn decode(
         key,
         fields,
     })
+}
+
+pub(in crate::sqlite) fn decode_fields<const N: usize>(mut bytes: &[u8]) -> Option<[&[u8]; N]> {
+    let mut fields = [&[][..]; N];
+    for field in &mut fields {
+        let (width, rest) = bytes.split_at_checked(8)?;
+        let width = usize::try_from(u64::from_be_bytes(width.try_into().ok()?)).ok()?;
+        (*field, bytes) = rest.split_at_checked(width)?;
+    }
+    bytes.is_empty().then_some(fields)
 }
 
 fn invalid_bookmark() -> StoreError {

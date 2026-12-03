@@ -225,10 +225,14 @@ impl PointTable {
 
 impl Layout {
     fn table(self, key: &PointKey) -> PointTable {
-        if key.space != Space::Heap {
+        self.table_for(key.space, key.key.first().copied())
+    }
+
+    fn table_for(self, space: Space, prefix: Option<u8>) -> PointTable {
+        if space != Space::Heap {
             return PointTable::Record;
         }
-        match (self, key.key.first()) {
+        match (self, prefix) {
             (Self::Map | Self::MapAndSet | Self::PackedSet, Some(3 | 4 | 0x12))
             | (Self::MapAndSet | Self::PackedSet, Some(0x18..=0x1a)) => PointTable::Collection,
             _ => PointTable::Record,
