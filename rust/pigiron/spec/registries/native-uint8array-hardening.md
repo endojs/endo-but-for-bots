@@ -181,6 +181,27 @@ cargo test --release --locked -p pigiron --features native-sqlite,conformance-cl
   -- --include-ignored --test-threads=1 --nocapture
 ```
 
+## Native release profile 56
+
+Three optimized runs on Darwin arm64 with Rust 1.91.1 exercised the same guest
+under `pigiron-script-work-56`.
+The table reports median elapsed time inside the hardening delivery.
+
+| View and backing | Populated 4 KiB pages | Warm (ms) | Fresh process (ms) |
+| --- | ---: | ---: | ---: |
+| 1 MiB | 256 | 0.54 | 2.24 |
+| 100 MiB | 3 | 0.44 | 2.08 |
+| 100 MiB | 25,600 | 0.60 | 2.43 |
+
+Each case consumed 22 credits and read or wrote zero backing pages.
+The full 100 MiB view and an 8-byte view over the same dense backing incurred the
+same 59 metadata reads and nine writes.
+The cold sparse control exhausted 21 credits, retained the original guest descriptors
+and completed on replay with 22.
+The follow-up guest verification changed a byte through an overlapping alias.
+Reproduce with the profile 55 command above using `native_uint8_harden_profile_56`.
+Both the dense and sparse profile 56 cases run in the standard native test suite.
+
 ## Cold browser fixture
 
 The profile 50 fixture seeds IndexedDB from guest Code, delivers `harden(view);` in
