@@ -1,7 +1,7 @@
 {
   "implHash": "65db0a1d6df63237ae39e830390c43fe675bb1dd6f58bfba4a5816d5ca1752d0",
-  "checkHash": "28d69faa9a8138a5385a2f38131357a5a237d3e5feb4eeda3848bbbece801c05",
-  "baselineMs": 1786,
+  "checkHash": "c5e985861554821912a5f379d7c1aae02dd82d81bae7eb604c941f5c03a659ac",
+  "baselineMs": 1840,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -36,6 +36,50 @@
       ],
       "class": null,
       "note": "Lets 580-byte grants advance"
+    },
+    {
+      "id": "B01",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        self.0.iter().map(|byte| *byte as i8).cmp(other.0.iter().map(|byte| *byte as i8))\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
+      ],
+      "class": null,
+      "note": "Imports signed-byte lexicographic comparison from a profile with signed octets"
+    },
+    {
+      "id": "B02",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        self.0.iter().rev().cmp(other.0.iter().rev())\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
+      ],
+      "class": null,
+      "note": "Treats the identifier as an unsigned little-endian integer"
+    },
+    {
+      "id": "B03",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        other.0.cmp(&self.0)\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "rejects_nonadvancing_and_nonincident_successors"
+      ],
+      "class": null,
+      "note": "Uses descending order from a conventional priority-ordered index"
     },
     {
       "id": "F38",
@@ -119,10 +163,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "grants_and_binding_precedence",
-        "rejects_nonadvancing_and_nonincident_successors",
-        "value_probe_error_and_stale_discovery_retry"
+        "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Refunds all work on error"
@@ -661,10 +705,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
         "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Resumed incidence seek confuses identity spaces"
@@ -697,10 +741,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
         "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Restarts incident seek on resume"
@@ -715,10 +759,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors",
-        "value_probe_error_and_stale_discovery_retry"
+        "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Does not reserve guard identifier in row seek"
@@ -747,6 +791,7 @@
       "replacement": "if row.owner != row.key { check_successor(after, row.id)?; }",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -761,6 +806,7 @@
       "replacement": "check_successor(None, row.id)?;",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -775,6 +821,7 @@
       "replacement": "if after == Some(row.id) { return Err(MarkError::InvalidSuccessor); }",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -789,6 +836,7 @@
       "replacement": "",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -946,7 +994,8 @@
       "replacement": "let edit = if other == guard && after.is_none() || attempt(work, 1, 32, || store.is_marked(other))?",
       "outcome": "killed",
       "killedBy": [
-        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases"
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Skips the redundant equal-guard probe only on first row"
@@ -975,10 +1024,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Rejects valid distinct-guard rows"
@@ -993,6 +1042,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors"
       ],
@@ -1074,10 +1124,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Discovers the other guard instead of the value"
@@ -1092,10 +1142,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Rediscovers values on the opposite incident range"
@@ -1143,10 +1193,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Discards row continuation"
@@ -1161,10 +1211,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Replays the persisted bound instead of advancing it"
@@ -1278,10 +1328,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "roots_start_seek_skip_and_exhaust",
         "strong_selection_discovery_and_exhaustion",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Discover does not reserve full cursor bytes"
@@ -1296,10 +1346,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "roots_start_seek_skip_and_exhaust",
         "strong_selection_discovery_and_exhaustion",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Omits one Discover write from install charge"
@@ -1348,10 +1398,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Undercounts nested ephemeron discovery install"
@@ -1397,9 +1447,9 @@
       "killedBy": [
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "roots_start_seek_skip_and_exhaust"
+        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard"
       ],
       "class": null,
       "note": "Installs using constant snapshot"
