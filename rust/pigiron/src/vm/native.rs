@@ -85,6 +85,8 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         ObjectKind::Ordinary | ObjectKind::Arguments => 1,
         ObjectKind::Array
         | ObjectKind::Map
+        | ObjectKind::WeakMap
+        | ObjectKind::WeakSet
         | ObjectKind::Set
         | ObjectKind::String
         | ObjectKind::BooleanWrapper
@@ -864,6 +866,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 | ObjectKind::BigIntWrapper
                 | ObjectKind::ArrayIterator
                 | ObjectKind::MapIterator
+                | ObjectKind::WeakMap
+                | ObjectKind::WeakSet
                 | ObjectKind::Set
                 | ObjectKind::SetIterator
                 | ObjectKind::StringIterator

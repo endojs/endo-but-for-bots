@@ -171,6 +171,12 @@ pub fn verify_point(
     key: &PointKey,
     budget: InventoryBudget,
 ) -> ProjectionVerificationStep {
+    if matches!(source.layout, Layout::WeakCollections) {
+        return ProjectionVerificationStep {
+            progress: Err(incompatible_format()),
+            work: InventoryWork::default(),
+        };
+    }
     if projection_profile(&expected.format_version)
         .is_ok_and(|profile| profile != ScriptProfile::ObjectMethods)
     {

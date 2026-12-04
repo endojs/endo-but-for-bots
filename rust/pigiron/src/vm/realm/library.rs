@@ -6,6 +6,7 @@ use super::proxy_descriptor::ProxyDescriptor as DescriptorPatch;
 use bulk_descriptors::ValueBudget;
 use numeric_globals::NumericParser;
 
+use super::weak_collections::{WeakBrand, WeakOperation};
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
 use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
@@ -115,6 +116,29 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Object" | "Array" => self.construct_manifest(id, &manifest_object(id), args),
             "Boolean" | "Number" => self.scalar_constructor_value(id, args),
+            "WeakMap" => self.construct_weak(WeakBrand::Map, None, input),
+            "WeakSet" => self.construct_weak(WeakBrand::Set, None, input),
+            "WeakMap.prototype.get" => {
+                self.weak_point(WeakBrand::Map, WeakOperation::Get, receiver, args)
+            }
+            "WeakMap.prototype.has" => {
+                self.weak_point(WeakBrand::Map, WeakOperation::Has, receiver, args)
+            }
+            "WeakMap.prototype.set" => {
+                self.weak_point(WeakBrand::Map, WeakOperation::Insert, receiver, args)
+            }
+            "WeakMap.prototype.delete" => {
+                self.weak_point(WeakBrand::Map, WeakOperation::Delete, receiver, args)
+            }
+            "WeakSet.prototype.has" => {
+                self.weak_point(WeakBrand::Set, WeakOperation::Has, receiver, args)
+            }
+            "WeakSet.prototype.add" => {
+                self.weak_point(WeakBrand::Set, WeakOperation::Insert, receiver, args)
+            }
+            "WeakSet.prototype.delete" => {
+                self.weak_point(WeakBrand::Set, WeakOperation::Delete, receiver, args)
+            }
             "Set" => self.construct_set(None, input),
             "Set.get [@@species]" => {
                 self.charge(1)?;
@@ -660,6 +684,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Proxy" if self.profile.has_proxy() => self.create_guest_proxy(args).map(Value::Object),
             "RegExp" => self.construct_regexp(&manifest_object(id), Some(new_target), args),
             "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
+            "WeakMap" => self.construct_weak(WeakBrand::Map, Some(new_target), argument(args, 0)),
+            "WeakSet" => self.construct_weak(WeakBrand::Set, Some(new_target), argument(args, 0)),
             "Set" => self.construct_set(Some(new_target), argument(args, 0)),
             "Object" if target.is_some() => {
                 let prototype = self.native_allocation_prototype(new_target, "Object.prototype")?;

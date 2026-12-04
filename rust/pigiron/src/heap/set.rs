@@ -30,7 +30,7 @@ pub(super) const ITERATOR_TAG: u8 = 0x15;
 pub(super) const MEMBER: u8 = 0x18;
 pub(super) const ORDER: u8 = 0x19;
 const MASK: u8 = 0x1a;
-const CURSOR: u8 = 0x1b;
+pub(super) const CURSOR: u8 = 0x1b;
 const GENERATION_KEY_BYTES: usize = 1 + 8 + 8;
 const ORDER_KEY_BYTES: usize = GENERATION_KEY_BYTES + 8;
 
@@ -45,7 +45,7 @@ pub(super) fn check_profile(profile: ScriptProfile) -> Result<(), StoreError> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct SetMetadata {
     size: u64,
-    next: u64,
+    pub(super) next: u64,
     first: u64,
 }
 
@@ -118,7 +118,7 @@ impl SetIteratorCursor {
         record
     }
 
-    fn decode(record: &[u8]) -> Result<Option<Self>, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Option<Self>, StoreError> {
         match record {
             [0] => Ok(None),
             [1, rest @ ..] if rest.len() == 16 => Ok(Some(Self {

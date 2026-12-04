@@ -5,8 +5,9 @@ use std::{path::Path, sync::Arc};
 use crate::{
     sqlite::{
         inventory::bookmark::decode_fields, InventoryBookmarkProgress, InventoryBookmarkStep,
+        InventoryWork,
     },
-    store::is_canonical_frontier,
+    store::{incompatible_format, is_canonical_frontier},
 };
 
 use super::{
@@ -91,6 +92,12 @@ impl SqliteStore {
         budget: InventoryBudget,
         process: impl FnOnce(&mut CommittedRead<'_>) -> Result<Option<T>, StoreError>,
     ) -> InventoryBookmarkStep<T> {
+        if matches!(self.layout, Layout::WeakCollections) {
+            return InventoryBookmarkStep {
+                progress: Err(incompatible_format()),
+                work: InventoryWork::default(),
+            };
+        }
         let (progress, work) = self.with_committed_read(expected, budget, |read| {
             if !self.check_logical_inventory_layout(expected, true, read)? {
                 return Ok(None);

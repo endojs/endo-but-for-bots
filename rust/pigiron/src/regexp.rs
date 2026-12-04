@@ -89,7 +89,8 @@ impl FrontendMeter {
             // req: REGUESTSCOPE-SELECT-1, REGUESTSCOPE-WORK-1
             ScriptProfile::RegExpModifiers64
             | ScriptProfile::ArraySearch65
-            | ScriptProfile::NumericGlobals66 => {
+            | ScriptProfile::NumericGlobals66
+            | ScriptProfile::WeakCollections67 => {
                 Self::Scoped(scoped_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),

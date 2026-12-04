@@ -120,6 +120,7 @@ fn spread_native_value(profile: ScriptProfile, bytes: &[u8]) -> Result<(), Store
 }
 
 fn heap_point(profile: ScriptProfile, key: &[u8], record: &[u8]) -> Result<(), StoreError> {
+    super::weak::validate_local_point(profile, key, record)?;
     let [kind, _, _, _, _, _, _, _, _, suffix @ ..] = key else {
         return Ok(());
     };

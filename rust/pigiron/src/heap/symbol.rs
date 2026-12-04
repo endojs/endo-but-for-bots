@@ -57,12 +57,12 @@ impl SymbolMeta {
         Ok(Self { kind, code_units })
     }
 
-    fn width(self) -> usize {
+    pub(super) fn width(self) -> usize {
         self.code_units as usize * 2
     }
 }
 
-fn counter_key() -> PointKey {
+pub(super) fn counter_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
         key: COUNTER.to_vec(),
@@ -82,11 +82,25 @@ pub(crate) fn symbol_metadata_key(id: DynamicSymbolId) -> PointKey {
     execution_key(META, id.to_bytes())
 }
 
+pub(super) fn symbol_text_key(id: DynamicSymbolId) -> PointKey {
+    execution_key(TEXT, id.to_bytes())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn dirty_symbol_id(key: &[u8]) -> Option<DynamicSymbolId> {
+    let id = key.strip_prefix(META).or_else(|| key.strip_prefix(TEXT))?;
+    DynamicSymbolId::read(id).ok()
+}
+
+pub(super) fn symbol_wrapper_key(id: ObjectId) -> PointKey {
+    execution_key(WRAPPER, id.to_bytes())
+}
+
 fn utf16_bytes(units: &[u16]) -> impl Iterator<Item = u8> + '_ {
     units.iter().flat_map(|unit| unit.to_be_bytes())
 }
 
-fn wrapper_slot(record: &[u8], profile: ScriptProfile) -> Result<Value, StoreError> {
+pub(super) fn wrapper_slot(record: &[u8], profile: ScriptProfile) -> Result<Value, StoreError> {
     if record.len() > MAX_SLOT_BYTES {
         return Err(corrupt("oversized SymbolData"));
     }
@@ -122,7 +136,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         let bytes = self
             .group
-            .read_bounded(&execution_key(TEXT, id.to_bytes()), meta.width())?
+            .read_bounded(&symbol_text_key(id), meta.width())?
             .filter(|text| text.len() == meta.width())
             .ok_or_else(|| corrupt("missing or malformed Symbol text"))?;
         Ok(Some(
@@ -218,7 +232,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         ];
         if let Some(text) = text {
             changes.push(Change::Put(
-                execution_key(TEXT, id.to_bytes()),
+                symbol_text_key(id),
                 utf16_bytes(text).collect(),
             ));
         }
@@ -238,7 +252,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         self.allocate_object_with(Object::SymbolWrapper, |id| {
             vec![Change::Put(
-                execution_key(WRAPPER, id.to_bytes()),
+                symbol_wrapper_key(id),
                 encode_value(&value),
             )]
         })
@@ -248,7 +262,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.require_guest_symbols()?;
         let record = self
             .group
-            .read_bounded(&execution_key(WRAPPER, id.to_bytes()), MAX_SLOT_BYTES)?
+            .read_bounded(&symbol_wrapper_key(id), MAX_SLOT_BYTES)?
             .ok_or_else(|| corrupt("missing SymbolData"))?;
         wrapper_slot(&record, self.script_profile())
     }
@@ -427,6 +441,7 @@ pub(crate) fn validate_transfer(
     points: &BTreeMap<PointKey, Vec<u8>>,
     profile: ScriptProfile,
 ) -> Result<(), StoreError> {
+    super::weak::validate_transfer(points, profile)?;
     let watermark = points
         .get(&counter_key())
         .map(|counter| DynamicSymbolId::read(counter))
@@ -573,7 +588,7 @@ mod tests {
                 (execution_key(REGISTRY, utf16_bytes(&spelling)), 8),
                 (counter_key(), 8),
                 (execution_key(META, id.to_bytes()), 0),
-                (execution_key(TEXT, id.to_bytes()), 0),
+                (symbol_text_key(id), 0),
             ]
         );
         group.reset();
@@ -585,7 +600,7 @@ mod tests {
             group.reads,
             [
                 (execution_key(META, id.to_bytes()), 5),
-                (execution_key(TEXT, id.to_bytes()), 4)
+                (symbol_text_key(id), 4)
             ]
         );
         group.discard_delivery().unwrap();
@@ -618,7 +633,7 @@ mod tests {
         let id = DynamicSymbolId::new(1).unwrap();
         group
             .stage(
-                &[Change::Put(execution_key(TEXT, id.to_bytes()), vec![])],
+                &[Change::Put(symbol_text_key(id), vec![])],
                 &[],
             )
             .unwrap();

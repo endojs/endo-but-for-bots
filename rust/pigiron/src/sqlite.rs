@@ -65,7 +65,7 @@ use crate::store::{
     STRING_ITERATORS_FORMAT, TEMPLATE_LITERALS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TEMPLATE_LITERALS_FORMAT, TYPED_ARRAY_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     TYPED_ARRAY_SET_FORMAT, UINT8ARRAY_ITERATION_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    UINT8ARRAY_ITERATION_FORMAT,
+    UINT8ARRAY_ITERATION_FORMAT, WEAK_COLLECTIONS_FORMAT,
 };
 
 pub use crate::heap::inventory::{
@@ -74,6 +74,8 @@ pub use crate::heap::inventory::{
 };
 
 mod inventory;
+#[cfg(test)]
+mod layout_tests;
 mod logical_inventory;
 pub mod mark;
 mod mask_pack;
@@ -103,6 +105,7 @@ const SHARED_LAYOUT: i64 = 0;
 const MAP_LAYOUT: i64 = 1;
 const MAP_AND_SET_LAYOUT: i64 = 2;
 const PACKED_SET_LAYOUT: i64 = 3;
+const WEAK_COLLECTIONS_LAYOUT: i64 = 4;
 
 const META: &str = "CREATE TABLE pigiron_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -126,7 +129,7 @@ const INVENTORY_FIXTURE_RECORDS: &str = "CREATE TABLE pigiron_record (
 ) STRICT";
 // SQLite records the exact DDL in its schema. Keep the version 1 spelling stable.
 macro_rules! split_tables {
-    ($families:literal) => {
+    ($families:literal $(, $record_exclusions:literal)?) => {
         (
             concat!(
                 "CREATE TABLE pigiron_record (
@@ -135,6 +138,7 @@ macro_rules! split_tables {
     value BLOB NOT NULL,
     CHECK (space <> 1 OR substr(key, 1, 1) NOT IN (",
                 $families,
+                $($record_exclusions,)?
                 ")),
     PRIMARY KEY (space, key)
 ) STRICT, WITHOUT ROWID"
@@ -155,6 +159,24 @@ macro_rules! split_tables {
 }
 const MAP_TABLES: (&str, &str) = split_tables!("X'03', X'04', X'12'");
 const MAP_AND_SET_TABLES: (&str, &str) = split_tables!("X'03', X'04', X'12', X'18', X'19', X'1A'");
+const WEAK_TABLES: (&str, &str) = split_tables!(
+    "X'03', X'04', X'12', X'18', X'19', X'1A'",
+    ", X'1C', X'1D', X'1E'"
+);
+const WEAK_MEMBERSHIP: &str = "CREATE TABLE pigiron_weak_membership (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    CHECK (space = 1 AND substr(key, 1, 1) IN (X'1C', X'1E')),
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
+const WEAK_VALUE: &str = "CREATE TABLE pigiron_weak_value (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    CHECK (space = 1 AND substr(key, 1, 1) = X'1D'),
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
 const OUTBOX: &str = "CREATE TABLE pigiron_outbox (
     revision TEXT NOT NULL CHECK (revision <> ''),
     ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
@@ -178,55 +200,59 @@ enum Layout {
     Map,
     MapAndSet,
     PackedSet,
+    WeakCollections,
 }
 
 #[derive(Clone, Copy)]
 enum PointTable {
     Record,
     Collection,
+    WeakMembership,
+    WeakValue,
+}
+
+macro_rules! point_sql {
+    ($table:expr, $before:literal, $after:literal) => {
+        match $table {
+            PointTable::Record => concat!($before, "pigiron_record", $after),
+            PointTable::Collection => concat!($before, "pigiron_collection", $after),
+            PointTable::WeakMembership => concat!($before, "pigiron_weak_membership", $after),
+            PointTable::WeakValue => concat!($before, "pigiron_weak_value", $after),
+        }
+    };
 }
 
 impl PointTable {
     fn bounded(self) -> &'static str {
-        match self {
-            Self::Record => {
-                "SELECT CASE WHEN length(value) <= ?3 THEN value END
-                FROM pigiron_record WHERE space = ?1 AND key = ?2"
-            }
-            Self::Collection => {
-                "SELECT CASE WHEN length(value) <= ?3 THEN value END
-                FROM pigiron_collection WHERE space = ?1 AND key = ?2"
-            }
-        }
+        point_sql!(
+            self,
+            "SELECT CASE WHEN length(value) <= ?3 THEN value END FROM ",
+            " WHERE space = ?1 AND key = ?2"
+        )
+    }
+
+    fn length(self) -> &'static str {
+        point_sql!(
+            self,
+            "SELECT length(value) FROM ",
+            " WHERE space = ?1 AND key = ?2"
+        )
     }
 
     fn read(self) -> &'static str {
-        match self {
-            Self::Record => "SELECT value FROM pigiron_record WHERE space = ?1 AND key = ?2",
-            Self::Collection => {
-                "SELECT value FROM pigiron_collection WHERE space = ?1 AND key = ?2"
-            }
-        }
+        point_sql!(self, "SELECT value FROM ", " WHERE space = ?1 AND key = ?2")
     }
 
     fn put(self) -> &'static str {
-        match self {
-            Self::Record => {
-                "INSERT INTO pigiron_record VALUES (?1, ?2, ?3)
-                ON CONFLICT (space, key) DO UPDATE SET value = excluded.value"
-            }
-            Self::Collection => {
-                "INSERT INTO pigiron_collection VALUES (?1, ?2, ?3)
-                ON CONFLICT (space, key) DO UPDATE SET value = excluded.value"
-            }
-        }
+        point_sql!(
+            self,
+            "INSERT INTO ",
+            " VALUES (?1, ?2, ?3) ON CONFLICT (space, key) DO UPDATE SET value = excluded.value"
+        )
     }
 
     fn delete(self) -> &'static str {
-        match self {
-            Self::Record => "DELETE FROM pigiron_record WHERE space = ?1 AND key = ?2",
-            Self::Collection => "DELETE FROM pigiron_collection WHERE space = ?1 AND key = ?2",
-        }
+        point_sql!(self, "DELETE FROM ", " WHERE space = ?1 AND key = ?2")
     }
 }
 
@@ -240,8 +266,15 @@ impl Layout {
             return PointTable::Record;
         }
         match (self, prefix) {
-            (Self::Map | Self::MapAndSet | Self::PackedSet, Some(3 | 4 | 0x12))
-            | (Self::MapAndSet | Self::PackedSet, Some(0x18..=0x1a)) => PointTable::Collection,
+            (
+                Self::Map | Self::MapAndSet | Self::PackedSet | Self::WeakCollections,
+                Some(3 | 4 | 0x12),
+            )
+            | (Self::MapAndSet | Self::PackedSet | Self::WeakCollections, Some(0x18..=0x1a)) => {
+                PointTable::Collection
+            }
+            (Self::WeakCollections, Some(0x1c | 0x1e)) => PointTable::WeakMembership,
+            (Self::WeakCollections, Some(0x1d)) => PointTable::WeakValue,
             _ => PointTable::Record,
         }
     }
@@ -256,6 +289,22 @@ impl Layout {
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM sqlite_schema
                     WHERE name = 'pigiron_set_mask_pack' COLLATE NOCASE)",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(database_error)?;
+            if mixed {
+                return Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "mixed SQLite point layouts",
+                ));
+            }
+        }
+        if physical <= PACKED_SET_LAYOUT {
+            let mixed: bool = connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                    WHERE name COLLATE NOCASE IN ('pigiron_weak_membership', 'pigiron_weak_value'))",
                     [],
                     |row| row.get(0),
                 )
@@ -291,15 +340,23 @@ impl Layout {
                 }
                 Ok(Self::Shared)
             }
-            version @ (MAP_LAYOUT | MAP_AND_SET_LAYOUT | PACKED_SET_LAYOUT) => {
-                let (layout, (records, collection)) = if version == MAP_LAYOUT {
-                    (Self::Map, MAP_TABLES)
-                } else if version == PACKED_SET_LAYOUT {
-                    check_schema(connection, "pigiron_set_mask_pack", mask_pack::SCHEMA)?;
-                    (Self::PackedSet, MAP_AND_SET_TABLES)
-                } else {
-                    (Self::MapAndSet, MAP_AND_SET_TABLES)
+            version @ (MAP_LAYOUT
+            | MAP_AND_SET_LAYOUT
+            | PACKED_SET_LAYOUT
+            | WEAK_COLLECTIONS_LAYOUT) => {
+                let (layout, (records, collection)) = match version {
+                    MAP_LAYOUT => (Self::Map, MAP_TABLES),
+                    MAP_AND_SET_LAYOUT => (Self::MapAndSet, MAP_AND_SET_TABLES),
+                    PACKED_SET_LAYOUT => (Self::PackedSet, MAP_AND_SET_TABLES),
+                    _ => {
+                        check_schema(connection, "pigiron_weak_membership", WEAK_MEMBERSHIP)?;
+                        check_schema(connection, "pigiron_weak_value", WEAK_VALUE)?;
+                        (Self::WeakCollections, WEAK_TABLES)
+                    }
                 };
+                if layout.has_packed_masks() {
+                    check_schema(connection, "pigiron_set_mask_pack", mask_pack::SCHEMA)?;
+                }
                 check_schema(connection, "pigiron_record", records)?;
                 check_schema(connection, "pigiron_collection", collection)?;
                 Ok(layout)
@@ -308,6 +365,18 @@ impl Layout {
                 StoreErrorKind::UnsupportedFormat,
                 format!("SQLite physical layout {version}"),
             )),
+        }
+    }
+
+    fn has_packed_masks(self) -> bool {
+        matches!(self, Self::PackedSet | Self::WeakCollections)
+    }
+
+    fn check_profile(self, format: &str) -> Result<(), StoreError> {
+        if matches!(self, Self::WeakCollections) == (format == WEAK_COLLECTIONS_FORMAT) {
+            Ok(())
+        } else {
+            Err(incompatible_format())
         }
     }
 
@@ -329,6 +398,13 @@ impl Layout {
                 "SELECT EXISTS(SELECT 1 FROM pigiron_record)
                 OR EXISTS(SELECT 1 FROM pigiron_collection)
                 OR EXISTS(SELECT 1 FROM pigiron_set_mask_pack)"
+            }
+            Self::WeakCollections => {
+                "SELECT EXISTS(SELECT 1 FROM pigiron_record)
+                OR EXISTS(SELECT 1 FROM pigiron_collection)
+                OR EXISTS(SELECT 1 FROM pigiron_set_mask_pack)
+                OR EXISTS(SELECT 1 FROM pigiron_weak_membership)
+                OR EXISTS(SELECT 1 FROM pigiron_weak_value)"
             }
             Self::Map | Self::MapAndSet => {
                 "SELECT EXISTS(SELECT 1 FROM pigiron_record)
@@ -574,6 +650,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | crate::store::REGEXP_MODIFIERS_FORMAT
         | crate::store::ARRAY_SEARCH_FORMAT
         | crate::store::NUMERIC_GLOBALS_FORMAT
+        | WEAK_COLLECTIONS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -648,6 +725,16 @@ fn decode_head(
 impl SqliteStore {
     /// Validate layout and initialize a database only when its schema is empty.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        Self::open_layout(path.as_ref(), None)
+    }
+
+    /// Provision storage for the explicit weak-collections profile, or reopen
+    /// an existing store provisioned for that profile.
+    pub fn open_weak_collections(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        Self::open_layout(path.as_ref(), Some(WEAK_COLLECTIONS_LAYOUT))
+    }
+
+    fn open_layout(path: &Path, required_layout: Option<i64>) -> Result<Self, StoreError> {
         let path = std::path::absolute(path)
             .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
         let connection = connect(
@@ -663,6 +750,11 @@ impl SqliteStore {
         }
         if !fresh {
             check_format(&connection)?;
+            if let Some(required) = required_layout {
+                if physical_version(&connection)? != required {
+                    return Err(incompatible_format());
+                }
+            }
         }
         configure_writer(&connection, true)?;
         if fresh {
@@ -673,12 +765,22 @@ impl SqliteStore {
                 connection
                     .pragma_update(None, "application_id", APPLICATION)
                     .map_err(database_error)?;
+                let physical = required_layout.unwrap_or(PACKED_SET_LAYOUT);
                 connection
-                    .pragma_update(None, "user_version", PACKED_SET_LAYOUT)
+                    .pragma_update(None, "user_version", physical)
                     .map_err(database_error)?;
-                let (records, collection) = MAP_AND_SET_TABLES;
+                let (records, collection) = if physical == WEAK_COLLECTIONS_LAYOUT {
+                    WEAK_TABLES
+                } else {
+                    MAP_AND_SET_TABLES
+                };
                 for ddl in [META, records, collection, OUTBOX, mask_pack::SCHEMA] {
                     connection.execute_batch(ddl).map_err(database_error)?;
+                }
+                if physical == WEAK_COLLECTIONS_LAYOUT {
+                    for ddl in [WEAK_MEMBERSHIP, WEAK_VALUE] {
+                        connection.execute_batch(ddl).map_err(database_error)?;
+                    }
                 }
                 connection
                     .execute(
@@ -689,7 +791,7 @@ impl SqliteStore {
             }
             connection.execute_batch("COMMIT").map_err(database_error)?;
         }
-        Self::validate_open(path, connection, false)
+        Self::validate_open(path, connection, false, required_layout)
     }
 
     /// Open an already provisioned shared-layout rowid fixture for native inventory
@@ -702,13 +804,14 @@ impl SqliteStore {
         let path = std::path::absolute(path)
             .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
         let connection = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Self::validate_open(path, connection, true).map(SqliteInventoryLocatorFixture)
+        Self::validate_open(path, connection, true, None).map(SqliteInventoryLocatorFixture)
     }
 
     fn validate_open(
         path: PathBuf,
         connection: Connection,
         inventory_locator_fixture: bool,
+        required_layout: Option<i64>,
     ) -> Result<Self, StoreError> {
         let mut store = Self {
             path,
@@ -727,7 +830,30 @@ impl SqliteStore {
             }
             check_format(transaction)?;
             check_schema(transaction, "pigiron_meta", META)?;
-            let head = store.read_head(transaction)?;
+            if let Some(required) = required_layout {
+                if physical_version(transaction)? != required {
+                    return Err(incompatible_format());
+                }
+            }
+            check_schema(transaction, "pigiron_outbox", OUTBOX)?;
+            let layout = Layout::check(transaction, inventory_locator_fixture)?;
+            let head = store.read_head_unchecked(transaction)?;
+            if let Some(head) = &head {
+                layout.check_profile(&head.format_version)?;
+            } else if matches!(layout, Layout::WeakCollections)
+                && (layout.occupied(transaction)?
+                    || transaction
+                        .query_row("SELECT EXISTS(SELECT 1 FROM pigiron_outbox)", [], |row| {
+                            row.get::<_, bool>(0)
+                        })
+                        .map_err(database_error)?)
+            {
+                return Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "unpublished weak collections store contains records",
+                ));
+            }
+            store.check_regexp_proof(transaction, head.as_ref())?;
             if store.inventory_locator_fixture
                 && head
                     .as_ref()
@@ -741,8 +867,6 @@ impl SqliteStore {
             {
                 transfer::check_history_schema(transaction)?;
             }
-            check_schema(transaction, "pigiron_outbox", OUTBOX)?;
-            let layout = Layout::check(transaction, inventory_locator_fixture)?;
             if head.as_ref().is_some_and(|head| {
                 matches!(
                     head.format_version.as_str(),
@@ -773,6 +897,9 @@ impl SqliteStore {
 
     fn read_head(&self, connection: &Connection) -> Result<Option<Head>, StoreError> {
         let head = self.read_head_unchecked(connection)?;
+        if let Some(head) = &head {
+            self.layout.check_profile(&head.format_version)?;
+        }
         self.check_regexp_proof(connection, head.as_ref())?;
         Ok(head)
     }
@@ -1044,6 +1171,27 @@ impl SqliteStore {
         }
     }
 
+    fn read_point_length(
+        &self,
+        connection: &Connection,
+        key: &PointKey,
+    ) -> Result<Option<usize>, StoreError> {
+        let mut statement = connection
+            .prepare_cached(self.layout.table(key).length())
+            .map_err(database_error)?;
+        let result = statement
+            .query_row(params![key.space as u8, key.key], |row| {
+                row.get::<_, i64>(0)
+            })
+            .optional();
+        self.note_statement(&statement);
+        let hit = result.map_err(database_error)?;
+        self.note_read_access(u64::from(hit.is_some()), 1 + key.key.len());
+        hit.map(usize::try_from)
+            .transpose()
+            .map_err(|_| problem(StoreErrorKind::Corrupt, "invalid weak point length"))
+    }
+
     fn read_artifact_length(
         &self,
         connection: &Connection,
@@ -1105,7 +1253,7 @@ impl SqliteStore {
         keys: &[PointKey],
         mask_cache: &mut mask_pack::Cache,
     ) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
-        if matches!(self.layout, Layout::PackedSet) {
+        if self.layout.has_packed_masks() {
             return keys
                 .iter()
                 .map(|key| mask_cache.read(self, connection, key, None))
@@ -1120,6 +1268,7 @@ impl SqliteStore {
 impl SqliteGroup<'_> {
     fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
+        self.store.layout.check_profile(format)?;
         if self.format == format {
             return Ok(());
         }
@@ -1168,7 +1317,7 @@ impl SqliteGroup<'_> {
         changes: &[Change],
         mask_cache: &mut mask_pack::Cache,
     ) -> Result<(), StoreError> {
-        if matches!(store.layout, Layout::PackedSet) {
+        if store.layout.has_packed_masks() {
             return mask_cache.stage(store, connection, changes);
         }
         for change in changes {
@@ -1208,6 +1357,7 @@ impl SqliteGroup<'_> {
     pub fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
         let store = self.store;
+        store.layout.check_profile(self.format)?;
         self.apply_masks(|connection, cache| {
             Self::stage_records(store, connection, changes, cache)
         })?;
@@ -1220,6 +1370,7 @@ impl SqliteGroup<'_> {
 
     pub fn begin_delivery(&mut self) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
+        self.store.layout.check_profile(self.format)?;
         self.apply(|connection| {
             connection
                 .execute_batch("SAVEPOINT delivery")
@@ -1362,10 +1513,12 @@ impl SqliteGroup<'_> {
                 "invalid publication metadata",
             ));
         }
+        self.store.layout.check_profile(self.format)?;
         if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
             self.profile_checks.validate(
                 profile,
                 |key, max| self.store.read_plain_bounded_record(connection, key, max),
+                |key| self.store.read_point_length(connection, key),
                 // BEGIN IMMEDIATE keeps the published head stable until this writer commits.
                 |key| {
                     Ok(self
@@ -1531,7 +1684,7 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(COALESCING_FORMAT)
     }
     fn supports_consumer_message_delivery(&self) -> bool {
-        true
+        !matches!(self.store.layout, Layout::WeakCollections)
     }
 
     fn fail_group(&mut self) {
@@ -2074,6 +2227,10 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(crate::store::NUMERIC_GLOBALS_FORMAT)
     }
 
+    fn enable_weak_collections_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(WEAK_COLLECTIONS_FORMAT)
+    }
+
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
     }
@@ -2128,7 +2285,7 @@ impl StoreGroup for SqliteGroup<'_> {
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
         let store = self.store;
-        if matches!(store.layout, Layout::PackedSet) {
+        if store.layout.has_packed_masks() {
             return self.apply_masks(|connection, cache| {
                 cache.read(store, connection, key, Some(max_bytes))
             });
@@ -2144,7 +2301,7 @@ impl StoreGroup for SqliteGroup<'_> {
     ) -> Result<crate::store::PrecopyRead, StoreError> {
         let store = self.store;
         self.apply(|connection| {
-            if matches!(store.layout, Layout::PackedSet) && mask_pack::is_packed_address(key) {
+            if store.layout.has_packed_masks() && mask_pack::is_packed_address(key) {
                 return Err(problem(
                     StoreErrorKind::UnsupportedFormat,
                     "pre-copy point reads require an ordinary point",

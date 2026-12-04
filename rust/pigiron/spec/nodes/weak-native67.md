@@ -15,7 +15,9 @@ sources: [upstream:ecma262-weakmap, upstream:ecma262-weakset, upstream:ecma262-w
 Expose WeakMap and WeakSet through the existing native base Script entry points,
 with the guest behavior and explicit continuation boundaries of
 [persistent weak collections](persistent-weak-collections.md).
-This integration adds no independently callable Rust API.
+The native host selects the tuple when provisioning a compartment and selects layout 4
+when initializing its SQLite store.
+Guest construction and point operations run through ordinary Script calls.
 Use the existing compiler, metadata provider, [delivery](turn.md),
 [heap](heap.md), [store](store.md), [SQLite](sqlite.md) and [meter](meter.md)
 interfaces. Foreground qualification uses the existing [wake](vat-wake.md)

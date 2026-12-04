@@ -1046,6 +1046,11 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(super::NUMERIC_GLOBALS_FORMAT)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn enable_weak_collections_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::WEAK_COLLECTIONS_FORMAT)
+    }
+
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
     }
@@ -1285,11 +1290,12 @@ impl StoreGroup for MemoryGroup<'_> {
         // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
+            let overlay = |key: &PointKey| match self.sealed.get(key) {
+                Some(value) => value.as_deref(),
+                None => image.records.get(key).map(Vec::as_slice),
+            };
             let read = |key: &PointKey, limit: usize| {
-                let value = match self.sealed.get(key) {
-                    Some(value) => value.as_deref(),
-                    None => image.records.get(key).map(Vec::as_slice),
-                };
+                let value = overlay(key);
                 if value.is_some_and(|bytes| bytes.len() > limit) {
                     return Err(problem(
                         StoreErrorKind::Corrupt,
@@ -1313,6 +1319,26 @@ impl StoreGroup for MemoryGroup<'_> {
                         StoreErrorKind::Corrupt,
                         "cannot remove published Code without retirement proof",
                     ));
+                }
+            }
+            // req: WEAK67-DURABLE-1
+            if profile.has_weak_collections() {
+                use crate::heap::weak_publication::{summarize, validate};
+
+                let delta: Vec<_> = self
+                    .sealed
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        summarize(profile, key, value.as_deref()).map(|point| (key, point))
+                    })
+                    .collect();
+                if let Err(error) = validate(
+                    profile,
+                    delta.iter().map(|(key, point)| (*key, point)),
+                    read,
+                    |key| Ok(overlay(key).map(<[u8]>::len)),
+                ) {
+                    return Publication::Failed(error);
                 }
             }
         }
@@ -1393,6 +1419,7 @@ impl MemoryStore {
                 | super::REGEXP_MODIFIERS_FORMAT
                 | super::ARRAY_SEARCH_FORMAT
                 | super::NUMERIC_GLOBALS_FORMAT
+                | super::WEAK_COLLECTIONS_FORMAT
         ) {
             return Err(problem(
                 StoreErrorKind::UnsupportedFormat,

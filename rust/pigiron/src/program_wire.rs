@@ -235,6 +235,7 @@ const OBJECT_ENUMERATION_HEADER: [u8; 12] = [2, 0, 63, 0, 1, 0, 0, 0, 0, 0, 0, 0
 const REGEXP_MODIFIERS_HEADER: [u8; 12] = [2, 0, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ARRAY_SEARCH_HEADER: [u8; 12] = [2, 0, 65, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const NUMERIC_GLOBALS_HEADER: [u8; 12] = [2, 0, 66, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const WEAK_COLLECTIONS_HEADER: [u8; 12] = [2, 0, 67, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -573,6 +574,8 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         crate::store::ARRAY_SEARCH_FORMAT => ScriptProfile::ArraySearch65,
         #[cfg(not(target_arch = "wasm32"))]
         crate::store::NUMERIC_GLOBALS_FORMAT => ScriptProfile::NumericGlobals66,
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::store::WEAK_COLLECTIONS_FORMAT => ScriptProfile::WeakCollections67,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -692,6 +695,10 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::NumericGlobals66) => {
             group.enable_numeric_globals_format()
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        (ScriptProfile::Core, ScriptProfile::WeakCollections67) => {
+            group.enable_weak_collections_format()
+        }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -788,6 +795,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::RegExpModifiers64 => &REGEXP_MODIFIERS_HEADER,
         ScriptProfile::ArraySearch65 => &ARRAY_SEARCH_HEADER,
         ScriptProfile::NumericGlobals66 => &NUMERIC_GLOBALS_HEADER,
+        ScriptProfile::WeakCollections67 => &WEAK_COLLECTIONS_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -2593,6 +2601,60 @@ mod tests {
                 Some(admitted.identity())
             );
         }
+    }
+
+    // check: WEAK67-TUPLE-1
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn weak_collections_bind_exact_profile_even_without_weak_instructions() {
+        let source = "0;";
+        let numeric =
+            compile_artifact_for_profile(source, ScriptProfile::NumericGlobals66).unwrap();
+        let weak = compile_artifact_for_profile(source, ScriptProfile::WeakCollections67).unwrap();
+        let mut header = *b"PIGIRON\0\x02\0\x42\0\x01\0\0\0\0\0\0\0";
+        assert_eq!(&numeric.bytes()[..20], &header);
+        header[10] = 67;
+        assert_eq!(&weak.bytes()[..20], &header);
+        assert_eq!(
+            weak.source,
+            [
+                36, 241, 154, 77, 98, 131, 138, 177, 209, 101, 181, 53, 27, 65, 87, 187, 39, 71,
+                130, 170, 109, 88, 3, 111, 23, 17, 158, 175, 46, 12, 182, 32,
+            ]
+        );
+        assert_ne!(weak.source, numeric.source);
+
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        initialize_profile(&mut group, ScriptProfile::NumericGlobals66).unwrap();
+        assert!(matches!(
+            install_for_profile(&mut group, 1, &weak, ScriptProfile::NumericGlobals66),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+        install_for_profile(&mut group, 1, &numeric, ScriptProfile::NumericGlobals66).unwrap();
+        assert!(matches!(
+            group.commit(
+                NextHead {
+                    revision: "numeric".into(),
+                    format_version: crate::store::NUMERIC_GLOBALS_FORMAT.into(),
+                    consumer: Vec::new(),
+                },
+                &[]
+            ),
+            Publication::Committed(_)
+        ));
+        let mut group = store.begin(Some("numeric")).unwrap();
+        assert!(initialize_profile(&mut group, ScriptProfile::WeakCollections67).is_err());
+        assert!(matches!(
+            resolve_for_profile(&mut group, 1, source, ScriptProfile::WeakCollections67),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+        assert_eq!(
+            resolve_for_profile(&mut group, 1, source, ScriptProfile::NumericGlobals66)
+                .unwrap()
+                .identity(),
+            Some(numeric.identity())
+        );
     }
 
     #[test]

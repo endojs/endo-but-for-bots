@@ -163,6 +163,9 @@ fn corrupt(message: &str) -> StepError {
 }
 
 fn source_path(binding: &Binding, source: &SqliteStore, meter: &mut Meter) -> StepResult<()> {
+    if matches!(source.layout, super::Layout::WeakCollections) {
+        return Err(crate::store::incompatible_format().into());
+    }
     let width = binding.path.as_os_str().as_encoded_bytes().len() as u64;
     meter.debit(1, width)?;
     if binding.head.format_version != BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT {

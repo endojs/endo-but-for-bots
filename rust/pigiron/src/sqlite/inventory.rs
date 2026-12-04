@@ -252,6 +252,9 @@ fn seek_query(table: PointTable, has_lower_bound: bool) -> &'static str {
         (PointTable::Collection, true) => {
             point_query!("pigiron_collection", " WHERE space = ?2 AND key > ?3")
         }
+        (PointTable::WeakMembership | PointTable::WeakValue, _) => {
+            unreachable!("legacy inventory does not enumerate weak collection tables")
+        }
     }
 }
 
@@ -295,12 +298,12 @@ pub(super) fn read_plain_point(
     let limit = cap.map_or(remaining, |cap| remaining.min(cap));
     let value = if let Some(forbidden) = forbidden_length {
         let sql = match table {
-            PointTable::Record => unreachable!("only collection points can escape a pack"),
             PointTable::Collection => {
                 "SELECT length(value), CASE
                 WHEN length(value) <= ?3 AND length(value) <> ?4 THEN value END
                 FROM pigiron_collection WHERE space = ?1 AND key = ?2"
             }
+            _ => unreachable!("only collection points can escape a pack"),
         };
         let selected = meter.query(transaction, sql, |statement| {
             statement
@@ -362,7 +365,7 @@ impl CommittedRead<'_> {
         point: &PointKey,
         format_cap: Option<usize>,
     ) -> Result<InventoryPointProgress, StoreError> {
-        if matches!(self.layout, Layout::PackedSet) && super::mask_pack::is_packed_address(point) {
+        if self.layout.has_packed_masks() && super::mask_pack::is_packed_address(point) {
             return super::mask_pack::read_committed_point(
                 self.connection,
                 point,
@@ -446,8 +449,9 @@ impl SqliteStore {
         (progress, meter.work)
     }
 
-    /// Read one exact point in the expected committed snapshot under the same
-    /// format and layout restrictions as [Self::inventory_next].
+    /// Read one exact point in the expected committed snapshot under a logical byte budget.
+    /// Layout 4 admits raw point diagnostics. Full inventory enumeration requires
+    /// a separately qualified layout.
     ///
     /// Four operations and 42 fixed logical bytes plus the conservative head
     /// contents, input key and full value suffice. An absent point still
@@ -472,6 +476,9 @@ impl SqliteStore {
         budget: InventoryBudget,
         format_cap: Option<usize>,
     ) -> InventoryPointStep {
+        if matches!(self.layout, Layout::WeakCollections) {
+            return self.read_committed_point_bounded(expected, point, budget, format_cap);
+        }
         let mut meter = Meter {
             budget,
             work: InventoryWork::default(),
@@ -517,6 +524,12 @@ impl SqliteStore {
         cursor: Option<&InventoryCursor>,
         budget: InventoryBudget,
     ) -> InventoryStep {
+        if matches!(self.layout, Layout::WeakCollections) {
+            return InventoryStep {
+                progress: Err(incompatible_format()),
+                work: InventoryWork::default(),
+            };
+        }
         let mut meter = Meter {
             budget,
             work: InventoryWork::default(),
@@ -591,6 +604,7 @@ impl SqliteStore {
                 ));
             }
         }
+        self.layout.check_profile(&observed.format_version)?;
         Ok(Some(observed))
     }
 

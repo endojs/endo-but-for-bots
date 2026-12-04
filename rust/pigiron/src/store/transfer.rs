@@ -74,7 +74,10 @@ fn transfer_profile(format: &str) -> Result<ScriptProfile, StoreError> {
         .filter(|profile| {
             !matches!(
                 profile,
-                ScriptProfile::Core | ScriptProfile::Promise | ScriptProfile::NumericGlobals66
+                ScriptProfile::Core
+                    | ScriptProfile::Promise
+                    | ScriptProfile::NumericGlobals66
+                    | ScriptProfile::WeakCollections67
             )
         })
         .ok_or_else(|| {

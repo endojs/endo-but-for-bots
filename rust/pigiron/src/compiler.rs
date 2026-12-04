@@ -90,6 +90,7 @@ pub enum ScriptProfile {
     RegExpModifiers64 = 64,
     ArraySearch65 = 65,
     NumericGlobals66 = 66,
+    WeakCollections67 = 67,
 }
 
 impl ScriptProfile {
@@ -165,6 +166,8 @@ impl ScriptProfile {
             65 => Self::ArraySearch65,
             #[cfg(not(target_arch = "wasm32"))]
             66 => Self::NumericGlobals66,
+            #[cfg(not(target_arch = "wasm32"))]
+            67 => Self::WeakCollections67,
             _ => return None,
         })
     }
@@ -380,8 +383,14 @@ impl ScriptProfile {
         self.includes(Self::RegExp43)
     }
 
+    pub(crate) const fn has_weak_collections(self) -> bool {
+        matches!(self, Self::WeakCollections67)
+    }
+
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.includes(Self::NumericGlobals66) {
+        if self.has_weak_collections() {
+            crate::realm_manifest::RealmManifest::V33
+        } else if self.includes(Self::NumericGlobals66) {
             crate::realm_manifest::RealmManifest::V32
         } else if self.includes(Self::ArraySearch65) {
             crate::realm_manifest::RealmManifest::V31
@@ -516,6 +525,7 @@ impl ScriptProfile {
             Self::RegExpModifiers64 => "pigiron-script-work-64",
             Self::ArraySearch65 => "pigiron-script-work-65",
             Self::NumericGlobals66 => "pigiron-script-work-66",
+            Self::WeakCollections67 => "pigiron-script-work-67",
         }
     }
 }

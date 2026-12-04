@@ -370,6 +370,10 @@ fn create_compartment(
         ScriptProfile::NumericGlobals66 => {
             pigiron::vm::create_numeric_globals_compartment(group, compartment, &[])
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        ScriptProfile::WeakCollections67 => {
+            pigiron::vm::create_weak_collections_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -460,6 +464,8 @@ fn run_with_fuel(request: &Value, fuel: u64) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(65) => ScriptProfile::ArraySearch65,
         #[cfg(not(target_arch = "wasm32"))]
         Some(value) if value.as_u64() == Some(66) => ScriptProfile::NumericGlobals66,
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(value) if value.as_u64() == Some(67) => ScriptProfile::WeakCollections67,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

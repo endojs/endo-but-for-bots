@@ -125,6 +125,12 @@ impl SqliteStore {
         budget: InventoryBudget,
         check_width: fn(&PointKey, u64) -> Result<(), StoreError>,
     ) -> LogicalInventoryStep {
+        if matches!(self.layout, Layout::WeakCollections) {
+            return LogicalInventoryStep {
+                progress: Err(incompatible_format()),
+                work: InventoryWork::default(),
+            };
+        }
         let (progress, work) = self.with_committed_read(expected, budget, |read| {
             if !self.check_logical_inventory_layout(expected, cursor.is_some(), read)? {
                 return Ok(LogicalInventoryProgress::Deferred);
@@ -298,6 +304,9 @@ fn successor_query(table: PointTable, after: bool) -> &'static str {
         (PointTable::Collection, true) => {
             successor!("pigiron_collection", "(space, key) > (?2, ?3)")
         }
+        (PointTable::WeakMembership | PointTable::WeakValue, _) => {
+            unreachable!("layout-3 logical inventory cannot enumerate weak collection tables")
+        }
     }
 }
 
@@ -336,6 +345,9 @@ fn plain_next(
         return Ok(Progress::Advanced(match table {
             PointTable::Record => Position::Collection(None),
             PointTable::Collection => Position::Pack(pack::Position::Start),
+            PointTable::WeakMembership | PointTable::WeakValue => {
+                unreachable!("layout-3 logical inventory cannot enumerate weak collection tables")
+            }
         }));
     };
     // SQL guards the returned key against the remaining grant. Count it even
@@ -382,6 +394,11 @@ fn plain_next(
             let position = match table {
                 PointTable::Record => Position::Record(Some(key.clone())),
                 PointTable::Collection => Position::Collection(Some(key.clone())),
+                PointTable::WeakMembership | PointTable::WeakValue => {
+                    unreachable!(
+                        "layout-3 logical inventory cannot enumerate weak collection tables"
+                    )
+                }
             };
             Ok(Progress::Point {
                 position,

@@ -6,6 +6,7 @@ use crate::{
     heap::profile_publication::{
         checks_code_and_grants, is_grant, validate_grant, validate_local_point,
     },
+    heap::weak_publication::{self, DirtyPoint},
     store::{Change, PointKey, Space, StoreError, StoreErrorKind},
 };
 
@@ -14,6 +15,7 @@ enum Pending {
     Invalid(StoreError),
     Grant([u8; 32]),
     RemovedCode,
+    Weak(DirtyPoint),
 }
 
 #[derive(Default)]
@@ -47,6 +49,12 @@ impl PublicationChecks {
                     (key, status)
                 }
             };
+            let record = match change {
+                Change::Delete(_) => None,
+                Change::Put(_, value) => Some(value.as_slice()),
+            };
+            let next = next
+                .or_else(|| weak_publication::summarize(profile, key, record).map(Pending::Weak));
             let previous = self.pending.get(key);
             if previous == next.as_ref() {
                 continue;
@@ -82,6 +90,7 @@ impl PublicationChecks {
         &self,
         profile: ScriptProfile,
         mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+        length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
         mut previously_published: impl FnMut(&PointKey) -> Result<bool, StoreError>,
     ) -> Result<(), StoreError> {
         for (key, status) in &self.pending {
@@ -93,11 +102,22 @@ impl PublicationChecks {
                         "cannot remove published Code without retirement proof",
                     ));
                 }
-                Pending::RemovedCode => {}
+                Pending::RemovedCode | Pending::Weak(_) => {}
                 Pending::Grant(identity) => {
                     validate_grant(profile, key, identity, &mut read)?;
                 }
             }
+        }
+        if profile.has_weak_collections() {
+            weak_publication::validate(
+                profile,
+                self.pending.iter().filter_map(|(key, point)| match point {
+                    Pending::Weak(point) => Some((key, point)),
+                    _ => None,
+                }),
+                read,
+                length,
+            )?;
         }
         Ok(())
     }

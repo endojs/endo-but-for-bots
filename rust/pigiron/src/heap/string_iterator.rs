@@ -8,7 +8,7 @@ use crate::store::{Change, PointKey, StoreError, StoreGroup};
 
 pub(super) const CURSOR_PREFIX: u8 = 0x14;
 pub(super) const SOURCE_PREFIX: u8 = 0x15;
-const MAX_CURSOR_BYTES: usize = 9;
+pub(super) const MAX_CURSOR_BYTES: usize = 9;
 pub(super) const OBJECT_TAG: u8 = 0x0c;
 
 pub(super) struct Cursor {
@@ -150,7 +150,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-fn chunk_key(id: ObjectId, chunk: u32) -> PointKey {
+pub(super) fn chunk_key(id: ObjectId, chunk: u32) -> PointKey {
     let mut key = object_key(id, SOURCE_PREFIX);
     key.key.extend(chunk.to_be_bytes());
     key

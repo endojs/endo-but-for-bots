@@ -46,6 +46,7 @@ impl SqliteStore {
             Layout::Map => BookmarkLayout::Map,
             Layout::MapAndSet => BookmarkLayout::MapAndSet,
             Layout::PackedSet => BookmarkLayout::PackedSet,
+            Layout::WeakCollections => return None,
         })
     }
 
@@ -120,6 +121,9 @@ impl SqliteStore {
             let table = match cursor.table {
                 PointTable::Record => 0,
                 PointTable::Collection => 1,
+                PointTable::WeakMembership | PointTable::WeakValue => {
+                    return Err(incompatible_format())
+                }
             };
             bytes.extend(MAGIC);
             bytes.extend([

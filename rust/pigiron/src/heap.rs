@@ -29,6 +29,7 @@ pub(crate) mod method_home;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod method_transfer;
 pub(crate) mod private_classes;
+pub(crate) mod profile_publication;
 #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
 pub mod projection;
 pub(crate) mod promise;
@@ -38,7 +39,6 @@ pub(crate) mod promise_finally;
 mod property;
 mod property_index;
 mod proxy;
-pub(crate) mod profile_publication;
 pub(crate) mod regexp;
 mod set;
 pub(crate) mod spread;
@@ -49,6 +49,9 @@ pub(crate) mod template_literals;
 #[cfg(test)]
 mod test_trace;
 mod value;
+pub(crate) mod weak;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod weak_publication;
 
 pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITERATION_LENGTH};
 #[cfg(feature = "checkpoint-transfer")]
@@ -100,6 +103,8 @@ pub enum ObjectKind {
     BigIntWrapper,
     Map,
     Set,
+    WeakMap,
+    WeakSet,
     Array,
     Function,
     Uint8Array,
@@ -138,6 +143,8 @@ enum Object {
     Map { size: u64, next_ordinal: u64 },
     IndexedMap(indexed_map::MapMetadata),
     Set(set::SetMetadata),
+    WeakMap,
+    WeakSet,
     Array(u32),
     Function,
     PromiseFinallyFunction,
@@ -176,6 +183,8 @@ impl Object {
             Self::BoxedScalar(BoxedScalarData::Number(_)) => ObjectKind::NumberWrapper,
             Self::Map { .. } | Self::IndexedMap(_) => ObjectKind::Map,
             Self::Set(_) => ObjectKind::Set,
+            Self::WeakMap => ObjectKind::WeakMap,
+            Self::WeakSet => ObjectKind::WeakSet,
             Self::Array(_) => ObjectKind::Array,
             Self::Function
             | Self::PromiseFinallyFunction
@@ -225,6 +234,8 @@ impl Object {
             }
             Self::IndexedMap(metadata) => metadata.encode(),
             Self::Set(metadata) => metadata.encode(),
+            Self::WeakMap => vec![weak::MAP_TAG],
+            Self::WeakSet => vec![weak::SET_TAG],
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
             Self::ConstructibleClosure => vec![CONSTRUCTIBLE_CLOSURE_TAG],
@@ -261,6 +272,8 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [weak::MAP_TAG] if profile.has_weak_collections() => Ok(Self::WeakMap),
+            [weak::SET_TAG] if profile.has_weak_collections() => Ok(Self::WeakSet),
             [pigiron_proxy_record::PROXY_TAG | pigiron_proxy_record::REVOKER_TAG, ..]
                 if profile.has_proxy() =>
             {
@@ -630,6 +643,14 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::Set => {
                 set::check_profile(self.script_profile())?;
                 Object::Set(set::SetMetadata::default())
+            }
+            ObjectKind::WeakMap | ObjectKind::WeakSet => {
+                weak::check_profile(self.script_profile())?;
+                if kind == ObjectKind::WeakMap {
+                    Object::WeakMap
+                } else {
+                    Object::WeakSet
+                }
             }
             ObjectKind::Array => Object::Array(0),
             ObjectKind::Function => Object::Function,

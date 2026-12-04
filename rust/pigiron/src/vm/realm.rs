@@ -29,6 +29,7 @@ mod set_tests;
 mod string_methods;
 mod string_objects;
 mod typed_array_set;
+mod weak_collections;
 
 use std::borrow::Cow;
 
@@ -281,6 +282,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::SymbolWrapper => self.realm_intrinsic("Symbol.prototype"),
             ObjectKind::BigIntWrapper => self.realm_intrinsic("BigInt.prototype"),
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
+            ObjectKind::WeakMap => self.realm_intrinsic("WeakMap.prototype"),
+            ObjectKind::WeakSet => self.realm_intrinsic("WeakSet.prototype"),
             ObjectKind::Set => self.realm_intrinsic("Set.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
             ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),
