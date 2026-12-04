@@ -163,6 +163,8 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     // Images record `ironhorse-meter-10`, a byte longer than the name
     // before it: the three format markers and both blob arms move, each arm
     // measured under its own provider. The heap and the geometry do not.
+    // `ironhorse-meter-11` moves the same five the same way; the meter-4 and
+    // meter-5 markers, which name their own release, hold.
     let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
     // Historical hashes describe the platform profile. Normalize only SIGN.
     let mut platform_signature = sig.encode();
@@ -188,7 +190,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format19.version.format_version = 19;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
-        "d8995f3aa646a197b82b2af6050d477dc92b0139beb009ee4b97ac474c759999"
+        "22d831458cae2d0a3f75b00a9c79744c6eade7919f57d98b8352730b69eb7d5b"
     );
 
     let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -196,7 +198,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format20.version.format_version = 20;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
-        "edf6e0ad5bf214901aaae4a6458af1da5d10958692002612e8229770a03f8ce0"
+        "140c8e5798f22ca5d2977c7cf440cf1daebb61da97f5c01358dd3e2931a6f42e"
     );
 
     let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -204,7 +206,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format21.version.format_version = 21;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
-        "76bebeca86e0ecd8f1ae7a54aafbf80d23a0c3ebac0dbfd1be53e78357bc0204"
+        "6b34679ad613f6728650555f5aea28c96dfcf5226e4fff128936547abad2a335"
     );
 
     let blob = session
@@ -459,7 +461,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // (`FNRG`). This fixture holds neither, so the atoms are absent
             // and only the VERS payload moves; the manifest's schema below
             // moves with it.
-            "1ca6f86fc3882fb2f974d8f77f1b75c98834457caa7c218ce26fb793d5f7af47"
+            "538a63c68facfe2fea7bb93118b1caf22ffef31cb0a100a172211c2aae77a82b"
         } else {
             // F189 reserved IDs, with the deterministic provider SIGN.
             // Re-pinned for format version 23 alongside the platform pin,
@@ -479,7 +481,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // `deterministic-math` is on, and the final blob (unlike the
             // markers above) is not signature-normalized. Re-pinned for
             // format version 25 / store schema 37 with the platform arm.
-            "ae0caa52bfded1c15064047a96423f6643fb59d9b3bb2e1407d1dc4469db252e"
+            "b0fa41ed01f870edddc9b8ea635cbaad7bebf649c6ec51c3aa6e0710753af223"
         },
         "canonical final blob hash"
     );
