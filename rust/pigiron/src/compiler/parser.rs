@@ -794,6 +794,14 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn strict_declaration_error(&self) -> CompileError {
+        if self.profile.includes(ScriptProfile::Proxy62) {
+            BindingSyntax
+        } else {
+            Syntax
+        }
+    }
+
     fn missing_initializer(&self, classic_for: bool) -> CompileError {
         if self.is(",") || self.is(";") || !classic_for && self.can_insert_semicolon() {
             self.strict_binding_error()
@@ -830,7 +838,7 @@ impl<'a> Parser<'a> {
                     .lexicals
                     .is_disjoint(&declarations.async_generators)
                 {
-                    Syntax
+                    self.strict_declaration_error()
                 } else {
                     GeneratorSyntax
                 },
@@ -848,7 +856,7 @@ impl<'a> Parser<'a> {
                 } else if self.in_async_generator() {
                     GeneratorSyntax
                 } else {
-                    Syntax
+                    self.strict_declaration_error()
                 });
             }
             if !self.profile.has_bindings() && !parameters.is_disjoint(&declarations.functions) {
@@ -865,7 +873,7 @@ impl<'a> Parser<'a> {
                 return Err(if declarations.async_generators.contains(parameter) {
                     GeneratorSyntax
                 } else {
-                    Syntax
+                    self.strict_declaration_error()
                 });
             }
         }
@@ -880,13 +888,13 @@ impl<'a> Parser<'a> {
                     .any(|name| names.contains(name))
             {
                 return Err(if declarations.async_generators.is_disjoint(names) {
-                    Syntax
+                    self.strict_declaration_error()
                 } else {
                     GeneratorSyntax
                 });
             }
         }
-        self.check_var_conflicts(&declarations, var_start, Syntax)?;
+        self.check_var_conflicts(&declarations, var_start, self.strict_declaration_error())?;
         self.set_scope_bindings(enter_at, declarations.bindings);
         if self.profile.has_bindings()
             && matches!(
@@ -958,7 +966,11 @@ impl<'a> Parser<'a> {
                     | FunctionKind::ClassConstructor { simple: false, .. }
             )
         );
-        let duplicate_name_error = if in_clause { SwitchSyntax } else { Syntax };
+        let duplicate_name_error = if in_clause {
+            SwitchSyntax
+        } else {
+            self.strict_declaration_error()
+        };
         let mut reachable = true;
         while !(matches!(self.token(), Token::End)
             || self.is("}")
@@ -1415,7 +1427,10 @@ impl<'a> Parser<'a> {
         {
             return Err(Unsupported);
         }
-        if ["with", "export", "let", "const", "else", "function"]
+        if self.is("function") {
+            return Err(self.strict_declaration_error());
+        }
+        if ["with", "export", "let", "const", "else"]
             .iter()
             .any(|keyword| self.is(keyword))
         {
@@ -1437,7 +1452,7 @@ impl<'a> Parser<'a> {
                 {
                     GeneratorSyntax
                 } else {
-                    Syntax
+                    self.strict_declaration_error()
                 },
             );
         }
@@ -1837,7 +1852,7 @@ impl<'a> Parser<'a> {
             .iter()
             .any(|name| lexical_names.contains(name))
         {
-            return Err(Syntax);
+            return Err(self.strict_declaration_error());
         }
         let continues = self.has_transfer(continue_to);
         if reachable || continues {
@@ -2028,7 +2043,7 @@ impl<'a> Parser<'a> {
                         return Err(if for_in {
                             self.for_in_error(ForInError::DuplicateLexicalName, start, self.offset)
                         } else {
-                            Syntax
+                            self.strict_declaration_error()
                         });
                     }
                     iteration_bindings.push(Binding { name, mutable });
@@ -2059,7 +2074,7 @@ impl<'a> Parser<'a> {
             if lexical {
                 for name in names {
                     if !lexical_names.insert(name.clone()) {
-                        return Err(Syntax);
+                        return Err(self.strict_declaration_error());
                     }
                     bindings.push(Binding { name, mutable });
                 }
@@ -2264,7 +2279,7 @@ impl<'a> Parser<'a> {
                     } else if delimiter == PatternLoop::AwaitOf {
                         AsyncIterationSyntax
                     } else {
-                        Syntax
+                        self.strict_declaration_error()
                     },
                 );
             }

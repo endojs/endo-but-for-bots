@@ -44,6 +44,71 @@ fn strict_declarators_prove_only_grammar_errors_at_binding_sites() {
 }
 
 #[test]
+fn strict_declaration_errors_keep_predecessor_diagnostics() {
+    for source in [
+        "let x; var x;",
+        "let f; function f() {}",
+        "function f() {} let f;",
+        "{ let [a, a] = []; }",
+        r"{ const a = 1; let \u0061; }",
+        "{ function f() {} async function f() {} }",
+        "{ async function f() {} if (false) { var f; } }",
+        "function f(x) { return; let x; }",
+        "function f() { return; let x; switch (0) { case 0: var x; } }",
+        "try {} catch (e) { const e = 1; }",
+        "try {} catch ({e}) { var e; }",
+        "for (let x = 0, x = 1; false;) {}",
+        "for (let x; false;) { var x; }",
+        "for (const [x, x] of []) {}",
+        "for (let x of []) { var x; }",
+        "if (false) function f() {}",
+        "if (true) {} else function f() {}",
+        "while (false) async function f() {}",
+        "do function f() {} while (false);",
+        "for (;false;) function* f() {}",
+        "outer: inner: function f() {}",
+    ] {
+        for (profile, expected) in [
+            (ScriptProfile::Json61, CompileError::Syntax),
+            (ScriptProfile::Proxy62, CompileError::BindingSyntax),
+        ] {
+            assert!(
+                matches!(
+                    compile_artifact_for_profile(source, profile),
+                    Err(ProgramError::Compile(error)) if error == expected
+                ),
+                "{profile:?}: {source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn strict_declarations_preserve_shadowing_and_hoisted_var() {
+    for source in [
+        "var x; { let x; function f() { var x; } }",
+        "let x; { let x; } { let x; }",
+        "x; if (false) { var x = 1; } var x;",
+        "function f(x) { var x; function x() {} }",
+        "{ function f() {} } { async function f() {} }",
+        "if (false) (function f() {});",
+        "if (false) (async function f() {});",
+        "if (false) async\nfunction f() {}",
+        "if (false) { function f() {} }",
+        "switch (0) { case 0: function f() {} }",
+        "try {} catch (e) { var e; { let e; } }",
+        "for (let x of []) { { const x = 1; } }",
+    ] {
+        compile_artifact_for_profile(source, ScriptProfile::Proxy62)
+            .unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+    assert!(matches!(
+        compile_artifact_for_profile("let x; import('x'); let x;", ScriptProfile::Proxy62),
+        Err(ProgramError::Compile(CompileError::Unsupported))
+    ));
+}
+
+#[test]
 fn body_tables_follow_source_order_and_select_the_last_function() {
     let artifact = compile_artifact_for_profile(
         "function f(p) {

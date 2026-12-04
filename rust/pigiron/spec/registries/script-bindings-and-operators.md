@@ -35,6 +35,22 @@ conflict. A function declaration directly in a strict Block or switch is lexical
 statement list. Reject strict single-statement declaration placements that require Annex B.
 Destructured declarations and iterable loop heads require separate admission.
 
+At the profile 62 admission boundary, certify duplicate lexical names and conflicts
+between lexical and var-declared names in Script, function, and block statement lists.
+Certify conflicts between function formals or catch parameters and the corresponding
+body declarations under their own name rules.
+Apply the lexical uniqueness and body var conflict rules to recognized lexical loop heads.
+The certificate covers only a rule proved by the recognized grammar and preserves
+existing specialized diagnostics and earlier profile behavior.
+The Test262 adapter reports certified errors before evaluating any harness script.
+
+A strict Statement cannot begin with the `function` token or the same-line token pair
+`async function`. The strict LabelledItem early error also prohibits a labelled function
+declaration. Blocks and switch clauses instead contain StatementLists, which permit
+hoistable declarations. A parenthesized function expression is a valid statement.
+[ECMAScript 2025 §14.5](https://262.ecma-international.org/16.0/#sec-expression-statement),
+[§14.13](https://262.ecma-international.org/16.0/#sec-labelled-statements)
+
 The strict admission boundary reports a second default, duplicate case-block lexical names,
 and an overlap between case-block lexical and var-declared names as proved syntax errors.
 The case block shares lexical declarations across all clauses, including unreachable clauses.
