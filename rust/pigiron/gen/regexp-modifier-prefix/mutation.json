@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "e7bcb329268796d396dab2d1f4407ecf31c39dc11d8c64d6c5800997345b9243",
-  "baselineMs": 2994,
+  "checkHash": "a200e88f28186814c82f37ba3f0d241166710d208d665b42da0c8f978c49d41e",
+  "baselineMs": 3674,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -70,6 +70,23 @@
       "note": "An ignoreCase-only rewrite mistakenly sets the adjacent dotAll flag."
     },
     {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "    let mut flags = 0;\n    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];\n        // req: REMOD-EARLY-1\n        *repeated |= flags & bit != 0;\n        flags |= bit;\n    }\n",
+      "replacement": "    let mut flags = 0;\n    let mut previous_bit = 0;\n    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];\n        // req: REMOD-EARLY-1\n        *repeated |= previous_bit == bit;\n        previous_bit = bit;\n        flags |= bit;\n    }\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Streaming duplicate detection catches adjacent runs but misses repeats separated by another letter."
+    },
+    {
       "id": "S21",
       "file": "src/lib.rs",
       "line": 68,
@@ -78,6 +95,7 @@
       "replacement": "    while let Some(bit) = remaining.first().copied().and_then(|unit| {\n        if (0x41..=0x5a).contains(&unit) { flag_bit(unit + 0x20) } else { flag_bit(unit) }\n    }) {",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_prefix_vectors_at_every_budget"
       ],
       "class": null,
@@ -98,6 +116,20 @@
       ],
       "class": null,
       "note": "Track only whether the most recently consumed letter was repeated, forgetting previous repeats."
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 78,
+      "op": "extra",
+      "original": "pub fn parse_prefix<E>(\n    after_question: &[u32],\n    mut charge_consume: impl FnMut() -> Result<(), E>,\n) -> Result<Option<Prefix>, PrefixError<E>> {",
+      "replacement": "thread_local! {\n    static SCAN_SCRATCH: std::cell::RefCell<()> = const { std::cell::RefCell::new(()) };\n}\n\npub fn parse_prefix<E>(\n    after_question: &[u32],\n    charge_consume: impl FnMut() -> Result<(), E>,\n) -> Result<Option<Prefix>, PrefixError<E>> {\n    SCAN_SCRATCH.with(|scratch| {\n        let Ok(_access) = scratch.try_borrow_mut() else {\n            return Err(PrefixError::Pattern);\n        };\n        parse_prefix_inner(after_question, charge_consume)\n    })\n}\n\nfn parse_prefix_inner<E>(\n    after_question: &[u32],\n    mut charge_consume: impl FnMut() -> Result<(), E>,\n) -> Result<Option<Prefix>, PrefixError<E>> {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::callback_can_parse_an_independent_prefix_before_returning"
+      ],
+      "class": null,
+      "note": "A reusable per-thread scanner reserves its scratch space for the full call and refuses nested invocations."
     },
     {
       "id": "S19",
@@ -124,7 +156,8 @@
       "killedBy": [
         "adv-modifier-boundaries::global_only_flags_decline_without_charging",
         "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
-        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain"
+        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state"
       ],
       "class": null,
       "note": "The group dispatcher accepts the global flag alphabet as candidate scoped modifiers."
@@ -139,7 +172,8 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
-        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain"
+        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state"
       ],
       "class": null,
       "note": "A group dispatcher includes the negative-lookahead marker in the modifier candidate set."
@@ -155,6 +189,7 @@
       "killedBy": [
         "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
         "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
@@ -169,6 +204,7 @@
       "replacement": "    if after_question == [MINUS] {\n        return Ok(None);\n    }\n    let mut remaining = after_question;",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
       ],
@@ -184,7 +220,8 @@
       "replacement": "    let has_minus = matches!(remaining.first(), Some(&MINUS | &0x2212));",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed"
+        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state"
       ],
       "class": null,
       "note": "A decoded terminal adapter treats the Unicode mathematical minus as ASCII minus between flag lists."
@@ -199,11 +236,26 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
       "note": "A plus-only scanner treats EOF after a recognized addition list as failed dispatch."
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "    let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "    remaining = remaining.strip_prefix(&[u32::from(b' ')]).unwrap_or(remaining);\n    let has_minus = remaining.first() == Some(&MINUS);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state"
+      ],
+      "class": null,
+      "note": "A token-parser adapter skips a separating ASCII space between the addition list and the next delimiter."
     },
     {
       "id": "S02",
@@ -215,9 +267,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
         "short_prefix_vectors_at_every_budget",
-        "short_grammar_and_flag_truth_tables",
-        "sampled_prefixes_with_arbitrary_elements"
+        "short_grammar_and_flag_truth_tables"
       ],
       "class": null,
       "note": "Translate the consume refusal at minus to a pattern syntax error."
@@ -237,6 +290,20 @@
       "note": "The removal list length is validated as an eight-bit counter before consuming the colon."
     },
     {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?",
+      "replacement": "        let mut flags = 0;\n        while let Some(bit) = remaining.first().and_then(|&unit| flag_bit(u32::from(unit as u16))) {\n            charge_consume().map_err(PrefixError::Charge)?;\n            remaining = &remaining[1..];\n            repeated |= flags & bit != 0;\n            flags |= bit;\n        }\n        flags",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state"
+      ],
+      "class": null,
+      "note": "A specialized removal scanner uses UTF-16 units even though the decoder supplies u32 elements."
+    },
+    {
       "id": "S05",
       "file": "src/lib.rs",
       "line": 104,
@@ -245,7 +312,8 @@
       "replacement": "    if !matches!(remaining.first(), Some(&COLON | &0xff1a)) {",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed"
+        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state"
       ],
       "class": null,
       "note": "A decoded terminal adapter treats the fullwidth colon as ASCII colon."
@@ -260,6 +328,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_prefix_vectors_at_every_budget",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
@@ -277,10 +346,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_prefix_vectors_at_every_budget",
         "long_repeated_list_and_unread_body",
-        "short_grammar_and_flag_truth_tables",
-        "sampled_prefixes_with_arbitrary_elements"
+        "short_grammar_and_flag_truth_tables"
       ],
       "class": null,
       "note": "Run list early errors before charging the colon."
@@ -295,10 +364,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
         "short_prefix_vectors_at_every_budget",
-        "long_repeated_list_and_unread_body",
-        "short_grammar_and_flag_truth_tables",
-        "sampled_prefixes_with_arbitrary_elements"
+        "long_repeated_list_and_unread_body"
       ],
       "class": null,
       "note": "The delimiter consumer retries a refused budget charge once."
@@ -312,11 +381,28 @@
       "replacement": "    remaining = &remaining[1..];\n    if remaining.first() == Some(&COLON) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n    }\n\n    // req: REMOD-EARLY-1",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
       "note": "Treat a second colon as part of the opener while skipping adjacent separators."
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "repeated || additions & removals != 0 ||",
+      "replacement": "repeated || (additions != 0 && additions == removals) ||",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables"
+      ],
+      "class": null,
+      "note": "The two complete sets are compared for equality instead of testing for any overlap."
     },
     {
       "id": "S08",
@@ -331,6 +417,20 @@
       ],
       "class": null,
       "note": "A whole-pattern NUL sentinel check rejects valid opener parsing when a later body element is NUL."
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "        body_start: after_question.len() - remaining.len(),",
+      "replacement": "        body_start: (after_question.len() as u16).saturating_sub(remaining.len() as u16) as usize,",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries"
+      ],
+      "class": null,
+      "note": "Two offsets are narrowed to compact parser positions before the opcode adds them to the caller span."
     },
     {
       "id": "S06",
