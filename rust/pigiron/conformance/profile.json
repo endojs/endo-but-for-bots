@@ -36,7 +36,6 @@
       "SharedArrayBuffer"
     ],
     "gc-observation": [
-      "FinalizationRegistry",
       "WeakRef",
       "host-gc-required"
     ],
@@ -59,8 +58,7 @@
       "test/built-ins/SharedArrayBuffer/"
     ],
     "gc-observation": [
-      "test/built-ins/WeakRef/",
-      "test/built-ins/FinalizationRegistry/"
+      "test/built-ins/WeakRef/"
     ],
     "ambient-clock-or-randomness": [
       "test/built-ins/Date/now/",

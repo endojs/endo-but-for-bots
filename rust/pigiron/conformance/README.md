@@ -43,6 +43,10 @@ Use `--shard weak-collections-development --script-profile 67` for native WeakMa
 and WeakSet, with profile 66 as the predecessor control.
 The [case ledger and comparison](../spec/registries/weak-collections-qualification.md)
 record all 185 strict cases under the original and diagnostic harnesses.
+Use `--shard finalization-registry-development --script-profile 67` for the
+[44 applicable strict FinalizationRegistry originals](../spec/registries/finalization-registry-qualification.md).
+They are in the release inventory, and all 44 stop in the original harness on the
+profile 67 predecessor.
 
 Omit `--shard` to attempt all selected variants for the target.
 Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to reproduce

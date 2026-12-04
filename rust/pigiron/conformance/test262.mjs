@@ -185,6 +185,16 @@ const developmentShard = (name, cases) => {
       )
       .map(entry => `${entry.path}#${entry.variant}`);
   }
+  if (name === 'finalization-registry-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          entry.variant === 'strict' &&
+          entry.features?.includes('FinalizationRegistry'),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'numeric-globals-development') {
     const builtins =
       /^test\/built-ins\/(?:Number\/)?(?:isFinite|isNaN|parseInt|parseFloat)\//u;
