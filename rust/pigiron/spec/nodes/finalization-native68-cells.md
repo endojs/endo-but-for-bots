@@ -140,16 +140,27 @@ The immutable v34 manifest also remains queryable by trusted hosts in isolation.
 - **FINALIZE68-LAYOUT-1** — Initialize SQLite schema and version 5 together on an empty
   lineage. Inherit the layout-4 partitions except for Heap prefixes `1f` through `22`.
   Route `1f`, `20` and `22` to `pigiron_finalization_cell` and `21` to
-  `pigiron_finalization_held`. Use STRICT WITHOUT ROWID tables with the inherited
+  `pigiron_finalization_held`. Use STRICT rowid tables with the inherited
   non-null `space` integer and `key` and `value` BLOB columns and primary key
-  `(space, key)`. Give each table a CHECK enforcing exactly its partition and subtract that
+  `(space, key)`. SQLite keeps this unique key and its private rowid in a separate
+  index so seeking by registration identity does not compare another registration's
+  held payload. A rowid has no guest identity or ordering role.
+  Give each table a CHECK enforcing exactly its partition and subtract that
   partition from `pigiron_record`. Exact prefix routing applies even to malformed suffixes.
+  Bound the physical key before insertion into the registration index. The longest
+  token index key occupies 148 bytes (one family byte, eight owner bytes, one width
+  byte, at most 130 token bytes and eight ordinal bytes). A held key occupies 17 bytes.
+  Enforce the corresponding maxima in the table CHECKs so ordinary writes cannot
+  place oversized keys on overflow pages in these indexes.
   Layout 5 takes both tables into account on empty-lineage verification, open DDL validation,
   backup, savepoints and WAL publication. Bound returned BLOBs in SQL before transferring
   them to the runtime, and use composite primary-key seeks for the exact token range, merged
   with staged writes and tombstones without scanning another range.
   Apply analogous ordered bounded access in memory. Track actual index visits and selected
-  overflow-page costs even when an old payload was never loaded. Earlier layouts keep their
+  overflow-page costs even when an old payload was never loaded. Require zero acquisitions
+  of an unrelated held value's overflow pages on seeks, selected length probes and deletion.
+  An exact DDL check rejects the superseded experimental WITHOUT ROWID shape.
+  Earlier layouts keep their
   routing, open behavior and DDL.
 
 - **FINALIZE68-WORK-1** — Inherit ordinary Call, Construct, prototype access, allocation and
@@ -209,6 +220,8 @@ The immutable v34 manifest also remains queryable by trusted hosts in isolation.
 The [release behavior](finalization-registry.md) governs the native operations.
 The [consumer-scheduled cleanup decision](../decisions/finalization-delivery.md) governs activation.
 The [commit boundary](../decisions/commit-boundary.md) governs atomic editing and publication.
+The [SQLite key index decision](../decisions/finalization-sqlite-key-index.md) records
+the measured reason for the registration table layout.
 This engineering reservation establishes the candidate identities.
 
 ## Open questions
