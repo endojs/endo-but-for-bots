@@ -68,7 +68,7 @@ impl Interp {
         // compiler assigned it in this program.
         for (k, name) in names.iter().enumerate() {
             let id = (k + 1) as u16;
-            self.symbol_ids.entry(name.clone()).or_insert(id);
+            self.symbol_ids.insert_if_absent(name.clone(), id);
         }
     }
 
@@ -312,7 +312,7 @@ impl Interp {
     /// This roster is engine-bounded. Do not scan or clone the guest-growing
     /// `symbol_names` table here: computed property operations invoke catch-up,
     /// and a full scan per novel ordinary key would make that path quadratic.
-    fn missing_environment_global_bindings(&self) -> Vec<(u16, SymbolName)> {
+    pub(super) fn missing_environment_global_bindings(&self) -> Vec<(u16, SymbolName)> {
         let mut missing: Vec<_> = self
             .intrinsics
             .keys()
@@ -1521,17 +1521,17 @@ impl Interp {
             }
         }
 
-        let sizes = (
+        let sizes = super::realm::catch_up_sizes(
             self.symbol_names.len(),
             self.environment.binding_names.len(),
             self.intrinsics.len(),
         );
-        if self.environment.globals_caught_up_at == Some(sizes) {
+        if sizes.is_some() && self.environment.globals_caught_up_at == sizes {
             return;
         }
         let missing = self.missing_environment_global_bindings();
         if missing.is_empty() {
-            self.environment.globals_caught_up_at = Some(sizes);
+            self.environment.globals_caught_up_at = sizes;
             return;
         }
         self.environment.globals_caught_up_at = None;
@@ -1554,8 +1554,8 @@ impl Interp {
     /// [`Self::pending_surfaces`].
     pub(super) fn intrinsic_surface_holders(
         &self,
-    ) -> std::collections::HashSet<crate::value::SlotIndex> {
-        let mut holders: std::collections::HashSet<_> = self
+    ) -> crate::int_hash::IntSet<crate::value::SlotIndex> {
+        let mut holders: crate::int_hash::IntSet<_> = self
             .proto_methods
             .iter()
             .map(|(owner, _, _)| *owner)
