@@ -30,11 +30,26 @@ The miss costs one operation and 16 bytes. Both report zero full-scan steps, sor
 automatic-index rows. Building the fixture, opening the connection and authenticating
 the pin take place outside the measured lookup.
 
+The instrumented bundled SQLite build counted the following pager acquisitions on the
+same production lookup. Each child opened a fresh connection and established its pin
+before measurement. An independent parent used `dbstat` to identify each B-tree page
+and its tree's height.
+
+| Unrelated WeakMap pairs | Membership/value tree heights | Late hit, membership/value acquisitions | Terminal miss, membership/value acquisitions |
+| ---: | --- | --- | --- |
+| 1,024 | 2 / 2 | 2 / 2 | 2 / 0 |
+| 1,000,000 | 3 / 3 | 3 / 3 | 3 / 0 |
+
+The extra tree level cost one acquisition per searched tree.
+The probe counts cache-served acquisitions and checks that every acquired page during
+this lookup belongs to one of the two selected trees. These figures exclude pin creation
+and describe SQLite pager work. Device I/O depends on the filesystem cache.
+
 The [reverse lookup fixture](../../src/sqlite/weak_incidence_index/tests.rs) uses
 file-backed private scratch and the compound primary key `(guard, ordinal)`.
 It verifies lookup through either the owner or the weak key and single membership when
-the two guards coincide. The fixture supplies a test seal. Neither test measures
-physical page reads or establishes that a production index is complete.
+the two guards coincide. The fixture supplies a test seal. Reverse-index pager work
+and completeness of a production index still need qualification.
 
 The [backend tests](../../tests/gc_query_backends.rs) issue the same ordered source
 queries through the Rust interface on both memory and SQLite.
@@ -50,6 +65,7 @@ cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
   --test gc_query_backends --test weak_incidence_sqlite_seek_workload
 cargo test --locked -p pigiron --features native-sqlite,gc-queries \
   --lib weak_incidence_index -- --nocapture
+python3 rust/pigiron/tests/support/sqlite-page-probe.py --gc-weak-seek
 ```
 
 Complete backend qualification still requires the root inventory, strong edges,

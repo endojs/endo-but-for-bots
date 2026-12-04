@@ -582,7 +582,14 @@ def run_fixture(args):
         CC=str(Path(__file__).resolve()),
         PIGIRON_PROBE_REAL_CC=environment.get("CC", "cc"),
     )
-    if args and args[0] == "--weak-collections":
+    if args and args[0] == "--gc-weak-seek":
+        test = "weak_incidence_sqlite_seek_workload"
+        default = ["--exact", "bounded_weak_seek_with_a_million_unrelated_pairs"]
+        fixture_args = args[1:]
+        features = "native-sqlite,conformance-cli"
+        environment.pop("PIGIRON_SQLITE_PAGE_PROBE", None)
+        environment["PIGIRON_WEAK_NATIVE_PAGE_PROBE"] = "1"
+    elif args and args[0] == "--weak-collections":
         test = "weak_collection_workload"
         default = ["--exact", "selected_weak_work_is_size_independent_cold_and_warm"]
         fixture_args = args[1:]

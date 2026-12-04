@@ -6,7 +6,7 @@
     not(target_arch = "wasm32")
 ))]
 
-use std::{env, path::Path, process::Command};
+use std::{collections::BTreeMap, env, path::Path, process::Command};
 
 use pigiron::{
     sqlite::{
@@ -117,8 +117,10 @@ fn measure(path: &Path, hit: bool) -> InventoryWork {
     let mut pin = SourcePin::new(&db, BINDING, head);
     assert_eq!(pin.establish_pin(BINDING, SETUP).0, Ok(PinProgress::Pinned));
     let after = address(0x1c, if hit { SELECTED - 1 } else { SELECTED });
+    println!("gc-seek-begin");
     let (progress, work) =
         pin.next_weak_point_measured(BINDING, WeakPrefix::MapMembership, Some(&after), SEEK);
+    println!("gc-seek-end");
     if hit {
         let WeakPointProgress::Point(point) = progress.unwrap() else {
             panic!("expected late weak point");
@@ -173,10 +175,7 @@ fn offset_control(path: &Path, unrelated: u64, hit: bool) -> u64 {
 #[ignore = "fresh process entry point"]
 fn weak_seek_process() {
     let path = env::var_os("PIGIRON_WEAK_SEEK_DB").unwrap();
-    let unrelated = env::var("PIGIRON_WEAK_SEEK_UNRELATED")
-        .unwrap()
-        .parse()
-        .unwrap();
+    let unrelated = env::var("PIGIRON_WEAK_SEEK_UNRELATED").unwrap();
     let mode = env::var("PIGIRON_WEAK_SEEK_MODE").unwrap();
     let hit = match mode.as_str() {
         "late-hit" => true,
@@ -184,8 +183,69 @@ fn weak_seek_process() {
         _ => panic!("unexpected seek mode {mode}"),
     };
     let work = measure(Path::new(&path), hit);
-    let offset_vm_steps = offset_control(Path::new(&path), unrelated, hit);
-    println!("weak-seek {unrelated} {mode} {work:?} offset_vm_steps={offset_vm_steps}");
+    println!("weak-seek {unrelated} {mode} {work:?}");
+}
+
+// The uninstrumented parent labels the two trees and measures their actual
+// heights. This census never touches the connection executing the lookup.
+#[derive(Default)]
+struct Census {
+    tree: BTreeMap<u32, usize>,
+    height: [usize; 2],
+}
+
+impl Census {
+    fn read(path: &Path) -> Self {
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let mut statement = db
+            .prepare(
+                "SELECT name, pageno, path FROM dbstat WHERE name IN
+             ('pigiron_weak_membership', 'pigiron_weak_value') AND pagetype IN ('internal','leaf')",
+            )
+            .unwrap();
+        let mut rows = statement.query([]).unwrap();
+        let mut census = Self::default();
+        while let Some(row) = rows.next().unwrap() {
+            let name: String = row.get(0).unwrap();
+            let page: u32 = row.get(1).unwrap();
+            let path: String = row.get(2).unwrap();
+            let index = usize::from(name == "pigiron_weak_value");
+            assert!(census.tree.insert(page, index).is_none());
+            census.height[index] = census.height[index].max(path.matches('/').count());
+        }
+        assert!(census.height.iter().all(|height| *height > 1));
+        census
+    }
+
+    fn check(&self, stdout: &str, hit: bool) -> [usize; 2] {
+        let (_, measured) = stdout.split_once("gc-seek-begin\n").unwrap();
+        let (measured, _) = measured.split_once("gc-seek-end\n").unwrap();
+        let mut visits = [0; 2];
+        for line in measured.lines() {
+            let mut fields = line.split_whitespace();
+            if fields.next() != Some("sqlite-weak-page") {
+                continue;
+            }
+            match fields.next().unwrap() {
+                "get" | "cache-lookup" | "direct-overflow" => (),
+                "cache-get" => continue, // already counted by the outer get
+                operation => panic!("unexpected page mutation during lookup: {operation}"),
+            }
+            assert_eq!(fields.next(), Some("db"));
+            let page: u32 = fields.next().unwrap().parse().unwrap();
+            // Both selected records fit inline and the authenticated pin is
+            // already open. No other tree or overflow payload is needed.
+            visits[self.tree[&page]] += 1;
+        }
+        for (index, count) in visits.iter().copied().enumerate() {
+            let required = index == 0 || hit;
+            assert_eq!(count > 0, required, "visits={visits:?}");
+            // One descent per selected tree, allowing a second acquisition
+            // of each level for cursor positioning at the upper boundary.
+            assert!(count <= 2 * self.height[index], "visits={visits:?}");
+        }
+        visits
+    }
 }
 
 // WEAKINC-SCAN-1 and WEAKINC-BUDGET-1. This measures SQLite VM work in
@@ -196,8 +256,16 @@ fn bounded_weak_seek_with_a_million_unrelated_pairs() {
         let fixture = cold::Fixture::new();
         let path = fixture.path();
         seed(&path, unrelated);
+        let census = env::var_os("PIGIRON_WEAK_NATIVE_PAGE_PROBE").map(|_| Census::read(&path));
         for mode in ["late-hit", "late-miss"] {
-            let output = Command::new(env::current_exe().unwrap())
+            let mut child = Command::new(env::current_exe().unwrap());
+            if census.is_some() {
+                child
+                    .env("PIGIRON_SQLITE_PAGE_PROBE", "1")
+                    .env("PIGIRON_SQLITE_PAGE_EVENTS", "1")
+                    .env("PIGIRON_SQLITE_PROBE_DB", path.canonicalize().unwrap());
+            }
+            let output = child
                 .args(["--ignored", "--exact", "weak_seek_process", "--nocapture"])
                 .env("PIGIRON_WEAK_SEEK_DB", &path)
                 .env("PIGIRON_WEAK_SEEK_UNRELATED", unrelated.to_string())
@@ -214,7 +282,16 @@ fn bounded_weak_seek_with_a_million_unrelated_pairs() {
                 .lines()
                 .find(|line| line.starts_with("weak-seek "))
                 .unwrap();
-            println!("{evidence}");
+            let hit = mode == "late-hit";
+            let offset_vm_steps = offset_control(&path, unrelated, hit);
+            println!("{evidence} offset_vm_steps={offset_vm_steps}");
+            if let Some(census) = &census {
+                let visits = census.check(&stdout, hit);
+                println!(
+                    "gc-seek-pages {unrelated} {mode} heights={:?} membership={} value={}",
+                    census.height, visits[0], visits[1]
+                );
+            }
         }
     }
 }
