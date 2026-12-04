@@ -76,6 +76,8 @@ validators as a second inventory of reserved families.
 The abbreviated writer paths are relative to the Rust package's `src/` directory.
 The [Heap and Allocation point census](native-reclamation-heap-61.md) resolves
 those two namespaces to typed keys and record tags.
+The [Execution point census](native-reclamation-execution-61.md) resolves the Execution
+namespace to typed addresses, owner roles, codecs and cross-point proof obligations.
 
 | Namespace and durable families | Current writers and codec entry points | What the collector must discharge |
 | --- | --- | --- |
