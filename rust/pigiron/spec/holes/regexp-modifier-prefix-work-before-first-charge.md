@@ -9,10 +9,12 @@ status: resolved
 applied: [regexp-modifier-prefix]
 ---
 
-# Modifier parsing stops work after the first refused charge
+# Modifier parsing stops work after a refused charge
 
 S37 looked for the colon before charging the first constituent.
 The 18-check suite missed the scan when the callback refused immediately.
+S47 (audit F01) scanned the removal run before charging it.
+It passed the 20-check suite, which tested work on refusal at the first constituent.
 The [mutation replay](evidence/regexp-modifier-prefix/replay.md) records the results.
 
 ## Resolution
@@ -22,3 +24,9 @@ runs `adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituent
 The check compares a short opener with 4,194,304 addition letters followed by a colon.
 Both must stop after one charge and return the same refusal. Repeated timing batches
 exercise whether the work scales with the unconsumed input.
+
+[check/adv-modifier-work-states.rs](../../gen/regexp-modifier-prefix/check/adv-modifier-work-states.rs)
+runs `adv-modifier-work-states::refusal_stops_recognition_in_either_list`.
+It compares short and long tails at the start and within additions and removals,
+including refusal after a cross-list overlap.
+Each call must return the refusal with exactly one failed charge.

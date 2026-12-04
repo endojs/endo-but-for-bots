@@ -1,0 +1,16 @@
+[
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?",
+    "replace": "        let removal_count = remaining.iter().take_while(|&&element| flag_bit(element).is_some()).count();\n        let (removal_tokens, tail) = remaining.split_at(removal_count);\n        let mut repeated_removal = false;\n        let flags = consume_list(&mut &removal_tokens[..], &mut repeated_removal, &mut charge_consume)?;\n        repeated |= repeated_removal;\n        remaining = tail;\n        flags",
+    "note": "Tokenize the removal run into a borrowed slice before charging it, as in a two-phase negative-list parser."
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err",
+    "replace": "        match remaining.iter().position(|&element| element == COLON) {\n            Some(_) => return Err(PrefixError::Pattern),\n            None => return Err(PrefixError::Pattern),\n        }\n    }\n    charge_consume().map_err",
+    "note": "Distinguish missing and misplaced delimiters internally even though the public syntax error erases that distinction."
+  }
+]

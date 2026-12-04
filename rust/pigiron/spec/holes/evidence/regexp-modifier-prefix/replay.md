@@ -115,3 +115,9 @@ The [46-input replay](work-cumulative-extra.json) killed 45 distinct mutations.
 S34 remained equivalent. No mutation timed out or produced an invalid verdict.
 The timing comparisons detect work that grows with unread input. Source review
 also checked for fixed allocations and callback-independent work.
+
+The [state-based work checks](../../../../gen/regexp-modifier-prefix/check/adv-modifier-work-states.rs)
+also exercise refusal inside the removal list and an invalid delimiter with unread input.
+The clean suite passed 22/22. Both faulted implementations failed their respective
+assertions. The [48-input cumulative replay](work-states-cumulative-extra.json)
+killed all 47 non-equivalent mutations with zero invalid verdicts and zero timeouts.

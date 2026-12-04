@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "2e9a44a84ab30dda3c3d0b40f3c8cbfee2d27ce8d30a60b11790bb26ffa76272",
-  "baselineMs": 4181,
+  "checkHash": "970f5200181d197fc18ac63bb76e6c269b6bb3b5dfaa987a6eaac3add3ee584d",
+  "baselineMs": 3979,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -264,6 +264,8 @@
       "replacement": "let mut remaining = after_question;\n    let _opener_end = std::hint::black_box(after_question.iter().position(|&element| element == COLON));",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
+        "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
         "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents"
       ],
       "class": null,
@@ -278,6 +280,8 @@
       "replacement": "let mut remaining = after_question;\n    let _opener_has_closer = std::hint::black_box(after_question.contains(&(b')' as u32)));",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
+        "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
         "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
         "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
       ],
@@ -293,6 +297,8 @@
       "replacement": "let owned_suffix = after_question.to_vec();\n    let mut remaining = std::hint::black_box(owned_suffix.as_slice());",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
+        "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
         "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
         "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
       ],
@@ -310,9 +316,9 @@
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
         "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
-        "short_grammar_and_flag_truth_tables",
-        "sampled_prefixes_with_arbitrary_elements"
+        "short_grammar_and_flag_truth_tables"
       ],
       "class": null,
       "note": "An error recovery path consults remaining addition syntax and incorrectly lets EOF override charge refusal."
@@ -457,6 +463,20 @@
       "note": "A specialized removal scanner uses UTF-16 units even though the decoder supplies u32 elements."
     },
     {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?",
+      "replacement": "        let removal_count = remaining.iter().take_while(|&&element| flag_bit(element).is_some()).count();\n        let (removal_tokens, tail) = remaining.split_at(removal_count);\n        let mut repeated_removal = false;\n        let flags = consume_list(&mut &removal_tokens[..], &mut repeated_removal, &mut charge_consume)?;\n        repeated |= repeated_removal;\n        remaining = tail;\n        flags",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-work-states::refusal_stops_recognition_in_either_list"
+      ],
+      "class": null,
+      "note": "Tokenize the removal run into a borrowed slice before charging it, as in a two-phase negative-list parser."
+    },
+    {
       "id": "S05",
       "file": "src/lib.rs",
       "line": 104,
@@ -515,12 +535,26 @@
       "killedBy": [
         "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
         "short_prefix_vectors_at_every_budget",
-        "short_grammar_and_flag_truth_tables",
-        "sampled_prefixes_with_arbitrary_elements"
+        "short_grammar_and_flag_truth_tables"
       ],
       "class": null,
       "note": "A one-element grammar recovery loop skips and charges a mismatching terminal immediately followed by a colon."
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err",
+      "replacement": "        match remaining.iter().position(|&element| element == COLON) {\n            Some(_) => return Err(PrefixError::Pattern),\n            None => return Err(PrefixError::Pattern),\n        }\n    }\n    charge_consume().map_err",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list"
+      ],
+      "class": null,
+      "note": "Distinguish missing and misplaced delimiters internally even though the public syntax error erases that distinction."
     },
     {
       "id": "S01",
