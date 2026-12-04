@@ -175,6 +175,13 @@ An exact probe uses this model with at most one row and a null continuation.
   The ordinary wake and unrelated point-operation paths do not start a collection,
   project a graph, rebuild indexes, validate the inventory, or deliver cleanup.
 
+  If an adapter reuses GC work across publications, it must account for intervening
+  root, strong-edge and weak-relationship changes. It can retain an exact version,
+  track affected identities at write time, or revalidate them from a bounded change
+  index. A newly added edge to a previously unmarked object invalidates any old
+  deadness conclusion about that object. An adapter that discards stale work reports
+  the work it repeats when measuring collection under changing checkpoints.
+
 ### SQLite qualification
 
 - **GCQUERY-SQLITE-1** — For each access path, qualify actual production statements
@@ -224,6 +231,11 @@ An exact probe uses this model with at most one row and a null continuation.
   and a miss at exhaustion. Verify bounded seek work and query visibility before commit,
   with no row-by-row tombstone skipping or forced publication.
   Report per-query work and full-pass totals separately.
+- **GCQUERY-AUTHORITY-1 / GCQUERY-BOUND-1** — Between mark slices, publish a root or
+  edge to a previously unreachable object, then advance several checkpoints with small
+  unrelated edits. The now-reachable object survives. Compare against the same heap at
+  a stable head and report repeated reads, write-side index work and foreground
+  publication cost, including the case where the adapter chooses to restart marking.
 - **GCQUERY-CONTINUE-1 / GCQUERY-AUTHORITY-1** — Pin, page, interrupt, reopen, and
   resume. Change the head, query scope, and overlay independently and test stale
   cursors. Seal an earlier delivery that drops the last strong reference to one registry
