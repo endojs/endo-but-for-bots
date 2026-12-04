@@ -40,11 +40,13 @@ impl Interp {
         // its `[[Get]]`/`[[GetPrototypeOf]]` come from the traps/target.
         // ProxyCreate steps 6-7: the Proxy has `[[Call]]`/`[[Construct]]`
         // exactly when its target does, fixed now so revocation keeps them.
+        let call = self.slot_has_call(target_inst);
+        let construct = self.slot_is_constructor(target_inst);
         let mut flag = 0;
-        if self.slot_has_call(target_inst) {
+        if call {
             flag |= XS_CAN_CALL_FLAG;
         }
-        if self.slot_is_constructor(target_inst) {
+        if construct {
             flag |= XS_CAN_CONSTRUCT_FLAG;
         }
         let inst = self
@@ -57,6 +59,8 @@ impl Interp {
                 target: target_inst,
                 handler: handler_inst,
                 revoked: false,
+                call: std::cell::Cell::new(Some(call)),
+                construct: std::cell::Cell::new(Some(construct)),
             },
         );
         Ok(Slot::of(Kind::Reference, Payload::Reference(inst)))
@@ -1292,9 +1296,9 @@ impl Interp {
         })
     }
 
-    /// Whether `new` on `proxy` throws before any trap: its innermost target
-    /// is not a constructor. A revoked layer has lost its target but keeps the
-    /// `XS_CAN_CONSTRUCT_FLAG` it was created with: without it, `new` says
+    /// Whether `new` on `proxy` throws before any trap: it was created
+    /// without `[[Construct]]`, because its target was not a constructor.
+    /// Revocation keeps `XS_CAN_CONSTRUCT_FLAG`: without it, `new` says
     /// "new: proxy is not a constructor" as XS does; with it, the construct
     /// step throws the revocation error.
     #[inline(never)]
@@ -1302,14 +1306,7 @@ impl Interp {
         &self,
         proxy: crate::value::SlotIndex,
     ) -> bool {
-        let mut current = proxy;
-        while let Some(data) = self.proxies.get(&current) {
-            if data.revoked {
-                return self.slots.get(current).flag & XS_CAN_CONSTRUCT_FLAG == 0;
-            }
-            current = data.target;
-        }
-        !self.slot_is_constructor(current)
+        !self.slot_is_constructor(proxy)
     }
 
     pub(in crate::interp) fn proxy_construct_inner(

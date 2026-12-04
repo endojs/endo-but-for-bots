@@ -56,3 +56,22 @@ fn construct_through_a_proxy_revoked_by_its_prototype_read_throws() {
         "TypeError",
     );
 }
+
+/// Every Proxy answers `typeof` and `new` from what it was created with, so
+/// a revoked layer deep inside a chain does not change what the layers
+/// outside it report.
+#[test]
+fn a_revoked_proxy_inside_a_chain_keeps_what_the_chain_was_created_with() {
+    assert_result_agrees(
+        "var r = []; \
+         function wrap(p) { for (var i = 0; i < 5; i++) p = new Proxy(p, {}); return p; } \
+         var f = Proxy.revocable(wrap(function () {}), {}); var p = wrap(f.proxy); f.revoke(); \
+         var a = Proxy.revocable(wrap(() => {}), {}); var q = wrap(a.proxy); a.revoke(); \
+         var o = Proxy.revocable(wrap({}), {}); var s = wrap(o.proxy); o.revoke(); \
+         r.push(typeof p, typeof q, typeof s); \
+         try { new p(); r.push('none'); } catch (e) { r.push(e.constructor.name); } \
+         try { new q(); r.push('none'); } catch (e) { r.push(e.message); } \
+         r.join()",
+        "function,function,object,TypeError,new: proxy is not a constructor",
+    );
+}

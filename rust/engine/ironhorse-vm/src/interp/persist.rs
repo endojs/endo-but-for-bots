@@ -1956,6 +1956,8 @@ impl Interp {
                     target: crate::value::SlotIndex(row.target),
                     handler: crate::value::SlotIndex(row.handler),
                     revoked: row.revoked,
+                    call: Default::default(),
+                    construct: Default::default(),
                 },
             );
         }

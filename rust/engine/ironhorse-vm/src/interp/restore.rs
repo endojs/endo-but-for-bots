@@ -1904,6 +1904,8 @@ mod tests {
                 target: second,
                 handler: second,
                 revoked: false,
+                call: Default::default(),
+                construct: Default::default(),
             },
         );
         session.interp.proxies.insert(
@@ -1912,6 +1914,8 @@ mod tests {
                 target: first,
                 handler: first,
                 revoked: false,
+                call: Default::default(),
+                construct: Default::default(),
             },
         );
         assert_eq!(
@@ -1924,6 +1928,8 @@ mod tests {
                 target: crate::value::SlotIndex::NULL,
                 handler: crate::value::SlotIndex::NULL,
                 revoked: true,
+                call: Default::default(),
+                construct: Default::default(),
             },
         );
         session.validate_callable_graph().unwrap();

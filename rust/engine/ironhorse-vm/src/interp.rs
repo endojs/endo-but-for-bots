@@ -481,7 +481,7 @@ pub const XS_EXOTIC_FLAG: u8 = 1;
 /// from its target when it creates the Proxy, so the Proxy keeps `[[Call]]` and
 /// `[[Construct]]` after revocation drops the target (ECMA-262 10.5.14
 /// ProxyCreate steps 6-7). Ironhorse reads them only for a revoked Proxy; a
-/// live one still answers through its target.
+/// live one answers from its [`ProxyData`].
 pub const XS_CAN_CALL_FLAG: u8 = 2;
 pub const XS_CAN_CONSTRUCT_FLAG: u8 = 4;
 /// XS property-slot flag bit (`xsAll.h` `XS_INTERNAL_FLAG = 1`): an instance's
@@ -703,6 +703,15 @@ struct ProxyData {
     target: crate::value::SlotIndex,
     handler: crate::value::SlotIndex,
     revoked: bool,
+    /// Whether this live Proxy has `[[Call]]` and `[[Construct]]`, which
+    /// ProxyCreate fixes from its target (ECMA-262 10.5.14 steps 6-7), so the
+    /// question costs one step rather than a walk to the end of the chain.
+    /// `make_proxy` fills both; a Proxy restored from a snapshot starts
+    /// unknown and learns them the first time it is asked
+    /// (`Interp::wrapped_capability`). Derived from the target, so neither
+    /// is persisted.
+    call: std::cell::Cell<Option<bool>>,
+    construct: std::cell::Cell<Option<bool>>,
 }
 
 /// How a `[[Get]]` that may cross Proxy layers is metered, carried as one
