@@ -74,6 +74,8 @@ pub use crate::heap::inventory::{
 };
 
 #[cfg(feature = "gc-queries")]
+pub(crate) mod collection_edits;
+#[cfg(feature = "gc-queries")]
 pub mod ephemeron;
 #[cfg(feature = "gc-queries")]
 pub mod ephemeron_graph;

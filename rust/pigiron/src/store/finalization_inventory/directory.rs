@@ -152,6 +152,11 @@ impl<'a> InventoryDirectory<'a> {
         })
     }
 
+    #[cfg(feature = "native-sqlite")]
+    pub(super) fn sqlite_scratch(&self) -> bool {
+        matches!(self.index, Index::Sqlite(_))
+    }
+
     pub(super) fn projection_builder(
         &self,
         binding: pigiron_ephemeron_mark::SnapshotId,

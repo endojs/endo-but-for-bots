@@ -54,7 +54,11 @@ pub(super) struct Audit {
     pub(super) counts: WeakReferenceCounts,
 }
 
-fn observed(graph: &FrozenGraph, marks: &Workspace, name: LocalNode) -> Result<bool, StoreError> {
+pub(super) fn observed(
+    graph: &FrozenGraph,
+    marks: &Workspace,
+    name: LocalNode,
+) -> Result<bool, StoreError> {
     let id = graph
         .resolve(name)
         .ok_or_else(|| corrupt("unknown weak reference node"))?;
@@ -84,6 +88,17 @@ impl Audit {
         marks: &Workspace,
         source: &Image,
         expected: u64,
+    ) -> Result<bool, StoreError> {
+        self.visit(graph, marks, source, expected, |_, _, _, _| Ok(()))
+    }
+
+    pub(super) fn visit(
+        &mut self,
+        graph: &FrozenGraph,
+        marks: &Workspace,
+        source: &Image,
+        expected: u64,
+        visit: impl FnOnce(WeakLocator, LocalNode, bool, bool) -> Result<(), StoreError>,
     ) -> Result<bool, StoreError> {
         if !marks.complete() {
             return Err(corrupt("weak reference check before completed marking"));
@@ -153,6 +168,7 @@ impl Audit {
         if self.visited > expected {
             return Err(corrupt("surplus weak locators"));
         }
+        visit(locator, range.target, owner_seen, range.observed)?;
         increment(&mut counts.total)?;
         // These subsets cannot overflow before their checked total.
         counts.observed_owners += u64::from(owner_seen);

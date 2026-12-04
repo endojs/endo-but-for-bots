@@ -176,3 +176,30 @@ Count all rows, those with a witnessed owner, those with a witnessed target and
 those with both paths.
 Reading these counters costs one operation and 128 bytes plus the source check.
 Return no counts until the complete check succeeds.
+
+### Rehearsing a collection without publishing it
+
+A completed format-68 diagnostic may rehearse the first collection in a disposable
+workspace against the same immutable input.
+Use collection number one even when there are no registrations.
+Apply the successor's rules hypothetically, treating exactly the witnessed names
+as live for this exercise.
+For each unwitnessed weak key remove its membership and, for a map, its value.
+Process each registration once at its target locator, consulting the token path
+independently unless the two names coincide.
+Validate the held record width without reading its body.
+A missing owner path retires the registration and its companions.
+Retain the held value of a surviving registration, including one that becomes
+eligible for a later consumer request.
+Never invoke guest code or manage a consumer message queue during this exercise.
+
+Keep proposed changes private and reject repeated point keys across the entire
+collection, including identical changes.
+Stage at most one relationship at a time, freeze the result and check strict
+progress in unsigned space and key order through exhaustion.
+Use indexed temporary storage for SQLite so the number of proposed changes does
+not determine how many must be resident in the VM.
+Discard the entire workspace on error or completion.
+The diagnostic can report successful verification, never a set of dead identities,
+a writable overlay, or authority to publish.
+It supplies no evidence that an omitted root is absent from the authoritative heap.

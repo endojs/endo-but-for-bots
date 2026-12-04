@@ -727,6 +727,13 @@ for WeakMap keys, WeakSet members, registration targets and unregister tokens.
 The [paired index tests](tests/finalization_weak_paths.rs) cover all four roles on one
 identity, including a primitive WeakMap value and a target used as its own token.
 
+After the trace completes, `verify_collection_edits()` checks a hypothetical first
+collection and discards every proposed change.
+This unmetered host diagnostic runs synchronously and returns false for an incomplete trace.
+It cannot publish, run callbacks or affect the consumer's message queue.
+The [paired edit tests](src/sqlite/finalization_trace_tests/collection.rs) compare
+the exact proposed changes across memory and SQLite before and after reopening.
+
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,
 weak cycles, registry holdings, Promise captures, suspended functions and generators,
 adapted iterators, queued async-generator returns, RegExp properties, Proxies, tagged

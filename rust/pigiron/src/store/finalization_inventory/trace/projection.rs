@@ -1,5 +1,8 @@
 //! One exclusively borrowed projection. A staging failure invalidates the
 //! entire private image, so partial facts and cursors cannot be reused.
+mod collection;
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) use collection::projected_edits;
 use std::cell::Cell;
 
 use super::{
@@ -362,6 +365,15 @@ pub(crate) fn witnesses(
     source: &impl InventoryReader,
     grant: Budget,
 ) -> Result<Vec<(bool, bool)>, StoreError> {
+    let scan = finish_fixture(source, grant)?;
+    fixture_witnesses(&scan)
+}
+
+#[cfg(all(test, feature = "native-sqlite"))]
+fn finish_fixture(
+    source: &impl InventoryReader,
+    grant: Budget,
+) -> Result<Projection<'_>, StoreError> {
     use ProjectionProgress::*;
     let mut scan = Projection::new(source)?;
     let with_control = |amount: Budget| Budget {
@@ -399,6 +411,11 @@ pub(crate) fn witnesses(
             }
         }
     }
+    Ok(scan)
+}
+
+#[cfg(all(test, feature = "native-sqlite"))]
+fn fixture_witnesses(scan: &Projection<'_>) -> Result<Vec<(bool, bool)>, StoreError> {
     let probe = |node| -> Result<bool, StoreError> {
         scan.graph
             .as_ref()

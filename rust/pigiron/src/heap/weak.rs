@@ -419,6 +419,50 @@ fn validate_reference(
     }
 }
 
+/// Reverse the typed name using the same canonical encoding as guest lookup.
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) fn invalidation(
+    owner: ObjectId,
+    node: crate::store::finalization_inventory::LocalNode,
+    map: bool,
+) -> Result<Vec<Change>, StoreError> {
+    use crate::store::finalization_inventory::LocalNode;
+    let profile = ScriptProfile::FinalizationRegistry68;
+    let value = match node {
+        LocalNode::Object(id) => Value::Object(id),
+        LocalNode::DynamicSymbol(id) => Value::DynamicSymbol(id),
+        LocalNode::WellKnownSymbol(name) => Value::Symbol(
+            profile
+                .manifest()
+                .symbol(name)
+                .ok_or_else(|| corrupt("unknown weak symbol"))?,
+        ),
+        LocalNode::Intrinsic(name) => Value::Native(Native::from_manifest_id(
+            profile
+                .manifest()
+                .intrinsic(name)
+                .ok_or_else(|| corrupt("unknown weak intrinsic"))?,
+        )),
+        LocalNode::ByteOut {
+            authority,
+            operation,
+        } => Value::Native(Native::ByteOut {
+            identity: authority,
+            tag: operation,
+        }),
+        _ => return Err(corrupt("invalid weak membership endpoint")),
+    };
+    let key = key_encoding(profile, &value)?.ok_or_else(|| corrupt("invalid weak key"))?;
+    Ok(if map {
+        vec![
+            Change::Delete(point(MAP_MEMBERSHIP, owner, &key)),
+            Change::Delete(point(MAP_VALUE, owner, &key)),
+        ]
+    } else {
+        vec![Change::Delete(point(SET_MEMBERSHIP, owner, &key))]
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -114,6 +114,7 @@ fn checked<T>(step: DirectoryStep<T>, budget: Budget) -> T {
 }
 
 fn assert_counts(mut scan: Projection<'_>, shared_observed: bool) {
+    assert!(!scan.verify_collection_edits().unwrap());
     let counted_shared = u64::from(shared_observed);
     let expected = WeakReferenceCounts {
         maps: PathCounts {
@@ -163,6 +164,7 @@ fn assert_counts(mut scan: Projection<'_>, shared_observed: bool) {
                 reference_steps += 1;
                 assert_eq!(checked(scan.weak_reference_counts(LARGE), LARGE), None);
                 if reference_steps == 1 {
+                    assert!(!scan.verify_collection_edits().unwrap());
                     // The widest typed name here is the 33-byte artifact
                     // name. The first name check costs 1 + 2 * 33 + 64 bytes
                     // and one control plus three audit operations.
@@ -203,6 +205,7 @@ fn assert_counts(mut scan: Projection<'_>, shared_observed: bool) {
                 }
             }
             ProjectionProgress::Complete => {
+                assert!(scan.verify_collection_edits().unwrap());
                 let locators = expected.maps.total
                     + expected.sets.total
                     + expected.targets.total

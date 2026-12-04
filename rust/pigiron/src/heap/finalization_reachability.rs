@@ -116,7 +116,7 @@ pub(crate) enum PointRole {
     },
 }
 
-fn weak_identity(record: &[u8]) -> Result<Identity, StoreError> {
+pub(crate) fn weak_identity(record: &[u8]) -> Result<Identity, StoreError> {
     Identity::from_value(weak::decode_key(PROFILE, record)?)?
         .ok_or_else(|| corrupt("weak reachability endpoint has no identity"))
 }
