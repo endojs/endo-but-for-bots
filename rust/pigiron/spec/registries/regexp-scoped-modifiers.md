@@ -2,7 +2,7 @@
 id: regexp-scoped-modifiers
 kind: registry
 target: rust
-depends: [regexp-pattern-extensions, regexp-modifier-prefix, regexp-frontend-properties-v3, regexp-matcher-properties-v3, script-regexp, regexp-test262]
+depends: [regexp-pattern-extensions, regexp-modifier-prefix, regexp-frontend-modifiers-v4, regexp-matcher-modifiers-v4, script-regexp, regexp-test262]
 affects: [REEXT-CONTROL-1]
 ---
 
@@ -24,8 +24,8 @@ The Unicode and UnicodeSets fields and capture count are carried through.
 
 ## Native closure
 
-Build and lock a successor matcher accepting one unary scope term with the leaf's
-`Modifiers` operand.
+The [successor matcher](../nodes/regexp-matcher-modifiers-v4.md) accepts one unary
+scope term with the leaf's `Modifiers` operand.
 Validate the scope tag and its single child as part of the ordinary prefix-tree
 validation, counting the tag toward the term limit, captures in the child toward
 the global capture limit, and references in the child in the ordinary postpass.
@@ -37,10 +37,9 @@ At the scope tag, supply its immutable updated options only to its child.
 Use iterative traversal and bounded storage under the existing tree quotas.
 Annotate consuming and asserting operations with their effective options during build
 so execution and failure continuations need no mutable scope state to restore.
-The proposed trace pays the ordinary ValidateTerm, BuildTerm and Visit for the scope
+The matcher pays the ordinary ValidateTerm, BuildTerm and Visit for the scope
 tag, with no separate flag event or backtracking record for flag changes.
-Finish the matcher contract with exact traces and resource precedence before
-generating it.
+The matcher vectors specify exact traces and resource precedence for qualification.
 
 Use the effective `i` at literals, class ranges and members, word predicates and
 boundaries, property members and numeric backreference use sites.
@@ -51,7 +50,7 @@ Exercise continuations that exit a scope, retry an internal alternative, skip
 an entire scoped branch, and enter a quantified scope more than once.
 Preserve positive and negative lookahead behavior and capture clearing.
 
-Build and lock a successor frontend projecting the same scope operand.
+The [successor frontend](../nodes/regexp-frontend-modifiers-v4.md) projects the same scope operand.
 Delegate only after the existing parser consumes `(?` at a group opener.
 Map `Pattern` to the frontend pattern error and `Charge` to the callback's
 existing error.
