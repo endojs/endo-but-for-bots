@@ -68,9 +68,6 @@ pub(crate) fn active(
     Ok(changes)
 }
 
-// Only successor fixtures have a prior collection. An active format-68
-// inventory must reject cleared frames at admission.
-#[cfg(test)]
 pub(crate) fn cleared(
     owner: ObjectId,
     ordinal: NonZeroU64,

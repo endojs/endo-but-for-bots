@@ -29,6 +29,7 @@ use crate::heap::finalization_reachability::{
     spreads::joined as spreads,
     templates, verified_slots, Identity,
 };
+use crate::store::finalization_eligibility::{history::History, Order};
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
     program_wire::{code_key, load_for_profile, MAX_BYTES},
@@ -310,10 +311,29 @@ impl ProjectionImage {
         self.node(node)
     }
 
+    fn registration_edges(
+        &mut self,
+        owner: crate::heap::ObjectId,
+        cell: core::num::NonZeroU64,
+        token: Option<LocalNode>,
+        held: Option<LocalNode>,
+    ) -> Result<(), StoreError> {
+        if let Some(token) = token {
+            self.weak_endpoint(token)?;
+            self.graph
+                .add_weak_locator(token, WeakLocator::Token(owner, cell))?;
+        }
+        if let Some(held) = held {
+            self.edge(Object(owner), held)?;
+        }
+        Ok(())
+    }
+
     fn join(&mut self, joined: Joined) -> Result<(), StoreError> {
         // Count the source obligations independently from the index writes.
         let expected = match joined {
             Joined::Cell { token, .. } => 1 + u64::from(token.is_some()),
+            Joined::Cleared { token, .. } => u64::from(token.is_some()),
             Joined::WeakMap { .. } | Joined::WeakSet { .. } => 1,
             _ => 0,
         };
@@ -341,16 +361,18 @@ impl ProjectionImage {
                 self.weak_endpoint(target)?;
                 self.graph
                     .add_weak_locator(target, WeakLocator::Target(owner, cell))?;
-                if let Some(token) = token {
-                    self.weak_endpoint(token)?;
-                    self.graph
-                        .add_weak_locator(token, WeakLocator::Token(owner, cell))?;
-                }
-                if let Some(held) = held {
-                    self.edge(Object(owner), held)?;
-                }
+                self.registration_edges(owner, cell, token, held)?;
                 #[cfg(all(test, feature = "native-sqlite"))]
                 self.cells.insert(cell, (Object(owner), target));
+            }
+            Joined::Cleared {
+                owner,
+                cell,
+                token,
+                held,
+                ..
+            } => {
+                self.registration_edges(owner, cell, token, held)?;
             }
             Joined::WeakMap { owner, key, value } => {
                 self.weak_endpoint(key)?;
@@ -377,6 +399,7 @@ impl ProjectionImage {
 enum Phase {
     Authority(Option<authority::Key>),
     Weak(Option<crate::heap::finalization_reachability::relationships::Key>),
+    History(Option<Order>),
     Collections(Option<collections::Key>),
     Scheduler(Option<promise_relationships::Key>),
     Bridge(Option<bridge::Key>),
@@ -405,6 +428,9 @@ enum Phase {
 
 struct Verification<'a> {
     directory: InventoryDirectory<'a>,
+    // A private successor view needs an independent record of prior edits.
+    // Public format-68 inventories never enter the successor decoder.
+    history: Option<&'a History>,
     grant: Reads,
     current_code: Option<ScriptProgram>,
     image: ProjectionImage,
@@ -426,8 +452,29 @@ impl Verification<'_> {
                     self.check_weak(key)?;
                     Phase::Weak(Some(key))
                 }
+                None if self.history.is_some() => Phase::History(None),
                 None => Phase::Collections(None),
             },
+            Phase::History(after) => {
+                let history = self
+                    .history
+                    .ok_or_else(|| corrupt("missing collection history"))?;
+                let observed = self.image.weak.next_eligible(after);
+                if history.collection() != self.image.weak.collection()
+                    || history.next(after) != observed
+                {
+                    return Err(corrupt(
+                        "eligibility inventory disagrees with collection history",
+                    ));
+                }
+                match observed {
+                    Some(cell) if after.is_none_or(|prior| prior < cell.order) => {
+                        Phase::History(Some(cell.order))
+                    }
+                    Some(_) => return Err(corrupt("eligibility order did not advance")),
+                    None => Phase::Collections(None),
+                }
+            }
             Phase::Collections(after) => match self.image.collections.next_key(after) {
                 Some(index) => {
                     self.check_collections(index)?;
@@ -1058,6 +1105,8 @@ impl Verification<'_> {
 
 #[cfg(test)]
 pub(crate) use projection::projected_edits;
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) use projection::subsequent_edits;
 #[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use projection::witnesses;
 

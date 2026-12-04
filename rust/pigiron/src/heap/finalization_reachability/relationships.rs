@@ -7,10 +7,17 @@
 use core::{num::NonZeroU64, ops::Bound};
 use std::collections::{btree_map::Entry, BTreeMap};
 
-use super::{references::LocalNode, OwnerKind, PointRole};
+use super::{references::LocalNode, weak_identity, OwnerKind, PointRole};
 use crate::{
-    heap::{corrupt, ObjectId},
-    store::StoreError,
+    heap::{corrupt, finalization_cells as cells, ObjectId},
+    store::{
+        finalization_eligibility::{
+            collection_key,
+            records::{decode_owner, decode_vat, ClearedFrame},
+            Cell, Order,
+        },
+        PointKey, Space, StoreError,
+    },
 };
 
 /// An address at which all corresponding observed roles will be checked.
@@ -54,6 +61,13 @@ pub(crate) enum Joined {
         token: Option<LocalNode>,
         held: Option<LocalNode>,
     },
+    Cleared {
+        owner: ObjectId,
+        cell: NonZeroU64,
+        collection: NonZeroU64,
+        token: Option<LocalNode>,
+        held: Option<LocalNode>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -64,9 +78,24 @@ struct Payload {
 
 #[derive(Clone, Copy)]
 struct Registration {
-    target: LocalNode,
+    state: RegistrationState,
     token: Option<LocalNode>,
     held_width: usize,
+}
+
+#[derive(Clone, Copy)]
+enum RegistrationState {
+    Active(LocalNode),
+    Cleared(NonZeroU64),
+}
+
+struct CellGroup {
+    owner: ObjectId,
+    registration: Option<Registration>,
+    held: Option<Payload>,
+    token: Option<LocalNode>,
+    vat_index: Option<Order>,
+    owner_index: Option<Order>,
 }
 
 enum Group {
@@ -80,17 +109,14 @@ enum Group {
         value: Option<Payload>,
     },
     WeakSet,
-    Cell {
-        owner: ObjectId,
-        registration: Option<Registration>,
-        held: Option<Payload>,
-        token: Option<LocalNode>,
-    },
+    Cell(CellGroup),
 }
 
 #[derive(Default)]
 pub(crate) struct Image {
     groups: BTreeMap<Key, Group>,
+    collection: Option<NonZeroU64>,
+    eligibility: BTreeMap<Order, Cell>,
 }
 
 fn install<T>(slot: &mut Option<T>, value: T, duplicate: &'static str) -> Result<(), StoreError> {
@@ -102,6 +128,81 @@ fn install<T>(slot: &mut Option<T>, value: T, duplicate: &'static str) -> Result
 }
 
 impl Image {
+    /// Stage a private successor-only point. The caller still decodes all
+    /// shared roles through the active format's existing classifier.
+    pub(crate) fn insert_successor(
+        &mut self,
+        key: &PointKey,
+        bytes: &[u8],
+    ) -> Result<bool, StoreError> {
+        if key.space == Space::Allocation && key == &collection_key() {
+            return install(
+                &mut self.collection,
+                cells::decode_cell_id(bytes)?,
+                "duplicate finalization collection ordinal",
+            )
+            .map(|()| true);
+        }
+        if key.space != Space::Heap {
+            return Ok(false);
+        }
+        match key.key.first().copied() {
+            Some(cells::ACTIVE_CELL) if bytes.first() == Some(&0x02) => {
+                let (owner, cell) = cells::decode_cell_key(&key.key, cells::ACTIVE_CELL)?;
+                let frame = ClearedFrame::decode(bytes)?;
+                let token = frame.token.map(weak_identity).transpose()?.map(Into::into);
+                let row = self.cell_group(owner, cell)?;
+                install(
+                    &mut row.registration,
+                    Registration {
+                        state: RegistrationState::Cleared(frame.collection),
+                        token,
+                        held_width: frame.held_width,
+                    },
+                    "duplicate finalization registration",
+                )?;
+            }
+            Some(0x23) => {
+                let cell = decode_vat(key, bytes)?;
+                if self.eligibility.contains_key(&cell.order) {
+                    return Err(corrupt("duplicate vat eligibility order"));
+                }
+                let group = self.cell_group(cell.owner.into(), cell.order.ordinal)?;
+                install(
+                    &mut group.vat_index,
+                    cell.order,
+                    "duplicate vat eligibility row",
+                )?;
+                self.eligibility.insert(cell.order, cell);
+            }
+            Some(0x24) => {
+                let cell = decode_owner(key, bytes)?;
+                let group = self.cell_group(cell.owner.into(), cell.order.ordinal)?;
+                install(
+                    &mut group.owner_index,
+                    cell.order,
+                    "duplicate owner eligibility row",
+                )?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn collection(&self) -> Option<NonZeroU64> {
+        self.collection
+    }
+
+    /// Enumerate the checked vat index after all relationship keys have
+    /// passed verification. This is a local index, without history authority.
+    pub(crate) fn next_eligible(&self, after: Option<Order>) -> Option<Cell> {
+        let start = after.map_or(Bound::Unbounded, Bound::Excluded);
+        self.eligibility
+            .range((start, Bound::Unbounded))
+            .next()
+            .map(|(_, &cell)| cell)
+    }
+
     fn insert_single(
         &mut self,
         key: Key,
@@ -198,29 +299,38 @@ impl Image {
         }
     }
 
+    fn cell_group(
+        &mut self,
+        owner: ObjectId,
+        cell: NonZeroU64,
+    ) -> Result<&mut CellGroup, StoreError> {
+        let Group::Cell(group) =
+            self.groups
+                .entry(Key::Cell(cell))
+                .or_insert(Group::Cell(CellGroup {
+                    owner,
+                    registration: None,
+                    held: None,
+                    token: None,
+                    vat_index: None,
+                    owner_index: None,
+                }))
+        else {
+            unreachable!("cell key only stores a cell group");
+        };
+        if owner != group.owner {
+            return Err(corrupt("finalization ordinal has multiple owners"));
+        }
+        Ok(group)
+    }
+
     fn insert_cell(
         &mut self,
         owner: ObjectId,
         cell: NonZeroU64,
         role: PointRole,
     ) -> Result<(), StoreError> {
-        let Group::Cell {
-            owner: observed,
-            registration,
-            held,
-            token,
-        } = self.groups.entry(Key::Cell(cell)).or_insert(Group::Cell {
-            owner,
-            registration: None,
-            held: None,
-            token: None,
-        })
-        else {
-            unreachable!("cell key only stores a cell group");
-        };
-        if owner != *observed {
-            return Err(corrupt("finalization ordinal has multiple owners"));
-        }
+        let group = self.cell_group(owner, cell)?;
         match role {
             PointRole::Registration {
                 target,
@@ -228,25 +338,27 @@ impl Image {
                 held_width,
                 ..
             } => install(
-                registration,
+                &mut group.registration,
                 Registration {
-                    target: target.into(),
+                    state: RegistrationState::Active(target.into()),
                     token: token.map(Into::into),
                     held_width,
                 },
                 "duplicate finalization registration",
             ),
             PointRole::Held { width, value, .. } => install(
-                held,
+                &mut group.held,
                 Payload {
                     width,
                     value: value.map(Into::into),
                 },
                 "duplicate finalization held value",
             ),
-            PointRole::TokenIndex { token: key, .. } => {
-                install(token, key.into(), "duplicate finalization token marker")
-            }
+            PointRole::TokenIndex { token: key, .. } => install(
+                &mut group.token,
+                key.into(),
+                "duplicate finalization token marker",
+            ),
             _ => unreachable!("matched a cell role"),
         }
     }
@@ -327,27 +439,13 @@ impl Image {
                 self.require_owner(owner, OwnerKind::WeakSet)?;
                 Ok(Joined::WeakSet { owner, key })
             }
-            (
-                Key::Cell(cell),
-                Group::Cell {
-                    owner,
-                    registration,
-                    held,
-                    token,
-                },
-            ) => self.verify_cell(*owner, cell, *registration, *held, *token),
+            (Key::Cell(cell), Group::Cell(group)) => self.verify_cell(cell, group),
             _ => unreachable!("relationship key fixes its group kind"),
         }
     }
 
-    fn verify_cell(
-        &self,
-        owner: ObjectId,
-        cell: NonZeroU64,
-        registration: Option<Registration>,
-        held: Option<Payload>,
-        token: Option<LocalNode>,
-    ) -> Result<Joined, StoreError> {
+    fn verify_cell(&self, cell: NonZeroU64, group: &CellGroup) -> Result<Joined, StoreError> {
+        let owner = group.owner;
         self.require_owner(owner, OwnerKind::FinalizationRegistry)?;
         if !matches!(
             self.groups.get(&Key::CellAllocationFloor),
@@ -355,7 +453,7 @@ impl Image {
         ) {
             return Err(corrupt("unissued finalization cell ordinal"));
         }
-        let (Some(registration), Some(held)) = (registration, held) else {
+        let (Some(registration), Some(held)) = (group.registration, group.held) else {
             return Err(corrupt("missing finalization registration or held value"));
         };
         if registration.held_width != held.width {
@@ -363,23 +461,53 @@ impl Image {
                 "finalization held width disagrees with registration",
             ));
         }
-        if registration.token != token {
+        if registration.token != group.token {
             return Err(corrupt(
                 "finalization token marker disagrees with registration",
             ));
         }
-        if Some(registration.target) == held.value {
-            return Err(corrupt(
-                "finalization target and held value have the same identity",
-            ));
+        match registration.state {
+            RegistrationState::Active(target) => {
+                if group.vat_index.is_some() || group.owner_index.is_some() {
+                    return Err(corrupt(
+                        "active finalization registration has eligibility rows",
+                    ));
+                }
+                if Some(target) == held.value {
+                    return Err(corrupt(
+                        "finalization target and held value have the same identity",
+                    ));
+                }
+                Ok(Joined::Cell {
+                    owner,
+                    cell,
+                    target,
+                    token: group.token,
+                    held: held.value,
+                })
+            }
+            RegistrationState::Cleared(collection) => {
+                if self.collection.is_none_or(|last| collection > last) {
+                    return Err(corrupt(
+                        "cleared finalization collection exceeds issued bound",
+                    ));
+                }
+                let order = Order {
+                    clearing_input: collection,
+                    ordinal: cell,
+                };
+                if group.vat_index != Some(order) || group.owner_index != Some(order) {
+                    return Err(corrupt("missing or crossed finalization eligibility index"));
+                }
+                Ok(Joined::Cleared {
+                    owner,
+                    cell,
+                    collection,
+                    token: group.token,
+                    held: held.value,
+                })
+            }
         }
-        Ok(Joined::Cell {
-            owner,
-            cell,
-            target: registration.target,
-            token,
-            held: held.value,
-        })
     }
 }
 

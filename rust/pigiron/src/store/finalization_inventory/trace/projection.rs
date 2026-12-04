@@ -3,6 +3,8 @@
 mod collection;
 #[cfg(test)]
 pub(crate) use collection::projected_edits;
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) use collection::subsequent_edits;
 use std::cell::Cell;
 
 use super::{
@@ -148,6 +150,7 @@ impl<'a> Projection<'a> {
         Ok(Self {
             verification: Box::new(Verification {
                 directory,
+                history: None,
                 image: ProjectionImage::new(graph),
                 current_code: None,
                 phase: Phase::Authority(None),
@@ -212,7 +215,11 @@ impl<'a> Projection<'a> {
                     DirectoryProgress::Point { key, value } => {
                         current.grant.max_key = current.grant.max_key.max(key.key.len() as u64);
                         current.grant.max_value = current.grant.max_value.max(value.len() as u64);
-                        current.image.observe(&key, &value)?;
+                        if current.history.is_none()
+                            || !current.image.weak.insert_successor(&key, &value)?
+                        {
+                            current.image.observe(&key, &value)?;
+                        }
                     }
                 }
             }
@@ -374,8 +381,12 @@ fn finish_fixture(
     source: &impl InventoryReader,
     grant: Budget,
 ) -> Result<Projection<'_>, StoreError> {
+    finish_scan(Projection::new(source)?, grant)
+}
+
+#[cfg(test)]
+fn finish_scan(mut scan: Projection<'_>, grant: Budget) -> Result<Projection<'_>, StoreError> {
     use ProjectionProgress::*;
-    let mut scan = Projection::new(source)?;
     let with_control = |amount: Budget| Budget {
         record_operations: amount.record_operations + 1,
         logical_bytes: amount.logical_bytes + 1,

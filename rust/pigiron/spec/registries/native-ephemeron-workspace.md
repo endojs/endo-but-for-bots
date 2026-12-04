@@ -237,3 +237,60 @@ an incomplete check.
 Exercise a binding retained only by an inner closure, removal or substitution of
 that binding, a free global, an unrelated declaration and nested shadowing.
 These checks alone do not establish completeness for other kinds of scope.
+
+### Rechecking a later collection
+
+Use a distinct successor decoder for the private candidate image described by
+CLEANUP69-RECORDS-1.
+Keep the format-68 inventory and all existing provisioning boundaries unchanged.
+Join every registration ordinal with exactly one frame and held point, the optional
+token marker, and, only for cleared frames, exactly one row in each eligibility order.
+Cross-check the owner, ordinal and clearing position in every direction.
+A prior clearing must be positive and no greater than the last sealed collection.
+Reject duplicate or orphan roles even on owners that marking will not reach.
+
+A pending registration contributes a strong edge from its registry to its held
+value and a weak incidence for a retained token.
+It has no target incidence.
+Visit earlier eligible cells in vat order after processing current weak targets,
+including pending cells without tokens.
+At the next collection retain the original clearing position, independently remove
+an unwitnessed token, and retire every companion of an unwitnessed registry.
+Check the next ordinal before attempting discovery, including for an empty image.
+At the maximum ordinal reject another collection without staging a change.
+
+Check a second collection with both active and pending registrations, a newly
+unreachable target, tokens and owners losing their last strong paths, and a
+held value that alone keeps another registration's target alive.
+Reject a missing or crossed index and changes to previously established clearing
+order, even if the replacement records agree with each other.
+Local reciprocal checks alone cannot detect the removal of a whole registration.
+Compare current eligibility with independent evidence from the preceding successful
+edits before admitting it as history.
+Neither a private candidate nor any supplied test data grants writer authority.
+
+### SQLite eligibility history
+
+Keep a trusted, transactionally maintained record of pending cell locators and the
+last successful GC ordinal on the same SQLite connection as the candidate writer.
+It is independent of the guest-addressed eligibility records used as input to a scan.
+Do not reconstruct history from those records on reopen.
+Represent the collection, ordinal and owner with full unsigned big-endian words.
+Require unique registration ordinals, a vat-wide ordered key and an ordered key
+for each owner's range.
+This record includes no callback or held value.
+
+Accept only the strict point order emitted by the engine's frozen edit stream.
+Validate one corresponding vat and owner edit per changed eligibility, checked
+against the prior order for removals and the next collection for insertions.
+An insertion cannot reuse an ordinal being removed in the same collection.
+Retain an unchanged pending cell without rewriting it.
+Use bounded indexed probes and private disk-backed staging for changed locators.
+Never enumerate all pending rows to check a small update or seek one owner.
+Rollback the call on a late source error, duplicate, mismatch or invalid ordinal.
+The caller controls the outer transaction and publication.
+An exact consumption or unregister removes one pending locator in that transaction.
+Qualify successful reopen, outer abort, a failed call after earlier sealed work,
+and indexed successors after removing the cursor.
+Reserve these tables for successor qualification and its eventual layout.
+Never install them when opening a historical checkpoint.

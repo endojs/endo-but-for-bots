@@ -129,9 +129,7 @@ fn measured<T>(
 }
 
 impl<'a> InventoryDirectory<'a> {
-    pub(crate) fn memory(
-        source: &'a crate::store::memory::MemoryFinalizationInventory<'_>,
-    ) -> Self {
+    pub(crate) fn memory(source: &'a impl InventoryReader) -> Self {
         Self {
             source,
             index: Index::Memory(BTreeMap::new()),
@@ -141,9 +139,7 @@ impl<'a> InventoryDirectory<'a> {
     }
 
     #[cfg(feature = "native-sqlite")]
-    pub(crate) fn sqlite(
-        source: &'a crate::sqlite::SqliteFinalizationInventory<'_>,
-    ) -> Result<Self, StoreError> {
+    pub(crate) fn sqlite(source: &'a impl InventoryReader) -> Result<Self, StoreError> {
         Ok(Self {
             source,
             index: Index::Sqlite(sqlite::Scratch::new()?),

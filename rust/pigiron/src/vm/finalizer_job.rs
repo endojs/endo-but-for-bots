@@ -22,6 +22,7 @@ use core::num::NonZeroU64;
 /// Both seeks operate on the current delivery, including changes made by a
 /// preceding callback. The job is never reconstructed from consumer bytes.
 trait CurrentIndex<G: StoreGroup> {
+    fn collection(&self) -> Option<NonZeroU64>;
     fn first(&mut self, group: &mut G, through: Order) -> Result<Option<Cell>, StoreError>;
     fn next(&mut self, group: &mut G, range: OwnerRange) -> Result<Option<Cell>, StoreError>;
     fn consumed(&mut self, cell: Cell) -> Result<(), StoreError>;
@@ -62,6 +63,9 @@ fn execute<G: StoreGroup>(
         .as_deref()
         .map(cells::decode_cell_id)
         .transpose()?;
+    if index.collection() != ordinal {
+        return Err(invalid_code("wrong cleanup eligibility history position"));
+    }
     Vm::<G>::debit(fuel, 1)?;
     let through = Order::end_of(ordinal.unwrap_or(NonZeroU64::MAX));
     let job = Job::admit(through, limit, |bound| {

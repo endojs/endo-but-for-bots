@@ -1,4 +1,4 @@
-//! Rehearse first-collection edits against the borrowed projection. There is
+//! Prepare collection edits against the borrowed projection. There is
 //! deliberately no way to apply these changes to the inventory's writer.
 use std::{
     collections::BTreeMap,
@@ -18,12 +18,16 @@ use crate::{
         weak, ObjectId,
     },
     store::{
-        finalization_eligibility::{collection_key, transition},
+        finalization_eligibility::{
+            collection_key, history::History, records::ClearedFrame, transition, Cell,
+        },
         Change,
     },
 };
 
-const FIRST: NonZeroU64 = NonZeroU64::MIN;
+fn next_collection(previous: Option<NonZeroU64>) -> Option<NonZeroU64> {
+    previous.map_or(Some(NonZeroU64::MIN), |last| last.checked_add(1))
+}
 
 fn key(change: &Change) -> &PointKey {
     match change {
@@ -56,19 +60,31 @@ impl Scratch {
         }
     }
 
-    fn check(self, expected: u64, visit: impl FnMut(Change)) -> Result<(), StoreError> {
+    fn check(
+        self,
+        expected: u64,
+        first: bool,
+        visit: impl FnMut(Change),
+    ) -> Result<(), StoreError> {
         match self {
-            Self::Memory(rows) => check_order(
-                expected,
-                |after| {
-                    let lower = after.map_or(Unbounded, Excluded);
-                    Ok(rows
-                        .range::<PointKey, _>((lower, Unbounded))
-                        .next()
-                        .map(|(_, v)| v.clone()))
-                },
-                visit,
-            ),
+            Self::Memory(rows) => {
+                // Exercise the incremental memory history writer independently of
+                // the source projection. SQLite must keep its staged edits on disk.
+                if first {
+                    History::default().apply_collection(rows.values().cloned())?;
+                }
+                check_order(
+                    expected,
+                    |after| {
+                        let lower = after.map_or(Unbounded, Excluded);
+                        Ok(rows
+                            .range::<PointKey, _>((lower, Unbounded))
+                            .next()
+                            .map(|(_, v)| v.clone()))
+                    },
+                    visit,
+                )
+            }
             #[cfg(feature = "native-sqlite")]
             Self::Sqlite(rows) => {
                 let frozen = rows.freeze()?;
@@ -120,6 +136,13 @@ impl Projection<'_> {
             .graph
             .as_ref()
             .ok_or_else(|| corrupt("missing collection graph"))?;
+        let previous = self.verification.image.weak.collection();
+        let collection = next_collection(previous).ok_or_else(|| {
+            crate::store::problem(
+                crate::store::StoreErrorKind::Conflict,
+                "finalization-collection-ordinal exhausted",
+            )
+        })?;
         let memory = || Scratch::Memory(BTreeMap::new());
         #[cfg(feature = "native-sqlite")]
         let mut scratch = if self.verification.directory.sqlite_scratch() {
@@ -131,9 +154,18 @@ impl Projection<'_> {
         let mut scratch = memory();
         scratch.stage(vec![Change::Put(
             collection_key(),
-            FIRST.get().to_be_bytes().to_vec(),
+            collection.get().to_be_bytes().to_vec(),
         )])?;
         let mut expected = 1u64;
+        let mut stage = |batch: Vec<Change>| {
+            if !batch.is_empty() {
+                expected = expected
+                    .checked_add(batch.len() as u64)
+                    .ok_or_else(|| corrupt("collection edit count overflow"))?;
+                scratch.stage(batch)?;
+            }
+            Ok::<_, StoreError>(())
+        };
         let mut audit = Audit::default();
         let image = &self.verification.image;
         while !audit.visit(
@@ -150,36 +182,32 @@ impl Projection<'_> {
                         weak::invalidation(owner, target, false)?
                     }
                     WeakLocator::Target(owner, cell) => {
-                        self.registration(graph, owner, cell, target, owner_seen)?
+                        self.registration(graph, owner, cell, target, owner_seen, collection)?
                     }
-                    // The target row handles both roles, even for distinct names.
+                    // Active cells are visited once by target. Previously cleared
+                    // cells, including those without tokens, are visited below.
                     _ => return Ok(()),
                 };
-                if !batch.is_empty() {
-                    expected = expected
-                        .checked_add(batch.len() as u64)
-                        .ok_or_else(|| corrupt("collection edit count overflow"))?;
-                    scratch.stage(batch)?;
-                }
-                Ok(())
+                stage(batch)
             },
         )? {}
         if audit.counts != self.audit.counts {
             return Err(corrupt("collection path observations changed"));
         }
-        scratch.check(expected, visit)?;
+        let mut after = None;
+        while let Some(cell) = image.weak.next_eligible(after) {
+            if after.is_some_and(|previous| previous >= cell.order) {
+                return Err(corrupt("unordered prior eligibility"));
+            }
+            stage(self.pending(graph, cell, collection)?)?;
+            after = Some(cell.order);
+        }
+        scratch.check(expected, previous.is_none(), visit)?;
         self.ready()?;
         Ok(true)
     }
 
-    fn registration(
-        &self,
-        graph: &FrozenGraph,
-        owner: ObjectId,
-        cell: NonZeroU64,
-        target: LocalNode,
-        owner_seen: bool,
-    ) -> Result<Vec<Change>, StoreError> {
+    fn read_frame(&self, owner: ObjectId, cell: NonZeroU64) -> Result<Vec<u8>, StoreError> {
         let current = &self.verification;
         let budget = current.grant.per_lookup()?;
         let LookupProgress::Point(bytes) = current
@@ -193,6 +221,42 @@ impl Projection<'_> {
         else {
             return Err(corrupt("missing or oversized active cell"));
         };
+        Ok(bytes)
+    }
+
+    fn check_held(
+        &self,
+        owner: ObjectId,
+        cell: NonZeroU64,
+        width: usize,
+    ) -> Result<(), StoreError> {
+        let current = &self.verification;
+        let budget = current.grant.per_lookup()?;
+        let held = current
+            .directory
+            .lookup(&cells::held_key(owner, cell), 0, budget)
+            .outcome?;
+        if held
+            != (LookupProgress::TooWide {
+                value_bytes: width as u64,
+            })
+        {
+            return Err(corrupt("registration held width changed"));
+        }
+        Ok(())
+    }
+
+    fn registration(
+        &self,
+        graph: &FrozenGraph,
+        owner: ObjectId,
+        cell: NonZeroU64,
+        target: LocalNode,
+        owner_seen: bool,
+        collection: NonZeroU64,
+    ) -> Result<Vec<Change>, StoreError> {
+        let current = &self.verification;
+        let bytes = self.read_frame(owner, cell)?;
         let frame = CellFrame::decode(&bytes)?;
         let Joined::Cell { token, .. } = current.image.weak.verify(Key::Cell(cell))? else {
             return Err(corrupt("expected verified registration"));
@@ -207,24 +271,58 @@ impl Projection<'_> {
         {
             return Err(corrupt("registration endpoints changed"));
         }
-        let held = current
-            .directory
-            .lookup(&cells::held_key(owner, cell), 0, budget)
-            .outcome?;
-        if held
-            != (LookupProgress::TooWide {
-                value_bytes: frame.held_width as u64,
-            })
-        {
-            return Err(corrupt("registration held width changed"));
-        }
+        self.check_held(owner, cell, frame.held_width)?;
         transition::active(
             owner,
             cell,
             &bytes,
-            FIRST,
+            collection,
             |name| observed(graph, &self.marks, weak_identity(name)?.into()),
             owner_seen,
+        )
+    }
+
+    fn pending(
+        &self,
+        graph: &FrozenGraph,
+        prior: Cell,
+        collection: NonZeroU64,
+    ) -> Result<Vec<Change>, StoreError> {
+        let cell = prior.order.ordinal;
+        let Joined::Cleared {
+            owner,
+            collection: cleared,
+            token,
+            ..
+        } = self.verification.image.weak.verify(Key::Cell(cell))?
+        else {
+            return Err(corrupt(
+                "eligibility locator must name a cleared registration",
+            ));
+        };
+        if owner.nonzero() != Some(prior.owner) || cleared != prior.order.clearing_input {
+            return Err(corrupt("crossed eligibility locator"));
+        }
+        let bytes = self.read_frame(owner, cell)?;
+        let frame = ClearedFrame::decode(&bytes)?;
+        if frame.collection != cleared
+            || frame
+                .token
+                .map(weak_identity)
+                .transpose()?
+                .map(LocalNode::from)
+                != token
+        {
+            return Err(corrupt("cleared registration changed after checking"));
+        }
+        self.check_held(owner, cell, frame.held_width)?;
+        transition::cleared(
+            owner,
+            cell,
+            &bytes,
+            collection,
+            |name| observed(graph, &self.marks, weak_identity(name)?.into()),
+            observed(graph, &self.marks, LocalNode::Object(owner))?,
         )
     }
 }
@@ -240,9 +338,33 @@ pub(crate) fn projected_edits(
     Ok(rows)
 }
 
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) fn subsequent_edits(
+    source: &impl super::InventoryReader,
+    grant: super::Budget,
+    history: &History,
+) -> Result<Vec<Change>, StoreError> {
+    let mut scan = Projection::new(source)?;
+    scan.verification.history = Some(history);
+    let scan = super::finish_scan(scan, grant)?;
+    let mut rows = Vec::new();
+    assert!(scan.rehearse(|edit| rows.push(edit))?);
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinal_issuance_never_wraps() {
+        assert_eq!(next_collection(None), Some(NonZeroU64::MIN));
+        assert_eq!(
+            next_collection(NonZeroU64::new(u64::MAX - 1)),
+            Some(NonZeroU64::MAX)
+        );
+        assert_eq!(next_collection(Some(NonZeroU64::MAX)), None);
+    }
 
     #[test]
     fn collection_requires_exact_order_and_exhaustion() {

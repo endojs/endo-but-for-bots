@@ -140,20 +140,21 @@ impl Audit {
                 (id, &mut self.counts.sets)
             }
             WeakLocator::Target(id, cell) | WeakLocator::Token(id, cell) => {
-                let Joined::Cell {
-                    owner,
-                    target,
-                    token,
-                    ..
-                } = source.verify(Key::Cell(cell))?
-                else {
-                    return Err(corrupt("wrong weak registration source role"));
+                let (owner, target, token) = match source.verify(Key::Cell(cell))? {
+                    Joined::Cell {
+                        owner,
+                        target,
+                        token,
+                        ..
+                    } => (owner, Some(target), token),
+                    Joined::Cleared { owner, token, .. } => (owner, None, token),
+                    _ => return Err(corrupt("wrong weak registration source role")),
                 };
                 if id != owner {
                     return Err(corrupt("wrong weak registration owner"));
                 }
                 match locator {
-                    WeakLocator::Target(..) if target == range.target => {
+                    WeakLocator::Target(..) if target == Some(range.target) => {
                         (id, &mut self.counts.targets)
                     }
                     WeakLocator::Token(..) if token == Some(range.target) => {

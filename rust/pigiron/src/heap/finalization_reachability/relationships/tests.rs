@@ -469,3 +469,245 @@ fn guest_inventory_joins_weak_values_and_registrations_without_payload_copies() 
     }
     assert_eq!((map, set), (1, 1));
 }
+
+fn cleanup_cell(owner: u64, ordinal: u64, collection: u64) -> Cell {
+    Cell {
+        owner: NonZeroU64::new(owner).unwrap(),
+        order: Order {
+            ordinal: NonZeroU64::new(ordinal).unwrap(),
+            clearing_input: NonZeroU64::new(collection).unwrap(),
+        },
+    }
+}
+
+fn successor_records(cell: Cell, token: Option<&[u8]>) -> [(PointKey, Vec<u8>); 3] {
+    use crate::store::finalization_eligibility::records::{owner_record, vat_record};
+    [
+        (
+            cells::cell_key(cell.owner.into(), cell.order.ordinal),
+            ClearedFrame {
+                collection: cell.order.clearing_input,
+                token,
+                held_width: 9,
+            }
+            .encode()
+            .unwrap(),
+        ),
+        vat_record(cell),
+        owner_record(cell),
+    ]
+}
+
+fn successor_image(owner: u64, floor: u64) -> Image {
+    image([
+        brand(owner, OwnerKind::FinalizationRegistry),
+        state(owner),
+        PointRole::CellAllocationFloor(NonZeroU64::new(floor).unwrap()),
+    ])
+}
+
+fn successor_held(cell: Cell) -> PointRole {
+    PointRole::Held {
+        owner: cell.owner.into(),
+        cell: cell.order.ordinal,
+        value: Some(object(19)),
+        width: 9,
+    }
+}
+
+#[test]
+fn successor_joins_active_and_cleared_cells_and_seeks_eligible_cells_in_vat_order() {
+    let older = cleanup_cell(1, 256, 255);
+    let newer = cleanup_cell(1, 255, 256);
+    let mut image = successor_image(1, 256);
+    let token = crate::heap::encode_value(&crate::heap::Value::Object(id(17)));
+    for (cell, retained) in [(newer, Some(token.as_slice())), (older, None)] {
+        let [frame, vat, owner] = successor_records(cell, retained);
+        for (key, bytes) in [owner, vat, frame] {
+            assert!(image.insert_successor(&key, &bytes).unwrap());
+        }
+        image.insert(successor_held(cell)).unwrap();
+        if retained.is_some() {
+            image
+                .insert(PointRole::TokenIndex {
+                    owner: cell.owner.into(),
+                    cell: cell.order.ordinal,
+                    token: object(17),
+                })
+                .unwrap();
+        }
+    }
+    image.insert(registration(1, None)).unwrap();
+    image.insert(held(1, None, 9)).unwrap();
+    let active = cells::CellFrame::encode(&token, None, 9).unwrap();
+    assert!(!image
+        .insert_successor(&cells::cell_key(id(1), CELL), &active)
+        .unwrap());
+    assert!(!image
+        .insert_successor(&cells::held_key(id(1), CELL), &[1])
+        .unwrap());
+    assert!(image.collection().is_none());
+    assert!(image.verify(Key::Cell(older.order.ordinal)).is_err());
+    assert!(image
+        .insert_successor(&collection_key(), &256_u64.to_be_bytes())
+        .unwrap());
+    assert_eq!(image.collection(), Some(newer.order.clearing_input));
+    assert!(matches!(
+        image.verify(Key::Cell(CELL)).unwrap(),
+        Joined::Cell { .. }
+    ));
+    for (cell, retained) in [(older, None), (newer, Some(LocalNode::Object(id(17))))] {
+        assert_eq!(
+            image.verify(Key::Cell(cell.order.ordinal)).unwrap(),
+            Joined::Cleared {
+                owner: id(1),
+                cell: cell.order.ordinal,
+                collection: cell.order.clearing_input,
+                token: retained,
+                held: Some(LocalNode::Object(id(19))),
+            }
+        );
+    }
+    assert_eq!(image.next_eligible(None), Some(older));
+    assert_eq!(image.next_eligible(Some(older.order)), Some(newer));
+    assert_eq!(image.next_eligible(Some(newer.order)), None);
+}
+
+#[test]
+fn successor_requires_both_indexes_frame_held_and_current_collection_bound() {
+    let cell = cleanup_cell(1, 1, 2);
+    for missing in 0..5 {
+        let mut image = successor_image(1, 1);
+        for (index, (key, bytes)) in successor_records(cell, None).into_iter().enumerate() {
+            if index != missing {
+                image.insert_successor(&key, &bytes).unwrap();
+            }
+        }
+        if missing != 3 {
+            image.insert(successor_held(cell)).unwrap();
+        }
+        if missing != 4 {
+            image
+                .insert_successor(&collection_key(), &2_u64.to_be_bytes())
+                .unwrap();
+        }
+        assert_eq!(
+            image.next_key(Some(Key::Owner(id(1)))),
+            Some(Key::Cell(CELL))
+        );
+        assert_eq!(
+            image.verify(Key::Cell(CELL)).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+
+    // Exercise the independent collection and cell issuance bounds.
+    for (chosen, bound) in [(cell, 1_u64), (cleanup_cell(1, 2, 2), 2_u64)] {
+        let mut image = successor_image(1, 1);
+        for (key, bytes) in successor_records(chosen, None) {
+            image.insert_successor(&key, &bytes).unwrap();
+        }
+        image.insert(successor_held(chosen)).unwrap();
+        image
+            .insert_successor(&collection_key(), &bound.to_be_bytes())
+            .unwrap();
+        assert_eq!(
+            image
+                .verify(Key::Cell(chosen.order.ordinal))
+                .unwrap_err()
+                .kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+}
+
+#[test]
+fn successor_rejects_crossed_duplicate_or_active_index_roles() {
+    let cell = cleanup_cell(1, 1, 2);
+    let [frame, vat, owner] = successor_records(cell, None);
+
+    let mut image = successor_image(1, 1);
+    assert!(image.insert_successor(&collection_key(), &[0; 8]).is_err());
+    image
+        .insert_successor(&collection_key(), &2_u64.to_be_bytes())
+        .unwrap();
+    assert!(image
+        .insert_successor(&collection_key(), &3_u64.to_be_bytes())
+        .is_err());
+    for (key, bytes) in [&frame, &vat, &owner] {
+        image.insert_successor(key, bytes).unwrap();
+        assert!(image.insert_successor(key, bytes).is_err());
+    }
+    assert!(image.insert(registration(1, None)).is_err());
+    let (_, crossed_vat) =
+        crate::store::finalization_eligibility::records::vat_record(cleanup_cell(2, 1, 2));
+    assert!(image.insert_successor(&vat.0, &crossed_vat).is_err());
+    let crossed_owner =
+        crate::store::finalization_eligibility::records::owner_record(cleanup_cell(2, 1, 1));
+    assert!(image
+        .insert_successor(&crossed_owner.0, &crossed_owner.1)
+        .is_err());
+    image.insert(successor_held(cell)).unwrap();
+    assert!(matches!(
+        image.verify(Key::Cell(CELL)).unwrap(),
+        Joined::Cleared { .. }
+    ));
+
+    let mut image = successor_image(1, 1);
+    image
+        .insert_successor(&collection_key(), &2_u64.to_be_bytes())
+        .unwrap();
+    image.insert_successor(&frame.0, &frame.1).unwrap();
+    image.insert_successor(&vat.0, &vat.1).unwrap();
+    let crossed_order =
+        crate::store::finalization_eligibility::records::owner_record(cleanup_cell(1, 1, 1));
+    image
+        .insert_successor(&crossed_order.0, &crossed_order.1)
+        .unwrap();
+    image.insert(successor_held(cell)).unwrap();
+    assert_eq!(
+        image.verify(Key::Cell(CELL)).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+
+    for (key, bytes) in [vat, owner] {
+        let mut image = successor_image(1, 1);
+        image.insert(registration(1, None)).unwrap();
+        image.insert(held(1, None, 9)).unwrap();
+        assert!(image.insert_successor(&frame.0, &frame.1).is_err());
+        image.insert_successor(&key, &bytes).unwrap();
+        assert_eq!(
+            image.verify(Key::Cell(CELL)).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+}
+
+#[test]
+fn successor_cleared_cells_pair_held_width_and_retained_token_by_typed_identity() {
+    let cell = cleanup_cell(1, 1, 2);
+    let token = crate::heap::encode_value(&crate::heap::Value::Object(id(17)));
+    let wrong_namespace = Identity::DynamicSymbol(crate::heap::DynamicSymbolId::new(17).unwrap());
+    for (retained, marker, width) in [
+        (Some(token.as_slice()), None, 9),
+        (Some(token.as_slice()), Some(wrong_namespace), 9),
+        (None, Some(object(17)), 9),
+        (Some(token.as_slice()), Some(object(17)), 8),
+    ] {
+        let mut image = successor_image(1, 1);
+        image
+            .insert_successor(&collection_key(), &2_u64.to_be_bytes())
+            .unwrap();
+        for (key, bytes) in successor_records(cell, retained) {
+            image.insert_successor(&key, &bytes).unwrap();
+        }
+        image.insert(held(1, Some(object(19)), width)).unwrap();
+        if let Some(marker) = marker {
+            image.insert(index(1, marker)).unwrap();
+        }
+        assert_eq!(
+            image.verify(Key::Cell(CELL)).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+}
