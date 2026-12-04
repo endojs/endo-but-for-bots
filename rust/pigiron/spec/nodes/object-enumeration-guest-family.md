@@ -123,13 +123,13 @@ The predecessor manifests and checkpoint tuples retain their original meanings.
   extracted calls, extra arguments and failed construction. Verify that Object keys
   and descriptor-only queries retain their own call behavior by comparing accessor
   and Proxy event logs on the same sources.
-
 - Compile the same Script for the predecessor and the candidate. Provision each
   profile explicitly and run its own artifact. Exchange the artifacts and reject
   both mismatches before execution. Run the candidate on a warm native isolate
   and after SQLite reopen in a fresh process. Exercise a saved callable from
-  equivalent committed state and compare outcomes and debit order. Reject a candidate head with either the
-  predecessor manifest or schedule substituted (OBJENUM-PROFILE-1).
+  equivalent committed state and compare outcomes and debit order.
+  Reject a candidate head with either the predecessor manifest or schedule
+  substituted (OBJENUM-PROFILE-1).
 
 ## Decisions
 
