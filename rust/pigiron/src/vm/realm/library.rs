@@ -379,6 +379,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                     self.bulk_define_properties(&result, properties)
                 }
             }
+            "Object.entries" if self.profile.has_object_enumeration() => {
+                self.object_enumeration(input, true)
+            }
+            "Object.values" if self.profile.has_object_enumeration() => {
+                self.object_enumeration(input, false)
+            }
             "Object.getOwnPropertyNames" => self.reflect_own_keys(input, true),
             "Object.getOwnPropertySymbols" => self.reflect_own_keys(input, false),
             "Object.keys" => self.binding_keys(input, true),

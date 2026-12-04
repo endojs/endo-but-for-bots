@@ -212,6 +212,8 @@ pub const BIGINT_OPERATORS_FORMAT: &str = "59";
 pub const OBJECT_DESCRIPTORS_FORMAT: &str = "60";
 pub const JSON_FORMAT: &str = "61";
 pub const PROXY_FORMAT: &str = "62";
+/// Native development base format for Object.entries and Object.values.
+pub const OBJECT_ENUMERATION_FORMAT: &str = "63";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -658,6 +660,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(OBJECT_DESCRIPTORS_FORMAT) => OBJECT_DESCRIPTORS_FORMAT,
         Some(JSON_FORMAT) => JSON_FORMAT,
         Some(PROXY_FORMAT) => PROXY_FORMAT,
+        Some(OBJECT_ENUMERATION_FORMAT) => OBJECT_ENUMERATION_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -1051,6 +1054,11 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
     fn enable_proxy_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select native Object enumeration at a fresh administrative safe point.
+    fn enable_object_enumeration_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

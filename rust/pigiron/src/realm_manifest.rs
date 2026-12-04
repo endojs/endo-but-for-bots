@@ -29,6 +29,7 @@ use pigiron_intrinsic_manifest_v26 as v26;
 use pigiron_intrinsic_manifest_v27 as v27;
 use pigiron_intrinsic_manifest_v28 as v28;
 use pigiron_intrinsic_manifest_v29 as v29;
+use pigiron_intrinsic_manifest_v30 as v30;
 
 pub(crate) use v1::{Dispatch, Key, SymbolId};
 pub(crate) use v10::ScalarSlot;
@@ -75,6 +76,7 @@ pub(crate) enum RealmManifest {
     V27,
     V28,
     V29,
+    V30,
 }
 
 // Each generated version owns its edge types. Convert only the requested row into the
@@ -241,6 +243,7 @@ metadata_types!(v26);
 metadata_types!(v27);
 metadata_types!(v28);
 metadata_types!(v29);
+metadata_types!(v30);
 
 macro_rules! selected_view {
     ($manifest:expr, |$view:ident| $query:expr) => {
@@ -368,6 +371,10 @@ macro_rules! selected_view {
                 use v29 as $view;
                 $query
             }
+            RealmManifest::V30 => {
+                use v30 as $view;
+                $query
+            }
         }
     };
 }
@@ -398,6 +405,7 @@ impl RealmManifest {
             Self::V27 => v27::scalar_slot(v27::intrinsic(id.name())?),
             Self::V28 => v28::scalar_slot(v28::intrinsic(id.name())?),
             Self::V29 => v29::scalar_slot(v29::intrinsic(id.name())?),
+            Self::V30 => v30::scalar_slot(v30::intrinsic(id.name())?),
             _ => None,
         }
     }
@@ -432,6 +440,10 @@ impl RealmManifest {
         selected_view!(self, |view| view::is_protected(name))
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "realm_manifest/object_enumeration_tests.rs"]
+mod object_enumeration_tests;
 
 #[cfg(test)]
 #[path = "realm_manifest/string_code_units_tests.rs"]

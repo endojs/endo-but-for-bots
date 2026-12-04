@@ -178,13 +178,23 @@ impl<G: StoreGroup> Vm<'_, G> {
         operation: impl FnOnce(&mut Self, Vec<PropertyKey>) -> VmResult<T>,
     ) -> VmResult<T> {
         self.with_proxy_scratch_scope(|vm| {
-            let keys = vm.with_proxy_scratch_scope(|vm| vm.guest_own_key_list(target))?;
-            vm.reserve_proxy_scratch(keys.retained_width())?;
-            operation(
-                vm,
-                keys.entries.into_iter().map(|entry| entry.key).collect(),
-            )
+            let (keys, _) = vm.retain_guest_own_keys(target)?;
+            operation(vm, keys)
         })
+    }
+
+    /// Capture once and leave the whole snapshot charged until its owner releases it.
+    pub(super) fn retain_guest_own_keys(
+        &mut self,
+        target: &Value,
+    ) -> VmResult<(Vec<PropertyKey>, usize)> {
+        let keys = self.with_proxy_scratch_scope(|vm| vm.guest_own_key_list(target))?;
+        let width = keys.retained_width();
+        self.reserve_proxy_scratch(width)?;
+        Ok((
+            keys.entries.into_iter().map(|entry| entry.key).collect(),
+            width,
+        ))
     }
 
     pub(super) fn reflect_guest_own_keys(&mut self, target: &Value) -> VmResult<Value> {

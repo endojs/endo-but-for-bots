@@ -47,7 +47,7 @@ use crate::store::{
     NAMED_ASYNC_FUNCTIONS_FORMAT, NATIVE_ERRORS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     NATIVE_ERRORS_FORMAT, NEW_TARGET_CONSUMER_MESSAGE_DELIVERY_FORMAT, NEW_TARGET_FORMAT,
     OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
-    OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
+    OBJECT_ENUMERATION_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_CONSUMER_MESSAGE_DELIVERY_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
@@ -310,6 +310,17 @@ impl Layout {
         }
     }
 
+    fn require_object_enumeration(self) -> Result<(), StoreError> {
+        if matches!(self, Self::PackedSet) {
+            Ok(())
+        } else {
+            Err(problem(
+                StoreErrorKind::UnsupportedFormat,
+                "Object enumeration checkpoints require SQLite layout 3",
+            ))
+        }
+    }
+
     fn occupied(self, connection: &Connection) -> Result<bool, StoreError> {
         let sql = match self {
             Self::Shared => "SELECT EXISTS(SELECT 1 FROM pigiron_record)",
@@ -557,6 +568,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | OBJECT_DESCRIPTORS_FORMAT
         | JSON_FORMAT
         | PROXY_FORMAT
+        | OBJECT_ENUMERATION_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -726,6 +738,12 @@ impl SqliteStore {
             }
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
             let layout = Layout::check(transaction, inventory_locator_fixture)?;
+            if head
+                .as_ref()
+                .is_some_and(|head| head.format_version == OBJECT_ENUMERATION_FORMAT)
+            {
+                layout.require_object_enumeration()?;
+            }
             Ok(layout)
         })?;
         Ok(store)
@@ -2003,6 +2021,11 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_proxy_format(&mut self) -> Result<(), StoreError> {
         self.select_format(PROXY_FORMAT)
+    }
+
+    fn enable_object_enumeration_format(&mut self) -> Result<(), StoreError> {
+        self.store.layout.require_object_enumeration()?;
+        self.select_format(OBJECT_ENUMERATION_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

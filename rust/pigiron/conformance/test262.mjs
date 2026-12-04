@@ -108,6 +108,17 @@ const developmentShard = (name, cases) => {
       )
       .map(entry => `${entry.path}#${entry.variant}`);
   }
+  if (name === 'object-enumeration-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          entry.variant === 'strict' &&
+          (entry.path.startsWith('test/built-ins/Object/entries/') ||
+            entry.path.startsWith('test/built-ins/Object/values/')),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'bigint-comparison-development') {
     const operators =
       /^test\/language\/expressions\/(?:equals|does-not-equals|strict-equals|strict-does-not-equals|less-than|less-than-or-equal|greater-than|greater-than-or-equal)\/bigint-[^/]+\.js$/u;
@@ -973,6 +984,7 @@ const main = async () => {
     '60',
     '61',
     '62',
+    '63',
   ];
   const { values } = parseArgs({
     options: {
@@ -1008,7 +1020,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61'].includes(
+    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63'].includes(
       scriptProfile ?? '',
     ) &&
     values.target !== 'native'

@@ -832,6 +832,21 @@ pub fn create_proxy_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::Proxy62)
 }
 
+/// Provision a native base compartment with Object.entries and Object.values.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_object_enumeration_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::ObjectEnumeration63,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,

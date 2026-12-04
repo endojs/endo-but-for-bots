@@ -86,6 +86,7 @@ pub enum ScriptProfile {
     ObjectDescriptors60 = 60,
     Json61 = 61,
     Proxy62 = 62,
+    ObjectEnumeration63 = 63,
 }
 
 impl ScriptProfile {
@@ -153,6 +154,8 @@ impl ScriptProfile {
             60 => Self::ObjectDescriptors60,
             61 => Self::Json61,
             62 => Self::Proxy62,
+            #[cfg(not(target_arch = "wasm32"))]
+            63 => Self::ObjectEnumeration63,
             _ => return None,
         })
     }
@@ -349,6 +352,9 @@ impl ScriptProfile {
     pub const fn has_object_descriptors(self) -> bool {
         self.includes(Self::ObjectDescriptors60)
     }
+    pub const fn has_object_enumeration(self) -> bool {
+        self.includes(Self::ObjectEnumeration63)
+    }
     pub const fn has_proxy(self) -> bool {
         self.includes(Self::Proxy62)
     }
@@ -366,7 +372,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_proxy() {
+        if self.has_object_enumeration() {
+            crate::realm_manifest::RealmManifest::V30
+        } else if self.has_proxy() {
             crate::realm_manifest::RealmManifest::V29
         } else if self.has_json() {
             crate::realm_manifest::RealmManifest::V28
@@ -491,6 +499,7 @@ impl ScriptProfile {
             Self::ObjectDescriptors60 => "pigiron-script-work-60",
             Self::Json61 => "pigiron-script-work-61",
             Self::Proxy62 => "pigiron-script-work-62",
+            Self::ObjectEnumeration63 => "pigiron-script-work-63",
         }
     }
 }

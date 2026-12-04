@@ -10,6 +10,7 @@ mod json_stringify;
 mod library;
 mod map_iterators;
 pub(super) mod native_errors;
+mod object_enumeration;
 mod proxy;
 mod proxy_delete;
 mod proxy_descriptor;
@@ -57,6 +58,7 @@ enum GetRead {
     ReflectList,
     BoundedReflectList(Option<usize>),
     OwnKeyElement(usize),
+    ObjectEnumeration,
     BulkDescriptor(Option<usize>),
     Json,
     ProxyMethod,
@@ -976,6 +978,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         let property = match read {
             GetRead::Binding => self.binding_own_property_validated(target, key)?,
+            GetRead::ObjectEnumeration => {
+                let limit = self.remaining_proxy_scratch();
+                self.read_bounded_property(
+                    target,
+                    key,
+                    DescriptorValueRead::Complete(limit),
+                    false,
+                    |width, _| {
+                        if width > limit {
+                            return Err(Stop::Resource("proxy-scratch-bytes"));
+                        }
+                        Ok(())
+                    },
+                )?
+            }
             GetRead::ReflectList => {
                 self.binding_own_property_with_string_meter(target, key, true)?
             }
@@ -1000,8 +1017,19 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         let value = match property {
             OwnProperty::Accessor { get: None, .. } => self.get_undefined(read)?,
-            OwnProperty::Accessor { get: Some(get), .. } => match read {
+            OwnProperty::Accessor {
+                get: Some(get),
+                set,
+                ..
+            } => match read {
                 GetRead::Json => self.json_invoke_getter(receiver, &get)?,
+                GetRead::ObjectEnumeration => {
+                    drop(set);
+                    self.with_proxy_scratch_scope(|vm| {
+                        vm.retain_proxy_value(&get)?;
+                        vm.invoke_getter(receiver, &get)
+                    })?
+                }
                 _ => self.invoke_getter(receiver, &get)?,
             },
             property => property

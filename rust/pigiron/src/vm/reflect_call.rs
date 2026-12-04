@@ -58,6 +58,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
+    pub(super) fn release_proxy_scratch(&mut self, width: usize) {
+        self.reflect_list.proxy_scratch -= width;
+    }
+
     pub(super) fn retain_proxy_value(&mut self, value: &Value) -> VmResult<()> {
         self.reserve_proxy_scratch(encoded_value_width(value))
     }

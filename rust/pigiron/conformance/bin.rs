@@ -352,6 +352,10 @@ fn create_compartment(
         }
         ScriptProfile::Json61 => create_json_compartment(group, compartment, &[]),
         ScriptProfile::Proxy62 => create_proxy_compartment(group, compartment, &[]),
+        #[cfg(not(target_arch = "wasm32"))]
+        ScriptProfile::ObjectEnumeration63 => {
+            pigiron::vm::create_object_enumeration_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -429,6 +433,8 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(60) => ScriptProfile::ObjectDescriptors60,
         Some(value) if value.as_u64() == Some(61) => ScriptProfile::Json61,
         Some(value) if value.as_u64() == Some(62) => ScriptProfile::Proxy62,
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(value) if value.as_u64() == Some(63) => ScriptProfile::ObjectEnumeration63,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
