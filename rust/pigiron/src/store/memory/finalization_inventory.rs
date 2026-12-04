@@ -8,7 +8,9 @@ use std::{
 
 use super::MemoryGroup;
 use crate::store::{
-    finalization_inventory::{Budget, InventoryProgress, InventoryReader, InventoryStep, Work},
+    finalization_inventory::{
+        Budget, InventoryDirectory, InventoryProgress, InventoryReader, InventoryStep, Work,
+    },
     incompatible_format, problem, PointKey, StoreError, StoreErrorKind, FINALIZATION_CELLS_FORMAT,
 };
 
@@ -111,9 +113,35 @@ impl MemoryGroup<'_> {
     }
 }
 
+impl MemoryFinalizationInventory<'_> {
+    /// Create a fresh lookup directory bound to this exact writer view.
+    /// The caller advances it explicitly, one logical address at a time.
+    pub fn directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {
+        self.open_directory()
+    }
+}
+
 impl InventoryReader for MemoryFinalizationInventory<'_> {
     fn identity(&self) -> &Rc<()> {
         &self.identity
+    }
+
+    fn check_current(&self) -> Result<(), StoreError> {
+        let image = self.group.store.image.try_borrow().map_err(|_| {
+            problem(
+                StoreErrorKind::Contention,
+                "finalization inventory image is borrowed",
+            )
+        })?;
+        if !image.writer || !self.group.live || self.group.delivery.is_some() {
+            return Err(stale());
+        }
+        Ok(())
+    }
+
+    fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {
+        self.check_current()?;
+        Ok(InventoryDirectory::memory(self))
     }
 
     fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep {

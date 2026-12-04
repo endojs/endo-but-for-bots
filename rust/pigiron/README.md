@@ -702,14 +702,24 @@ A short grant leaves that cursor in place.
 Dropping the view to edit the group requires a fresh walk.
 This is an explicit maintenance operation and never part of ordinary vat wake.
 
+For repeated exact reads, call `directory()` on that view and supply a
+[`directory_budget`](src/store/finalization_inventory/directory.rs) to each step.
+Each `advance` returns the next logical point and records a locator.
+After exhaustion, `lookup` can reject an oversized body using its recorded width,
+or reread the addressed point from that same writer.
+The memory backend indexes keys in memory and SQLite uses a private temporary database.
+Neither directory retains the point bodies.
+The directory describes stored addresses only and confers no cleanup authority.
+
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) compare the
 indexed marker with an independent repeated scan on guest-written fixtures.
 Run them with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalization_trace_tests`.
 They exercise closures, weak cycles, registry holdings, Promise captures, suspended
 functions and generators, adapted iterators, queued async-generator returns,
-RegExp properties, exhausted array iterators, rollback and reopen.
+RegExp properties, exhausted array iterators, complete base classes, Proxies,
+tagged templates, sparse 100 MiB buffers, rollback and reopen.
 A missing frame or a stale frame on a completed generator stops the diagnostic.
-Only the local record classifiers and inventory reader are available in native builds.
+Native builds expose the local record classifiers, inventory reader and directory.
 The joined fixture graph and marker are test-only.
 They do not establish completeness for arbitrary heaps, meter all scratch operations,
 or authorize clearing and delivery.

@@ -3,7 +3,9 @@ use crate::{
     program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
     sqlite::{layout_tests, SqliteStore},
     store::{
-        finalization_inventory::{trace, Budget, FinalizationInventorySource, InventoryResult},
+        finalization_inventory::{
+            trace, Budget, FinalizationInventorySource, InventoryReader, InventoryResult,
+        },
         MemoryStore, NextHead, Publication, Store, StoreGroup, FINALIZATION_CELLS_FORMAT,
     },
     vm::{create_finalization_cells_compartment, run_delivery, DeliveryProgress},
@@ -18,6 +20,10 @@ const FUEL: u64 = 1_000_000 + (100 * 1024 * 1024 / 64);
 // These bounds are fixture allowances, independent of the engine's limits.
 fn read_grant() -> Budget {
     crate::store::finalization_inventory::advancing_budget(256, 1 << 20).unwrap()
+}
+
+fn directory_grant() -> Budget {
+    crate::store::finalization_inventory::directory_budget(256, 1 << 20).unwrap()
 }
 
 fn seed(group: &mut impl StoreGroup, create: &str, edit: &str) {
@@ -51,7 +57,7 @@ fn publish(group: impl StoreGroup, revision: &str) {
 
 // FINREACH-COVERAGE-1. This oracle only accepts the known, guest-written
 // fixture. It is deliberately independent of the native marking algorithm.
-fn compare_markers(source: impl FinalizationInventorySource) -> Vec<(bool, bool)> {
+fn compare_markers(source: impl InventoryReader) -> Vec<(bool, bool)> {
     use crate::store::finalization_inventory::{
         local_references,
         LocalFact::*,
@@ -59,15 +65,15 @@ fn compare_markers(source: impl FinalizationInventorySource) -> Vec<(bool, bool)
     };
     use std::collections::{BTreeMap, BTreeSet};
 
-    let marked = trace::witnesses(&source, read_grant()).unwrap();
+    let marked = trace::witnesses(&source, directory_grant()).unwrap();
     let mut facts = Vec::new();
     let mut after = None;
     loop {
-        match source
-            .next_point(after.as_ref(), read_grant())
-            .outcome
-            .unwrap()
-        {
+        let budget = read_grant();
+        let step = source.next_point(after.as_ref(), budget);
+        assert!(step.work.record_operations <= budget.record_operations);
+        assert!(step.work.logical_bytes <= budget.logical_bytes);
+        match step.outcome.unwrap() {
             InventoryResult::Point { cursor, value } => {
                 let local = local_references(cursor.key(), &value)
                     .unwrap()
@@ -156,7 +162,7 @@ fn compare_markers(source: impl FinalizationInventorySource) -> Vec<(bool, bool)
     expected
 }
 
-fn witness_membership(source: impl FinalizationInventorySource) -> Vec<bool> {
+fn witness_membership(source: impl InventoryReader) -> Vec<bool> {
     compare_markers(source)
         .into_iter()
         .map(|(owner, target)| {
@@ -429,8 +435,8 @@ fn missing_held_companion_stops_both_borrowed_traces_before_marking() {
     a.stage_group(&changes).unwrap();
     b.stage_group(&changes).unwrap();
     for err in [
-        trace::witnesses(&a.finalization_inventory().unwrap(), read_grant()).unwrap_err(),
-        trace::witnesses(&b.finalization_inventory().unwrap(), read_grant()).unwrap_err(),
+        trace::witnesses(&a.finalization_inventory().unwrap(), directory_grant()).unwrap_err(),
+        trace::witnesses(&b.finalization_inventory().unwrap(), directory_grant()).unwrap_err(),
     ] {
         assert_eq!(err.kind, StoreErrorKind::Corrupt);
         assert!(err.diagnostic.contains("held value"), "{err}");
@@ -671,8 +677,8 @@ fn missing_or_stale_generator_frame_prevents_marking() {
         a.stage_group(std::slice::from_ref(&change)).unwrap();
         b.stage_group(&[change]).unwrap();
         for err in [
-            trace::witnesses(&a.finalization_inventory().unwrap(), read_grant()).unwrap_err(),
-            trace::witnesses(&b.finalization_inventory().unwrap(), read_grant()).unwrap_err(),
+            trace::witnesses(&a.finalization_inventory().unwrap(), directory_grant()).unwrap_err(),
+            trace::witnesses(&b.finalization_inventory().unwrap(), directory_grant()).unwrap_err(),
         ] {
             assert_eq!(err.kind, StoreErrorKind::Corrupt);
             assert!(err.diagnostic.contains("generator"), "{err}");

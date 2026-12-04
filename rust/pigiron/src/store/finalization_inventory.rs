@@ -7,6 +7,11 @@
 
 use std::rc::Rc;
 
+mod directory;
+pub use directory::{
+    directory_budget, DirectoryProgress, DirectoryStep, InventoryDirectory, LookupProgress,
+};
+
 #[cfg(test)]
 mod marker;
 #[cfg(all(test, feature = "native-sqlite"))]
@@ -89,10 +94,12 @@ pub(crate) struct InventoryStep {
 
 pub(crate) trait InventoryReader {
     fn identity(&self) -> &Rc<()>;
+    fn check_current(&self) -> Result<(), StoreError>;
+    fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError>;
     fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep;
 }
 
-impl<T: InventoryReader> FinalizationInventorySource for T {
+impl<T: InventoryReader + ?Sized> FinalizationInventorySource for T {
     fn next_point(&self, after: Option<&InventoryCursor>, budget: Budget) -> InventoryAttempt {
         if budget.record_operations == 0 || budget.logical_bytes == 0 {
             return InventoryAttempt {

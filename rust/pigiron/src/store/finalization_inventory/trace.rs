@@ -10,8 +10,8 @@ use pigiron_ephemeron_mark::{Progress, ADVANCING_BUDGET};
 use super::{
     local_references,
     marker::{GraphBuilder, Probe},
-    problem, Budget, FinalizationInventorySource, InventoryCursor, InventoryResult, LocalFact,
-    LocalNode, PointKey, StoreError, StoreErrorKind,
+    problem, Budget, DirectoryProgress, InventoryDirectory, InventoryReader, LocalFact, LocalNode,
+    LookupProgress, PointKey, StoreError, StoreErrorKind,
 };
 use crate::heap::finalization_reachability::{
     aggregate_relationships as aggregate,
@@ -31,39 +31,34 @@ use crate::{
 };
 use LocalNode::Object;
 
-// Keep predecessors of selected points, not copies of programs or RegExp
-// source text. Only a fully traversed, still-borrowed fixture uses this index.
-type ProbeIndex = BTreeMap<PointKey, Option<InventoryCursor>>;
-
 fn reread(
-    source: &impl FinalizationInventorySource,
+    directory: &InventoryDirectory<'_>,
     grant: Budget,
-    index: &ProbeIndex,
     key: &PointKey,
     max: usize,
 ) -> Result<Option<Vec<u8>>, StoreError> {
-    let Some(preceding) = index.get(key) else {
-        return Ok(None);
-    };
-    let read = source.next_point(preceding.as_ref(), grant);
+    let max =
+        u64::try_from(max).map_err(|_| corrupt("fixture point width cannot be represented"))?;
+    let read = directory.lookup(key, max, grant);
     assert!(read.work.record_operations <= grant.record_operations);
     assert!(read.work.logical_bytes <= grant.logical_bytes);
-    let InventoryResult::Point { cursor, value } = read.outcome? else {
-        return Err(corrupt("unavailable indexed fixture point"));
-    };
-    if cursor.key() != key || value.len() > max {
-        return Err(corrupt("wrong indexed fixture address or width"));
+    match read.outcome? {
+        LookupProgress::Point(value) => Ok(Some(value)),
+        LookupProgress::Absent => Ok(None),
+        LookupProgress::Incomplete => Err(corrupt("fixture directory lookup before exhaustion")),
+        LookupProgress::Deferred => Err(corrupt("fixture directory lookup exceeds read grant")),
+        LookupProgress::TooWide { .. } => {
+            Err(corrupt("indexed fixture point exceeds its width bound"))
+        }
     }
-    Ok(Some(value))
 }
 
 fn read_code(
-    source: &impl FinalizationInventorySource,
+    directory: &InventoryDirectory<'_>,
     grant: Budget,
-    index: &ProbeIndex,
     artifact: [u8; 32],
 ) -> Result<ScriptProgram, StoreError> {
-    let value = reread(source, grant, index, &code_key(&artifact), MAX_BYTES)?
+    let value = reread(directory, grant, &code_key(&artifact), MAX_BYTES)?
         .ok_or_else(|| corrupt("missing suspension Code"))?;
     let program = load_for_profile(&value, ScriptProfile::FinalizationRegistry68)
         .map_err(|_| corrupt("invalid suspension Code"))?;
@@ -77,13 +72,12 @@ fn read_code(
 // Limit retained decoded programs to one for this still-borrowed source.
 fn cached_code<'a>(
     cache: &'a mut Option<ScriptProgram>,
-    source: &impl FinalizationInventorySource,
+    directory: &InventoryDirectory<'_>,
     grant: Budget,
-    index: &ProbeIndex,
     artifact: [u8; 32],
 ) -> Result<&'a ScriptProgram, StoreError> {
     if cache.as_ref().and_then(ScriptProgram::identity) != Some(artifact) {
-        *cache = Some(read_code(source, grant, index, artifact)?);
+        *cache = Some(read_code(directory, grant, artifact)?);
     }
     cache
         .as_ref()
@@ -309,16 +303,15 @@ enum Phase {
     Complete,
 }
 
-struct Verification<'a, S> {
-    source: &'a S,
+struct Verification<'a> {
+    directory: InventoryDirectory<'a>,
     grant: Budget,
-    probes: ProbeIndex,
     current_code: Option<ScriptProgram>,
     image: Fixture,
     phase: Phase,
 }
 
-impl<S: FinalizationInventorySource> Verification<'_, S> {
+impl Verification<'_> {
     fn advance(&mut self) -> Result<(), StoreError> {
         self.phase = match self.phase.clone() {
             Phase::Authority(after) => match self.image.authority.next_key(after) {
@@ -389,9 +382,8 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     let artifact = self.image.classes.required_code(index)?;
                     let code = cached_code(
                         &mut self.current_code,
-                        self.source,
+                        &self.directory,
                         self.grant,
-                        &self.probes,
                         artifact,
                     )?;
                     let joined = self
@@ -411,9 +403,8 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
             Phase::ClassPlan(index, plan) => {
                 let code = cached_code(
                     &mut self.current_code,
-                    self.source,
+                    &self.directory,
                     self.grant,
-                    &self.probes,
                     plan.artifact,
                 )?;
                 match self.image.classes.verify_plan_step(plan, code)? {
@@ -427,9 +418,8 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     if let Some(site) = joined.site {
                         let program = cached_code(
                             &mut self.current_code,
-                            self.source,
+                            &self.directory,
                             self.grant,
-                            &self.probes,
                             site.artifact,
                         )?;
                         let pending = self.image.closures.verify_site(site, program)?;
@@ -455,7 +445,7 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                         } => self.image.edge(Object(owner), receiver)?,
                         iterators::Joined::NeedsRegExpValidation { owner } => {
                             self.image.iterators.verify_regexp(owner, |key, max| {
-                                reread(self.source, self.grant, &self.probes, key, max)
+                                reread(&self.directory, self.grant, key, max)
                             })?;
                         }
                     }
@@ -491,13 +481,12 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     let artifact = index.artifact();
                     let code = cached_code(
                         &mut self.current_code,
-                        self.source,
+                        &self.directory,
                         self.grant,
-                        &self.probes,
                         artifact,
                     )?;
                     let joined = self.image.templates.verify(index, code, |key, max| {
-                        reread(self.source, self.grant, &self.probes, key, max)
+                        reread(&self.directory, self.grant, key, max)
                     })?;
                     if let templates::Joined::Site {
                         artifact,
@@ -523,12 +512,7 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                             self.image
                                 .authority
                                 .require_grant(layout.home.0, layout.artifact)?;
-                            Some(read_code(
-                                self.source,
-                                self.grant,
-                                &self.probes,
-                                layout.artifact,
-                            )?)
+                            Some(read_code(&self.directory, self.grant, layout.artifact)?)
                         } else {
                             None
                         };
@@ -773,7 +757,7 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     return Err(corrupt("wrong suspended function global"));
                 }
                 let code = fixture.authority.require_grant(home, header.artifact)?;
-                let program = read_code(self.source, self.grant, &self.probes, header.artifact)?;
+                let program = read_code(&self.directory, self.grant, header.artifact)?;
                 if program.source_digest() != Some(code.source) {
                     return Err(corrupt("wrong suspension Code source"));
                 }
@@ -807,42 +791,28 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
     }
 }
 
-/// Read a known small guest fixture. Only source reads and marker steps have
-/// grants here. Construction is test setup and has no production work budget.
+/// Read a known small guest fixture. Directory operations and marker steps
+/// have grants here. Graph construction is test setup and does not model a
+/// production work budget.
 pub(crate) fn witnesses(
-    source: &impl FinalizationInventorySource,
+    source: &impl InventoryReader,
     grant: Budget,
 ) -> Result<Vec<(bool, bool)>, StoreError> {
     let mut fixture = Fixture::default();
-    let mut probes = ProbeIndex::new();
-    let mut cursor = None;
+    let mut directory = source.open_directory()?;
     loop {
-        let read = source.next_point(cursor.as_ref(), grant);
-        assert!(read.work.record_operations <= grant.record_operations);
-        assert!(read.work.logical_bytes <= grant.logical_bytes);
-        match read.outcome? {
-            InventoryResult::Point {
-                cursor: next,
-                value,
-            } => {
-                fixture.observe(next.key(), &value)?;
-                if (next.key().space == Space::Code
-                    || fixture.iterators.regexp_probe_candidate(next.key())
-                    || fixture.templates.probe_candidate(next.key()))
-                    && probes.insert(next.key().clone(), cursor.take()).is_some()
-                {
-                    return Err(corrupt("duplicate indexed fixture address"));
-                }
-                cursor = Some(next);
-            }
-            InventoryResult::Exhausted => break,
-            InventoryResult::Deferred => panic!("fixture exceeds its read grant"),
+        let step = directory.advance(grant);
+        assert!(step.work.record_operations <= grant.record_operations);
+        assert!(step.work.logical_bytes <= grant.logical_bytes);
+        match step.outcome? {
+            DirectoryProgress::Point { key, value } => fixture.observe(&key, &value)?,
+            DirectoryProgress::Exhausted => break,
+            DirectoryProgress::Deferred => panic!("fixture exceeds its directory grant"),
         }
     }
     let mut verification = Verification {
-        source,
+        directory,
         grant,
-        probes,
         current_code: None,
         image: fixture,
         phase: Phase::Authority(None),

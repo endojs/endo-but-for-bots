@@ -148,7 +148,6 @@ pub(crate) struct Image {
     rows: BTreeMap<Key, Row>,
     object_headers: BTreeSet<ObjectId>,
     object_frontier: Option<u64>,
-    regexp_probes: BTreeSet<PointKey>,
     misplaced_last_index: BTreeSet<ObjectId>,
 }
 
@@ -193,9 +192,6 @@ impl Image {
             }
             if let Some(brand) = brand {
                 install(&mut self.owner_mut(owner).brand, brand)?;
-                if brand == Brand::RegExp {
-                    self.regexp_probes.extend(regexp_probe_keys(owner));
-                }
                 return Ok(true);
             }
             return Ok(false);
@@ -299,12 +295,6 @@ impl Image {
             .range((lower, Bound::Unbounded))
             .next()
             .map(|(&key, _)| key)
-    }
-
-    /// Select records for an indexed replay of the runtime RegExp validator.
-    /// The source's ordered pass encounters a RegExp brand before its probes.
-    pub(crate) fn regexp_probe_candidate(&self, key: &PointKey) -> bool {
-        self.regexp_probes.contains(key)
     }
 
     /// Finish pattern and lastIndex validation with bounded exact reads from

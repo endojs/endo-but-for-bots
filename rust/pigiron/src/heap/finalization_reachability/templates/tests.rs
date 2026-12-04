@@ -152,13 +152,20 @@ fn guest_cache_verifies_script_and_function_sites_through_exact_segment_steps() 
     assert_ne!(joined[1].0.site.function, 0);
     assert_ne!(joined[0].1, joined[1].1);
     assert_ne!(joined[0].2, joined[1].2);
-    for (_, cooked, raw) in joined {
-        assert!(image.probe_candidate(&object_key(cooked, 1)));
-        assert!(image.probe_candidate(&property_key(raw, &[b'0' as u16])));
-        assert!(!image.probe_candidate(&object_key(raw, crate::heap::weak::MAP_MEMBERSHIP)));
-        assert!(!image.probe_candidate(&object_key(raw, crate::heap::indexed_map::MASK_PREFIX)));
-        assert!(!image.probe_candidate(&object_key(raw, 0x20)));
+    // Weak, finalization and collection suffixes are unrelated to
+    // the frozen Arrays even if their address payloads share an ID.
+    let mut extra = rows.clone();
+    for &(_, cooked, raw) in &joined {
+        for tag in [
+            crate::heap::weak::MAP_MEMBERSHIP,
+            crate::heap::indexed_map::MASK_PREFIX,
+            crate::heap::finalization_cells::ACTIVE_CELL,
+        ] {
+            extra.insert(object_key(raw, tag), vec![0]);
+            extra.insert(object_key(cooked, tag), vec![0]);
+        }
     }
+    assert_eq!(run_joins(&extra).unwrap(), joined);
 }
 
 #[test]

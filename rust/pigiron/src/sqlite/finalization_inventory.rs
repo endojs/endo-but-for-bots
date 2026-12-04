@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rusqlite::{params, OptionalExtension, Row};
 
 use crate::store::finalization_inventory::{
-    Budget, InventoryProgress, InventoryReader, InventoryStep, Work,
+    Budget, InventoryDirectory, InventoryProgress, InventoryReader, InventoryStep, Work,
 };
 
 use super::{
@@ -50,9 +50,29 @@ impl SqliteGroup<'_> {
     }
 }
 
+impl SqliteFinalizationInventory<'_> {
+    /// Create a fresh lookup directory bound to this exact writer view.
+    /// The caller advances it explicitly, one logical address at a time.
+    pub fn directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {
+        self.open_directory()
+    }
+}
+
 impl InventoryReader for SqliteFinalizationInventory<'_> {
     fn identity(&self) -> &Rc<()> {
         &self.identity
+    }
+
+    fn check_current(&self) -> Result<(), StoreError> {
+        if self.connection.is_autocommit() {
+            return Err(stale());
+        }
+        Ok(())
+    }
+
+    fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {
+        self.check_current()?;
+        InventoryDirectory::sqlite(self)
     }
 
     fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep {

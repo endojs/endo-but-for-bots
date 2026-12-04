@@ -134,24 +134,6 @@ impl Image {
         Ok(false)
     }
 
-    /// Select addresses worth indexing for bounded point rereads. The first
-    /// inventory pass does not yet know which objects a later site will name.
-    pub(crate) fn probe_candidate(&self, key: &PointKey) -> bool {
-        heap_owner(key).is_some_and(|id| self.owned_points.contains_key(&id))
-            && key.key.first().is_some_and(|tag| {
-                matches!(
-                    *tag,
-                    1 | property::STRING_PROPERTY_PREFIX
-                        | property::ENUMERABLE_PREFIX
-                        | property_index::COUNT
-                        | property_index::SLOT
-                        | property_index::POSITION
-                        | ARRAY_LENGTH_PREFIX
-                        | EXTENSIBILITY_PREFIX
-                )
-            })
-    }
-
     /// Advance one site or one segment. A site must be verified before
     /// its segment keys can be enumerated.
     pub(crate) fn next_key(&self, after: Option<Key>) -> Option<Key> {

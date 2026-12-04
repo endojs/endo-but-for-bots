@@ -431,13 +431,7 @@ fn regexp_image(points: &BTreeMap<PointKey, Vec<u8>>) -> Image {
 fn regexp_replay_uses_exact_runtime_points_and_accepts_frozen_object_last_index() {
     let (owner, points) = regexp_fixture();
     let image = regexp_image(&points);
-    let keys = regexp_probe_keys(owner);
-    let selected: BTreeSet<_> = points
-        .keys()
-        .filter(|key| image.regexp_probe_candidate(key))
-        .cloned()
-        .collect();
-    assert_eq!(selected, keys.into_iter().collect());
+    let selected: BTreeSet<_> = regexp_probe_keys(owner).into_iter().collect();
     assert_eq!(
         image
             .verify(Key::Owner(owner), &authority::Image::default())
