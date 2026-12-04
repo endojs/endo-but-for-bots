@@ -96,7 +96,8 @@ const isConsumerFormat = value =>
   value === '58+consumer-invoke-1' ||
   value === '59+consumer-invoke-1' ||
   value === '60+consumer-invoke-1' ||
-  value === '61+consumer-invoke-1';
+  value === '61+consumer-invoke-1' ||
+  value === '62+consumer-invoke-1';
 const consumerPrefix = new TextEncoder().encode('consumer-invoke-1/');
 
 /** @param {string} value */
@@ -159,6 +160,7 @@ const supported = value =>
   value === '59' ||
   value === '60' ||
   value === '61' ||
+  value === '62' ||
   isConsumerFormat(value);
 
 /** @param {string} format */
@@ -184,7 +186,9 @@ const usesBlobPoints = format =>
   format === '60' ||
   format === '60+consumer-invoke-1' ||
   format === '61' ||
-  format === '61+consumer-invoke-1';
+  format === '61+consumer-invoke-1' ||
+  format === '62' ||
+  format === '62+consumer-invoke-1';
 
 /** @param {string} format */
 const requiresTransferValidation = format =>

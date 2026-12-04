@@ -172,3 +172,31 @@ Both measurement modes preserve the release selection and its exclusion ledger.
 The full original run with the same executable and selector reported 3,315 passes,
 33,903 harness errors, 922 unimplemented cases and 23 failures in the selected scope.
 The inventory separately flagged 614 variants for applicability review.
+
+## Browser WASM storage and transfer
+
+The browser consumer witness ran in headless Google Chrome 158.0.8127.37 with IndexedDB and a
+`wasm32-wasip1` PigIron build.
+It selected Script profile `62`, manifest `locked-realm-bootstrap-v29`, checkpoint format
+`62+consumer-invoke-1`, and fuel schedule `pigiron-script-work-62+consumer-invoke-1`.
+The fixture transfers a pending resolver and its captured callable Proxy and revoker in both
+directions between native SQLite and IndexedDB.
+It checks the active revoker's link in both pending images, then verifies that the Proxy and
+revoker retain their identities with cleared slots in the retired image.
+
+A second Chrome process resumes the pending delivery and stages both guest outputs, then an
+injected IndexedDB transaction abort leaves the pending checkpoint unchanged at frontier `2`.
+A third Chrome process exhausts fuel at `2,142` with the same unchanged checkpoint.
+At exactly `2,143` fuel it completes and publishes tag `35` outputs `[42]` and `[43]` at ordinals
+`0` and `1`, advancing the frontier to `3`.
+These values check that the apply trap ran exactly once with the original target and handler,
+revocation was idempotent, and the revoked Proxy still classified as callable and threw TypeError.
+SQLite independently agrees on the retained output, frontier and fuel.
+Reimporting the retired checkpoint preserves the output and prevents resolver replay.
+
+Use the builds in the [browser fixture instructions](../../README.md#current-implementation-evidence) and run
+`PIGIRON_VM_PROFILE=consumer-invoke-proxy62 node rust/pigiron/browser/test-vm.mjs`.
+The native executable SHA-256 was
+`3d03de7db3df954afa68201ee1b12aec66aed1b50cd189a2f8499ff015050b54`.
+The browser WASM SHA-256 was
+`4bac230bad2e1b978da6b326a1f328d5f6e6c745d518966a55ed6b4a8d6648a0`.

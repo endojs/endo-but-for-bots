@@ -36,9 +36,10 @@ use pigiron::{
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
-        PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-        REFLECT_CALL_FORMAT, REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        PROMISE_METHODS_FORMAT, PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT,
+        REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
+        REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
         REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_PROPERTIES_FORMAT,
         SET_COMPOSITION_CONSUMER_MESSAGE_DELIVERY_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
         STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
@@ -68,14 +69,15 @@ use pigiron::{
         create_object_rest_spread_compartment,
         create_optional_chains_and_logical_assignment_compartment,
         create_private_class_elements_compartment, create_promise_combinators_compartment,
-        create_promise_methods_compartment, create_public_class_elements_compartment,
-        create_reflect_call_compartment, create_regexp_compartment,
-        create_regexp_properties_compartment, create_set_composition_compartment,
-        create_spread_compartment, create_string_from_code_point_compartment,
-        create_string_iterator_compartment, create_template_literals_compartment,
-        create_uint8array_iteration_compartment, initialize_consumer_for_profile, open_consumer,
-        recover_resolver, release_resolver, retain_resolver, run_delivery, run_resolver_delivery,
-        DeliveryProgress, Endowment, FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
+        create_promise_methods_compartment, create_proxy_compartment,
+        create_public_class_elements_compartment, create_reflect_call_compartment,
+        create_regexp_compartment, create_regexp_properties_compartment,
+        create_set_composition_compartment, create_spread_compartment,
+        create_string_from_code_point_compartment, create_string_iterator_compartment,
+        create_template_literals_compartment, create_uint8array_iteration_compartment,
+        initialize_consumer_for_profile, open_consumer, recover_resolver, release_resolver,
+        retain_resolver, run_delivery, run_resolver_delivery, DeliveryProgress, Endowment,
+        FuelAccounting, Lineage, Origin, PinEntropy, Scalar,
     },
 };
 use serde_json::{json, Value};
@@ -974,15 +976,24 @@ fn execute_with_budget(group: &mut impl StoreGroup, source: &str, budget: u64) -
 }
 
 fn publish(group: impl StoreGroup, revision: &str, format: &str, consumer: &[u8]) {
-    let result = group.commit(
+    let result = publish_attempt(group, revision, format, consumer);
+    assert!(matches!(result, Publication::Committed(_)), "{result:?}");
+}
+
+fn publish_attempt(
+    group: impl StoreGroup,
+    revision: &str,
+    format: &str,
+    consumer: &[u8],
+) -> Publication {
+    group.commit(
         NextHead {
             revision: revision.into(),
             format_version: format.into(),
             consumer: consumer.into(),
         },
         &[],
-    );
-    assert!(matches!(result, Publication::Committed(_)), "{result:?}");
+    )
 }
 
 fn inspect(store: &impl Store, retained: &[&str]) -> Value {
@@ -1615,6 +1626,37 @@ const CONSUMER_NAMED_ASYNC_FUNCTIONS_SETUP: &str = "
     run = undefined;
 ";
 
+const CONSUMER_PROXY_SETUP: &str = r"
+    var reply;
+    const gate = new Promise(resolve => { reply = resolve; });
+    const pair = (() => {
+        const target = value => value + 1;
+        let calls = 0;
+        const handler = {
+            apply(fn, receiver, args) {
+                calls++;
+                if (this !== handler || fn !== target || receiver !== handler) return 0;
+                return Reflect.apply(fn, receiver, args) + 1;
+            },
+        };
+        const pair = Proxy.revocable(target, handler);
+        gate.then(value => {
+            const live = proxy === pair.proxy && revoke === pair.revoke
+                && typeof proxy === 'function'
+                && Reflect.apply(proxy, handler, [value]) === 44;
+            emit(new Uint8Array([live ? 42 : 99]));
+            const cleared = revoke() === undefined && revoke() === undefined;
+            let revoked = false;
+            try { Reflect.apply(proxy, handler, [value]); }
+            catch (error) { revoked = error instanceof TypeError; }
+            emit(new Uint8Array([cleared && revoked && calls === 1 && typeof proxy === 'function' ? 43 : 99]));
+        });
+        return pair;
+    })();
+    const proxy = pair.proxy;
+    const revoke = pair.revoke;
+";
+
 fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
     let (source, format, create): (_, _, fn(&mut _, _, &[_]) -> _) = match profile {
         ScriptProfile::StringFromCodePoint55 => (
@@ -1626,6 +1668,11 @@ fn consumer_seed(store: &impl Store, profile: ScriptProfile) {
             array_string::CONSUMER_SETUP,
             ARRAY_PROTOTYPE_TO_STRING_CONSUMER_MESSAGE_DELIVERY_FORMAT,
             create_array_prototype_to_string_compartment,
+        ),
+        ScriptProfile::Proxy62 => (
+            CONSUMER_PROXY_SETUP,
+            PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            create_proxy_compartment,
         ),
         ScriptProfile::Json61 => (
             json_guest::CONSUMER_SETUP,
@@ -1838,6 +1885,10 @@ fn consumer_reply(store: &impl Store) -> Value {
 }
 
 fn consumer_reply_with_budget(store: &impl Store, budget: u64) -> Value {
+    deliver_consumer_reply(store, budget, false)
+}
+
+fn deliver_consumer_reply(store: &impl Store, budget: u64, expect_abort: bool) -> Value {
     let head = store.snapshot().unwrap().unwrap();
     let serial = std::num::NonZeroU128::new(u128::from_be_bytes(
         head.consumer.as_slice().try_into().unwrap(),
@@ -1864,6 +1915,11 @@ fn consumer_reply_with_budget(store: &impl Store, budget: u64) -> Value {
         _ => panic!("consumer reply did not quiesce"),
     };
     assert!(release_resolver(&mut group, CONSUMER_ORIGIN, &token).unwrap());
+    if expect_abort {
+        let result = publish_attempt(group, "retired", &head.format_version, &head.consumer);
+        assert!(matches!(result, Publication::Failed(_)), "{result:?}");
+        return json!({"aborted": fuel_json(fuel), "state": inspect(store, &[])});
+    }
     publish(group, "retired", &head.format_version, &head.consumer);
     json!({"fuel": fuel_json(fuel), "state": inspect(store, &["retired"])})
 }
@@ -1896,6 +1952,7 @@ fn consumer_sqlite_export(command: &Value, profile: ScriptProfile) -> Value {
             | ScriptProfile::BigIntOperators59
             | ScriptProfile::ObjectDescriptors60
             | ScriptProfile::Json61
+            | ScriptProfile::Proxy62
     ) {
         let retry = path.with_file_name("retry.db");
         consumer_seed(&SqliteStore::open(&retry).unwrap(), profile);
@@ -2024,7 +2081,7 @@ fn main() {
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
-        Some("regexp43")
+        Some("regexp43" | "proxy62")
             if matches!(
                 operation,
                 Some("consumerSeed" | "consumerNativeExport" | "consumerNativeImport")
@@ -2037,6 +2094,7 @@ fn main() {
     };
     let consumer_profile = match (profile, fixture.profile) {
         (Some("regexp43"), _) => ScriptProfile::RegExp43,
+        (Some("proxy62"), _) => ScriptProfile::Proxy62,
         (
             _,
             profile @ (ScriptProfile::Json61
@@ -2084,6 +2142,9 @@ fn main() {
             let store = BrowserStore::default();
             consumer_seed(&store, consumer_profile);
             inspect(&store, &[])
+        }
+        Some("consumerReplyAbort") => {
+            deliver_consumer_reply(&BrowserStore::default(), BUDGET, true)
         }
         Some("consumerReply") => match short_budget {
             Some(budget) => consumer_reply_with_budget(&BrowserStore::default(), budget),

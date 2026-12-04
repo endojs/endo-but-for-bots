@@ -270,7 +270,9 @@ const profiles = [
   'object-descriptors',
 ];
 const optionalConsumerProfile = 'consumer-invoke-regexp43';
+const proxyConsumerProfile = 'consumer-invoke-proxy62';
 const consumerProfiles = new Map([
+  [proxyConsumerProfile, 'proxy62'],
   ['consumer-invoke', 'exponentiation'],
   ['consumer-invoke-bitwise', 'bitwise'],
   ['consumer-invoke-boxed-scalars', 'boxed-scalars'],
@@ -653,7 +655,9 @@ try {
         : ['seed', 'resume', 'verify'];
     for (const phase of executionProfile === denseProfile
       ? ['seed', 'harden', 'verify']
-      : phases) {
+      : executionProfile === proxyConsumerProfile
+        ? ['consumer-seed', 'consumer-abort', 'transfer']
+        : phases) {
       const report = new Promise(resolve => {
         receive = resolve;
       });

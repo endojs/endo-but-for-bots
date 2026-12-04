@@ -59,6 +59,7 @@ const profiles = {
   'consumer-invoke-bigint-objects': ['57', 'bigint-objects', 42],
   'consumer-invoke-bigint-comparisons': ['58', 'bigint-comparisons', 42],
   'consumer-invoke-bigint-operators': ['59', 'bigint-operators', 42],
+  'consumer-invoke-proxy62': ['62', 'proxy62', 42],
   'consumer-invoke-json': ['61', 'json', 42],
   'consumer-invoke-object-descriptors': ['60', 'object-descriptors', 42],
   'consumer-invoke-regexp43': ['43', 'regexp43', 42],
@@ -82,6 +83,7 @@ const matchesReply = bytes =>
               'bigint-comparisons',
               'bigint-operators',
               'json',
+              'proxy62',
               'object-descriptors',
             ].includes(scriptProfile)
           ? bytes?.length === 1 && bytes[0] === replyByte
@@ -205,6 +207,7 @@ async function prepare(original) {
                             ? '21'
                             : '22';
         if (scriptProfile === 'json') other = '60';
+        if (scriptProfile === 'proxy62') other = '61';
         image.head.formatVersion = `${other}+consumer-invoke-1`;
         for (const entry of image.history)
           entry.head.formatVersion = image.head.formatVersion;
@@ -265,12 +268,111 @@ async function prepare(original) {
   }
 }
 
+/** @param {Transfer} image @param {number} tag */
+function proxyHeader(image, tag) {
+  const [header, ...extras] = image.points.filter(
+    ([[space, key], record]) =>
+      space === 1 && key[0] === 1 && record[0] === tag,
+  );
+  if (!header || extras.length)
+    throw Error('expected one Proxy or revoker header');
+  return header;
+}
+
+/** @param {Transfer} image */
+function checkLiveProxy(image) {
+  const [[, proxyKey], proxy] = proxyHeader(image, 0x23);
+  const [, revoker] = proxyHeader(image, 0x24);
+  assert(
+    proxy.length === 23 &&
+      proxy[1] === 1 &&
+      proxy[2] === 1 &&
+      proxy[3] === 9 &&
+      proxy[4] === 6 &&
+      proxy[13] === 9 &&
+      proxy[14] === 6,
+    'live callable Proxy did not retain both heap references',
+  );
+  assert(
+    revoker[1] === 1 &&
+      revoker.subarray(2).join(',') === proxyKey.subarray(1).join(','),
+    'saved revoker did not point to the live Proxy',
+  );
+}
+
+/** @param {Transfer} live @param {Transfer} retired */
+function checkRevokedProxy(live, retired) {
+  for (const expected of ['35,1,0', '36,0']) {
+    const tag = Number(expected.split(',')[0]);
+    const [[, key], record] = proxyHeader(retired, tag);
+    const [[, liveKey]] = proxyHeader(live, tag);
+    assert(
+      key.join(',') === liveKey.join(',') && record.join(',') === expected,
+      'revocation changed an identity or retained a cleared slot',
+    );
+  }
+}
+
+async function abortProxyPublication() {
+  let injected = false;
+  let aborted = false;
+  let stagedOutputs = false;
+  const store = await openIndexedStore({
+    name: `${fixtureName}-consumer-target`,
+    vat: lineage,
+    consumerTransferValidator: module,
+    trace(event) {
+      if (event.op !== 'publish') return;
+      aborted ||= event.access === 'abort';
+      stagedOutputs ||=
+        event.access === 'add' &&
+        event.store === 'batches' &&
+        event.bytes === 2;
+    },
+    testHooks: {
+      afterPointPut() {
+        if (injected) return false;
+        injected = true;
+        return true;
+      },
+    },
+  });
+  try {
+    const before = JSON.stringify(
+      transferWire(await store.exportCheckpoint('pending')),
+    );
+    const failure = await runVm(module, store, {
+      command: 'consumerReplyAbort',
+    });
+    assert(
+      injected && aborted && stagedOutputs,
+      'expected an aborted publication of the guest outputs',
+    );
+    assert(
+      JSON.stringify(failure.aborted) ===
+        JSON.stringify(fixture.control.reply.fuel) &&
+        failure.state.revision === 'pending',
+      'discarded publication did not execute the full guest delivery',
+    );
+    assert(
+      before ===
+        JSON.stringify(transferWire(await store.exportCheckpoint('pending'))),
+      'failed publication changed the pending checkpoint',
+    );
+    return failure;
+  } finally {
+    store.close();
+  }
+}
+
 /** @param {Transfer} original */
 async function transfer(original) {
   const source = await open('consumer-source');
   let browserExport;
   try {
-    browserExport = transferWire(await source.exportCheckpoint('pending'));
+    const pending = await source.exportCheckpoint('pending');
+    if (scriptProfile === 'proxy62') checkLiveProxy(pending);
+    browserExport = transferWire(pending);
     if (scriptProfile === 'large-byte-views') {
       checkLargeByteViewsPoints(browserExport, format);
       checkLargeByteViewsPoints(fixture.nativeExport, format);
@@ -294,6 +396,7 @@ async function transfer(original) {
         'bigint-operators',
         'json',
         'object-descriptors',
+        'proxy62',
       ].includes(scriptProfile)
     ) {
       const { exhausted, exact } = fixture.retry;
@@ -341,7 +444,17 @@ async function transfer(original) {
       matchesReply(reply.state.batches[0][0].payload),
       'typed retained reply did not reach the guest',
     );
+    if (scriptProfile === 'proxy62') {
+      assert(
+        reply.fuel.schedule === 'pigiron-script-work-62+consumer-invoke-1' &&
+          JSON.stringify(
+            reply.state.batches[0].map(record => record.payload),
+          ) === '[[42],[43]]',
+        'profile 62 did not observe live apply and stable callable classification after revocation',
+      );
+    }
     retired = await reopened.exportCheckpoint('retired');
+    if (scriptProfile === 'proxy62') checkRevokedProxy(original, retired);
   } finally {
     reopened.close();
   }
@@ -387,6 +500,7 @@ try {
     /** @type {WireTransfer} */ (fixture.nativeExport),
   );
   assert(original.head.formatVersion === format, 'expected ingress format');
+  if (scriptProfile === 'proxy62') checkLiveProxy(original);
   if (
     ![
       'large-byte-views',
@@ -400,12 +514,18 @@ try {
       'bigint-operators',
       'json',
       'object-descriptors',
+      'proxy62',
     ].includes(scriptProfile) ||
     phase === 'consumer-seed'
   ) {
     await prepare(original);
   }
-  const evidence = phase === 'consumer-seed' ? {} : await transfer(original);
+  let evidence = {};
+  if (phase === 'consumer-abort') {
+    evidence = { publicationAbort: await abortProxyPublication() };
+  } else if (phase === 'transfer') {
+    evidence = await transfer(original);
+  }
   await fetch('/report', {
     method: 'POST',
     body: JSON.stringify({ ok: true, evidence }),
