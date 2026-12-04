@@ -410,9 +410,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Reflect.construct" if self.profile.supports_reflect_call() => {
                 self.reflect_construct(args)
             }
-            "Reflect.ownKeys" if self.profile.has_proxy() => {
-                self.with_proxy_reflect_scratch(|vm| vm.binding_keys(input, false))
-            }
+            "Reflect.ownKeys" if self.profile.has_proxy() => self.reflect_guest_own_keys(input),
             "Reflect.ownKeys" => self.binding_keys(input, false),
             "JSON.parse" if self.profile.has_json() => {
                 self.with_json_activation(|vm| vm.json_parse(args))

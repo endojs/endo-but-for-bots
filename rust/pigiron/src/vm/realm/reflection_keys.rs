@@ -379,9 +379,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         entry_bytes: usize,
     ) -> VmResult<Vec<PropertyKey>> {
         let Value::Object(id) = source else {
-            return self
-                .ordinary_bounded_all_key_snapshot(source, max_keys, max_units)
-                .map(|(keys, _)| keys);
+            return self.binding_key_snapshot(source, false);
         };
         let shape = self.heap.reflection_key_shape(*id)?;
         let mut bytes_left = self.remaining_proxy_scratch();
@@ -397,11 +395,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             .bounded_key_scan(*id, stored_limit)?
             .ok_or(Stop::Resource("proxy-own-keys-entries"))?;
 
-        // Check fixed-width time-varying storage records before copying their
-        // key payload, then retain the decoded key in insertion order.
+        // Apply the inherited ordinary key debits before copying key data.
+        self.charge(virtual_count as u64)?;
+        self.charge(scan.count as u64)?;
+        // Check each packed slot before copying its decoded key into the list.
         let mut ordinals = std::collections::BTreeSet::new();
         for position in 0..scan.count {
-            self.charge(1)?;
             let (ordinal, key) =
                 self.heap
                     .bounded_own_slot(*id, &scan, position, |units, bytes, packed| {
@@ -430,13 +429,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                     let order =
                         array_index(&name).map_or(KeyOrder::Ordinal(ordinal), KeyOrder::Index);
                     bytes_left -= entry_bytes + 2 * name.len();
-                    snapshot.retain_name(
-                        order,
-                        name.len(),
-                        false,
-                        |work| self.charge(work),
-                        || name,
-                    )?;
+                    snapshot.retain_name(order, name.len(), false, |_| Ok(()), || name)?;
                 }
                 OwnKey::Symbol(symbol) => {
                     let key = PropertyKey::Symbol(symbol);
@@ -463,7 +456,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 KeyOrder::Index(index),
                 width,
                 true,
-                |work| self.charge(work),
+                |_| Ok(()),
                 || key_units(&index.to_string()),
             )?;
         }
@@ -478,7 +471,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 KeyOrder::VirtualLength,
                 6,
                 true,
-                |work| self.charge(work),
+                |_| Ok(()),
                 || key_units("length"),
             )?;
         }

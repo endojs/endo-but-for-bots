@@ -237,6 +237,29 @@ fn proxy62_transfer_rejects_bad_headers_ownership_and_authority() {
         "wrapper companions",
     );
     let mut invalid = copy_checkpoint(&checkpoint);
+    let mut companion = revoker.clone();
+    companion.key[0] = 10; // Own-key count.
+    invalid.points.remove(&companion).unwrap();
+    reject_import(
+        &destination,
+        &invalid,
+        StoreErrorKind::Corrupt,
+        "revoker own property index disagrees",
+    );
+    let mut invalid = copy_checkpoint(&checkpoint);
+    let (_, code) = invalid
+        .points
+        .iter_mut()
+        .find(|(point, _)| point.space == Space::Code)
+        .unwrap();
+    code[10] = 61; // Profile field after the magic and wire version.
+    reject_import(
+        &destination,
+        &invalid,
+        StoreErrorKind::Corrupt,
+        "invalid transfer artifact",
+    );
+    let mut invalid = copy_checkpoint(&checkpoint);
     invalid.points.get_mut(revoker).unwrap().push(0);
     reject_import(
         &destination,

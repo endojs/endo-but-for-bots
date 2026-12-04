@@ -187,6 +187,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
+    pub(super) fn reflect_guest_own_keys(&mut self, target: &Value) -> VmResult<Value> {
+        self.with_proxy_reflect_scratch(|vm| {
+            if !is_object(target) {
+                return Err(Stop::TYPE_ERROR);
+            }
+            vm.with_guest_own_keys(target, |vm, keys| vm.key_array(keys, true))
+        })
+    }
+
     fn guest_own_key_list(&mut self, target: &Value) -> VmResult<KeyList> {
         if let Value::Object(id) = target {
             if self.is_guest_proxy(target)? {

@@ -17,11 +17,18 @@ use super::super::{
         STRING_PROPERTY_PREFIX, SYMBOL_PREFIX,
     },
     property_index::{COUNT, POSITION, SLOT},
-    Heap, ObjectId, OBJECT_ALLOCATION_KEY,
+    Heap, ObjectId, OwnKey, OBJECT_ALLOCATION_KEY,
 };
 use super::{corrupt, decode};
 
 type Points = BTreeMap<PointKey, Vec<u8>>;
+
+#[derive(Default)]
+struct OwnPropertyCounts {
+    descriptors: usize,
+    slots: usize,
+    positions: usize,
+}
 
 fn header_tag(point: &PointKey, record: &[u8]) -> Option<u8> {
     if point.space == Space::Heap && point.key.first() == Some(&1) {
@@ -75,7 +82,8 @@ pub(crate) fn validate_transfer(
         ObjectReference::Intrinsic(_) => Ok(()),
     };
     let mut revocation_links = BTreeSet::new();
-    let mut wrappers = BTreeMap::new();
+    let mut proxies = BTreeSet::new();
+    let mut revokers = BTreeMap::new();
     for (point, record) in points {
         let Some(tag) = header_tag(point, record) else {
             continue;
@@ -100,7 +108,11 @@ pub(crate) fn validate_transfer(
         // Use the normal bounded readers for raw heap roles, canonical manifest
         // identities, ByteOut home authority and the revoker's live link.
         heap.admit_proxy_header(id, record)?;
-        wrappers.insert(id.to_bytes(), tag);
+        if tag == PROXY_TAG {
+            proxies.insert(id.to_bytes());
+        } else {
+            revokers.insert(id.to_bytes(), OwnPropertyCounts::default());
+        }
 
         if points.contains_key(&crate::vm::closure_key(id))
             || points.contains_key(&crate::vm::arrow_this_key(id))
@@ -112,36 +124,65 @@ pub(crate) fn validate_transfer(
             return Err(corrupt("incompatible Proxy or revoker execution companion"));
         }
     }
-    if wrappers.is_empty() {
+    if proxies.is_empty() && revokers.is_empty() {
         return Ok(());
     }
     for (point, record) in points
         .iter()
         .filter(|(point, _)| point.space == Space::Heap)
     {
-        let Some(tag) = point.key.get(1..9).and_then(|id| wrappers.get(id)) else {
+        let Some(owner) = point.key.get(1..9) else {
             continue;
         };
         let prefix = point.key[0];
         if prefix == 1 {
             continue;
         }
-        if *tag == PROXY_TAG {
+        if proxies.contains(owner) {
             return Err(corrupt("Proxy header has ordinary wrapper companions"));
         }
+        let Some(counts) = revokers.get_mut(owner) else {
+            continue;
+        };
         match prefix {
-            // Revokers can have ordinary own keys, descriptors and shape.
             STRING_PROPERTY_PREFIX | 6 | SYMBOL_PREFIX | DYNAMIC_SYMBOL_PREFIX => {
-                let suffix = [&[prefix], &point.key[9..]].concat();
-                super::super::property_index::decode_key(&suffix, profile)?;
-                super::super::OwnProperty::decode(record, profile)?;
+                counts.descriptors += 1;
             }
-            COUNT | SLOT | POSITION | ENUMERABLE_PREFIX => {}
+            SLOT if point.key.len() == 17 => counts.slots += 1,
+            POSITION => counts.positions += 1,
+            COUNT if point.key.len() == 9 => {}
+            ENUMERABLE_PREFIX => {} // Validated with the string descriptor projection.
             PROTOTYPE_PREFIX if point.key.len() == 9 => {
-                heap.prototype_override(ObjectId::read(&point.key[1..])?)?;
+                heap.prototype_override(ObjectId::read(owner)?)?;
             }
             EXTENSIBILITY_PREFIX if point.key.len() == 9 && record == &[1] => {}
             _ => return Err(corrupt("incompatible revoker heap companion")),
+        }
+    }
+    for (owner, counts) in revokers {
+        let id = ObjectId::from_bytes(owner);
+        if counts.descriptors != counts.slots || counts.slots != counts.positions {
+            return Err(corrupt(
+                "revoker own property index disagrees with its descriptors",
+            ));
+        }
+        let keys = heap
+            .own_keys(id, counts.descriptors)?
+            .ok_or_else(|| corrupt("too many indexed revoker own properties"))?;
+        if keys.len() != counts.descriptors {
+            return Err(corrupt(
+                "revoker own property index disagrees with its descriptors",
+            ));
+        }
+        for key in keys {
+            let property = match key {
+                OwnKey::String(name) => heap.own_property(id, &name)?,
+                OwnKey::Symbol(symbol) => heap.own_symbol_property(id, symbol)?,
+                OwnKey::DynamicSymbol(symbol) => heap.own_symbol_property(id, symbol)?,
+            };
+            if property.is_none() {
+                return Err(corrupt("missing indexed revoker own property"));
+            }
         }
     }
     Ok(())
