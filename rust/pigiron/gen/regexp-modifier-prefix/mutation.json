@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "a200e88f28186814c82f37ba3f0d241166710d208d665b42da0c8f978c49d41e",
-  "baselineMs": 3674,
+  "checkHash": "8fecfa3ea1b29f26f458b3f8b1273d061ee433876e4dab24150929650d3b9d6c",
+  "baselineMs": 3257,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -70,6 +70,22 @@
       "note": "An ignoreCase-only rewrite mistakenly sets the adjacent dotAll flag."
     },
     {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 35,
+      "op": "extra",
+      "original": "            s: apply_flag(S, inherited.s),",
+      "replacement": "            s: apply_flag(S, inherited.s && self.additions == 0),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An additions fast path initializes inherited dotAll to false whenever there is an addition."
+    },
+    {
       "id": "S28",
       "file": "src/lib.rs",
       "line": 67,
@@ -116,6 +132,18 @@
       ],
       "class": null,
       "note": "Track only whether the most recently consumed letter was repeated, forgetting previous repeats."
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 73,
+      "op": "extra",
+      "original": "        flags |= bit;",
+      "replacement": "        flags ^= bit;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "OR and XOR agree on distinct flags. The first repeated flag sets the sticky error before any successful modifier could expose the differing mask."
     },
     {
       "id": "S27",
@@ -258,6 +286,37 @@
       "note": "A token-parser adapter skips a separating ASCII space between the addition list and the next delimiter."
     },
     {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "    let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "    if after_question.len() - remaining.len() > 131_072 {\n        return Err(PrefixError::Pattern);\n    }\n    let has_minus = remaining.first() == Some(&MINUS);",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-extended-boundaries::long_additions_still_charge_the_colon_before_rejecting_repeats"
+      ],
+      "class": null,
+      "note": "A bounded addition-list counter forces Pattern before examining or charging its delimiter."
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "    let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "    let has_minus = remaining.first() == Some(&MINUS);\n    if has_minus && repeated {\n        return Err(PrefixError::Pattern);\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "The scanner reports addition duplicates during the switch to removal mode."
+    },
+    {
       "id": "S02",
       "file": "src/lib.rs",
       "line": 95,
@@ -337,6 +396,21 @@
       "note": "An EOF sentinel from the parser adapter is charged as though it were a constituent."
     },
     {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "    if remaining.first() != Some(&COLON) {",
+      "replacement": "    if !remaining.first().is_some_and(|unit| unit & 0x1f_ffff == COLON) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "A decoded unit adapter strips packed tag bits at the colon test."
+    },
+    {
       "id": "S01",
       "file": "src/lib.rs",
       "line": 107,
@@ -346,10 +420,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-extended-boundaries::long_additions_still_charge_the_colon_before_rejecting_repeats",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "short_prefix_vectors_at_every_budget",
-        "long_repeated_list_and_unread_body",
-        "short_grammar_and_flag_truth_tables"
+        "long_repeated_list_and_unread_body"
       ],
       "class": null,
       "note": "Run list early errors before charging the colon."
@@ -364,10 +438,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-extended-boundaries::long_additions_still_charge_the_colon_before_rejecting_repeats",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
-        "short_prefix_vectors_at_every_budget",
-        "long_repeated_list_and_unread_body"
+        "short_prefix_vectors_at_every_budget"
       ],
       "class": null,
       "note": "The delimiter consumer retries a refused budget charge once."
@@ -387,6 +461,20 @@
       ],
       "class": null,
       "note": "Treat a second colon as part of the opener while skipping adjacent separators."
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 110,
+      "op": "extra",
+      "original": "    // req: REMOD-EARLY-1\n    if repeated ||",
+      "replacement": "    // req: REMOD-EARLY-1\n    if remaining.first() == Some(&u32::from(b'/')) {\n        return Err(PrefixError::Pattern);\n    }\n    if repeated ||",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-extended-boundaries::opener_accepts_a_slash_as_the_first_body_element"
+      ],
+      "class": null,
+      "note": "A shared literal scanner treats a slash immediately after the opener as premature literal termination."
     },
     {
       "id": "S29",

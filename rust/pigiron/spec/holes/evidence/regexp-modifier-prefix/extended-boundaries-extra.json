@@ -1,0 +1,44 @@
+[
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "    let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "    if after_question.len() - remaining.len() > 131_072 {\n        return Err(PrefixError::Pattern);\n    }\n    let has_minus = remaining.first() == Some(&MINUS);",
+    "note": "A bounded addition-list counter forces Pattern before examining or charging its delimiter."
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "    if remaining.first() != Some(&COLON) {",
+    "replace": "    if !remaining.first().is_some_and(|unit| unit & 0x1f_ffff == COLON) {",
+    "note": "A decoded unit adapter strips packed tag bits at the colon test."
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "    // req: REMOD-EARLY-1\n    if repeated ||",
+    "replace": "    // req: REMOD-EARLY-1\n    if remaining.first() == Some(&u32::from(b'/')) {\n        return Err(PrefixError::Pattern);\n    }\n    if repeated ||",
+    "note": "A shared literal scanner treats a slash immediately after the opener as premature literal termination."
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "        flags |= bit;",
+    "replace": "        flags ^= bit;",
+    "note": "The scanner toggles its seen-bit set, as in a flag-delta representation, instead of recording presence."
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "    let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "    let has_minus = remaining.first() == Some(&MINUS);\n    if has_minus && repeated {\n        return Err(PrefixError::Pattern);\n    }",
+    "note": "The scanner reports addition duplicates during the switch to removal mode."
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "            s: apply_flag(S, inherited.s),",
+    "replace": "            s: apply_flag(S, inherited.s && self.additions == 0),",
+    "note": "An additions fast path initializes inherited dotAll to false whenever there is an addition."
+  }
+]

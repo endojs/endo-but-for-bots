@@ -99,3 +99,10 @@ node "$tool" --root "$scratch" check regexp-modifier-prefix --allow-unlocked-cha
 node "$tool" --root "$scratch" mutate regexp-modifier-prefix --jobs 1 --rerun \
   --extra "$state_and_callback"
 ```
+
+The [extended boundary checks](../../../../gen/regexp-modifier-prefix/check/adv-modifier-extended-boundaries.rs)
+cover the first body slash and charge refusal after a long duplicate list.
+The fifth round killed three of six new mutations before the port, and five after.
+S34 toggles a bit only when the sticky duplicate error already prevents a result.
+All 18 checks passed, and the [36-input replay](extended-boundaries-cumulative-extra.json)
+killed all 35 non-equivalent mutations without a timeout or invalid result.
