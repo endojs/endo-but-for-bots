@@ -1047,6 +1047,7 @@ const main = async () => {
     '65',
     '66',
     '67',
+    '68',
   ];
   const { values } = parseArgs({
     options: {
@@ -1082,9 +1083,24 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63', '64', '65', '66', '67'].includes(
-      scriptProfile ?? '',
-    ) &&
+    [
+      '44',
+      '45',
+      '46',
+      '47',
+      '48',
+      '49',
+      '51',
+      '59',
+      '60',
+      '61',
+      '63',
+      '64',
+      '65',
+      '66',
+      '67',
+      '68',
+    ].includes(scriptProfile ?? '') &&
     values.target !== 'native'
   )
     throw Error(
@@ -1160,6 +1176,7 @@ const main = async () => {
   }
   const release = summarize(cases);
   const targetConformant =
+    scriptProfile !== '68' &&
     profile.exclusionLedgerReviewed &&
     engine &&
     !ids &&

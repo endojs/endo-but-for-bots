@@ -374,6 +374,10 @@ fn create_compartment(
         ScriptProfile::WeakCollections67 => {
             pigiron::vm::create_weak_collections_compartment(group, compartment, &[])
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        ScriptProfile::FinalizationRegistry68 => {
+            pigiron::vm::create_finalization_cells_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -466,6 +470,8 @@ fn run_with_fuel(request: &Value, fuel: u64) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(66) => ScriptProfile::NumericGlobals66,
         #[cfg(not(target_arch = "wasm32"))]
         Some(value) if value.as_u64() == Some(67) => ScriptProfile::WeakCollections67,
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(value) if value.as_u64() == Some(68) => ScriptProfile::FinalizationRegistry68,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
@@ -547,6 +553,30 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn finalization_registry_is_explicit_native_development() {
+        const TRIAL: &str = r#"
+            if (typeof WeakRef !== 'undefined') throw 1;
+            const registry = new FinalizationRegistry(() => {});
+            const token = {};
+            registry.register({}, undefined, token);
+            if (!registry.unregister(token) || registry.unregister(token)) throw 2;
+        "#;
+        let request = json!({"scriptProfile":68,"source":TRIAL,"harness":[]});
+        let reply = run_with_fuel(&request, SCRIPT_FUEL).unwrap();
+        assert_eq!(reply["status"], "normal", "{reply}");
+        assert_eq!(reply["harnessEvaluated"], 0);
+
+        let request = json!({
+            "scriptProfile":67,
+            "source":"if ('FinalizationRegistry' in globalThis) throw 1;",
+            "harness":[],
+        });
+        let reply = run_with_fuel(&request, SCRIPT_FUEL).unwrap();
+        assert_eq!(reply["status"], "normal", "{reply}");
+    }
 
     #[test]
     fn strict_assignment_targets_are_checked_before_execution() {

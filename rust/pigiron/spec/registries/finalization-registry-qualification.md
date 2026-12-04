@@ -57,7 +57,9 @@ A blocked harness or an excluded case supplies zero passes.
 Seven standalone Rust checks pass for the
 [successor intrinsic metadata](../nodes/intrinsic-manifest-v34.md), including the four
 new records, predecessor identities and fieldwise equality.
-Guest dispatch, registration cells and cleanup delivery are still pending.
+Profile 67 predates guest registration cells.
+Profile 68 implements synchronous construction, registration and unregistration.
+Consumer-scheduled cleanup remains open.
 The generated metadata's graph lock awaits reviewed predecessor locks starting at v30.
 
 The `finalization-registry-development` shard ran all 44 selected strict originals
@@ -113,6 +115,54 @@ if (typeof FinalizationRegistry !== "undefined" ||
   throw new Error("unexpected weak globals");`;
 console.log(JSON.stringify({ scriptProfile: 67, source, harness: [] }));
 JS
+```
+
+## Native profile 68 development shard
+
+The explicit native profile 68 adapter ran all 44 selected strict originals from Test262
+revision `380d42b73e4b386bdd4364655ca130b03c3ba735`.
+The [case ledger](finalization-native68-cases.tsv) records the source digest and both reported
+outcomes for each variant.
+
+| Run | Cases | Passes | Harness errors | Body failures |
+| --- | ---: | ---: | ---: | ---: |
+| Official, unchanged harness | 44 | 0 | 44 | 0 |
+| Own-method diagnostic | 44 | 31 | 12 | 1 |
+
+The official run stopped in the original `sta.js` in every case, with the same
+`TypeError` at harness script 1 as the profile 67 baseline.
+The original case bodies were never reached.
+The separate diagnostic changes only the inherited `toString` assignment in `sta.js`
+to an own-property definition.
+Its 12 harness errors reached the prescribed `propertyHelper.js`, which throws
+`ReferenceError` at its first lookup of the omitted global `Function`.
+The diagnostic's one body failure is `FinalizationRegistry/proto.js`, which also
+references the omitted global `Function` when comparing against `Function.prototype`.
+The native Script test verifies the prototype identity against the shared intrinsic
+obtained via `Object.getPrototypeOf(Object)`.
+
+| Input or output | SHA-256 |
+| --- | --- |
+| Pinned corpus tree | `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0` |
+| Runner and selector | `63ef113242f9c8e198c013fc2e7528fded46ff58f5d166ff7ba9d9a9fd6fbac5` |
+| Optimized native adapter | `58033986e087c2e4c851b6c26c0e4e2106dc34a8ecf229300534049fed5598ab` |
+| Official profile 68 report | `7eab9eb89f524d9e1feeb613228720cc4760868feb57a69b68245012c01dda27` |
+| Own-method diagnostic report | `0d5ccf23cb6074cac96ce8c4a5541dcba8e97adfe136d19fa03c36461b7c43b0` |
+
+The runs used Darwin arm64, Rust 1.91.1, Node.js 22.23.4, the default one million fuel
+credits per script, and a 30-second per-case wall limit.
+Obtain the pinned corpus using the [native runner instructions](../../conformance/README.md).
+Both commands exit with status 1 and write their reports with the observed errors.
+
+```sh
+corpus=/tmp/test262-380d42b73e4b386bdd4364655ca130b03c3ba735
+cargo build --release --locked -p pigiron --bin pigiron-test262 --features conformance-cli
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" --script-profile 68 \
+  --engine target/release/pigiron-test262 --shard finalization-registry-development \
+  --timeout 30000 --report /tmp/pigiron-fr68-official.json
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" --script-profile 68 \
+  --engine target/release/pigiron-test262 --shard finalization-registry-development \
+  --timeout 30000 --diagnose-own-method --report /tmp/pigiron-fr68-diagnostic.json
 ```
 
 ## Release evidence
