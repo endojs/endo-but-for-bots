@@ -9,6 +9,9 @@ use std::rc::Rc;
 
 pub use super::gc_queries::{Budget, Work};
 use super::{problem, PointKey, StoreError, StoreErrorKind};
+pub use crate::heap::finalization_reachability::references::{
+    local_references, Allocator, LocalFact, LocalNode,
+};
 
 /// Conservative advancing grant for one inventory step in either native
 /// adapter. Supply bounds covering every key in the view (including the

@@ -231,6 +231,22 @@ pub(crate) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Point
     Ok(Some(role))
 }
 
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod closures;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod maps;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod objects;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod properties;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod roots;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod sets;
+
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod references;
+
 #[cfg(test)]
 mod tests;
 

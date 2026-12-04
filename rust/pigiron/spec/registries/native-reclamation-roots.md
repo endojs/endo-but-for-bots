@@ -947,3 +947,32 @@ writer isolation, rollback and stale-head rejection.
 The fixture reader is available with `native-sqlite,conformance-cli`.
 Large heads, packed collections, foreground point operations and transfer on a
 candidate production layout still require independent qualification.
+
+## Native format-68 local reference diagnostics
+
+The [reachability contract](../nodes/finalization-native-reachability.md) separates
+local decoding from verification of the complete graph.
+A diagnostic may report the possible root, owner, strong edge, weak endpoint and
+conditional value facts of a single logical point.
+Keep namespace tags on all references, including ByteOut authority and operation.
+Distinguish a recognized record with no outgoing references from an unclassified
+record, and reject malformed local encodings in recognized families.
+Treat the grant as a root of its artifact and the registered compartment as a root of
+its global and guest registration.
+An unreferenced artifact, allocation floor, object header or property index supplies
+no independent root.
+Record references from the descriptor and its live symbol key rather than the
+corresponding order or reverse index.
+A live ByteOut operation requires its authority object and home compartment.
+A closure retains its home, artifact, global and captured scopes in lexical order.
+A view retains its backing buffer.
+Only a live Proxy or active revoker contributes references through its internal slots.
+Keep a registration's weak target and optional token distinct from its callback and
+held-value paths, even when identities coincide.
+
+A decoded relationship still requires matching owner, issuer and companion checks.
+In particular, conditional WeakMap values require a corresponding membership and both
+marked guards, held values require their registration, and strong collection entries
+require active membership in the owner's current generation.
+Do not turn a point classification, a successfully decoded prefix or an isolated
+collection index into an absence claim.

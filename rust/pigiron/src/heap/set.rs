@@ -29,7 +29,7 @@ pub(super) const SET_TAG: u8 = 0x14;
 pub(super) const ITERATOR_TAG: u8 = 0x15;
 pub(super) const MEMBER: u8 = 0x18;
 pub(super) const ORDER: u8 = 0x19;
-const MASK: u8 = 0x1a;
+pub(super) const MASK: u8 = 0x1a;
 pub(super) const CURSOR: u8 = 0x1b;
 const GENERATION_KEY_BYTES: usize = 1 + 8 + 8;
 const ORDER_KEY_BYTES: usize = GENERATION_KEY_BYTES + 8;
@@ -44,9 +44,9 @@ pub(super) fn check_profile(profile: ScriptProfile) -> Result<(), StoreError> {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct SetMetadata {
-    size: u64,
+    pub(super) size: u64,
     pub(super) next: u64,
-    first: u64,
+    pub(super) first: u64,
 }
 
 impl SetMetadata {
@@ -105,6 +105,7 @@ impl SetIterationKind {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct SetIteratorCursor {
     pub next: u64,
     pub set: ObjectId,
@@ -478,7 +479,7 @@ fn decode_member(record: Option<&[u8]>, metadata: SetMetadata) -> Result<Option<
         .transpose()
 }
 
-fn decode_mask(record: &[u8]) -> Result<u16, StoreError> {
+pub(super) fn decode_mask(record: &[u8]) -> Result<u16, StoreError> {
     let mask = u16::from_be_bytes(
         record
             .try_into()

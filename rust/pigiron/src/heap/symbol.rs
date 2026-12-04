@@ -16,12 +16,12 @@ use crate::{
 };
 
 pub(super) const WRAPPER_TAG: u8 = 0x11;
-const COUNTER: &[u8] = b"script-symbol";
-const META: &[u8] = b"script-symbol-meta/";
+pub(super) const COUNTER: &[u8] = b"script-symbol";
+pub(super) const META: &[u8] = b"script-symbol-meta/";
 pub(crate) const SYMBOL_META_BYTES: usize = 5;
-const TEXT: &[u8] = b"script-symbol-text/";
+pub(super) const TEXT: &[u8] = b"script-symbol-text/";
 pub(crate) const REGISTRY: &[u8] = b"script-symbol-registry/";
-const WRAPPER: &[u8] = b"script-symbol-wrapper/";
+pub(super) const WRAPPER: &[u8] = b"script-symbol-wrapper/";
 const MAX_SLOT_BYTES: usize = 1 + super::value::MAX_MANIFEST_NAME_BYTES;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
