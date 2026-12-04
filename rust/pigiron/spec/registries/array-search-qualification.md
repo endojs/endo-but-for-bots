@@ -10,7 +10,8 @@ affects: [ARRSEARCH-INTRINSIC-1, ARRSEARCH-ENTRY-1, ARRSEARCH-START-1, ARRSEARCH
 
 ## Development boundary
 
-Profile 63 is the baseline for this comparison.
+Use profile 64 as the immediate baseline for the [profile 65 candidate](../nodes/array-search-native65.md).
+Profile 63 remains the historical corpus baseline.
 Its native Array traversal in `src/vm/array_methods.rs` already uses one captured
 `u64` length and live point operations.
 The shared Get path and Proxy-aware HasProperty path support separate visits, and
@@ -23,16 +24,16 @@ An early match near 2^53 − 1 should complete with a small grant.
 A long range with no match should consume its grant in order without allocating
 a list or materializing holes.
 
-Stage standalone shape and native in-memory guest vectors first.
-Assign an exact successor tuple before native persistent admission.
+Qualify standalone manifest v31 independently of native in-memory guest vectors.
+Authenticate the exact profile 65 tuple before native persistent admission.
 Carry existing syntax, bytecode, Value and point layouts forward, and authenticate
-the new profile, source digest, wire, checkpoint, work schedule and manifest in
+the profile, source digest, wire, checkpoint, work schedule and manifest in
 their existing roles.
-The successor must be expressly provisioned on an empty lineage.
-This registry assigns no tuple or new default.
-Base SQLite reopen qualifies persistence on the eventual native development
-route. Consumer enrollment, typed transfer, browser parity and release selection
-each require their applicable qualification and admission before use.
+Provision the successor expressly on an empty lineage, or reopen an authenticated
+successor lineage.
+Base SQLite reopen qualifies persistence on this native development route.
+Consumer enrollment, typed transfer, browser parity and release selection each
+require their applicable qualification and admission before use.
 
 A complete release still requires the frozen Array `Symbol.unscopables` object
 with its ES2025 inventory, including `includes: true`.
@@ -41,9 +42,9 @@ native development increment.
 
 ## Candidate work
 
-Use the following working sequence for the opt-in candidate.
+Use the following sequence for the opt-in profile 65 candidate.
 Verify the counts and pre-debit boundaries using independent VM probes before
-assigning a persisted schedule.
+accepting the native implementation.
 
 | Phase | Work and stop boundary |
 | --- | --- |
@@ -147,5 +148,5 @@ Rerun the three existing Promise development controls
 Their pinned bodies call Array.prototype.indexOf after collecting function
 property names.
 All three failed with TypeError on the profile 63 own-method diagnostic.
-Recheck the entire Promise diagnostic shard on the successor and account for each
+Recheck the entire Promise diagnostic shard on profiles 64 and 65 and account for each
 changed result independently from original-harness results.
