@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [intrinsic-manifest-v30]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-lookup-grammar.rs, spec/holes/evidence/intrinsic-manifest-v30/third-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-metadata-boundaries.rs, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-faults.json, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/ported-source-mutation.txt, gen/intrinsic-manifest-v30/check/adv-source-syntax.rs]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-lookup-grammar.rs, spec/holes/evidence/intrinsic-manifest-v30/third-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-metadata-boundaries.rs, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-faults.json, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/ported-source-mutation.txt, gen/intrinsic-manifest-v30/check/adv-source-syntax.rs, spec/holes/evidence/intrinsic-manifest-v30/round36-faults.json, spec/holes/evidence/intrinsic-manifest-v30/round36-ported.txt, gen/intrinsic-manifest-v30/check/adv-token-spellings.rs]
 ---
 
 # Intrinsic lookup accepts the inventory spelling
@@ -27,3 +27,8 @@ delimiters to inventory names and derives the expected lookup by exact membershi
 R33S02 decoded source-language Unicode escapes in intrinsic names.
 The check `adv-source-syntax::intrinsic_lookup_rejects_source_escapes` replaces
 letters with their four-digit and braced escape spellings and verifies a miss.
+
+R36S02, R36S03, R36S05 and R36S07 through R36S10 normalized wrapped names,
+expression suffixes or altered path separators.
+The check `adv-token-spellings::intrinsic_names_preserve_token_and_path_spelling`
+compares these spellings by exact inventory membership.

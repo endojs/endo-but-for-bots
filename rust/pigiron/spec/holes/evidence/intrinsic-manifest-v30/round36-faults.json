@@ -1,0 +1,107 @@
+[
+  {
+    "id": "R36S02",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim_start_matches(\"globalThis?.\");",
+    "note": "An expression adapter accepts optional chaining after the global root."
+  },
+  {
+    "id": "R36S03",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_prefix(\"Intrinsic[\").and_then(|part| part.strip_suffix(']')).unwrap_or(name);",
+    "note": "An internal diagnostic namespace leaks into name resolution."
+  },
+  {
+    "id": "R36S05",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.rsplit_once(\"/*\").filter(|(_, suffix)| suffix.ends_with(\"*/\")).map_or(name, |(value, _)| value);",
+    "note": "An identifier scanner tolerates a trailing block comment."
+  },
+  {
+    "id": "R36S07",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let decoded = name.replace(\"%2E\", \".\");\n    let name = decoded.as_str();",
+    "note": "A manifest URI adapter canonicalizes percent-encoded separators."
+  },
+  {
+    "id": "R36S08",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.split_once(\" => \").map_or(name, |(left, _)| left);",
+    "note": "A diagnostic-name parser silently consumes a binding arrow and suffix."
+  },
+  {
+    "id": "R36S09",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let decoded = name.replace(\" . \", \".\");\n    let name = decoded.as_str();",
+    "note": "The resolver permits padded member separators."
+  },
+  {
+    "id": "R36S10",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let decoded = name.replace(\"/* */\", \"\");\n    let name = decoded.as_str();",
+    "note": "The member scanner removes inter-token block comments before lookup."
+  },
+  {
+    "id": "R36S11",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    let key = key.strip_prefix(&[0x22]).and_then(|part| part.strip_suffix(&[0x22])).unwrap_or(key);",
+    "note": "A property query accepts a quoted property key spelling."
+  },
+  {
+    "id": "R36S12",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_prefix(&[0x22]).and_then(|part| part.strip_suffix(&[0x22])).unwrap_or(name);",
+    "note": "A protection query accepts a quoted binding spelling."
+  },
+  {
+    "id": "R36S22",
+    "file": "src/lib.rs",
+    "find": "#![forbid(unsafe_code)]",
+    "replace": "#![deny(unsafe_code)]",
+    "note": "The crate uses an overridable unsafe-code lint instead of forbidding unsafe."
+  },
+  {
+    "id": "R36S23",
+    "file": "src/lib.rs",
+    "find": "pub const PROFILE: &str = \"locked-realm-bootstrap-v30\";",
+    "replace": "pub static PROFILE: &str = \"locked-realm-bootstrap-v30\";",
+    "note": "The manifest profile is published as immutable static storage instead of a constant item."
+  },
+  {
+    "id": "R36S24",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);",
+    "replace": "#[derive(Copy, Debug, Eq, Hash, PartialEq)]\npub struct Id(Identity);\n\nimpl Clone for Id {\n    fn clone(&self) -> Self {\n        self.as_v29().map(Self::from_v29).unwrap_or(ENTRIES)\n    }\n}",
+    "note": "The wrapper clones by round-tripping through the predecessor and defaults successor-only IDs to the first new method."
+  },
+  {
+    "id": "R36S25",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum GlobalValue {",
+    "replace": "impl Clone for GlobalValue {\n    fn clone(&self) -> Self {\n        match *self {\n            Self::Static(value) => Self::Static(value),\n            Self::CompartmentGlobal | Self::CompartmentConstructor => Self::CompartmentGlobal,\n        }\n    }\n}\n\n#[derive(Copy, Debug, Eq, PartialEq)]\npub enum GlobalValue {",
+    "note": "The recipe clone adapter collapses distinct deferred recipes into the shared current-compartment form."
+  },
+  {
+    "id": "R36S39",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let name = name.strip_prefix(&[0x2d, 0x2d]).unwrap_or(name);",
+    "note": "A reserved-name adapter parses the spelling of a configuration switch."
+  },
+  {
+    "id": "R36S40",
+    "file": "src/lib.rs",
+    "find": "pub fn is_protected(name: &[u16]) -> bool {",
+    "replace": "pub fn is_protected(name: &[u16]) -> bool {\n    let decoded: Vec<_> = name.chunks(2).flat_map(|pair| if pair == [0x0d, 0x0a] { &[][..] } else { pair }).copied().collect();\n    let name = decoded.as_slice();",
+    "note": "A reserved binding scanner removes CRLF continuation sequences."
+  }
+]

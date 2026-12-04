@@ -1,0 +1,84 @@
+Intrinsic manifest v30, adversarial review round 36
+
+Installed the four accepted adversary files byte for byte. The existing
+blind checks and older mutation artifacts are retained.
+
+Check attribution
+  R36S02 R36S03 R36S05 R36S07 R36S08 R36S09 R36S10
+    adv-token-spellings.rs
+    adv-token-spellings::intrinsic_names_preserve_token_and_path_spelling
+  R36S11
+    adv-token-spellings.rs
+    adv-token-spellings::own_string_does_not_unquote_key_spellings
+  R36S12
+    adv-token-spellings.rs
+    adv-token-spellings::protection_preserves_quoted_name_spellings
+  R36S23
+    adv-profile-constant.rs
+    adv-profile-constant::profile_is_usable_as_a_rust_constant_pattern
+  R36S24 R36S25
+    adv-clone-preserves-values.rs
+    adv-clone-preserves-values::manifest_records_clone_without_changing_values
+  R36S39 R36S40
+    adv-protection-token-boundaries.rs
+    adv-protection-token-boundaries::protection_preserves_multicode_unit_token_boundaries
+
+R36S22 changes the crate root from forbid to deny. The existing RUST-UNIT-1
+gate rejects that edit before Cargo runs. The integration-only mutation runner
+omits that gate, so this finding requires no additional integration test.
+
+Verification
+
+Canonical graph check before porting
+  specgraph check intrinsic-manifest-v30 --allow-unlocked-changes
+    pass   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+    pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+    manual SPEC-TRACE-1spec-first     not mechanised
+    pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+    pass   TRACE-2   traceability   literal Rust implementation citations
+    pass   TRACE-3   traceability   citation IDs exist in the graph
+    pass   tests     cargo          36/36 passed
+  check: 1 unit(s), 0 failed
+
+Canonical graph check after porting
+    pass   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+    pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+    manual SPEC-TRACE-1spec-first     not mechanised
+    pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+    pass   TRACE-2   traceability   literal Rust implementation citations
+    pass   TRACE-3   traceability   citation IDs exist in the graph
+    pass   tests     cargo          42/42 passed
+  check: 1 unit(s), 0 failed
+
+Focused replay after porting
+  specgraph mutate intrinsic-manifest-v30 --extra round36-faults.json --only R36S02,R36S03,R36S05,R36S07,R36S08,R36S09,R36S10,R36S11,R36S12,R36S23,R36S24,R36S25,R36S39,R36S40 --jobs 4
+  [1/14] R36S07  src/lib.rs:118  extra: killed
+  [2/14] R36S05  src/lib.rs:118  extra: killed
+  [3/14] R36S02  src/lib.rs:118  extra: killed
+  [4/14] R36S03  src/lib.rs:118  extra: killed
+  [5/14] R36S08  src/lib.rs:118  extra: killed
+  [6/14] R36S09  src/lib.rs:118  extra: killed
+  [7/14] R36S10  src/lib.rs:118  extra: killed
+  [8/14] R36S11  src/lib.rs:232  extra: killed
+  [9/14] R36S23  src/lib.rs:12  extra: invalid
+  [10/14] R36S12  src/lib.rs:275  extra: killed
+  [11/14] R36S24  src/lib.rs:22  extra: killed
+  [12/14] R36S25  src/lib.rs:84  extra: killed
+  [13/14] R36S39  src/lib.rs:275  extra: killed
+  [14/14] R36S40  src/lib.rs:275  extra: killed
+  run: 14 (invalid 1, killed 13, timeout 0, survived 0); not run: 1
+  mutation score: 13 of 13 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+
+Official graph check on R36S22
+    FAIL   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+             gen/intrinsic-manifest-v30  src/lib.rs must begin with #![forbid(unsafe_code)]
+    FAIL   tests     cargo          src/lib.rs must begin with #![forbid(unsafe_code)]
+  check: 1 unit(s), 1 failed (intrinsic-manifest-v30)
+
+Official graph check on R36S23
+    FAIL   tests     cargo          warning: build failed, waiting for other jobs to finish...
+             | error: could not compile `pigiron-intrinsic-manifest-v30` (test "adv-profile-constant") due to 1 previous error
+  check: 1 unit(s), 1 failed (intrinsic-manifest-v30)
+
+Direct Cargo diagnostic for the same R36S23 mutation from the accepted review
+  error[E0532]: expected unit struct, unit variant or constant, found static `current::PROFILE`

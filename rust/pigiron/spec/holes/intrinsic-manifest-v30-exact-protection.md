@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [intrinsic-manifest-v30]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, gen/intrinsic-manifest-v30/check/adv-exact-inputs.rs, spec/holes/evidence/intrinsic-manifest-v30/fresh-faults.json, spec/holes/evidence/intrinsic-manifest-v30/fresh-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/neighbors-proof-mutation.json, gen/intrinsic-manifest-v30/check/adv-literal-query-neighbors.rs, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-faults.json, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/ported-source-mutation.txt, gen/intrinsic-manifest-v30/check/adv-source-syntax.rs]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, gen/intrinsic-manifest-v30/check/adv-exact-inputs.rs, spec/holes/evidence/intrinsic-manifest-v30/fresh-faults.json, spec/holes/evidence/intrinsic-manifest-v30/fresh-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/neighbors-proof-mutation.json, gen/intrinsic-manifest-v30/check/adv-literal-query-neighbors.rs, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-faults.json, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/ported-source-mutation.txt, gen/intrinsic-manifest-v30/check/adv-source-syntax.rs, spec/holes/evidence/intrinsic-manifest-v30/round36-faults.json, spec/holes/evidence/intrinsic-manifest-v30/round36-ported.txt, gen/intrinsic-manifest-v30/check/adv-token-spellings.rs, gen/intrinsic-manifest-v30/check/adv-protection-token-boundaries.rs]
 ---
 
 # Protected names use their full UTF-16 spelling
@@ -28,3 +28,9 @@ compares single-edit UTF-16 spellings with the predecessor predicate and kills F
 R33S06 interpreted a comment suffix as source syntax and ignored it.
 The check `adv-source-syntax::protection_preserves_comment_delimiters_and_contents`
 compares spellings with comment suffixes against the predecessor predicate.
+
+R36S12 stripped quotes, R36S39 stripped a double-hyphen prefix, and R36S40
+removed CRLF code units.
+The checks `adv-token-spellings::protection_preserves_quoted_name_spellings` and
+`adv-protection-token-boundaries::protection_preserves_multicode_unit_token_boundaries`
+compare the decorated names with the predecessor predicate.

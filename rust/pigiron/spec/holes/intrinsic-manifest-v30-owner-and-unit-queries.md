@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [intrinsic-manifest-v30]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-lookup-grammar.rs, spec/holes/evidence/intrinsic-manifest-v30/third-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-metadata-boundaries.rs]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-lookup-grammar.rs, spec/holes/evidence/intrinsic-manifest-v30/third-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-metadata-boundaries.rs, spec/holes/evidence/intrinsic-manifest-v30/round36-faults.json, spec/holes/evidence/intrinsic-manifest-v30/round36-ported.txt, gen/intrinsic-manifest-v30/check/adv-token-spellings.rs]
 ---
 
 # Descriptor lookup preserves every code unit and the owner
@@ -24,3 +24,7 @@ The accepted checks passed on the original and failed on their corresponding fau
 R3S08 stripped leading ASCII space from own String property queries.
 The separate `own_string_preserves_leading_ascii_whitespace` check exercises
 whitespace preceding a real own key.
+
+R36S11 stripped matching quotes from an own String key query.
+The check `adv-token-spellings::own_string_does_not_unquote_key_spellings`
+compares quoted inputs with the owner’s exact descriptor rows.
