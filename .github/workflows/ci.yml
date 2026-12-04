@@ -210,8 +210,13 @@ jobs:
           echo "ORIGINAL_WORKDIR=$ORIGINAL_WORKDIR" >> $GITHUB_ENV
           cd "$RUNNER_TEMP"
           WORKDIR="$(mktemp --tmpdir="$(pwd)" --dry-run checkout-XXXXXX)"
-          mv -fv "$ORIGINAL_WORKDIR" "$WORKDIR"
-          echo "WORKDIR=$WORKDIR" >> $GITHUB_ENV
+          if mv -v "$ORIGINAL_WORKDIR" "$WORKDIR"; then
+            echo "WORKDIR_MOVED=1" >> $GITHUB_ENV
+            echo "WORKDIR=$WORKDIR" >> $GITHUB_ENV
+          else
+            echo "WORKDIR_MOVED=0" >> $GITHUB_ENV
+            echo "WORKDIR=$ORIGINAL_WORKDIR" >> $GITHUB_ENV
+          fi
 
       - name: Install dependencies
         working-directory: ${{ env.WORKDIR }}
@@ -245,7 +250,10 @@ jobs:
       - name: Restore working directory
         if: ${{ always() && steps.move-wd.outcome == 'success' }}
         working-directory: ${{ runner.temp }}
-        run: mv -fv "$WORKDIR" "$ORIGINAL_WORKDIR"
+        run: |
+          if test "$WORKDIR_MOVED" -ne 0; then
+            mv -v "$WORKDIR" "$ORIGINAL_WORKDIR"
+          fi
 
   sandbox-drivers:
     needs: changes
@@ -630,6 +638,22 @@ jobs:
         run: |
           PATH=$PATH:$GITHUB_WORKSPACE/bin
           python3 scripts/run-ci-task.py test:xs
+
+      # `.node-version` pins the default toolchain to Node 24, but the
+      # packages declare support for every Node >=22.9.0, including Node 26.
+      # The sesNode agent runs SES on the host Node, so rerun it on Node 26
+      # against the same baseline plus `baseline-overlays/node26`, which
+      # records the tuples whose outcome is specific to that major.
+      - name: Use Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.x
+
+      - name: Run hardened262 sesNode on Node.js 26
+        working-directory: endo/packages/hardened262
+        run: |
+          node --version
+          node scripts/test.js --agent sesNode --baseline baseline
 
   build-xsnap:
     needs: changes
