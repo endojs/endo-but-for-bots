@@ -3605,9 +3605,9 @@ impl<'a> Parser<'a> {
             return self.regexp_literal();
         }
         match self.next() {
-            Token::LexicalError(CompileError::StringLiteralSyntax) => {
-                Err(CompileError::StringLiteralSyntax)
-            }
+            Token::LexicalError(
+                error @ (CompileError::StringLiteralSyntax | CompileError::HashbangSyntax),
+            ) => Err(error),
             Token::PrivateName(_) | Token::InvalidPrivateName => Err(ClassSyntax),
             Token::Number(number) => Expr::new(Form::Literal(Op::Number(number)), 0),
             Token::BigInt(literal) => {

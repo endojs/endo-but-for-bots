@@ -57,6 +57,7 @@ pub(super) struct Lexer<'a> {
     interpolations: Vec<usize>,
     private_identifiers: bool,
     certify_string_literals: bool,
+    script_hashbang: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -69,11 +70,17 @@ impl<'a> Lexer<'a> {
             interpolations: Vec::new(),
             private_identifiers: false,
             certify_string_literals: false,
+            script_hashbang: false,
         }
     }
 
     pub(super) fn with_private_identifiers(mut self, enabled: bool) -> Self {
         self.private_identifiers = enabled;
+        self
+    }
+
+    pub(super) fn with_script_hashbang(mut self, enabled: bool) -> Self {
+        self.script_hashbang = enabled;
         self
     }
 
@@ -228,7 +235,9 @@ impl<'a> Lexer<'a> {
     fn trivia(&mut self) -> Result<bool, CompileError> {
         let mut line_break = false;
         loop {
-            if self.eat("//") {
+            if (self.script_hashbang && self.rest.len() == self.source_len && self.eat("#!"))
+                || self.eat("//")
+            {
                 self.rest = self.rest.trim_start_matches(|ch| !line_terminator(ch));
             } else if self.eat("/*") {
                 let (comment, rest) = self.rest.split_once("*/").ok_or(Syntax)?;
@@ -296,6 +305,9 @@ impl<'a> Lexer<'a> {
             }
         }
         if ch == '#' {
+            if self.script_hashbang && self.rest.starts_with("#!") {
+                return Err(CompileError::HashbangSyntax);
+            }
             if !self.private_identifiers || at_script_start && self.rest.starts_with("#!") {
                 return Err(Unsupported);
             }

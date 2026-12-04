@@ -62,6 +62,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             | CompileError::AssignmentTargetSyntax
             | CompileError::NumericLiteralSyntax
             | CompileError::StringLiteralSyntax
+            | CompileError::HashbangSyntax
             | CompileError::BindingSyntax
             | CompileError::AssignmentPatternSyntax
             | CompileError::SwitchSyntax
@@ -704,6 +705,78 @@ mod tests {
                 Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
             );
         }
+    }
+
+    #[test]
+    fn script_hashbang_comments_preserve_source_and_lexical_goals() {
+        let normal = json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false});
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        let run_source = |profile, source: &str| {
+            run(&json!({"scriptProfile": profile, "source": source, "harness": []}))
+        };
+        let runtime_error = json!({
+            "status":"throw","phase":"runtime","type":"TypeError","harnessEvaluated":0
+        });
+        for separator in ["\n", "\r", "\r\n", "\u{2028}", "\u{2029}"] {
+            let source = format!("#!/* \\u000a throw 1; ` ' \"{separator}const v = 42; v();");
+            assert_eq!(
+                run_source(62, &source),
+                Ok(runtime_error.clone()),
+                "{source:?}"
+            );
+        }
+        for source in [
+            "#!",
+            "#! comment at EOF",
+            "#!/*\nif ('#!' !== `#!` || !/#!/.test('#!')) throw 3;",
+            "#! private names\nclass C { #x = 42; getX() { return this.#x; } }\n\
+             if (new C().getX() !== 42) throw 4;",
+        ] {
+            assert_eq!(run_source(62, source), Ok(normal.clone()), "{source:?}");
+            assert_eq!(
+                run_source(61, source),
+                Err(json!({"status":"unimplemented"}))
+            );
+        }
+        for source in [
+            "#!\n#! another",
+            "#!\r\n#! another",
+            "\u{feff}#! after BOM",
+            " #! after space",
+            "/* comment */#! after comment",
+            "// comment\n#! after comment",
+            ";#! after a statement",
+            "function f() {\n#! inside a function\n}",
+            "`template with ${#! a substitution}`",
+        ] {
+            let reply = run(&json!({
+                "scriptProfile": 62,
+                "source": source,
+                "negativePhase": "parse",
+                "harness": ["throw 42;"],
+            }));
+            assert_eq!(reply, Err(syntax.clone()), "{source:?}");
+        }
+        let program =
+            |source| compile_artifact_for_profile(source, ScriptProfile::Proxy62).unwrap();
+        assert_ne!(
+            &program("#! alpha\n42;").bytes()[24..56],
+            &program("#! bravo\n42;").bytes()[24..56]
+        );
+        let source = "#!/*\r\n/* ordinary trivia */\n20 + 22;";
+        let profile = ScriptProfile::Proxy62;
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        create_compartment(&mut group, COMPARTMENT, profile).unwrap();
+        install_for_profile(&mut group, COMPARTMENT, &program(source), profile).unwrap();
+        assert!(matches!(
+            evaluate(&mut group, COMPARTMENT, source, SCRIPT_FUEL).unwrap(),
+            (
+                DeliveryProgress::Quiescent { .. },
+                Some(Evaluation::Completed(GuestValue::Number(42.0)))
+            )
+        ));
     }
 
     #[test]
