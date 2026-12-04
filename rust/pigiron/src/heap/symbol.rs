@@ -20,7 +20,7 @@ const COUNTER: &[u8] = b"script-symbol";
 const META: &[u8] = b"script-symbol-meta/";
 pub(crate) const SYMBOL_META_BYTES: usize = 5;
 const TEXT: &[u8] = b"script-symbol-text/";
-const REGISTRY: &[u8] = b"script-symbol-registry/";
+pub(crate) const REGISTRY: &[u8] = b"script-symbol-registry/";
 const WRAPPER: &[u8] = b"script-symbol-wrapper/";
 const MAX_SLOT_BYTES: usize = 1 + super::value::MAX_MANIFEST_NAME_BYTES;
 
@@ -57,12 +57,12 @@ impl SymbolMeta {
         Ok(Self { kind, code_units })
     }
 
-    pub(super) fn width(self) -> usize {
+    pub(crate) fn width(self) -> usize {
         self.code_units as usize * 2
     }
 }
 
-pub(super) fn counter_key() -> PointKey {
+pub(crate) fn counter_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
         key: COUNTER.to_vec(),
@@ -82,8 +82,17 @@ pub(crate) fn symbol_metadata_key(id: DynamicSymbolId) -> PointKey {
     execution_key(META, id.to_bytes())
 }
 
-pub(super) fn symbol_text_key(id: DynamicSymbolId) -> PointKey {
+pub(crate) fn symbol_text_key(id: DynamicSymbolId) -> PointKey {
     execution_key(TEXT, id.to_bytes())
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "native-sqlite",
+    feature = "gc-queries"
+))]
+pub(crate) fn symbol_registry_key(text: &[u8]) -> PointKey {
+    execution_key(REGISTRY, text.iter().copied())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

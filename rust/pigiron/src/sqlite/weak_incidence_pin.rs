@@ -14,7 +14,8 @@ pub use crate::store::gc_queries::{
 };
 
 use crate::store::gc_queries::{
-    check_cursor, check_point, check_widths, zero, WeakPointSource, MAX_WEAK_KEY, MIN_WEAK_KEY,
+    check_cursor, check_framed_point, check_widths, decode_weak_key, zero, WeakPointSource,
+    MAX_WEAK_KEY, MIN_WEAK_KEY,
 };
 
 use super::{
@@ -25,6 +26,8 @@ use super::{
     WEAK_COLLECTIONS_LAYOUT, WEAK_MEMBERSHIP, WEAK_TABLES, WEAK_VALUE,
 };
 use crate::{heap::weak, store::is_canonical_frontier};
+
+mod roles;
 
 const HEAD_LENGTHS: &str = "SELECT
     CASE WHEN typeof(version) = 'text' THEN octet_length(version) END,
@@ -315,8 +318,9 @@ impl<'a> SourcePin<'a> {
         let result = if zero(budget) {
             Ok(WeakPointProgress::Deferred)
         } else {
-            self.live_connection(expected)
-                .and_then(|connection| next_weak_point(connection, prefix, after, &mut meter))
+            self.live_connection(expected).and_then(|connection| {
+                next_weak_point(connection, prefix, after, &mut meter, false)
+            })
         };
         (result, meter.work)
     }
@@ -426,7 +430,13 @@ impl StagedWeakRange<'_> {
             Ok(WeakPointProgress::Deferred)
         } else {
             live_staged_connection(self.connection).and_then(|connection| {
-                next_weak_point(connection, self.prefix, self.after.as_deref(), &mut meter)
+                next_weak_point(
+                    connection,
+                    self.prefix,
+                    self.after.as_deref(),
+                    &mut meter,
+                    false,
+                )
             })
         };
         if let Ok(WeakPointProgress::Point(point)) = &result {
@@ -528,6 +538,7 @@ fn next_weak_point(
     prefix: WeakPrefix,
     after: Option<&[u8]>,
     meter: &mut Meter,
+    verify_roles: bool,
 ) -> Result<WeakPointProgress, PinError> {
     let lower = [prefix.byte()];
     let upper = [prefix.byte() + 1];
@@ -569,9 +580,20 @@ fn next_weak_point(
         return Ok(WeakPointProgress::Deferred);
     };
     meter.work.logical_bytes += key_width as u64 + body.as_ref().map_or(0, |v| v.len() as u64);
-    check_point(prefix, key, body_width, body.as_deref(), |key, width| {
-        exact_companion(connection, key, width, meter)
-    })
+    let (owner, identity) = decode_weak_key(&key)?;
+    if verify_roles && !roles::check_key(connection, prefix, owner, identity, meter)? {
+        return Ok(WeakPointProgress::Deferred);
+    }
+    let (progress, value) =
+        check_framed_point(prefix, key, body_width, body.as_deref(), |key, width| {
+            exact_companion(connection, key, width, meter)
+        })?;
+    if let Some(value) = value {
+        if verify_roles && !roles::check_payload(connection, value, meter)? {
+            return Ok(WeakPointProgress::Deferred);
+        }
+    }
+    Ok(progress)
 }
 
 fn exact_companion(

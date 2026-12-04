@@ -14,8 +14,8 @@ use super::{
     Heap, Native, ObjectId, ObjectKind, Value,
 };
 
-pub(super) const MAP_TAG: u8 = 0x25;
-pub(super) const SET_TAG: u8 = 0x26;
+pub(crate) const MAP_TAG: u8 = 0x25;
+pub(crate) const SET_TAG: u8 = 0x26;
 pub(crate) const MAP_MEMBERSHIP: u8 = 0x1c;
 pub(crate) const MAP_VALUE: u8 = 0x1d;
 pub(crate) const SET_MEMBERSHIP: u8 = 0x1e;

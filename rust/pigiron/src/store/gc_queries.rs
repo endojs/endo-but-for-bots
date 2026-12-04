@@ -4,7 +4,7 @@ pub use pigiron_strong_mark::{Binding, Budget, SnapshotId, Work};
 
 use crate::{
     compiler::ScriptProfile,
-    heap::{promise::MAX_VALUE_BYTES, weak},
+    heap::{promise::MAX_VALUE_BYTES, weak, ObjectId, Value},
     store::{StoreError, StoreErrorKind},
 };
 
@@ -138,45 +138,61 @@ pub(crate) fn check_widths(
 
 pub(crate) fn check_point(
     prefix: WeakPrefix,
+    key: Vec<u8>,
+    body_width: usize,
+    body: Option<&[u8]>,
+    companion: impl FnMut(&[u8], usize) -> Result<Option<Vec<u8>>, PinError>,
+) -> Result<WeakPointProgress, PinError> {
+    decode_weak_key(&key)?;
+    check_framed_point(prefix, key, body_width, body, companion).map(|(progress, _)| progress)
+}
+
+pub(crate) fn decode_weak_key(key: &[u8]) -> Result<(ObjectId, Value), PinError> {
+    let (owner, suffix) = weak::address(key)?;
+    Ok((owner, weak::decode_key(PROFILE, suffix)?))
+}
+
+pub(crate) fn check_framed_point(
+    prefix: WeakPrefix,
     mut key: Vec<u8>,
     body_width: usize,
     body: Option<&[u8]>,
     mut companion: impl FnMut(&[u8], usize) -> Result<Option<Vec<u8>>, PinError>,
-) -> Result<WeakPointProgress, PinError> {
+) -> Result<(WeakPointProgress, Option<Value>), PinError> {
     let mut read_companion = |key: &mut [u8], companion_prefix, width| {
         key[0] = companion_prefix;
         let result = companion(key, width);
         key[0] = prefix.byte();
         result
     };
-    let (_, suffix) = weak::address(&key)?;
-    weak::decode_key(PROFILE, suffix)?;
-
-    let map_value = match prefix {
+    let (map_value, decoded) = match prefix {
         WeakPrefix::MapMembership => {
             let width = weak::map_width(body.ok_or(PinError::Corrupt)?)? as usize;
             let value = read_companion(&mut key, weak::MAP_VALUE, width)?;
             let Some(value) = value else {
-                return Ok(WeakPointProgress::Deferred);
+                return Ok((WeakPointProgress::Deferred, None));
             };
-            weak::canonical_payload(PROFILE, &value)?;
-            Some(value)
+            let decoded = weak::canonical_payload(PROFILE, &value)?;
+            (Some(value), Some(decoded))
         }
         WeakPrefix::MapValue => {
             let frame = read_companion(&mut key, weak::MAP_MEMBERSHIP, weak::MAP_FRAME_BYTES)?;
             let Some(frame) = frame else {
-                return Ok(WeakPointProgress::Deferred);
+                return Ok((WeakPointProgress::Deferred, None));
             };
             if weak::map_width(&frame)? as usize != body_width {
                 return Err(PinError::Corrupt);
             }
-            None
+            (None, None)
         }
         WeakPrefix::SetMembership => {
             weak::check_set_frame(body.ok_or(PinError::Corrupt)?)?;
-            None
+            (None, None)
         }
     };
 
-    Ok(WeakPointProgress::Point(WeakPoint { key, map_value }))
+    Ok((
+        WeakPointProgress::Point(WeakPoint { key, map_value }),
+        decoded,
+    ))
 }

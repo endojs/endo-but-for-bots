@@ -403,6 +403,18 @@ fn decode_admitted_object(
     Ok(object)
 }
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "native-sqlite",
+    feature = "gc-queries"
+))]
+pub(crate) fn check_admitted_object_header(
+    record: &[u8],
+    profile: crate::compiler::ScriptProfile,
+) -> Result<(), StoreError> {
+    decode_admitted_object(record, profile).map(|_| ())
+}
+
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) fn validate_native_error_transfer_point(
     key: &PointKey,
@@ -1006,7 +1018,7 @@ pub(crate) fn object_key(id: ObjectId, prefix: u8) -> PointKey {
 }
 
 const NAMED_ROOT_PREFIX: &[u8] = b"heap:";
-const OBJECT_ALLOCATION_KEY: &[u8] = b"object";
+pub(crate) const OBJECT_ALLOCATION_KEY: &[u8] = b"object";
 
 fn root_key(name: &str) -> PointKey {
     let mut key = NAMED_ROOT_PREFIX.to_vec();
@@ -1043,7 +1055,7 @@ fn u32_record(bytes: &[u8]) -> Result<u32, StoreError> {
     ))
 }
 
-fn u64_record(bytes: &[u8]) -> Result<u64, StoreError> {
+pub(crate) fn u64_record(bytes: &[u8]) -> Result<u64, StoreError> {
     Ok(u64::from_be_bytes(
         bytes
             .try_into()
