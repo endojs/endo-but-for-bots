@@ -1,0 +1,101 @@
+//! Record only profile checks that still depend on the final private transaction.
+use std::collections::BTreeMap;
+
+use crate::{
+    compiler::ScriptProfile,
+    heap::profile_publication::{is_grant, validate_grant, validate_local_point},
+    store::{Change, PointKey, Space, StoreError, StoreErrorKind},
+};
+
+#[derive(Clone, Eq, PartialEq)]
+enum Pending {
+    Invalid(StoreError),
+    Grant([u8; 32]),
+    RemovedCode,
+}
+
+#[derive(Default)]
+pub(super) struct PublicationChecks {
+    pending: BTreeMap<PointKey, Pending>,
+    // First previous state for each change made after SAVEPOINT delivery.
+    undo: BTreeMap<PointKey, Option<Pending>>,
+}
+
+impl PublicationChecks {
+    // req: ARRSEARCH65-STATE-1
+    pub(super) fn stage(&mut self, changes: &[Change], in_delivery: bool) {
+        for change in changes {
+            let (key, next) = match change {
+                Change::Delete(key) if key.space == Space::Code => {
+                    (key, Some(Pending::RemovedCode))
+                }
+                Change::Delete(key) => (key, None),
+                Change::Put(key, value) => {
+                    let status =
+                        match validate_local_point(ScriptProfile::ArraySearch65, key, value) {
+                            Err(error) => Some(Pending::Invalid(error)),
+                            Ok(()) if is_grant(key) => Some(Pending::Grant(
+                                value
+                                    .as_slice()
+                                    .try_into()
+                                    .expect("validated Code identity"),
+                            )),
+                            Ok(()) => None,
+                        };
+                    (key, status)
+                }
+            };
+            let previous = self.pending.get(key);
+            if previous == next.as_ref() {
+                continue;
+            }
+            if in_delivery {
+                self.undo
+                    .entry(key.clone())
+                    .or_insert_with(|| previous.cloned());
+            }
+            if let Some(status) = next {
+                self.pending.insert(key.clone(), status);
+            } else {
+                self.pending.remove(key);
+            }
+        }
+    }
+
+    pub(super) fn finish_delivery(&mut self) {
+        self.undo.clear();
+    }
+
+    pub(super) fn discard_delivery(&mut self) {
+        for (key, previous) in std::mem::take(&mut self.undo) {
+            if let Some(status) = previous {
+                self.pending.insert(key, status);
+            } else {
+                self.pending.remove(&key);
+            }
+        }
+    }
+
+    pub(super) fn validate(
+        &self,
+        mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+        mut previously_published: impl FnMut(&PointKey) -> Result<bool, StoreError>,
+    ) -> Result<(), StoreError> {
+        for (key, status) in &self.pending {
+            match status {
+                Pending::Invalid(error) => return Err(error.clone()),
+                Pending::RemovedCode if previously_published(key)? => {
+                    return Err(crate::store::problem(
+                        StoreErrorKind::Corrupt,
+                        "cannot remove published Code without retirement proof",
+                    ));
+                }
+                Pending::RemovedCode => {}
+                Pending::Grant(identity) => {
+                    validate_grant(ScriptProfile::ArraySearch65, key, identity, &mut read)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

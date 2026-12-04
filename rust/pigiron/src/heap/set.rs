@@ -27,8 +27,8 @@ fn check_composition_profile(profile: ScriptProfile) -> Result<(), StoreError> {
 
 pub(super) const SET_TAG: u8 = 0x14;
 pub(super) const ITERATOR_TAG: u8 = 0x15;
-const MEMBER: u8 = 0x18;
-const ORDER: u8 = 0x19;
+pub(super) const MEMBER: u8 = 0x18;
+pub(super) const ORDER: u8 = 0x19;
 const MASK: u8 = 0x1a;
 const CURSOR: u8 = 0x1b;
 const GENERATION_KEY_BYTES: usize = 1 + 8 + 8;

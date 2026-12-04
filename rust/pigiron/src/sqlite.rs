@@ -78,6 +78,7 @@ mod logical_inventory;
 pub mod mark;
 mod mask_pack;
 pub mod positive;
+mod profile_publication;
 pub mod projection;
 mod regexp;
 mod transfer;
@@ -386,6 +387,7 @@ pub struct SqliteGroup<'a> {
     output_count: i64,
     output_bytes: u64,
     mask_cache: mask_pack::Cache,
+    profile_checks: profile_publication::PublicationChecks,
 }
 
 struct Delivery {
@@ -874,6 +876,7 @@ impl SqliteStore {
             output_count: 0,
             output_bytes: 0,
             mask_cache: mask_pack::Cache::default(),
+            profile_checks: profile_publication::PublicationChecks::default(),
         })
     }
 
@@ -1206,6 +1209,9 @@ impl SqliteGroup<'_> {
         self.apply_masks(|connection, cache| {
             Self::stage_records(store, connection, changes, cache)
         })?;
+        if self.format == crate::store::ARRAY_SEARCH_FORMAT {
+            self.profile_checks.stage(changes, false);
+        }
         self.staged |= !changes.is_empty();
         Ok(())
     }
@@ -1252,6 +1258,9 @@ impl SqliteGroup<'_> {
             }
             Ok(())
         })?;
+        if self.format == crate::store::ARRAY_SEARCH_FORMAT {
+            self.profile_checks.stage(changes, true);
+        }
         self.output_count = count;
         self.output_bytes = bytes;
         Ok(())
@@ -1275,6 +1284,7 @@ impl SqliteGroup<'_> {
             Ok(next)
         })?;
         self.delivery = None;
+        self.profile_checks.finish_delivery();
         Ok(())
     }
 
@@ -1288,6 +1298,7 @@ impl SqliteGroup<'_> {
         self.mask_cache = mask_pack::Cache::default();
         self.output_count = delivery.first_output;
         self.output_bytes = delivery.prior_output_bytes;
+        self.profile_checks.discard_delivery();
         Ok(())
     }
 
@@ -1348,6 +1359,18 @@ impl SqliteGroup<'_> {
                 StoreErrorKind::Storage,
                 "invalid publication metadata",
             ));
+        }
+        if self.format == crate::store::ARRAY_SEARCH_FORMAT {
+            self.profile_checks.validate(
+                |key, max| self.store.read_plain_bounded_record(connection, key, max),
+                // BEGIN IMMEDIATE keeps the published head stable until this writer commits.
+                |key| {
+                    Ok(self
+                        .store
+                        .read_artifact_length(&self.store.reader, key, usize::MAX)?
+                        .is_some())
+                },
+            )?;
         }
         if let Some(profile) = regexp::profile(&next.format_version) {
             self.store

@@ -70,7 +70,12 @@ code units as u32 little endian and original UTF-16LE code units.
   its encoding and alias relationships. Validate intrinsic references at all
   originating-tuple boundaries, including authenticated lazy reads, and reject
   the new names under v30 or any earlier manifest. Validate exact tuples at
-  publication and reopen. Persist completed ordinary values and captured or
+  publication and reopen. The base format selects its schedule and manifest.
+  Ordinary publication retains previously published immutable Code. A raw deletion
+  carries no [retirement proof](heap-reclamation.md) for outstanding grants,
+  closures or activations. Discarding an unpublished installation in a group is
+  permitted when no retained grant depends on it.
+  Persist completed ordinary values and captured or
   bound references through the existing point layouts. Search traversal state is
   invocation-local with the existing depth, scratch and value limits.
 - **ARRSEARCH65-QUAL-1** Qualify the pure v31 leaf independently of the native

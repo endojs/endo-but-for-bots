@@ -38,6 +38,7 @@ pub(crate) mod promise_finally;
 mod property;
 mod property_index;
 mod proxy;
+pub(crate) mod profile_publication;
 pub(crate) mod regexp;
 mod set;
 pub(crate) mod spread;

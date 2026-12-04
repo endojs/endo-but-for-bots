@@ -1009,9 +1009,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     fn generator_delegate_value(&mut self, record: &[u8]) -> Result<Value, StoreError> {
         let value = self.required_frame_value(record)?;
-        if matches!(value, Value::Native(_)) && encode_value(&value) != record {
-            return Err(corrupt("noncanonical generator delegate reference"));
-        }
+        check_delegate_value_encoding(&value, record)?;
         Ok(value)
     }
 
@@ -1393,9 +1391,7 @@ impl<G: StoreGroup> Heap<'_, G> {
 
     fn canonical_frame_value(&mut self, bytes: &[u8]) -> Result<Value, StoreError> {
         let value = self.required_frame_value(bytes)?;
-        if encode_value(&value) != bytes {
-            return Err(corrupt("noncanonical async iterator frame value"));
-        }
+        check_canonical_frame_encoding(&value, bytes)?;
         if let Value::DynamicSymbol(id) = value {
             self.symbol_meta(id)?;
         }
@@ -1452,6 +1448,26 @@ impl<G: StoreGroup> Heap<'_, G> {
             .map(|bytes| self.suspension_value(id, bytes))
             .transpose()
     }
+}
+
+pub(super) fn publication_iterator_payload(
+    record: &[u8],
+    binding_pattern: bool,
+) -> Result<Option<(&[u8], &[u8])>, StoreError> {
+    let offset = u32_record(
+        record
+            .get(..4)
+            .ok_or_else(|| corrupt("missing iterator offset"))?,
+    )?;
+    if binding_pattern && matches!(record, [_, _, _, _, 1]) {
+        // A completed binding pattern has no iterator or next method.
+        return Ok(None);
+    }
+    let next_start = open_iterator_next_start(record, offset, true)?;
+    Ok(Some((
+        &record[FOR_OF_PREFIX_BYTES..next_start],
+        &record[next_start..],
+    )))
 }
 
 fn open_iterator_next_start(
@@ -1701,6 +1717,26 @@ fn optional_value_change(
 pub(crate) fn valid_delegate_lengths(total: usize, first: usize) -> bool {
     (1..=MAX_VALUE_BYTES).contains(&first)
         && (5 + first..=4 + first + MAX_VALUE_BYTES).contains(&total)
+}
+
+pub(super) fn check_canonical_frame_encoding(
+    value: &Value,
+    record: &[u8],
+) -> Result<(), StoreError> {
+    if encode_value(value) != record {
+        return Err(corrupt("noncanonical async iterator frame value"));
+    }
+    Ok(())
+}
+
+pub(super) fn check_delegate_value_encoding(
+    value: &Value,
+    record: &[u8],
+) -> Result<(), StoreError> {
+    if matches!(value, Value::Native(_)) && encode_value(value) != record {
+        return Err(corrupt("noncanonical generator delegate reference"));
+    }
+    Ok(())
 }
 
 pub(crate) fn generator_delegate_payload(point: &[u8]) -> Result<(&[u8], &[u8]), StoreError> {

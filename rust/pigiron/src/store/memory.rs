@@ -1277,6 +1277,40 @@ impl StoreGroup for MemoryGroup<'_> {
                 "injected failure before publication",
             ));
         }
+        // req: ARRSEARCH65-STATE-1
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.format == super::ARRAY_SEARCH_FORMAT {
+            let read = |key: &PointKey, limit: usize| {
+                let value = match self.sealed.get(key) {
+                    Some(value) => value.as_deref(),
+                    None => image.records.get(key).map(Vec::as_slice),
+                };
+                if value.is_some_and(|bytes| bytes.len() > limit) {
+                    return Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "publication point exceeds its bound",
+                    ));
+                }
+                Ok(value.map(<[u8]>::to_vec))
+            };
+            for (key, value) in &self.sealed {
+                if let Some(value) = value {
+                    if let Err(error) = crate::heap::profile_publication::validate_point(
+                        crate::compiler::ScriptProfile::ArraySearch65,
+                        key,
+                        value,
+                        read,
+                    ) {
+                        return Publication::Failed(error);
+                    }
+                } else if key.space == super::Space::Code && image.records.contains_key(key) {
+                    return Publication::Failed(problem(
+                        StoreErrorKind::Corrupt,
+                        "cannot remove published Code without retirement proof",
+                    ));
+                }
+            }
+        }
         // req: REGUESTSCOPE-STATE-1
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(profile) = crate::program_wire::profile_for_format(self.format)

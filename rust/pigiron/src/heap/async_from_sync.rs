@@ -13,7 +13,7 @@ use super::{
 };
 
 pub(crate) const OBJECT_TAG: u8 = 0x1e;
-const PREFIX: &[u8] = b"script-async-from-sync-handler/";
+pub(super) const PREFIX: &[u8] = b"script-async-from-sync-handler/";
 const HEADER: usize = 34;
 
 // The generated Then codec carries an opaque CallableId. Profile 40 gives
@@ -67,7 +67,7 @@ impl Handler {
         .concat()
     }
 
-    fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
         if !(HEADER + 1..=HEADER + MAX_REFERENCE_BYTES).contains(&record.len()) {
             return Err(corrupt("invalid async-from-sync handler length"));
         }

@@ -172,7 +172,7 @@ use instructions::decode_code;
 use instructions::{collect_constants, encode_code};
 use std::collections::BTreeMap;
 
-const MAX_BYTES: usize = 1 << 20;
+pub(crate) const MAX_BYTES: usize = 1 << 20;
 const MAX_OPS: usize = 65536;
 const MAX_CONSTANTS: usize = 8192;
 const MAGIC: &[u8] = b"PIGIRON\0";
@@ -1866,7 +1866,7 @@ fn target_grant_key(
     }
 }
 
-fn code_key(identity: &[u8; 32]) -> PointKey {
+pub(crate) fn code_key(identity: &[u8; 32]) -> PointKey {
     PointKey {
         space: Space::Code,
         key: identity.to_vec(),

@@ -32,7 +32,10 @@ fn encode(record: &ProxyRecord<'_>) -> Result<Vec<u8>, StoreError> {
     Ok(bytes[..len].to_vec())
 }
 
-fn intrinsic_reference(profile: ScriptProfile, name: &str) -> Result<Native, StoreError> {
+pub(super) fn intrinsic_reference(
+    profile: ScriptProfile,
+    name: &str,
+) -> Result<Native, StoreError> {
     let id = profile
         .manifest()
         .intrinsic(name)
