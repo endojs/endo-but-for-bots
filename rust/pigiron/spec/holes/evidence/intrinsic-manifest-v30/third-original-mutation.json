@@ -1,0 +1,178 @@
+{
+  "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
+  "checkHash": "f343d6f85b3071703d5639895cfdc02daf57b78232baec5930fcc8fbb947010f",
+  "baselineMs": 31651,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "R3S10",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\n\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v29::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-QUERY-1 and Public declarations: a qualified alias changes exact predecessor symbol lookup and a forwarding wrapper replaces the original item identity."
+    },
+    {
+      "id": "R3S12",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol};\n\npub fn symbols() -> &'static [SymbolId] {\n    v29::symbols()\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-QUERY-1 and Public declarations: the forwarding symbols function has a different Rust function item type, contrary to the required reexport with original identity."
+    },
+    {
+      "id": "R3S06",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.strip_suffix(\"()\").unwrap_or(name);\n    let index = objects().binary_search_by_key",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-ID-1: a callable display string is absent from the exact UTF-8 name inventory; covered with an inventory-derived expression delimiter matrix."
+    },
+    {
+      "id": "R3S07",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.trim_matches(char::is_whitespace);\n    let index = objects().binary_search_by_key",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names",
+        "exact_intrinsic_misses"
+      ],
+      "class": null,
+      "note": "The resolver shares Unicode whitespace trimming with a token parser"
+    },
+    {
+      "id": "R3S04",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "Value::NumberBits(bits),\n        v29::Value::String",
+      "replacement": "Value::NumberBits((bits as u32).into()),\n        v29::Value::String",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "A compact metadata layout narrows a 64-bit NumberBits payload to a 32-bit slot"
+    },
+    {
+      "id": "R3S02",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "value: lift_value(value),\n                writable,",
+      "replacement": "value: match (row.key, value) {\n                    (Key::Symbol(_), v29::Value::Object(_)) => Value::Object(VALUES),\n                    _ => lift_value(value),\n                },\n                writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "The iterator alias wiring helper replaces inherited symbol-keyed object edges with the newly introduced values method"
+    },
+    {
+      "id": "R3S05",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
+      "replacement": "get: get.map(Id::from_v29),\n                set: set.or(get).map(Id::from_v29),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "A shared accessor constructor mistakes an omitted setter for an alias of the getter"
+    },
+    {
+      "id": "R3S01",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "own.push(lift_own(row));",
+      "replacement": "let lifted = lift_own(row);\n        if !own.iter().any(|existing: &OwnProperty| existing.property == lifted.property) {\n            own.push(lifted);\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Deduplicating descriptor payloads erases secondary keys that intentionally alias an existing edge"
+    },
+    {
+      "id": "R3S03",
+      "file": "src/lib.rs",
+      "line": 187,
+      "op": "extra",
+      "original": "    Object {\n        prototype: original.prototype",
+      "replacement": "    if own.len() > 1 { own.rotate_left(1); }\n    Object {\n        prototype: original.prototype",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "A circular descriptor list resumes from the slot after its initial cursor"
+    },
+    {
+      "id": "R3S08",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let start = key.iter().position(|unit| *unit != 0x20).unwrap_or(key.len());\n    let key = &key[start..];\n    object(id).own.iter().find(",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-QUERY-1: stripping leading spaces changes the full UTF-16 sequence when comparing a name with the own key."
+    },
+    {
+      "id": "R3S09",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)\n}",
+      "replacement": "    let start = name.iter().position(|unit| *unit != 0x09).unwrap_or(name.len());\n    v29::is_protected(&name[start..])\n}",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-PROTECT-1: stripping tab indentation protects a different input from the exact predecessor predicate."
+    },
+    {
+      "id": "R3S11",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)\n}",
+      "replacement": "    v29::is_protected(name)\n        || [ENTRIES, VALUES].iter().any(|id| id.name().encode_utf16().eq(name.iter().copied()))\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_names"
+      ],
+      "class": null,
+      "note": "Protection rebuilding accidentally includes the two newly installed intrinsic names"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

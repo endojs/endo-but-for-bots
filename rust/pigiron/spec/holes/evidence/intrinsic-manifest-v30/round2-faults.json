@@ -1,0 +1,310 @@
+[
+  {
+    "id": "R2S01",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    objects().get(index + 1).copied()",
+    "note": "Uses the neighboring inventory slot after binary search"
+  },
+  {
+    "id": "R2S02",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    objects().iter().copied().find(|id| id.name() == name).or_else(|| {\n        objects().iter().copied().find(|id| id.name().rsplit_once('.').is_some_and(|(_, leaf)| leaf == name))\n    })",
+    "note": "Treats unqualified member spellings as fallback intrinsic aliases"
+  },
+  {
+    "id": "R2S03",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let normalized = name.replace(\"?.\", \".\");\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "note": "Accepts optional-member access syntax as intrinsic spelling"
+  },
+  {
+    "id": "R2S04",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let normalized = name.replace(\"::\", \".\");\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "note": "Accepts Rust-style namespace qualifiers in intrinsic spellings"
+  },
+  {
+    "id": "R2S05",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let normalized = name.replace(\".prototype.\", \"#\");\n    objects().iter().copied().find(|id| id.name().replace(\".prototype.\", \"#\") == normalized)",
+    "note": "Accepts hash-style notation for prototype members"
+  },
+  {
+    "id": "R2S06",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let stripped = name.trim_matches('%');\n    let name = stripped;\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "note": "Accepts specification percent-delimited aliases that are absent from inventory"
+  },
+  {
+    "id": "R2S07",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let normalized: String = name.chars().map(|c| if ('\uff01'..='\uff5e').contains(&c) { char::from_u32(c as u32 - 0xfee0).unwrap() } else { c }).collect();\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "note": "Folds fullwidth ASCII to basic Latin during intrinsic lookup"
+  },
+  {
+    "id": "R2S08",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    if let Ok(index) = objects().binary_search_by_key(&name, |id| id.name()) {\n        return Some(objects()[index]);\n    }\n    objects().iter().copied().find(|id| name.ends_with(id.name()))\n",
+    "note": "Falls back to suffix matching after a miss"
+  },
+  {
+    "id": "R2S09",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    objects().iter().copied().find(|id| id.name().starts_with(name))\n",
+    "note": "Accepts incomplete names through a prefix scan"
+  },
+  {
+    "id": "R2S10",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "replace": "    let name = name.split_whitespace().next()?;\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+    "note": "A shared scanner reads one whitespace-delimited token"
+  },
+  {
+    "id": "R2S11",
+    "file": "src/lib.rs",
+    "find": "    ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "    ids.sort_unstable_by_key(|id| (id.name().len(), id.name()));",
+    "note": "Inventory follows shortest-first name index ordering"
+  },
+  {
+    "id": "R2S12",
+    "file": "src/lib.rs",
+    "find": "    &IDS\n}",
+    "replace": "    &IDS[..IDS.len() - 1]\n}",
+    "note": "The visible inventory omits its last entry"
+  },
+  {
+    "id": "R2S13",
+    "file": "src/lib.rs",
+    "find": "= \"locked-realm-bootstrap-v30\";",
+    "replace": "= \"locked-realm-bootstrap-v29\";",
+    "note": "Profile still advertises the predecessor revision"
+  },
+  {
+    "id": "R2S14",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))",
+    "replace": "Self(Identity::Inherited(v29::intrinsic(id.name().split('.').next().unwrap()).unwrap_or(id)))",
+    "note": "Lift mistakenly resolves methods to their base owner"
+  },
+  {
+    "id": "R2S15",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => Some(id),",
+    "replace": "Identity::Inherited(_) => None,",
+    "note": "Projection inadvertently marks all revisions as local"
+  },
+  {
+    "id": "R2S16",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(bits),\n        v29::Value::String",
+    "replace": "Value::NumberBits(bits.swap_bytes()),\n        v29::Value::String",
+    "note": "Inherited numeric values are byte-swapped during the lift"
+  },
+  {
+    "id": "R2S17",
+    "file": "src/lib.rs",
+    "find": "Value::String(text),\n        v29::Value::Object",
+    "replace": "Value::String(text.trim()),\n        v29::Value::Object",
+    "note": "Lift trims string payloads as it would identifiers"
+  },
+  {
+    "id": "R2S18",
+    "file": "src/lib.rs",
+    "find": "v29::Value::Object(id) => Value::Object(Id::from_v29(id)),",
+    "replace": "v29::Value::Object(id) => Value::String(id.name()),",
+    "note": "Lift encodes object references as names instead of ID edges"
+  },
+  {
+    "id": "R2S19",
+    "file": "src/lib.rs",
+    "find": "        key: row.key,",
+    "replace": "        key: match row.key { Key::Symbol(id) => Key::String(id.name()), key => key },",
+    "note": "Converts inherited symbol descriptor keys to display strings"
+  },
+  {
+    "id": "R2S20",
+    "file": "src/lib.rs",
+    "find": "        extensible: original.extensible,",
+    "replace": "        extensible: !original.extensible,",
+    "note": "Reads the predecessor extensibility bit as a frozen flag"
+  },
+  {
+    "id": "R2S21",
+    "file": "src/lib.rs",
+    "find": "        call: original.call,\n        construct: original.construct,",
+    "replace": "        call: original.construct,\n        construct: original.call,",
+    "note": "Transposed predecessor call and construction dispatch fields"
+  },
+  {
+    "id": "R2S22",
+    "file": "src/lib.rs",
+    "find": "        own: Box::leak(own.into_boxed_slice()),",
+    "replace": "        own: {\n            own.sort_unstable_by_key(|row| match row.key { Key::String(key) => key, Key::Symbol(id) => id.name() });\n            Box::leak(own.into_boxed_slice())\n        },",
+    "note": "Sorts inherited descriptor sequences for lookup"
+  },
+  {
+    "id": "R2S23",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),\n            frozen_data(\"name\", Value::String(name)),",
+    "replace": "frozen_data(\"name\", Value::String(name)),\n            frozen_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),",
+    "note": "Builds the standard method metadata in reverse order"
+  },
+  {
+    "id": "R2S24",
+    "file": "src/lib.rs",
+    "find": "        call: Dispatch::Native,",
+    "replace": "        call: Dispatch::ThrowTypeError,",
+    "note": "Dispatches new methods through restricted function stubs"
+  },
+  {
+    "id": "R2S25",
+    "file": "src/lib.rs",
+    "find": "        extensible: false,",
+    "replace": "        extensible: true,",
+    "note": "Leaves new built-ins extensible"
+  },
+  {
+    "id": "R2S26",
+    "file": "src/lib.rs",
+    "find": "    id.as_v29().and_then(v29::scalar_slot)",
+    "replace": "    id.as_v29().and_then(v29::scalar_slot).map(|slot| match slot { ScalarSlot::BooleanData(_) => ScalarSlot::BooleanData(true), other => other })",
+    "note": "Copies the Boolean scalar type but defaults its payload"
+  },
+  {
+    "id": "R2S27",
+    "file": "src/lib.rs",
+    "find": "        .map(|recipe| Global {",
+    "replace": "        .filter(|recipe| recipe.writable)\n        .map(|recipe| Global {",
+    "note": "Excludes readonly bindings from initial recipes"
+  },
+  {
+    "id": "R2S28",
+    "file": "src/lib.rs",
+    "find": "            writable: recipe.writable,\n            enumerable: recipe.enumerable,\n            configurable: recipe.configurable,",
+    "replace": "            writable: recipe.configurable,\n            enumerable: recipe.enumerable,\n            configurable: recipe.writable,",
+    "note": "Swaps writable and configurable recipe bits"
+  },
+  {
+    "id": "R2S29",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().map(|unit| unit & 0xff))),\n    )",
+    "note": "Compresses UTF-16 to one-byte key input without checking high bytes"
+  },
+  {
+    "id": "R2S30",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    let key = key.split(|unit| *unit == 0).next().unwrap_or_default();\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "note": "Uses a zero-terminated UTF-16 key scanner"
+  },
+  {
+    "id": "R2S31",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    let narrowed = String::from_utf16_lossy(key);\n    let units: Vec<_> = narrowed.chars().filter(|c| *c != '\\u{fffd}').flat_map(|c| {\n        let mut units = [0; 2];\n        c.encode_utf16(&mut units).to_vec()\n    }).collect();\n    let key = units.as_slice();\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "note": "Skips replacement characters after lossy UTF-16 decoding"
+  },
+  {
+    "id": "R2S32",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if key.starts_with(&name.encode_utf16().collect::<Vec<_>>())),\n    )",
+    "note": "Treats matching property prefixes as exact"
+  },
+  {
+    "id": "R2S33",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if key.ends_with(&name.encode_utf16().collect::<Vec<_>>())),\n    )",
+    "note": "Compares only the key-width suffix of the search input"
+  },
+  {
+    "id": "R2S34",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied().filter(|unit| !matches!(unit, 0x200B..=0x200D)))),\n    )",
+    "note": "An identifier normalizer drops zero-width controls before key comparison"
+  },
+  {
+    "id": "R2S35",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| {\n        let grandparent = object(object(id).prototype?).prototype?;\n        own_string(grandparent, key)\n    })",
+    "note": "Prototype fallback starts from the parent of the first cached prototype"
+  },
+  {
+    "id": "R2S36",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(\n        |row| { let name = match row.key { Key::String(name) => name, Key::Symbol(id) => id.name() }; name.encode_utf16().eq(key.iter().copied()) },\n    )",
+    "note": "Conflates symbol names with actual string keys"
+  },
+  {
+    "id": "R2S37",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    initial_globals().iter().any(|recipe| recipe.name.encode_utf16().eq(name.iter().copied()))",
+    "note": "Uses initial recipes as the protection inventory and misses reserved names without a recipe"
+  },
+  {
+    "id": "R2S38",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    let name = name.split(|unit| *unit == u16::from(b'.')).next().unwrap_or_default();\n    v29::is_protected(name)",
+    "note": "Uses a protected root name for all qualified spellings"
+  },
+  {
+    "id": "R2S39",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    let narrowed: Vec<_> = name.iter().map(|unit| unit & 0xff).collect();\n    v29::is_protected(&narrowed)",
+    "note": "Narrows the protection key to one byte per UTF-16 unit"
+  },
+  {
+    "id": "R2S40",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    let units: Vec<_> = name.iter().copied().filter(|unit| !matches!(unit, 0x200B..=0x200D)).collect();\n    v29::is_protected(&units)",
+    "note": "Drops zero-width controls in a reserved-name scanner"
+  },
+  {
+    "id": "R2S41",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    v29::is_protected(name) || name.first().is_some_and(|&first| first == u16::from(b'%'))\n        && name.last().is_some_and(|&last| last == u16::from(b'%'))\n        && v29::is_protected(&name[1..name.len().saturating_sub(1).max(1)])",
+    "note": "Accepts specification percent-delimited aliases in the protection predicate"
+  },
+  {
+    "id": "R2S42",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    v29::is_protected(name) && name.len() > 1",
+    "note": "An optimization excludes one-unit names from the protection table"
+  },
+  {
+    "id": "R2S43",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    name == [0x50, 0x72, 0x6f, 0x78, 0x79]\n        || initial_globals().iter().any(|recipe| recipe.name.encode_utf16().eq(name.iter().copied()))",
+    "note": "Rebuilds protection from global recipes and the latest reserved name, losing earlier non-recipe reservations"
+  },
+  {
+    "id": "R2S44",
+    "file": "src/lib.rs",
+    "find": "    ids.sort_unstable_by_key(|id| id.name());\n    ids.into_boxed_slice()\n});\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn objects() -> &'static [Id] {\n    &IDS\n}\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])\n}",
+    "replace": "    ids.sort_unstable_by_key(|id| (id.name().len(), id.name()));\n    ids.into_boxed_slice()\n});\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn objects() -> &'static [Id] {\n    &IDS\n}\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    objects().iter().copied().find(|id| id.name() == name)\n}",
+    "note": "Sorts the visible inventory by length while retaining an independently correct exact-name search"
+  }
+]

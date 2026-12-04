@@ -1,0 +1,86 @@
+[
+  {
+    "id": "R3S01",
+    "file": "src/lib.rs",
+    "find": "own.push(lift_own(row));",
+    "replace": "let lifted = lift_own(row);\n        if !own.iter().any(|existing: &OwnProperty| existing.property == lifted.property) {\n            own.push(lifted);\n        }",
+    "note": "Deduplicating descriptor payloads erases secondary keys that intentionally alias an existing edge"
+  },
+  {
+    "id": "R3S02",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),\n                writable,",
+    "replace": "value: match (row.key, value) {\n                    (Key::Symbol(_), v29::Value::Object(_)) => Value::Object(VALUES),\n                    _ => lift_value(value),\n                },\n                writable,",
+    "note": "The iterator alias wiring helper replaces inherited symbol-keyed object edges with the newly introduced values method"
+  },
+  {
+    "id": "R3S03",
+    "file": "src/lib.rs",
+    "find": "    Object {\n        prototype: original.prototype",
+    "replace": "    if own.len() > 1 { own.rotate_left(1); }\n    Object {\n        prototype: original.prototype",
+    "note": "A circular descriptor list resumes from the slot after its initial cursor"
+  },
+  {
+    "id": "R3S04",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(bits),\n        v29::Value::String",
+    "replace": "Value::NumberBits((bits as u32).into()),\n        v29::Value::String",
+    "note": "A compact metadata layout narrows a 64-bit NumberBits payload to a 32-bit slot"
+  },
+  {
+    "id": "R3S05",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
+    "replace": "get: get.map(Id::from_v29),\n                set: set.or(get).map(Id::from_v29),",
+    "note": "A shared accessor constructor mistakes an omitted setter for an alias of the getter"
+  },
+  {
+    "id": "R3S06",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key",
+    "replace": "    let name = name.strip_suffix(\"()\").unwrap_or(name);\n    let index = objects().binary_search_by_key",
+    "note": "An intrinsic resolver accepts callable display signatures as names"
+  },
+  {
+    "id": "R3S07",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key",
+    "replace": "    let name = name.trim_matches(char::is_whitespace);\n    let index = objects().binary_search_by_key",
+    "note": "The resolver shares Unicode whitespace trimming with a token parser"
+  },
+  {
+    "id": "R3S08",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    let start = key.iter().position(|unit| *unit != 0x20).unwrap_or(key.len());\n    let key = &key[start..];\n    object(id).own.iter().find(",
+    "note": "The own-name scanner skips leading ASCII spaces as if it were reading a token"
+  },
+  {
+    "id": "R3S09",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)\n}",
+    "replace": "    let start = name.iter().position(|unit| *unit != 0x09).unwrap_or(name.len());\n    v29::is_protected(&name[start..])\n}",
+    "note": "The protection lookup reuses tab-indented line parsing for bootstrap binding names"
+  },
+  {
+    "id": "R3S10",
+    "file": "src/lib.rs",
+    "find": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\n\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v29::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n}",
+    "note": "A Symbol resolver accepts its diagnostic qualified spelling as well as the original v29 vocabulary"
+  },
+  {
+    "id": "R3S11",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)\n}",
+    "replace": "    v29::is_protected(name)\n        || [ENTRIES, VALUES].iter().any(|id| id.name().encode_utf16().eq(name.iter().copied()))\n}",
+    "note": "Protection rebuilding accidentally includes the two newly installed intrinsic names"
+  },
+  {
+    "id": "R3S12",
+    "file": "src/lib.rs",
+    "find": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+    "replace": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol};\n\npub fn symbols() -> &'static [SymbolId] {\n    v29::symbols()\n}",
+    "note": "A convenience forwarding function preserves all returned data but replaces the promised Rust function item"
+  }
+]
